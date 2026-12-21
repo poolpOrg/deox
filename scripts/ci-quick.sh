@@ -176,8 +176,19 @@ data_reads_agree() {
 	done <<< "$data_reads"
 	listed=$(grep -v '^#' scripts/ci-data-sites.txt | awk '{ $1 = ""; sub(/^ /, ""); print }' | sort -u)
 	found=$(data_sites)
-	comm -13 <(echo "$listed") <(echo "$found") | sed 's/^/scripts\/ci-data-sites.txt: not listed (data, library or left?): /' | grep . >&2 && bad=1
-	comm -23 <(echo "$listed") <(echo "$found") | sed 's/^/scripts\/ci-data-sites.txt: names no root any more: /' | grep . >&2 && bad=1
+	while read -r site; do
+		[ -n "$site" ] || continue
+		echo "scripts/ci-data-sites.txt: $site names a root of the tree in a string and is not listed: add one of these lines, sorted in" >&2
+		echo "    library $site    (it builds programs with std or an example as their library)" >&2
+		echo "    data $site    (its tests read the file's text; name them in ci-quick.sh's data_reads too)" >&2
+		echo "    left $site    (read as data, and another job runs it)" >&2
+		bad=1
+	done < <(comm -13 <(echo "$listed") <(echo "$found"))
+	while read -r site; do
+		[ -n "$site" ] || continue
+		echo "scripts/ci-data-sites.txt: $site names no root any more (renamed, moved or removed): remove its line, or rename it there" >&2
+		bad=1
+	done < <(comm -23 <(echo "$listed") <(echo "$found"))
 	tests=$(awk '{ print $3 }' <<< "$data_reads" | tr '|' '\n' | tr -d "'")
 	awk '$1 == "data" && $3 ~ /^Test/ { print $3 }' scripts/ci-data-sites.txt | grep -vxF "$tests" |
 		sed 's/^/scripts\/ci-data-sites.txt: a data test data_reads does not name: /' | grep . >&2 && bad=1
@@ -273,10 +284,12 @@ edited() {
 			sed -nE 's/^@@ -[0-9,]+ \+([0-9]+)(,([0-9]+))? @@.*/\1 \3/p' |
 			awk '{ n = ($2 == "") ? 1 : $2; if (n == 0) n = 1; for (i = 0; i < n; i++) print $1 + i }')
 		[ -n "$lines" ] || continue
-		# The test funcs that hold those lines, or every test of the file
-		# when one is in a helper (scripts/ciedited, with go/parser: a raw
-		# string's lines are the test's that holds it); every test of the
-		# file when it does not parse.
+		# The test funcs that hold those lines, and the file's tests that
+		# reach a changed helper through the file's helpers; every test
+		# of the file when a line is in what a name cannot follow (a
+		# type, var or const, TestMain, init, a method); scripts/ciedited,
+		# with go/parser: a raw string's lines are the test's that holds
+		# it. Every test of the file when it does not parse.
 		# shellcheck disable=SC2086 # one word a line number
 		if [ "$diff_head" = HEAD ]; then
 			go run ./scripts/ciedited "$f" $lines < /dev/null
@@ -382,6 +395,17 @@ go_test() {
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
 		/^[ \t]*--- SKIP: / { print $3 ": " why[$3] }
 	' "$log")
+	# An edited test that ran out of the step's time (go test's own
+	# -timeout panic): say which, and that its whole run is main's. It
+	# stays a failure: the edited tests run whole, and one that did not
+	# finish has not passed (#1965's helper edit ran the whole-std tests
+	# into the 9 and 10 minute ends without a word of why).
+	if [[ $kind == edited* ]] && grep -q '^panic: test timed out after' "$log"; then
+		local late
+		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
+		echo "the edited tests ran out of this step's time ($(grep -m1 -o 'timed out after [0-9a-z.]*' "$log" | sed 's/timed out after //')): ${late:-one of them} did not finish. A pull request's quick tier runs an edited test whole; one this long is main's to run (scripts/ci-slow-tests.txt), so leave its file's change to main's run, or split the change so that it edits only what reaches the test" >&2
+		status=1
+	fi
 	# Each of go_test_expect must have run, and passed or skipped for a
 	# reason ALLOW takes (TestListsAreCurrent on a pull request): a -run
 	# that matches nothing ends "ok … [no tests to run]".
@@ -492,9 +516,10 @@ lint() {
 		run apt_lists_agree
 	fi
 	# ci-quick.sh's own test of its edited tests' skips and wrapper
-	# (ci-quick-test.sh), when it, its test or ci.yml (job_wrap's
-	# wrapper) changes.
-	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/ci\.yml' <<< "$changed"; then
+	# (ci-quick-test.sh), when it, its test, ci.yml (job_wrap's
+	# wrapper) or internal/testrun's needsLibrary (link_skip's other
+	# list) changes.
+	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/ci\.yml|internal/testrun/testrun_test\.go' <<< "$changed"; then
 		run scripts/ci-quick-test.sh
 	fi
 	if grep -qE '^(cmd/deox/[^/]+_test\.go|scripts/test\.sh)$' <<< "$changed"; then
@@ -838,9 +863,63 @@ unit() {
 	if [ -n "$std" ]; then
 		run go build -o "${RUNNER_TEMP:-/tmp}/deox-quick" ./cmd/deox
 		for p in $std; do
+			if why=$(link_skipped "$p"); then
+				echo "$why" >&2
+				[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n\n' "$why" >> "$GITHUB_STEP_SUMMARY"
+				continue
+			fi
 			run "${RUNNER_TEMP:-/tmp}/deox-quick" test "$p"
 		done
 	fi
+}
+
+# link_skip: the system libraries a std package may link (its `link "X"`
+# lines) whose development files a hosted quick runner may lack, a line
+# each: LIBRARY WHERE, WHERE the job that tests the package with them.
+# A package that links one of these, itself or through a std package it
+# imports, on a runner that cannot link it, is skipped with a line
+# saying so (link_skipped); a library not listed
+# here that does not link fails deox test as before, so a runner image
+# that loses libssl or sqlite3 turns the step red rather than skipping
+# std/crypto or std/database/sql. #1979 met vulkan: GitHub's
+# ubuntu-24.04 image has no libvulkan.so, and the fast job installs
+# libvulkan-dev and lavapipe (mesa-vulkan-drivers). ci-quick-test.sh
+# holds it to internal/testrun's needsLibrary: each package listed
+# there with a library of link_skip is skipped by it.
+link_skip="vulkan the fast job (shard 1/4, internal/testrun's TestStdPackages, with libvulkan-dev and lavapipe)"
+
+# link_skipped P: P's skip line, and true, when P, or a std package it
+# imports, directly or not, links a library of link_skip that this
+# runner cannot link (a probe with $CC, else cc): its test binary links
+# what its imports link (#1979: std/tensor/device imports gpu); false
+# otherwise.
+link_skipped() {
+	local p=$1 lib where q imp via root
+	local -A seen=()
+	root=${p%%std/*}std
+	local queue=("$p")
+	while [ "${#queue[@]}" -gt 0 ]; do
+		q=${queue[0]}
+		queue=("${queue[@]:1}")
+		[ -z "${seen[$q]:-}" ] || continue
+		seen[$q]=1
+		while read -r lib where; do
+			[ -n "$lib" ] || continue
+			grep -qsE "^link \"$lib\"" "$q"/*.dx || continue
+			if ! "${CC:-cc}" -o /dev/null -x c - "-l$lib" <<< 'int main(void) { return 0; }' > /dev/null 2>&1; then
+				via=
+				[ "$q" = "$p" ] || via=" through $q"
+				echo "$p links $lib$via, which this runner cannot link: not tested here; $where tests it"
+				return 0
+			fi
+		done <<< "$link_skip"
+		# Its std imports, import "x" or import name "x": std/x where
+		# that is a directory, under P's own std root.
+		while read -r imp; do
+			[ -d "$root/$imp" ] && queue+=("$root/$imp")
+		done < <(sed -nE 's/^import +([A-Za-z_][A-Za-z0-9_]* +)?"([^"]+)".*/\2/p' "$q"/*.dx 2> /dev/null | sort -u)
+	done
+	return 1
 }
 
 fixtures() {

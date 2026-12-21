@@ -101,7 +101,7 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   directly by its `)`, is a command (§19b).
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue select chan onexit onerror unsafe asm extern
-  own shared discard or in as with where true false nil`. Using one
+  own ref shared discard or in as with where true false nil`. Using one
   as a name is an error that says so. `var` is reserved too, so that a
   `var x = ...` is told it is written `let mut x = ...`.
   `in`, `as`, `with` and `where` each stand in one place of the grammar
@@ -128,10 +128,10 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   `select` is one of them: it opens a statement where a call
   `select(...)` could stand, so a function is not named `select`
   (`subtle` has `choose`).
-  The two lists are the language after #608. Until its steps 11 and 12
-  land, the compiler differs in four words: it also reserves `ref` and
-  `weak`, which `shared` replaces (`shared T` is read as `ref mut T`
-  until then); and `from` and `borrow` are contextual, in a borrowed result,
+  The two lists are the language after #608. The compiler differs in
+  three words: it also reserves `weak`, which it parses only to refuse,
+  with the edit `deox fix` makes, until the keyword is removed (#608
+  step 12); and `from` and `borrow` are contextual, in a borrowed result,
   `-> borrow T from p`, which step 11 refuses wherever the function's
   body says it: what stays is a cycle of calls, a hook, a function
   with no body and what an arena made (`borrow T` is its type).
@@ -990,6 +990,25 @@ several places and changed through them. Cycles are collected by the
 runtime (SPEC §2.4); `runtime.collect_cycles()` runs a collection now.
 A `shared T` stays in the task that made it.
 
+`ref x` moves `x` into a new counted object that never changes and
+yields a `ref T`, the immutable handle that stays beside `shared T`
+(docs/shared.md, decision 6). Fields and methods are read through it as
+through a `shared T`; an assignment or a `mut` method through it is
+refused. Since its object never changes, it keeps no exclusivity
+count. A `ref T` whose `T` holds no `shared` handle cannot be part of a
+cycle; one whose `T` holds one can, by that handle, and the collector
+frees it as any other (SPEC §2.4; a cycle of tuple boxes alone is not
+collected yet, #1981, 2026-12-21). A
+`ref T` is not copied where it is
+taken: it moves, and `.copy()` makes a second handle. It may cross to
+another task when its `T` is shareable (SPEC §6.3).
+
+```
+let cfg = ref Config{ name: "prod", retries: 3 }
+let mine = cfg.copy()                   // a second handle to the same object
+println(f"{mine.name} {cfg.retries}")   // read through either
+```
+
 ## 11. Concurrency
 
 Every task is started in a task scope (`import "task"`, SPEC §6.1), a
@@ -1343,7 +1362,7 @@ left.
 
 ```
 postfix   x.f   t.0   x[i]   f(x)   x?
-unary     -x   !x   ~x   &x   *p   <-ch   shared x
+unary     -x   !x   ~x   &x   *p   <-ch   shared x   ref x
                                         (& only at a call site; * only in unsafe)
 as        x as T                        (-x as u8 converts -x; a * b as float converts b)
           x as? T                       (an interface value's concrete type: Option[T])

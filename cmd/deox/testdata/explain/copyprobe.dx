@@ -1,0 +1,74 @@
+// What deox explain says of a shared buffer's copy, checked against the
+// program as it runs (#608 step 15): each function takes the address of
+// a buffer while nothing else holds it, makes the copy and the change
+// explain names, and then reads first the address of the side that
+// should have kept the buffer. A probe is a mutable borrow, a change
+// itself, which would copy a buffer still shared: that the kept side's
+// address has not moved shows the buffer was no longer shared, so the
+// change explain names made the copy, there. The changed side's address
+// is read after, and has moved.
+
+import "ffi"
+
+fn at(xs: mut List[int]) -> int {
+    let mut p = 0
+    unsafe { p = ffi.address[int](&xs[0]) }
+    return p
+}
+
+// The copy changes first: b's buffer is copied, a keeps the one they
+// shared.
+fn copy_side() -> (bool, bool) {
+    let mut a = [1, 2, 3]
+    let before = at(&a)
+    let mut b = a
+    b[0] = 9
+    let kept = at(&a) == before
+    return (at(&b) != before, kept)
+}
+
+// The source changes first: a's buffer is copied, b keeps it.
+fn source_side() -> (bool, bool) {
+    let mut a = [1, 2, 3]
+    let before = at(&a)
+    let mut b = a
+    a[0] = 9
+    let kept = at(&b) == before
+    return (at(&a) != before, kept)
+}
+
+struct Config {
+    items: List[int]
+    count: int
+}
+
+// A struct's field: only the buffer the change writes is copied.
+fn struct_field() -> (bool, bool) {
+    let mut cfg = Config{ items: [1, 2], count: 0 }
+    let before = at(&cfg.items)
+    let mut c = cfg
+    c.count = 1
+    c.items[0] = 9
+    let kept = at(&cfg.items) == before
+    return (at(&c.items) != before, kept)
+}
+
+// The control: a probe of a buffer still shared copies it, so a probe
+// that finds the address unmoved found the buffer unshared.
+fn probe_copies() -> bool {
+    let mut a = [1, 2, 3]
+    let before = at(&a)
+    let b = a
+    let moved = at(&a) != before
+    return moved && b.len() == 3
+}
+
+fn main() {
+    println(f"control: {probe_copies()}")
+    let (b_copied, a_kept) = copy_side()
+    let (a_copied, b_kept) = source_side()
+    let (c_copied, cfg_kept) = struct_field()
+    println(f"copy side: {b_copied} {a_kept}")
+    println(f"source side: {a_copied} {b_kept}")
+    println(f"struct field: {c_copied} {cfg_kept}")
+}

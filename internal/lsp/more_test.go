@@ -528,10 +528,11 @@ func TestInlayHintsInferred(t *testing.T) {
 
 // TestInlayHintsFirstChange: what a let decides (#608 step 15), as a
 // hint where it happens: the first change of a copy that still shares
-// its buffer, a shared handle that names the same object, a value a
-// call lends.
+// its buffer, the source's change that copies it while the copy holds
+// it, a struct's field whose buffer a change copies, a shared handle
+// that names the same object, a value a call lends.
 func TestInlayHintsFirstChange(t *testing.T) {
-	src := "struct Folder {\n    kids: List[string]\n}\n\nfn grow() -> int {\n    let a = [1]\n    let mut b = a\n    b.push(2)\n    return a.len() + b.len()\n}\n\nfn same() -> int {\n    let f = shared Folder{ kids: [] }\n    let g = f\n    g.kids.push(\"x\")\n    return f.kids.len()\n}\n\nfn lent(xs: List[Folder]) -> int {\n    let first = xs.get(0) or return 0\n    return first.kids.len()\n}\n\nfn main() {\n    println(f\"{grow()} {same()} {lent([])}\")\n}\n"
+	src := "struct Folder {\n    kids: List[string]\n}\n\nfn grow() -> int {\n    let a = [1]\n    let mut b = a\n    b.push(2)\n    return a.len() + b.len()\n}\n\nfn same() -> int {\n    let f = shared Folder{ kids: [] }\n    let g = f\n    g.kids.push(\"x\")\n    return f.kids.len()\n}\n\nfn lent(xs: List[Folder]) -> int {\n    let first = xs.get(0) or return 0\n    return first.kids.len()\n}\n\nfn source() -> int {\n    let mut a = [1]\n    let b = a\n    a.push(2)\n    return a.len() + b.len()\n}\n\nstruct Pair {\n    xs: List[int]\n    n: int\n}\n\nfn field(p: Pair) -> int {\n    let mut q = p\n    q.xs.push(1)\n    return q.xs.len() + p.xs.len()\n}\n\nfn main() {\n    println(f\"{grow()} {same()} {lent([])} {source()} {field(Pair{ xs: [], n: 0 })}\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -555,6 +556,8 @@ func TestInlayHintsFirstChange(t *testing.T) {
 		p("b.push(2)", 0) + " copies b":      "b's List[int], shared with a since line 7, is copied whole here",
 		p("g = f", 0) + " shares f":          "g is a copy of the handle f, an increment: both reach one Folder",
 		p("first = xs", 0) + " lent from xs": "first is lent from xs: no count is taken, and xs may not change while first is used",
+		p("a.push(2)", 0) + " copies a":      "a's List[int], shared with b since line 26, is copied whole here, its first change since then, while b still holds it",
+		p("q.xs.push", 0) + " copies q.xs":   "q.xs's List[int], shared with p.xs since line 37, is copied whole here",
 	}
 	for k, tip := range want {
 		if !strings.Contains(got[k], tip) {

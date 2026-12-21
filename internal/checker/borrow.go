@@ -452,7 +452,7 @@ func (c *Checker) checkMutableOp(op *operand, what string, pos token.Pos) bool {
 func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos token.Pos) bool {
 	for _, p := range places {
 		c.noteMutated(p.root)
-		c.noteFirstChange(p.root, what, pos)
+		c.noteFirstChange(p, what, pos)
 		if len(c.scopes.holds) > 0 {
 			c.scopeUse(p.root, pos, true)
 		}
@@ -563,11 +563,12 @@ func (c *Checker) checkEscape(op *operand, scope *types.Scope) {
 	}
 }
 
-// noteFirstChange records pos as v's first change inside, for deox
-// explain: a change that writes into what v holds, where a buffer it
-// shares is copied whole. Replacing v, moving it or reading it is not
-// one.
-func (c *Checker) noteFirstChange(v *types.Var, what string, pos token.Pos) {
+// noteFirstChange records pos as a change inside p's variable, for deox
+// explain: a change that writes into what it holds, where a buffer it
+// shares is copied whole, with the path of fields it writes under the
+// variable. Replacing the variable, moving it or reading it is not one.
+func (c *Checker) noteFirstChange(p borrowPlace, what string, pos token.Pos) {
+	v := p.root
 	if v == nil || !pos.IsValid() {
 		return
 	}
@@ -576,13 +577,14 @@ func (c *Checker) noteFirstChange(v *types.Var, what string, pos token.Pos) {
 	default:
 		return
 	}
+	ch := Change{Pos: pos, Borrow: what == "borrow mutably" || what == "return a mutable borrow of", Path: strings.Join(p.path, "."), Deep: p.depth > 0 || p.mutHop}
 	if at, ok := c.info.FirstChange[v]; !ok || pos.Offset < at.Pos.Offset {
-		c.info.FirstChange[v] = Change{Pos: pos, Borrow: what == "borrow mutably" || what == "return a mutable borrow of"}
+		c.info.FirstChange[v] = ch
 	}
 	// A set: a body checked again after its bounds were learned
 	// records the same changes again.
 	if c.info.Changes[v] == nil {
-		c.info.Changes[v] = map[token.Pos]bool{}
+		c.info.Changes[v] = map[Change]bool{}
 	}
-	c.info.Changes[v][pos] = true
+	c.info.Changes[v][ch] = true
 }

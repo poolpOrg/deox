@@ -206,6 +206,18 @@ A `shared T` never crosses a task (§6.3). State that several tasks
 change goes through a channel or a synchronised type: a `sync.Mutex`,
 an atomic.
 
+Beside it stays the immutable handle, `ref T` (#608 step 12, decision
+6): `ref x` moves `x` into a counted object that never changes. It is
+read through as a `shared T` is, and nothing is assigned through it,
+so it keeps no exclusivity count. A `ref T` whose `T` holds no
+`shared` handle cannot be part of a cycle; one whose `T` holds one can,
+by that handle, and the collector frees such a cycle as any other
+(§2.4). It is
+not copied where it is taken: it moves, and `.copy()` makes a second
+handle. A `ref T` is shareable when its `T` is (§6.3), so a value made
+once may be read by several tasks through one; `sync.Frozen[T]` is the
+library's form of that for a value that is not a handle's.
+
 `Option[shared T]` is one word: the handle, with null for `None`.
 
 ### 2.4 Cycles
@@ -215,7 +227,10 @@ cannot hold itself, since holding is copying. The compiler determines,
 per type, whether a shared object can reach its own type through
 handles. Only those types carry a cycle bit in their header and are
 candidates for the collector. A string, a list of strings, a struct of
-numbers: none of these are ever traced.
+numbers: none of these are ever traced. (Implementation status,
+2026-12-21: a cycle whose boxes are all of unnamed types, a `shared`
+tuple whose struct points back at the tuple, is not collected yet,
+#1981.)
 
 **Trigger.** The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible
@@ -3022,8 +3037,8 @@ anything else. This is Rust's `Send` inference without the trait
 vocabulary.
 
 A function value is shareable when its captures are, and a `List[T]`
-or a `Map[K, V]` when what it holds is: a list of handles or of
-interface values is not shareable, and neither is a `Set` or a struct
+or a `Map[K, V]` when what it holds is: a list of `shared` handles or
+of interface values is not shareable, and neither is a `Set` or a struct
 that holds one (#1504). A single buffer
 cannot have two count flavours, so the runtime uses **biased reference
 counting**: a buffer's header records the task that created it, and
@@ -5960,11 +5975,28 @@ later steps.
   the call. And it lists each function whose result is a part of a
   parameter by its body with nothing written (#608 step 11), hinted
   `borrow` before its result type, the line saying `-> borrow T from
-  p` and the return that decided it. It shows what a `let` decides:
-  the first change of a list, a map, a set or a string copied from
-  a place that still holds it, where its shared buffer is copied
-  whole, hinted `copies` there (a mutable borrow passed on "may"
-  copy it, where the callee first writes); a `let` of a `shared T`
+  p` and the return that decided it. It shows where a buffer a copy
+  shares is copied whole, hinted `copies` there: for a list, a map,
+  a set or a string copied by a `let` or an assignment from a local or
+  a parameter, its first change while its source still holds the
+  buffer, or the source's first change after the copy while the copy
+  still holds it; for a struct, the first change of each of its
+  buffers, by a change of that field (after a method of the struct,
+  which may write any of them, nothing more is said); a mutable
+  borrow passed on "may" copy it, where the callee first writes. A
+  source read through a handle is not followed. Where it says nothing,
+  a copy may still be made: after a change of any field of a struct
+  copy, a later change of its source is not followed, though the copy
+  still holds the buffers that change did not write; a loop's next
+  turn is not followed back, so a change earlier in the body than the
+  copy is not placed (`b.push(x)` before `b = a` in one loop); a change
+  inside an element that is itself a buffer (`c.items[0].push(1)` of a
+  `List[List[int]]`) is placed at the outer buffer only, though the
+  inner one is copied too; and a copy bound by a `for` or a `match`, or
+  moved into a field or out of the function, is not followed. A local
+  holds its buffers until its block ends, after its last use too, as
+  both backends drop locals there (`popScope` in internal/cgen). It
+  shows what a `let` decides: a `let` of a `shared T`
   taken from another name, hinted `shares`, a copy of the handle that
   reaches the one object; and a `let` of a call's lent result, hinted
   `lent from`, for which no count is taken. Nothing written is shown.

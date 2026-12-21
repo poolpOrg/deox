@@ -208,7 +208,7 @@ type Info struct {
 	// CopyForcedAt is, for a copy that a later change made (CopyWhy
 	// "since line 9 would ..."), where that change is: deox explain
 	// tells when the two are in one loop, where each turn pays for a
-	// copy of everything the value holds (explain.go).
+	// copy of the buffers the change writes into (explain.go).
 	CopyForcedAt map[ast.Node]token.Pos
 	// CopyForcedOn is the place that change writes, named as deox
 	// explain names a copy ("nodes[0].kids"), "" when it has no name:
@@ -224,7 +224,7 @@ type Info struct {
 	// Changes are every such change of each variable, as a set: a
 	// copy's source that changes between the copy and the copy's own
 	// first change has copied its buffer away by then.
-	Changes map[*types.Var]map[token.Pos]bool
+	Changes map[*types.Var]map[Change]bool
 	// MatchDeref marks a match, if-let or while-let subject that is a
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
@@ -643,7 +643,7 @@ func newInfo() *Info {
 		CopyForcedAt:   map[ast.Node]token.Pos{},
 		CopyForcedOn:   map[ast.Node]string{},
 		FirstChange:    map[*types.Var]Change{},
-		Changes:        map[*types.Var]map[token.Pos]bool{},
+		Changes:        map[*types.Var]map[Change]bool{},
 		InBounds:       map[*ast.IndexExpr]bool{},
 		LanesInBounds:  map[*ast.CallExpr]bool{},
 		CpuFeatures:    map[*types.Func]uint64{},
@@ -780,9 +780,16 @@ func (info *Info) Keeps(fn *types.Func) []KeptParam {
 	return out
 }
 
-// Change is where a variable is changed inside, and whether that is a
-// mutable borrow passed on, which may change it or not.
+// Change is where a variable is changed inside, whether that is a
+// mutable borrow passed on, which may change it or not, and the path of
+// fields under the variable that it writes, "items" for c.items.push(1),
+// "" for the variable itself (deox explain: a struct's change copies
+// only the buffer it writes into); Deep, that it writes inside an object
+// reached through a handle stored there, which changes no buffer of the
+// variable's own.
 type Change struct {
 	Pos    token.Pos
 	Borrow bool
+	Path   string
+	Deep   bool
 }
