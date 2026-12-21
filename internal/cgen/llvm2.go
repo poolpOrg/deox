@@ -385,6 +385,9 @@ func (l *llGen) dropUnbound(t types.Type, ptr string, owned bool) {
 // subject evaluates a match subject into memory: its place when it has
 // one, else a temporary; owned says the bindings take the payloads.
 func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.Type) {
+	if l.g.own != nil {
+		defer func() { l.noteOwn(e, "subject", ownedOrLent(owned), l.typeOf(e)) }()
+	}
 	l.xlBinding(e)
 	t = l.typeOf(e)
 	if l.g.info.MatchMut[e] {
@@ -453,6 +456,7 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 	}
 	v := l.expr(e, nil)
 	if own && !isTrivial(t) && l.g.valueCopy(e) {
+		l.noteOwn(e, "copy", "copied", t)
 		// A subject the checker copies (Info.ValueCopies), read through
 		// a shared T: List.get's Option of an element, say, whose payload
 		// borrows the list. The bindings own their parts of a copy of
@@ -494,6 +498,7 @@ func (l *llGen) matchExpr(x *ast.MatchExpr, want types.Type) llVal {
 	}
 	// A match whose value is a borrow copies bits, consuming nothing.
 	l.markBorrowRes(res, l.g.info.Borrowed[x])
+	l.noteResult(x, rt)
 	done := l.label("endmatch")
 	anyOpen := false
 	for i, arm := range x.Arms {
@@ -663,7 +668,11 @@ func (l *llGen) storeResult(rt types.Type, res string, v llVal, e ast.Expr) {
 	if flag := l.fn.borrowRes[res]; flag != "" {
 		// A value boxed into an interface value on the way is owned by
 		// the result like one the branch made.
-		if (!l.g.info.Borrowed[e] || l.g.boxes(v.t, rt) || l.g.valueCopy(e)) && !isTrivial(rt) {
+		owns := (!l.g.info.Borrowed[e] || l.g.boxes(v.t, rt) || l.g.valueCopy(e)) && !isTrivial(rt)
+		if !isTrivial(rt) {
+			l.noteOwn(e, "branch", ownedOrLent(owns), l.typeOf(e))
+		}
+		if owns {
 			// This branch made the value: the result owns it.
 			l.storeValue(rt, res, v, e)
 			l.emit("store i8 1, ptr %s", flag)
@@ -865,6 +874,9 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 	l.emit("%s = icmp ne i32 %s, %d", bad, tag, good)
 	fail, okb := l.label("tryfail"), l.label("tryok")
 	moved := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
+	if in := l.g.subst(xt.Args[0]); !isTrivial(in) {
+		l.noteOwn(x, "try", ownedOrLent(moved), in)
+	}
 	if moved {
 		// The payload moves out of the temporary or the variable, on
 		// either path: the shell is not dropped.
@@ -892,6 +904,7 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 			if !moved && !isTrivial(fromT) {
 				// A borrowed Result: its error stays with its owner, and
 				// what propagates is a copy of it (#2021).
+				l.noteOwn(x, "try-err", "copied", fromT)
 				cp := l.allocaFor(fromT, "errcp")
 				l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(fromT), cp, src)
 				src = cp
@@ -2248,6 +2261,7 @@ func (l *llGen) forCopy(s *ast.ForStmt, base string) string {
 	if !l.g.info.ForCopies[s] {
 		return base
 	}
+	l.noteOwn(s, "for", "copied", l.typeOf(s.Iter))
 	t := l.typeOf(s.Iter)
 	out := l.allocaFor(t, "forcopy")
 	l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(t), out, base)
@@ -2476,6 +2490,7 @@ func (l *llGen) tupleLit(x *ast.TupleLit, want types.Type) llVal {
 	lo := l.layoutOf(t)
 	p := l.allocaFor(t, "tup")
 	if l.g.info.Borrowed[x] || l.g.info.TupleViews[x] {
+		l.noteOwn(x, "tuple", "view", l.g.typeOf(x))
 		// A match subject made of borrows: the bits of each element,
 		// which stays where it is and is dropped by its owner. One the
 		// checker copies, read through a shared T, is laid down so and
