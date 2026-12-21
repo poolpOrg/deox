@@ -59,7 +59,7 @@ fn digest[H: hash.Hash + copyable](h: H, msg: string) -> string {
     return x.sum()
 }
 
-fn hash_answer[H: hash.Hash + copyable](h: H, msg: string) -> Result[string, string] {
+fn hash_answer[H: hash.Hash](h: H, msg: string) -> Result[string, string] {
     let md = digest(h, msg)
     let mut pieces = h
     let mut at: int = 0
@@ -77,7 +77,7 @@ fn hash_answer[H: hash.Hash + copyable](h: H, msg: string) -> Result[string, str
 // The Monte Carlo test of SHA-1 and SHA-2: each message the last three
 // digests, which the alternate version cuts or pads with zeros to the
 // length of the first seed.
-fn mct_sha2[H: hash.Hash + copyable](h: H, seed: string, alternate: bool) -> string {
+fn mct_sha2[H: hash.Hash](h: H, seed: string, alternate: bool) -> string {
     let n = seed.len()
     let mut out = [string][]
     let mut s = seed
@@ -107,7 +107,7 @@ fn mct_sha2[H: hash.Hash + copyable](h: H, seed: string, alternate: bool) -> str
 }
 
 // The Monte Carlo test of SHA-3: each message the digest before it.
-fn mct_sha3[H: hash.Hash + copyable](h: H, seed: string) -> string {
+fn mct_sha3[H: hash.Hash](h: H, seed: string) -> string {
     let mut out = [string][]
     let mut md = seed
     for _ in 0..100 {
@@ -132,7 +132,7 @@ fn ldt[H: hash.Hash + copyable](h: H, content: string, total: int) -> Result[str
     return Ok(f"ok {hex.encode(x.sum())}")
 }
 
-fn run_hash[H: hash.Hash + copyable](h: H, f: List[string]) -> Result[string, string] {
+fn run_hash[H: hash.Hash](h: H, f: List[string]) -> Result[string, string] {
     let op = f.get(0) or ""
     if op == "hash" {
         if f.len() != 3 { return Err("hash takes three fields") }

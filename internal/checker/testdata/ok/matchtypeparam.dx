@@ -3,7 +3,7 @@
 // each instance compiles the one arm T is, or _.
 type Meters = f64
 
-fn kind[T: numeric](x: T) -> string {
+fn kind[T](x: T) -> string {
     match type T {
         f32       => return f"f32 {x}"
         i64 | i32 => return f"a signed integer, {x}"
@@ -17,7 +17,7 @@ fn half_f32(xs: []f32) -> List[f32] {
     return out
 }
 
-fn double_any[T: numeric](xs: []T) -> List[T] {
+fn double_any[T](xs: []T) -> List[T] {
     let mut out = [T][]
     for x in xs { out.push(x + x) }
     return out
@@ -25,7 +25,7 @@ fn double_any[T: numeric](xs: []T) -> List[T] {
 
 // The f32 arm hands a []T to a function of []f32, and gives back its
 // List[f32] as the List[T] the function returns.
-fn scale[T: numeric](xs: []T) -> List[T] {
+fn scale[T](xs: []T) -> List[T] {
     match type T {
         f32 => return half_f32(xs)
         _   => return double_any(xs)
@@ -33,7 +33,7 @@ fn scale[T: numeric](xs: []T) -> List[T] {
 }
 
 // A match type T is an expression: an arm gives a T, here an f64.
-fn width[T: numeric]() -> T {
+fn width[T]() -> T {
     let w: T = match type T {
         f64 => 8.0
         _   => T()

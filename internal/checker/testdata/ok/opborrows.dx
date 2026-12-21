@@ -65,7 +65,7 @@ struct Holder {
 
 fn pick(c: bool, a: Poly, b: Poly) -> int => (if c { a + b } else { a - b }).at(2)
 
-fn twice[T: numeric](p: Pt[T]) -> Pt[T] => p + p
+fn twice[T](p: Pt[T]) -> Pt[T] => p + p
 
 fn main() {
     let a = Poly.of(1, 2, "a")

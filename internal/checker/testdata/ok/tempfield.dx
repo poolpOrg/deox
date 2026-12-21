@@ -50,9 +50,9 @@ fn outer(n: int) -> Outer {
 
 fn tup(n: int) -> (string, string, int) => (strings.repeat("a", n), strings.repeat("b", n + 1), 7)
 
-fn pair[T: copyable](x: T) -> Pair[T] => Pair[T]{ left: x, right: x }
+fn pair[T](x: T) -> Pair[T] => Pair[T]{ left: x, right: x }
 
-fn right_of[T: copyable](x: T) -> T => pair(x).right
+fn right_of[T](x: T) -> T => pair(x).right
 
 fn of_call(n: int) -> string => make(n).body
 
