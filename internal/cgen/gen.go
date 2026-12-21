@@ -2067,7 +2067,17 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				// items, the length and the capacity, so that lists of
 				// lists can defer it (dropJob).
 				et := g.cType(elem)
-				job := g.dropJob("dropjob:list:"+g.typeKey(elem), "dxh_droplist_"+g.mangle(elem), func(jb *strings.Builder) {
+				key, base := "dropjob:list:"+g.typeKey(elem), "dxh_droplist_"+g.mangle(elem)
+				if g.shallow && types.CanCycle(elem) {
+					// The collector's shallow drop leaves the candidate
+					// elements to the collection: a job of its own. One
+					// cached for either mode served the other, and an
+					// ordinary drop of a List[shared T] released none of
+					// its elements, or the white pass released one held
+					// from outside the cycle (#2022).
+					key, base = key+":shallow", base+"_shallow"
+				}
+				job := g.dropJob(key, base, func(jb *strings.Builder) {
 					fmt.Fprintf(jb, "\t%s *items = obj;\n\tfor (dx_size i = 0; i < (dx_size)a; i++) { %s }\n", et, g.dropStmt(elem, "items[i]"))
 					if types.StoresSecret(elem) {
 						// Its whole capacity: what pop and truncate left
@@ -2087,7 +2097,12 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				kt, vt := x.Args[0], x.Args[1]
 				secret := types.StoresSecret(vt) || types.StoresSecret(kt)
 				ent := g.cType(x) + "_ent"
-				job := g.dropJob("dropjob:map:"+g.typeKey(x), "dxh_dropmap_"+g.mangle(x), func(jb *strings.Builder) {
+				key, base := "dropjob:map:"+g.typeKey(x), "dxh_dropmap_"+g.mangle(x)
+				if g.shallow && (types.CanCycle(kt) || types.CanCycle(vt)) {
+					// As a List's (#2022).
+					key, base = key+":shallow", base+"_shallow"
+				}
+				job := g.dropJob(key, base, func(jb *strings.Builder) {
 					fmt.Fprintf(jb, "\t%s *ents = obj;\n\tuint8_t *used = (uint8_t *)b;\n", ent)
 					if !isTrivial(kt) || !isTrivial(vt) {
 						fmt.Fprintf(jb, "\tfor (dx_size i = 0; i < (dx_size)a; i++) { if (used[i]) { %s %s } }\n", g.dropStmt(kt, "ents[i].key"), g.dropStmt(vt, "ents[i].val"))

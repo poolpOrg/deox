@@ -1153,6 +1153,17 @@ func TestPrograms(t *testing.T) {
 			wantOut: "docs is in root, root has 1\nring of three\n2 observers\nalive before the collection: 8\ndrop folder root\ndrop folder docs\ndrop link a\ndrop link c\ndrop link b\ndrop subject s\ndrop observer o0\ndrop observer o1\nalive after: 0\nend\n",
 		},
 		{
+			// A List and a Map of candidate handles and the collector's
+			// shallow drop of them are jobs of their own (#2022): the
+			// C build ran the shallow one for every drop, leaking the
+			// local list's and map's elements and the outside box; the
+			// LLVM build's white pass ran the ordinary one and freed the
+			// outside box while main held it.
+			file:    "listjobs.dx",
+			dir:     "testdata",
+			wantOut: "drop tree cycle\ncycle: 0 left\ndrop tree local list\nlocal list: 0 left\ndrop tree local map\nlocal map: 0 left\ndrop tree holds outside\noutside, held: 1 left\ndrop tree outside\noutside, dropped: 0 left\nend\n",
+		},
+		{
 			// Cycles closed by a variable's last use moving a handle
 			// into the object (#1992): into a field, a list, a map, a
 			// value that holds it, through a returned struct, in one
@@ -2665,6 +2676,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/refcycles.dx", must: true},
 		{file: "testdata/lentmatch.dx", must: true},
 		{file: "testdata/movedcycles.dx", must: true},
+		{file: "testdata/listjobs.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},

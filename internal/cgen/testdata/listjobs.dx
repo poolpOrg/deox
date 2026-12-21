@@ -1,0 +1,71 @@
+// The drop of a List or a Map of candidate handles, and the collector's
+// shallow drop of the same, are jobs of their own (#2022): one cached
+// for either mode served the other. A C build generated the shallow one
+// first, so an ordinary drop of a List[shared Tree] released none of its
+// elements, and the box a local list held stayed. In the other order the
+// collection's white pass ran the ordinary job. Here: a cycle taken
+// whole; a local list and a local map of handles dropped; and a cycle
+// whose list also holds a box from outside it, which stays while held
+// and goes once its own handle does. Both backends give this output
+// (TestLLVMBackend).
+import "runtime"
+
+struct Tree {
+    name: string
+    kids: List[shared Tree]
+    index: Map[string, shared Tree]
+}
+
+fn (t: own Tree) drop() => println(f"drop tree {t.name}")
+
+fn tree(name: string) -> shared Tree {
+    return shared Tree{ name: name, kids: [], index: [string, shared Tree]{} }
+}
+
+fn cycle() {
+    let t = tree("cycle")
+    t.kids.push(t.copy())
+}
+
+fn local_list() {
+    let a = tree("local list")
+    let mut l: List[shared Tree] = []
+    l.push(a.copy())
+    drop(a)
+    drop(l)
+}
+
+fn local_map() {
+    let a = tree("local map")
+    let mut m = [string, shared Tree]{}
+    m["a"] = a.copy()
+    drop(a)
+    drop(m)
+}
+
+fn outside(o: shared Tree) {
+    let t = tree("holds outside")
+    t.kids.push(t.copy())
+    t.kids.push(o)
+}
+
+fn check(name: string, before: int) {
+    runtime.collect_cycles()
+    println(f"{name}: {runtime.live_boxes() - before} left")
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    cycle()
+    check("cycle", before)
+    local_list()
+    check("local list", before)
+    local_map()
+    check("local map", before)
+    let o = tree("outside")
+    outside(o.copy())
+    check("outside, held", before)
+    drop(o)
+    check("outside, dropped", before)
+    println("end")
+}
