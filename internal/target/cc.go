@@ -35,6 +35,24 @@ func (t Target) CFlags() []string {
 		// double is rounded as everywhere else; 64-bit files and times.
 		flags = append(flags, "-march=i686", "-msse2", "-mfpmath=sse", "-D_FILE_OFFSET_BITS=64", "-D_TIME_BITS=64")
 	}
+	if r := t.Resolve(); r.OS == "linux" && r.Libc == "musl" && r.Arch == "arm64" {
+		// Atomics inline, as none/arm64's are (#1930): gcc on an arm64
+		// machine compiles an atomic read-modify-write as a call to
+		// libgcc's __aarch64_* helpers, whose initialiser asks glibc's
+		// private __getauxval for the CPU's features, which musl does not
+		// have (getauxval is musl's), so the link fails (#1960). Inline,
+		// they are the ARMv8.0 exclusives, every arm64 core's; what is
+		// given up is the helpers' choice of LSE at run time on a core
+		// that has it. The runtime's atomics are mostly loads and stores,
+		// the same instructions either way; its read-modify-writes (a
+		// shared handle's count, a mutex's state, the scheduler's
+		// runnext, a select's fired flag) become an exclusives loop
+		// where LSE takes one instruction: about the same uncontended,
+		// slower when many cores take the same count at once. A program
+		// that wants LSE says -march=armv8.1-a through $DEOX_CFLAGS.
+		// glibc's linux/arm64 keeps the outline helpers.
+		flags = append(flags, "-mno-outline-atomics")
+	}
 	if r := t.Resolve(); r.OS == "linux" && r.Arch == "arm" {
 		// armv7 with VFPv3 and the hard-float convention, Thumb-2:
 		// Debian's armhf, whatever level a compiler defaults to.
