@@ -593,6 +593,10 @@ jobs:
       - run: scripts/test.sh ci-job fast
         env:
           SHARD: ${{ matrix.shard }}/4
+          # The second shard's TestCtCycles must read the core's
+          # counters on this repository's own runners: there
+          # "unavailable" fails it (scripts/test.sh's ct_cycles).
+          DEOX_CT_CYCLES_REQUIRED: ${{ matrix.shard == 2 && runner.environment == 'self-hosted' && '1' || '' }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

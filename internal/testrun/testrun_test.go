@@ -439,14 +439,14 @@ func TestCtTestFull(t *testing.T) {
 // every class, and each walk, a path taken by one class alone, has its
 // instructions differ for that class. Where they cannot be read, every
 // test says why under its line, and the test logs the reason and passes:
-// the counting itself is what such a host cannot show. On a pull
-// request no CI job runs the counting path: GitHub's hosted amd64
-// runner refuses the perf event (Permission denied) and arm64 is not a
-// target, and main's jobs on this repository's own runners do not run
-// this test; it is tested by hand, as window 30 did. A host that must
-// count says so with DEOX_CT_CYCLES_REQUIRED=1, and there an
-// unavailable reason fails the test, so that a regression cannot hide
-// behind "unavailable".
+// the counting itself is what such a host cannot show. GitHub's hosted
+// amd64 runner refuses the perf event (Permission denied) and arm64 is
+// not a target; ci.yml's fast job runs this test in its second shard,
+// on this repository's own runners for main and a same-repository pull
+// request, with DEOX_CT_CYCLES_REQUIRED=1 (scripts/test.sh's
+// ct_cycles). A host that must count says so with that variable, and
+// there an unavailable reason fails the test, so that a regression
+// cannot hide behind "unavailable".
 func TestCtCycles(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")

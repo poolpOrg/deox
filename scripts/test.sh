@@ -354,6 +354,11 @@ job_site() {
 # those runs took 25 s.) The tests are the same either way.
 std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
+# TestCtCycles (DEOX_CT_CYCLES, #1965) runs in the second shard, which
+# runs on this repository's own runners (ci.yml's fast job): there the
+# core's counters can be read, as GitHub's runners refuse, and the job
+# sets DEOX_CT_CYCLES_REQUIRED=1, so that "unavailable" fails it.
+ct_cycles='^TestCtCycles$'
 # TestCtMsan runs in the ct-msan job and nowhere else.
 ct_msan='^TestCtMsan$'
 # TestCryptoFrames is out of the fast shards: it builds the packages
@@ -377,14 +382,14 @@ job_fast() {
 		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan|$crypto_frames|$cpu_kernels"
 		;;
 	"1 3") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
-	"2 3") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
+	"2 3") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects|$ct_cycles" ;;
 	"3 3")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$crypto_frames|$cpu_kernels"
+		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_cycles|$ct_msan|$crypto_frames|$cpu_kernels"
 		;;
 	"1 4") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
-	"2 4") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
-	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$crypto_frames|$cpu_kernels" ;;
+	"2 4") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects|$ct_cycles" ;;
+	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_cycles|$ct_msan|$crypto_frames|$cpu_kernels" ;;
 	"4 4")
 		pkgs=$(echo "$pkgs" | grep -v '/internal/testrun$')
 		# shellcheck disable=SC2086 # one word per package
