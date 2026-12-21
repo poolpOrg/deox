@@ -313,7 +313,11 @@ Each step stands alone, with its own test:
    sim's selftests against the native output and debug's panic trace,
    each under both backends. CI has no zig, so the musl one is an
    allowed skip there, as linux-musl/arm64's is. By hand, under qemu
-   with clang 19 and with zig 0.14.1: `-g` panic traces under both
+   with clang 19 and with zig 0.14.1 (last recorded 2026-11-28, #151,
+   for linux-musl/riscv64; linux-musl/arm64 is not tested on main or in
+   CI: until #1964 (2026-12-21) a build with musl-gcc on an arm64 host
+   did not link, #1960; with it, it links and TestPanicTraceMusl passes,
+   on both backends, in a probe run on an arm64 host only): `-g` panic traces under both
    backends, and a CPU profile of an LLVM build that walks up to
    `dx_task_entry`, with glibc and with musl. `TestTargetErrors` now
    names `linux/riscv32` as the unknown architecture, since riscv64 is
