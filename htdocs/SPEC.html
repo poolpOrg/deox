@@ -528,6 +528,14 @@ changes the mode is a change of its API, and <code>deox doc</code> says so. A us
 of a value after the call it moved into names that call and the line
 of the callee that keeps it: "conn was moved into serve at line 9
 (line 3 keeps it)".</p>
+<p>A parameter whose type is a type parameter bounded <code>copyable</code> is a
+value, borrowed and copied where the body takes it; without that bound
+its mode is the one its body gives, so adding <code>copyable</code> to a <code>pub</code>
+function's bound changes how such a parameter is passed and which
+types the function takes (a resource is then refused), not what a
+call means. The mode follows the bound set, written or inferred (§3.1): a
+private function whose bounds are inferred is passed its parameters as
+the same function would be with the same bounds written (#608 step 14).</p>
 <p>**<code>drop(x)</code> ends x where it is written.** It is a builtin of the
 prelude, <code>drop[T](x: own T)</code>, and the way a body says that it consumes
 a parameter it does nothing else with: <code>fn close(c: Conn) { c.flush();

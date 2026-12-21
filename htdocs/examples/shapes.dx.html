@@ -113,8 +113,8 @@ fn total[T: Shape](xs: []T) -&gt; float {
     return sum
 }
 
-// Keeping one of the elements copies it, so the bound says copyable.
-fn largest[T: Shape + copyable](xs: []T) -&gt; T? {
+// Keeping one of the elements copies it, so the body asks T: copyable.
+fn largest[T: Shape](xs: []T) -&gt; T? {
     let mut best: T? = None
     for x in xs {
         let better = match best {

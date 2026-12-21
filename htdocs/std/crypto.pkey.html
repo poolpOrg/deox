@@ -66,9 +66,13 @@ takes are read here, in the language; they are the library&#39;s own
 output, never bytes from outside.</p>
 <p>What is promised about time and memory is the library&#39;s promise, not
 this package&#39;s: OpenSSL&#39;s RSA and elliptic-curve code is written to
-run in constant time and wipes its own key material. The copies of
-keys that pass through strings here (a DER export, a passphrase) are
-not wiped.</p>
+run in constant time and wipes its own key material. The memory this
+package owns that holds a secret is wiped before it is freed (#1901):
+the C buffer a decrypted message, a shared secret or a private key&#39;s
+DER is written into, sized to it, and the C copy of a passphrase.
+What is not wiped is what passes through strings, which are not yet
+typed as secrets: the private DER, the decrypted message and the
+shared secret returned, and the caller&#39;s passphrase.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#drain_errors"><code>pub fn drain_errors() -&gt; string</code></a></li>

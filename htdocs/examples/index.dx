@@ -1,6 +1,6 @@
 // A generic function: index works for a slice of any type whose values
 // can be compared, and is compiled once for each type it is used with.
-fn index[T: equatable](xs: []T, wanted: T) -> int? {
+fn index[T](xs: []T, wanted: T) -> int? {
     for i in 0..xs.len() {
         if xs[i] == wanted { return Some(i) }
     }
