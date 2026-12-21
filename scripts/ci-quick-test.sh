@@ -221,8 +221,8 @@ td_check ./cmd/deox edited_only_pkgs internal/cgen/runtime/deox_cycle.c
 td_check '' edited_only_pkgs internal/cgen/runtime/deox_cycle.c cmd/deox/main.go
 td_check '' edited_only_pkgs cmd/deox/main.go
 # TestOwnershipAgrees (#2034) runs whole for a change to the code
-# generator (its Go, its runtime, its programs), the front end, or a
-# std .dx; alone for one internal/cgen is not otherwise tested by.
+# generator (its Go, its runtime, its programs), a package it imports, or a
+# std .dx; alone when the change gives internal/cgen no other test.
 td_check TestOwnershipAgrees guard_cgen internal/cgen/own.go
 td_check TestOwnershipAgrees guard_cgen internal/cgen/testdata/x.dx
 td_check TestOwnershipAgrees guard_cgen internal/checker/testdata/ok/x.dx
