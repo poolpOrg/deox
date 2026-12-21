@@ -245,6 +245,20 @@ sub_check() {
 sub_check 1 '--- PASS: TestPrograms (0.00s)\nok\n'
 sub_check 1 '    --- PASS: TestPrograms/x.dx#01 (0.10s)\n--- PASS: TestPrograms (0.10s)\nok\n'
 sub_check 0 '    --- PASS: TestPrograms/x.dx (0.10s)\n    --- PASS: TestPrograms/x.dx#01 (0.10s)\n--- PASS: TestPrograms (0.20s)\nok\n'
+# A checker change checks the trees no checker test compiles: an error
+# in a file a page shows failing (fails=) is expected; one in any other
+# file fails lint, naming it. deox is a stub that reports one error.
+mkdir -p "$tmp/trees"
+tree_check() {
+	local want=$1 file=$2 got
+	# shellcheck disable=SC2016 # the stub's own $2, read when it runs
+	printf '#!/bin/sh\ncase "$2" in ./docs/...) echo "%s:3:1: refused"; echo "FAIL  x"; exit 1 ;; esac\necho "ok    y"\n' "$file" > "$tmp/trees/deox-quick"
+	chmod +x "$tmp/trees/deox-quick"
+	got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p' scripts/ci-quick.sh)"; RUNNER_TEMP=$tmp/trees checker_trees > /dev/null 2>&1; echo $?)
+	[ "$got" = "$want" ] || { echo "FAIL: checker_trees with an error in $file gave $got, want $want" >&2; status=1; }
+}
+tree_check 0 docs/chapters/code/arenas_outside.dx
+tree_check 1 docs/chapters/code/arenas_tree.dx
 # A std testdata change whose package links a library the runner lacks
 # (std/gpu, vulkan) asks for that library's apt list through the edited
 # step, as a change to the package's .dx does (#1990's fast=true).
