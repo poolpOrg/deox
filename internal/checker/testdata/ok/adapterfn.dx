@@ -76,3 +76,5 @@ fn main() {
     if how == "bound" { println(each(reads, 200)) }
     println("end")
 }
+
+// probe, do not merge: a comment for #1997's probe.
