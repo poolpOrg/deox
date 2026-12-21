@@ -97,6 +97,7 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 ^std/.+\.dx$ ./internal/doc TestStd|TestCtCoverage|TestCtPackageCoverage|TestCtGraph|TestDocKeepsOnce|TestDocUses|TestSecretResultSignature|TestDocAsks|TestDocKeeps|TestDocLies|TestDocLentBuiltins
 ^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
 ^std/.+\.dx$ ./internal/refeval TestTasks|TestSolutions
+^std/.+\.dx$ ./internal/cgen TestOwnBuiltinsClassified
 ^std/crypto/mlkem/mlkem\.dx$ ./internal/checker TestSecretsMLKEM
 ^std/crypto/mldsa/mldsa\.dx$ ./internal/checker TestSecretsMLDSA
 ^std/prelude/prelude\.dx$ ./internal/checker TestConcurrentBasicMethods
