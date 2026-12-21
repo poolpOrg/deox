@@ -288,7 +288,8 @@ by_file='./internal/cgen TestPrograms
 # filepath.Join("testdata", s) reads it), it is FILE's path; or when it is
 # FILE's base name or stem, or the name of a directory between the
 # testdata directory's first level and FILE, and a string of the same
-# test file is, from there, the directory that holds that name (the
+# test file (a string, or a filepath.Join of literal segments) is, from
+# there, the directory that holds that name (the
 # filepath.Join(dir, name) of TestPrograms' dir: and file:, of
 # acvp_test.go's "testdata" and "acvp", of cycledrop_test.go's
 # "testdata/cycledrop" and "ifaceunits"). A bare name alone names
@@ -324,7 +325,13 @@ testdata_names() {
 		p=$(dirname "$1")
 		while read -r str; do
 			args+=("$p/$str" "$p/testdata/$str")
-		done < <(grep -oE '"[^"]*"' "$1" | tr -d '"' | grep -v '^$' | sort -u)
+		done < <({
+			grep -oE '"[^"]*"' "$1" | tr -d '"'
+			# filepath.Join of literal segments, its leading literal run
+			# as one path: Join("..", "checker", "testdata", "ok", name)
+			# is ../checker/testdata/ok (order_test.go's orderPrograms).
+			grep -oE 'Join\("[^"]*"(, *"[^"]*")*' "$1" | sed -E 's/^Join\(//; s/", *"/\//g; s/"//g'
+		} | grep -v '^$' | sort -u)
 		[ "${#args[@]}" -eq 0 ] || realpath -m -s --relative-to=. -- "${args[@]}" | sort -u
 	}
 	local -a pats=(-e "$base")
