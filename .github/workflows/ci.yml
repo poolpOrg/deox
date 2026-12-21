@@ -154,6 +154,7 @@ jobs:
       android: ${{ steps.jobs.outputs.android }}
       ios: ${{ steps.jobs.outputs.ios }}
       arm64: ${{ steps.jobs.outputs.arm64 }}
+      arm64_edited: ${{ steps.jobs.outputs.arm64_edited }}
       windows_cross: ${{ steps.jobs.outputs.windows_cross }}
       blas: ${{ steps.jobs.outputs.blas }}
       ct_msan: ${{ steps.jobs.outputs.ct_msan }}
@@ -415,6 +416,62 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           QUICK_SHARD: ${{ matrix.shard }}
+
+  # A pull request's edited Go tests again on an arm64 runner, those of
+  # the packages main's arm64 job runs (scripts/ci-quick.sh, QUICK_ARM64):
+  # every pull-request job is amd64, and a test whose result hangs on the
+  # host's architecture failed only on main (#1909). As the quick unit
+  # shares do it: the edited tests first, as they are, then again with
+  # the fast job's tools for those that skipped for one, none skipping
+  # but for a reason that job allows. Only for a pull request that edits
+  # such a test file (ci-changes.sh's arm64_edited). A change to a
+  # fixture alone (testdata a table test reads, an amd64-only asm block
+  # in internal/checker/testdata, #1909's shape) edits no test file and
+  # does not run it: main's arm64 job finds that after the merge.
+  quick-arm64:
+    name: quick (edited tests, arm64)
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && github.event.repository.private == false && needs.changes.outputs.arm64_edited == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its first parent: the diff's hunks say
+          # which tests the change edits (scripts/ci-quick.sh).
+          fetch-depth: 2
+      - uses: ./.github/actions/go
+        with:
+          name: quick-arm64
+      - name: The slow list of main's latest run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-slow-list.sh
+      - name: The changed paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+      - name: The edited tests, first, and the tools they skipped for
+        id: edited
+        env:
+          QUICK_ARM64: '1'
+        run: scripts/ci-quick.sh edited - < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
+      # main's arm64 job's list (linux-arm64), its cache name.
+      - if: ${{ steps.edited.outputs.fast == 'true' }}
+        uses: ./.github/actions/apt
+        with:
+          name: fast
+          packages: gcc git libssl-dev libsqlite3-dev libvulkan-dev libasound2-dev mesa-vulkan-drivers spirv-tools valgrind
+      - run: scripts/ci-quick.sh unit - < "$RUNNER_TEMP/changed.txt"
+        env:
+          QUICK_ARM64: '1'
 
   secret-scan:
     name: the secret and scrub tests (${{ matrix.part }})
@@ -1914,7 +1971,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [changes, lint, quick, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, quick, quick-arm64, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not

@@ -201,6 +201,15 @@ job_runs() {
 		[[ $path == std/ui/* ]]
 		return
 		;;
+	arm64_edited)
+		# A Go test file of a package main's arm64 job runs (the fast
+		# job's: all but cmd/deox, internal/cgen and tools/frontend): its
+		# edited tests run on an arm64 runner too (ci.yml's quick-arm64,
+		# #1909's red, a test whose result hung on the host). A pull
+		# request that edits no such file pays nothing.
+		[[ $path =~ _test\.go$ && ! $path =~ ^(cmd/deox|internal/cgen|tools/frontend)/ ]]
+		return
+		;;
 	wasi)
 		# The task runtime on wasi: its C (tasks, parking, the wasi host,
 		# deox.c; #1855), the wasm builder whose Asyncify pass parks a
@@ -251,7 +260,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi'
+heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi'
 
 frontend=0
 jobs=0
