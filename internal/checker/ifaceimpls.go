@@ -97,12 +97,14 @@ func IfaceImpls(info *Info) *types.IfaceImpls {
 			continue
 		}
 		switch {
-		case ci.Fn.Name() == "wrap" && ci.Sig.Recv != nil && len(ci.Sig.Params) == 1:
-			// Result[T, E].wrap(msg) -> Result[T, Error]: E boxed into
-			// Error when it is not one already.
+		case ci.Fn.Name() == "wrap" && ci.Fn.Pkg != nil && ci.Fn.Pkg.Name == "prelude" && ci.Sig.Recv != nil && len(ci.Sig.Params) == 1:
+			// prelude's Result[T, E].wrap(msg) -> Result[T, Error]: E
+			// boxed into Error when it is not one already. Pinned to
+			// Result, so that another builtin named wrap is not read as
+			// it (syntax's review).
 			recv, ok1 := ci.Sig.Recv.Type.(*types.Named)
 			res, ok2 := ci.Sig.Result.(*types.Named)
-			if ok1 && ok2 && len(recv.Args) == 2 && len(res.Args) == 2 {
+			if ok1 && ok2 && recv.Origin().Obj != nil && recv.Origin().Obj.Name() == "Result" && len(recv.Args) == 2 && len(res.Args) == 2 {
 				addAll(res.Args[1], recv.Args[1])
 			}
 		case ci.Fn.Name() == "lift" && ci.Fn.Pkg != nil && ci.Fn.Pkg.Name == "task" && len(ci.Sig.Params) == 1:
@@ -111,6 +113,12 @@ func IfaceImpls(info *Info) *types.IfaceImpls {
 	}
 	// as? J gives a J value over the box of any type that implements J
 	// (the finder): J holds each such type the program boxes anywhere.
+	// One pass is enough: the finder makes no box, so the types it can
+	// give a J over are those already in m, whatever boxed them, the
+	// sources above included. DowncastIfaces is keyed by the interface,
+	// not by a node, so a body rechecked without its as? J leaves J
+	// there: the map is then wider, which costs candidates and frees
+	// nothing (syntax's review).
 	if info.Implements != nil {
 		var boxed []types.Type
 		for _, ds := range m {
