@@ -1,0 +1,21 @@
+// A boxed field's cell that holds a shared T is a node of the cycle
+// collector's graph (#2036), counted in the task that made it: like the
+// handle it holds, it stays in its task. A value that holds such a cell
+// is not shareable (SPEC §6.3), so no task but its own reaches the cell.
+import "task"
+
+struct Tree {
+    name: string
+}
+
+struct Node {
+    h: Option[shared Tree]
+    next: Option[Node]
+}
+
+fn main() {
+    let n = Node{ h: None, next: Some(Node{ h: Some(shared Tree{ name: "t" }), next: None }) }
+    let g = task.group()
+    g.start(fn() { println(f"{n.next.is_some()}") })  // ERROR "not shareable"
+    g.wait()
+}
