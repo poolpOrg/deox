@@ -13,6 +13,27 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-21, a page's budget: the host's WASI functions (#1932)
+
+`deox web` writes the page's host with only the WASI functions its
+modules import, 9 of the host's 38 for uibench and examples/todo
+(docs/web-page-size.md, item 5). TestWebPageBudget's figures in CI,
+gzipped, main's run 50731540044 at aad8198b3 against #1932's dispatched
+run 50734444808 at a195b67de (aad8198b3 and #1932's merge-base,
+342703c73, differ in README.md and two htdocs pages only):
+
+| page | main, aad8198b3 | #1932 |
+|---|---:|---:|
+| uibench page | 109,258 | 107,630 (-1,628) |
+| examples/todo's module | 131,354 | 131,354 |
+| uibench page, with JSPI | 70,923 | 69,295 (-1,628) |
+| examples/todo's module, with JSPI | 76,152 | 76,152 |
+
+The modules do not change; the host is 1,628 bytes smaller gzipped in
+both pages. The uibench budgets are the new figures times 1.01,
+rounded up to the hundred: 108,800 and 70,000. todo's stay at 133,300
+and 77,500, since they count the module alone.
+
 ## 2026-12-20, a page's budget: the two-module site of #1810
 
 Since #1810, `deox web` writes two modules, `app.wasm` and
