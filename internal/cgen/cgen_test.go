@@ -1145,7 +1145,7 @@ func TestPrograms(t *testing.T) {
 			// through the ref, they stayed alive.
 			file:    "refcycles.dx",
 			dir:     "testdata",
-			wantOut: "node and holder\na function bound in its own environment\ndrop stem first\na tuple behind a ref and a shared\ndrop twig first\nthe same, the shared field first\nalive before the collection: 9\ndrop node a\ndrop holder h\ndrop env global\ndrop binding f\ndrop leaf l\ndrop bud b\ndrop stem second\ndrop twig second\nalive after: 0\nend\n",
+			wantOut: "node and holder\na function bound in its own environment\ndrop stem first\na tuple behind a ref and a shared\ndrop twig first\nthe same, the shared field first\ndrop loop l\na struct that reaches itself through a tuple\nalive before the collection: 9\ndrop node a\ndrop holder h\ndrop env global\ndrop binding f\ndrop leaf l\ndrop bud b\ndrop stem second\ndrop twig second\nalive after: 0\nend\n",
 		},
 		{
 			// A shared T copied where it is taken, as a value is (#608

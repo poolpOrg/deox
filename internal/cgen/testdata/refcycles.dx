@@ -10,7 +10,10 @@
 // `shared`, the cycle closed through the `shared` one, the `ref` field
 // declared first in one and the `shared` field first in the other: the
 // walk that finds the cycle must see the tuple twice, in either order.
-// Both backends give this output (TestLLVMBackend).
+// The fifth is a struct that reaches itself through a tuple box, which
+// sent the compiler's walk of box types into an endless recursion after
+// #1980; its cycle is broken by hand, since one of tuple boxes alone is
+// #1981's. Both backends give this output (TestLLVMBackend).
 import "runtime"
 
 struct Node {
@@ -77,6 +80,13 @@ struct Twig {
 
 fn (t: own Twig) drop() => println(f"drop twig {t.name}")
 
+struct Loop {
+    name: string
+    s: Option[shared (Option[Loop], int)]
+}
+
+fn (l: own Loop) drop() => println(f"drop loop {l.name}")
+
 fn through_ref() {
     let a = shared Node{ name: "a", back: None }
     let h = ref Holder{ name: "h", node: a }
@@ -105,12 +115,20 @@ fn shared_first() {
     println("the same, the shared field first")
 }
 
+fn itself_through_a_tuple() {
+    let t: shared (Option[Loop], int) = shared (None, 5)
+    t.0 = Some(Loop{ name: "l", s: Some(t) })
+    t.0 = None
+    println("a struct that reaches itself through a tuple")
+}
+
 fn main() {
     let before = runtime.live_boxes()
     through_ref()
     environment()
     tuple_twice()
     shared_first()
+    itself_through_a_tuple()
     println(f"alive before the collection: {runtime.live_boxes() - before}")
     runtime.collect_cycles()
     println(f"alive after: {runtime.live_boxes() - before}")
