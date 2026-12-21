@@ -1196,12 +1196,13 @@ func TestPrograms(t *testing.T) {
 			// a Result field, each element dropped once, by its owner;
 			// the tuple on a plain struct and a local list; and a tuple
 			// subject whose list is cleared while its binding is bound,
-			// which reads its own copy. Under
+			// which reads its own copy; and a call of the program's own as
+			// the subject, its result lent or owned. Under
 			// AddressSanitizer the LLVM backend freed the element twice
 			// for a call's subject, and both freed it for the tuple.
 			file:    "lentmatch.dx",
 			dir:     "testdata",
-			wantOut: "read match_get second, a heap string long enough\ndrop match_get\nread if_let_get first, a heap string long enough\ndrop if_let_get\nread while_let_get first, a heap string long enough\nread while_let_get second, a heap string long enough\ndrop while_let_get\nread let_or_get second, a heap string long enough\ndrop let_or_get\nread tuple_subject first, a heap string long enough\ndrop tuple_subject\nread struct_field pair a, a heap string long enough struct_field pair b, a heap string long enough\ndrop struct_field\nread enum_field payload a, a heap string long enough\ndrop enum_field\nread result_field result ok, a heap string long enough\ndrop result_field\nread 1 plain, a heap string long enough\nread 1 local, a heap string long enough\nread changed_inside first, a heap string long enough after the list was cleared\ndrop changed_inside\nend\n",
+			wantOut: "read match_get second, a heap string long enough\ndrop match_get\nread if_let_get first, a heap string long enough\ndrop if_let_get\nread while_let_get first, a heap string long enough\nread while_let_get second, a heap string long enough\ndrop while_let_get\nread let_or_get second, a heap string long enough\ndrop let_or_get\nread tuple_subject first, a heap string long enough\ndrop tuple_subject\nread struct_field pair a, a heap string long enough struct_field pair b, a heap string long enough\ndrop struct_field\nread enum_field payload a, a heap string long enough\ndrop enum_field\nread result_field result ok, a heap string long enough\ndrop result_field\nread 1 plain, a heap string long enough\nread 1 local, a heap string long enough\nread changed_inside first, a heap string long enough after the list was cleared\ndrop changed_inside\nread lent_opt second, a heap string long enough\ndrop lent_opt\nread lent_some first, a heap string long enough\ndrop lent_some\nread fresh owned_method, a heap string long enough\ndrop owned_method\nread 2 fresh, a heap string long enough\ndrop owned_fn\nend\n",
 		},
 		{
 			// A shared T copied where it is taken, as a value is (#608

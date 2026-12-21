@@ -130,6 +130,52 @@ fn changed_inside() {
     }
 }
 
+// A call of the program's own as the subject (gpu's review): a lent
+// Option of an element and a lent element wrapped in Some, which are
+// copied as List.get's result is (main freed lent_opt's twice on LLVM),
+// and an owned Option from a method and from a function, which are not
+// copies and are dropped once.
+fn opt(xs: List[string]) -> Option[string] => xs.get(1)
+
+fn first(xs: List[string]) -> string {
+    return xs[0]
+}
+
+fn (t: T) fresh() -> Option[string] => Some(f"fresh {t.name}, a heap string long enough")
+
+fn fresh_of(xs: List[string]) -> Option[string] => Some(f"{xs.len()} fresh, a heap string long enough")
+
+fn lent_opt() {
+    let t = mk("lent_opt")
+    match opt(t.items) {
+        Some(x) => { println(f"read {x}") }
+        None => {}
+    }
+}
+
+fn lent_some() {
+    let t = mk("lent_some")
+    match Some(first(t.items)) {
+        Some(x) => { println(f"read {x}") }
+        None => {}
+    }
+}
+
+fn owned_method() {
+    let t = mk("owned_method")
+    match t.fresh() {
+        Some(x) => { println(f"read {x}") }
+        None => {}
+    }
+}
+
+fn owned_fn() {
+    let t = mk("owned_fn")
+    if let Some(x) = fresh_of(t.items) {
+        println(f"read {x}")
+    }
+}
+
 fn main() {
     match_get()
     if_let_get()
@@ -142,5 +188,9 @@ fn main() {
     tuple_plain()
     tuple_local()
     changed_inside()
+    lent_opt()
+    lent_some()
+    owned_method()
+    owned_fn()
     println("end")
 }
