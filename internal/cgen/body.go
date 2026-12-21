@@ -5589,11 +5589,25 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", g.cType(concrete))
 		}
 		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
-		if through && inst.sig.Recv.Mode == ast.Mut {
+		if through {
+			// The object is held for the call as a call through the
+			// handle holds it: exclusively for a mut method, a borrow
+			// counted for one that reads it, so that a change through
+			// another handle meanwhile traps (#2044, values' review).
+			h := "b->val"
+			if takes && lends {
+				h = "f_.self"
+			}
+			begin := fmt.Sprintf("dx_xl_borrow(&%s->hdr);", h)
+			end := fmt.Sprintf("dx_xl_release(&%s->hdr);", h)
+			if inst.sig.Recv.Mode == ast.Mut {
+				begin = fmt.Sprintf("dx_xl_begin_n(&%s->hdr, 0);", h)
+				end = fmt.Sprintf("dx_xl_end_n(&%s->hdr, 0);", h)
+			}
 			if m.Sig.Result != nil {
-				call = fmt.Sprintf("({ dx_xl_begin_n(&b->val->hdr, 0); __auto_type r__ = %s; dx_xl_end_n(&b->val->hdr, 0); r__; })", call)
+				call = fmt.Sprintf("({ %s __auto_type r__ = %s; %s r__; })", begin, call, end)
 			} else {
-				call = fmt.Sprintf("({ dx_xl_begin_n(&b->val->hdr, 0); %s; dx_xl_end_n(&b->val->hdr, 0); })", call)
+				call = fmt.Sprintf("({ %s %s; %s })", begin, call, end)
 			}
 		}
 		if g.liesOwned(m.Sig, inst.sig) {
