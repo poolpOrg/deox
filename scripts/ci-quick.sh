@@ -73,6 +73,38 @@ status=0
 # internal/lists (the generated lists of README.md, SPEC.md and the
 # design docs) run always, in seconds: they read prose and std, which
 # no Go file of theirs follows.
+# data_reads: the repository's files a package's Go tests read as data,
+# outside the package's own directory, a line each: PATTERN PACKAGE, the
+# pattern an extended regular expression over the changed path. A change
+# to such a file runs that package's tests in the unit shares, as a
+# change to its own .go files does (#1951: internal/checker's
+# TestSecretsMLKEM holds a line of std/crypto/mlkem/mlkem.dx, which a
+# pull request changed, and no pull-request job ran it). From a sweep of
+# every test that opens a path under std/, docs/, htdocs/, examples/ or a
+# root .md (os.ReadFile, os.Open, os.ReadDir, os.DirFS, filepath.Glob and
+# filepath.WalkDir); the commit that added this table lists those left
+# out, and why.
+data_reads='^std/.+\.dx$ ./internal/checker
+^std/crypto/(mlkem/mlkem|mlkem/lanes|mldsa/mldsa|aesgcm/aesgcm|subtle/subtle|internal/aesgcm_hw/hw_amd64)\.dx$ ./internal/cgen
+^std/plot/testdata/ ./internal/cgen
+^examples/wordcount\.dx$ ./internal/cgen
+^std/[^/]+/[^/]+_wasi\.js$ ./internal/jsstrip
+^std/.+\.js$ ./cmd/deox
+^examples/[^/]+\.dx$ ./internal/parser
+^std/crypto/[^/]+/memcheck_test\.dx$ ./internal/testrun
+^README\.md$ ./cmd/deox
+^SPEC\.md$ ./internal/tutorial'
+
+# data_pkgs: the packages data_reads names for the changed files.
+data_pkgs() {
+	local re pkg
+	while read -r re pkg; do
+		[ -n "$re" ] || continue
+		grep -qE -- "$re" <<< "$changed" && echo "$pkg"
+	done <<< "$data_reads"
+	return 0
+}
+
 go_pkgs() {
 	if grep -qxE 'go\.(mod|sum)' <<< "$changed"; then
 		go list ./... | sed 's|^github.com/poolpOrg/deox|.|'
@@ -90,6 +122,7 @@ go_pkgs() {
 			echo ./internal/doc
 			echo ./internal/tutorial
 		fi
+		data_pkgs
 		grep -E '\.go$' <<< "$changed" | grep -v '/testdata/' | xargs -r -n1 dirname |
 			while read -r d; do
 				[ -d "$d" ] && ls "$d"/*.go > /dev/null 2>&1 && echo "./$d"
