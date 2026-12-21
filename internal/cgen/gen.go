@@ -430,6 +430,9 @@ func newGen(info *checker.Info) *Gen {
 			}
 		}
 	}
+	if helperOrder != 0 {
+		g.helpersFirst(helperOrder)
+	}
 	return g
 }
 
@@ -1587,6 +1590,10 @@ func (g *Gen) boxDesc(elem types.Type) string {
 	}
 	name := g.uniqueName("dxd_" + g.mangle(elem))
 	g.helpers[key] = name
+	// The descriptor's drops are the ordinary ones and its shallow
+	// ones are made shallow by their helpers, whatever mode the drop
+	// that first reached it was in (#2022).
+	defer g.ordinary()()
 	box := g.boxName(elem)
 	fmt.Fprintf(&g.protos, "static const dx_box_desc %s;\n", name)
 	var sb strings.Builder
@@ -1828,6 +1835,7 @@ func (g *Gen) dropFn(t types.Type) string {
 	}
 	name := g.uniqueName("dxh_drop_" + g.mangle(t))
 	g.helpers[key] = name
+	defer g.ordinary()()
 	ct := g.cType(t)
 	fmt.Fprintf(&g.protos, "static void %s(%s *v);\n", name, ct)
 	var sb strings.Builder
@@ -1849,6 +1857,11 @@ func (g *Gen) dropJob(key, base string, body func(sb *strings.Builder)) string {
 	}
 	name := g.uniqueName(base)
 	g.helpers[key] = name
+	if !strings.HasSuffix(key, ":shallow") {
+		// A job cached without its mode is made in the ordinary one
+		// (#2022): the collector's shallow jobs are keyed apart.
+		defer g.ordinary()()
+	}
 	fmt.Fprintf(&g.protos, "static void %s(void *obj, uintptr_t a, uintptr_t b);\n", name)
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "static void %s(void *obj, uintptr_t a, uintptr_t b) {\n\t(void)a; (void)b;\n", name)
@@ -1966,7 +1979,14 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	}
 	switch x := t.(type) {
 	case *cellT:
-		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, "release"), path)
+		which := "release"
+		if g.shallow && types.CanCycle(x.elem) {
+			// The collector's shallow drop leaves the candidate handles
+			// the cell's value holds to the collection: the cell's own
+			// shallow release (#2022, values' review).
+			which = "release_shallow"
+		}
+		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, which), path)
 	case *types.Basic:
 		fmt.Fprintf(sb, "\tdx_str_drop(%s);\n", path)
 	case *types.Tuple:
@@ -2207,6 +2227,7 @@ func (g *Gen) copyFn(t types.Type) string {
 	}
 	name := g.uniqueName("dxh_copy_" + g.mangle(t))
 	g.helpers[key] = name
+	defer g.ordinary()()
 	ct := g.cType(t)
 	fmt.Fprintf(&g.protos, "static %s %s(%s const *v);\n", ct, name, ct)
 	var sb strings.Builder
@@ -2327,6 +2348,7 @@ func (g *Gen) listCloneFn(t *types.Named) string {
 	}
 	name := g.uniqueName("dxh_lclone_" + g.mangle(t))
 	g.helpers[key] = name
+	defer g.ordinary()()
 	ct := g.cType(t)
 	elem := t.Args[0]
 	et := g.cType(elem)
@@ -2361,6 +2383,7 @@ func (g *Gen) mapCloneFn(t *types.Named) string {
 	}
 	name := g.uniqueName("dxh_mclone_" + g.mangle(t))
 	g.helpers[key] = name
+	defer g.ordinary()()
 	ct := g.cType(t)
 	ent := ct + "_ent"
 	fmt.Fprintf(&g.protos, "static void %s(%s *m);\n", name, ct)
@@ -2470,6 +2493,7 @@ func (g *Gen) markFn(t types.Type, freeze bool) string {
 	}
 	name := g.uniqueName("dxh_" + kind + "_" + g.mangle(t))
 	g.helpers[key] = name
+	defer g.ordinary()()
 	ct := g.cType(t)
 	fmt.Fprintf(&g.protos, "static void %s(%s *v);\n", name, ct)
 	var sb strings.Builder
@@ -3932,4 +3956,77 @@ func (g *Gen) thunkC(name, args, call string, result types.Type, foreign bool, p
 	}
 	fmt.Fprintf(&out, "static void %s_thunk(void *p) {\n\tstruct %s *a = p;\n%s}\n", name, args, sb.String())
 	return out.String()
+}
+
+// ordinary sets the generator to the ordinary drop, neither the
+// collector's shallow one nor a structural one, while a helper cached by
+// its type alone is made, and returns what puts the mode back: the body
+// is then the same whatever drop first reached it (#2022, values' review;
+// TestHelpersEitherOrder). A helper made in a mode keys it.
+func (g *Gen) ordinary() func() {
+	s, t := g.shallow, g.structuralTop
+	g.shallow, g.structuralTop = false, false
+	return func() { g.shallow, g.structuralTop = s, t }
+}
+
+// helperOrder is a test's (TestHelpersEitherOrder, #2022): 1 has newGen
+// make the collector's shallow drop of every cycle-candidate type the
+// program names before anything else, 2 its ordinary drop. A helper
+// cached without the mode it was made in then makes the program do
+// something else in one order than in the other.
+var helperOrder int
+
+// helpersFirst makes the drops of helperOrder for the program's
+// candidate types, in a fixed order.
+func (g *Gen) helpersFirst(order int) {
+	seen := map[string]bool{}
+	var ts []types.Type
+	for _, t := range g.info.Types {
+		if t == nil || mentionsTypeParam(t, map[types.Type]bool{}) || isTrivial(t) || !types.CanCycle(t) {
+			continue
+		}
+		k := types.KeyString(t)
+		if !seen[k] {
+			seen[k] = true
+			ts = append(ts, t)
+		}
+	}
+	sort.Slice(ts, func(i, j int) bool { return types.KeyString(ts[i]) < types.KeyString(ts[j]) })
+	for _, t := range ts {
+		if order == 1 {
+			g.shallowDropStmt(t, "v")
+		} else {
+			g.dropStmt(t, "v")
+		}
+	}
+}
+
+// mentionsTypeParam reports whether t names a type parameter, which a
+// helper made outside an instance cannot lay out.
+func mentionsTypeParam(t types.Type, seen map[types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch x := t.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Ref:
+		return mentionsTypeParam(x.Elem, seen)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if mentionsTypeParam(e, seen) {
+				return true
+			}
+		}
+	case *types.Array:
+		return mentionsTypeParam(x.Elem, seen)
+	case *types.Named:
+		for _, a := range x.Args {
+			if mentionsTypeParam(a, seen) {
+				return true
+			}
+		}
+	}
+	return false
 }

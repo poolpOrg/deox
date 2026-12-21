@@ -1164,6 +1164,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "drop tree cycle\ncycle: 0 left\ndrop tree local list\nlocal list: 0 left\ndrop tree local map\nlocal map: 0 left\ndrop tree holds outside\noutside, held: 1 left\ndrop tree outside\noutside, dropped: 0 left\nend\n",
 		},
 		{
+			// A cell's release and the collector's shallow one are
+			// helpers of their own (#2022, values' review): the shallow
+			// drop of Holder released the handle Node.next's cell held,
+			// and the collection freed outside while it was held.
+			file:    "cellmodes.dx",
+			dir:     "testdata",
+			wantOut: "outside still outside\ndrop outside\nafter cycle 0\ndrop local\nafter local 0\nend\n",
+		},
+
+		{
 			// Cycles closed by a variable's last use moving a handle
 			// into the object (#1992): into a field, a list, a map, a
 			// value that holds it, through a returned struct, in one
@@ -2677,6 +2687,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/lentmatch.dx", must: true},
 		{file: "testdata/movedcycles.dx", must: true},
 		{file: "testdata/listjobs.dx", must: true},
+		{file: "testdata/cellmodes.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
