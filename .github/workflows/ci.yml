@@ -525,7 +525,7 @@ jobs:
     name: test (all but the driver and the backends, ${{ matrix.shard }}/4)
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.full == 'true' }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || matrix.shard == 2 && (github.event_name == 'push' || (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)))) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || matrix.shard == 2 && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)))) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     # The second shard, the std packages' tests under the effects
     # sanitizer, stays on the local runners: it is CPU-bound, and took
