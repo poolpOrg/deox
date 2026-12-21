@@ -1,0 +1,48 @@
+// A generic type that holds itself, or a cycle of types that hold each
+// other, at a larger type argument than its own asks for instances
+// without end (SPEC §11.21, #1986). The checker refuses it at the field
+// that grows the type, from the declarations alone.
+
+struct H[T] {
+    s: Option[shared H[List[T]]]  // ERROR "H[T] holds itself with ever larger types: its field s makes T become List[T], then List[List[T]]"
+}
+
+struct G[T] {
+    s: Option[shared (Option[G[List[T]]], int)]  // ERROR "G[T] holds itself with ever larger types: its field s makes T become List[T]"
+}
+
+// By value, through an Option, as well as through a handle.
+struct V[T] {
+    s: Option[V[(T, int)]]  // ERROR "V[T] holds itself with ever larger types: its field s makes T become (T, int), then ((T, int), int)"
+}
+
+// A cycle of two types, the growth on one side.
+struct A[T] {
+    b: Option[shared B[List[T]]]  // ERROR "A[T] holds itself, through B[U], with ever larger types: its field b makes T become List[T]"
+}
+
+struct B[U] {
+    a: Option[shared A[U]]
+}
+
+// An enum's variant.
+enum Tree[T] {
+    Leaf(T)
+    Deeper(shared Tree[[2]T])  // ERROR "Tree[T] holds itself with ever larger types: its field Deeper.0 makes T become [2]T"
+}
+
+// Through an associated type, which counts as growing, as it does for
+// a function (SPEC §11.21): T.Item may be larger than T.
+interface Seq {
+    type Item
+}
+
+struct W[T: Seq] {
+    s: Option[shared W[T.Item]]  // ERROR "W[T] holds itself with ever larger types: its field s makes T become T.Item, then T.Item.Item"
+}
+
+// Used, the type is refused all the same, and the check ends.
+fn main() {
+    let h = H[int]{ s: None }
+    discard h
+}

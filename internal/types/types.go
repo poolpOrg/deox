@@ -589,6 +589,16 @@ func (n *Named) Instantiate(args []Type) *Named {
 	return inst
 }
 
+// ForgetInstances makes each instance of n's origin made so far take its
+// underlying type again from the origin's, at its next use: the checker
+// changes a field of a generic type it refuses (#1986), and an instance
+// made before must not keep the field as it was.
+func (n *Named) ForgetInstances() {
+	for _, inst := range n.Origin().instances {
+		inst.underlying = nil
+	}
+}
+
 // MethodSig returns f's signature with n's type arguments substituted.
 func (n *Named) MethodSig(f *Func) *Signature {
 	if n.orig == nil {

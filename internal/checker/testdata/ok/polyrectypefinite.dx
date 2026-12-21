@@ -1,0 +1,67 @@
+// A generic type that holds itself at its own type arguments, or a type
+// that grows outside any cycle, has finitely many instances and is
+// accepted (SPEC §11.21, #1986).
+
+struct Node[T] {
+    v: T
+    next: Option[shared Node[T]]
+}
+
+// A cycle of two types that pass their parameter on as it is.
+struct P[T] {
+    q: Option[shared Q[T]]
+}
+
+struct Q[U] {
+    p: Option[shared P[U]]
+}
+
+// Growth outside any cycle: Outer grows into Inner, which never comes
+// back to Outer.
+struct Inner[T] {
+    xs: List[T]
+}
+
+struct Outer[T] {
+    i: Inner[List[T]]
+}
+
+// Growth through a third type that never comes back: X grows into Y,
+// Y passes it to Z, and Z holds nothing of X's.
+struct Z[T] {
+    v: T
+}
+
+struct Y[T] {
+    z: Z[T]
+}
+
+struct X[T] {
+    y: Y[List[T]]
+}
+
+// A cycle of two types whose growth leaves the cycle: C1 and C2 hold
+// each other at T, and C1's growing field names a type outside it.
+struct C1[T] {
+    c2: Option[shared C2[T]]
+    g: Z[(T, T)]
+}
+
+struct C2[T] {
+    c1: Option[shared C1[T]]
+}
+
+// Two parameters that swap round the cycle stay finite.
+struct Swap[K, V] {
+    s: Option[shared Swap[V, K]]
+}
+
+fn main() {
+    let n = Node[int]{ v: 1, next: None }
+    let o = Outer[int]{ i: Inner[List[int]]{ xs: [] } }
+    let s = Swap[int, string]{ s: None }
+    let p = P[int]{ q: None }
+    let x = X[int]{ y: Y[List[int]]{ z: Z[List[int]]{ v: [1, 2] } } }
+    let c = C1[int]{ c2: None, g: Z[(int, int)]{ v: (3, 4) } }
+    println(f"{n.v} {o.i.xs.len()} {s.s.is_none()} {p.q.is_none()} {x.y.z.v.len()} {c.g.v.0}")
+}
