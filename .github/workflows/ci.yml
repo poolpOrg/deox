@@ -73,7 +73,7 @@ on:
         type: string
         default: ''
       arm64_run:
-        description: go test -run for internal/cgen on arm64 (empty, the whole C half)
+        description: "go test -run on arm64: entries split at ';', each 'PKG PATTERN' or 'PATTERN' (internal/cgen); empty, the whole C half"
         type: string
         default: ''
   # For main's merge queue: the queue's merge of a pull request with
@@ -1188,7 +1188,17 @@ jobs:
         run: |
           mkdir -p "$ARM64_KEEP"
           if [ -n "$ARM64_RUN" ]; then
-            xvfb-run -a scripts/ci-test.sh ./internal/cgen -count=1 -timeout 30m -run "$ARM64_RUN"
+            # Entries split at ';', each "PKG PATTERN", or "PATTERN" for
+            # ./internal/cgen: a go test of its own each, every one run.
+            status=0
+            IFS=';' read -ra entries <<< "$ARM64_RUN"
+            for e in "${entries[@]}"; do
+              read -r pkg pat <<< "$e"
+              if [ -z "$pat" ]; then pat=$pkg; pkg=./internal/cgen; fi
+              echo "probe: go test $pkg -run '$pat'"
+              xvfb-run -a scripts/ci-test.sh "$pkg" -count=1 -timeout 30m -run "$pat" || status=1
+            done
+            exit "$status"
           elif [ "${{ matrix.half }}" != llvm ]; then
             xvfb-run -a scripts/test.sh ci-job "cgen-${{ matrix.half }}"
           else
