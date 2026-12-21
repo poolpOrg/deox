@@ -2,16 +2,15 @@ package lsp
 
 import (
 	"path/filepath"
-	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/lexer"
+	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
 )
-
-// fnWord is the keyword a declaration's `pub` goes before.
-var fnWord = regexp.MustCompile(`\bfn\b`)
 
 // boundsActions are the actions that make a function pub, writing the
 // marker bounds its body asks (#608 step 14, part 6; SPEC §3.1: the
@@ -35,6 +34,7 @@ var fnWord = regexp.MustCompile(`\bfn\b`)
 // with its callers.
 func boundsActions(path string, src []byte, info *checker.Info, r Range) []fixAction {
 	var out []fixAction
+	var at []int
 	for fn, asked := range info.Asked {
 		d := fn.Decl
 		if d == nil || d.Pub || d.Body == nil || len(asked) == 0 || fn.Sig == nil || !samePath(info.FuncFiles[fn], path) {
@@ -61,8 +61,23 @@ func boundsActions(path string, src []byte, info *checker.Info, r Range) []fixAc
 		}
 		title := "Make " + d.Name + " pub, writing the bounds its body asks: " + strings.Join(said, ", ")
 		out = append(out, fixAction{title: title, line: first, edits: edits})
+		at = append(at, d.At.Offset)
 	}
+	// Asked is a map: the menu is in the file's order.
+	sort.Sort(byOffset{out, at})
 	return out
+}
+
+type byOffset struct {
+	actions []fixAction
+	at      []int
+}
+
+func (b byOffset) Len() int           { return len(b.actions) }
+func (b byOffset) Less(i, j int) bool { return b.at[i] < b.at[j] }
+func (b byOffset) Swap(i, j int) {
+	b.actions[i], b.actions[j] = b.actions[j], b.actions[i]
+	b.at[i], b.at[j] = b.at[j], b.at[i]
 }
 
 func samePath(a, b string) bool {
@@ -159,21 +174,34 @@ func implied(m string, written []string) bool {
 // and a receiver type's in a where clause. It reports false when d's
 // positions do not match src, which is then not edited.
 func boundEdits(d *ast.FuncDecl, groups []boundGroup, src []byte) ([]edit, bool) {
-	// The fn of the declaration: the last one before its receiver, or
-	// before the parenthesis of its parameters, so that neither an
-	// attribute's argument nor a type that says fn is taken for it.
-	at, limit := d.At.Offset, d.ParamsAt.Offset
-	if d.Receiver != nil {
-		limit = d.Receiver.At.Offset
+	// The fn of the declaration, from its tokens: the first fn keyword
+	// from where the declaration starts that is outside the parentheses
+	// of its attributes' arguments. A string or a comment that says fn
+	// is one token of another kind, so it is never taken for it.
+	fnAt := -1
+	toks, _ := lexer.All(src)
+	depth := 0
+	for _, tk := range toks {
+		if tk.Pos.Offset < d.At.Offset {
+			continue
+		}
+		switch tk.Kind {
+		case token.LPAREN:
+			depth++
+		case token.RPAREN:
+			depth--
+		case token.FN:
+			if depth == 0 && fnAt < 0 {
+				fnAt = tk.Pos.Offset
+			}
+		}
+		if fnAt >= 0 {
+			break
+		}
 	}
-	if at < 0 || limit > len(src) || limit <= at {
+	if fnAt < 0 || fnAt+2 > len(src) || string(src[fnAt:fnAt+2]) != "fn" {
 		return nil, false
 	}
-	locs := fnWord.FindAllIndex(src[at:limit], -1)
-	if len(locs) == 0 {
-		return nil, false
-	}
-	fnAt := at + locs[len(locs)-1][0]
 	edits := []edit{{lo: fnAt, hi: fnAt, text: "pub "}}
 	var where []string
 	for _, g := range groups {

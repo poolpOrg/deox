@@ -44,6 +44,12 @@ func TestBoundsAction(t *testing.T) {
 		{"a bound from the signature",
 			"struct Box[T: floating] {\n    v: T\n}\n\nfn keep[T, U](b: Box[T], u: U) -> (U, U) {\n    return (u, u)\n}\n\nfn main() {\n    let (a, c) = keep(Box[f64]{ v: 1.0 }, 2)\n    println(f\"{a} {c}\")\n}\n",
 			"fn keep", "pub fn keep[T: floating, U: copyable](b: Box[T], u: U) -> (U, U) {"},
+		// pub goes before the declaration's fn keyword, found among its
+		// tokens: not the word in an attribute's string, nor the fn of
+		// a type in its brackets.
+		{"an attribute whose string says fn",
+			"@deprecated(\"call fn dup2 instead\")\nfn dup[F: fn(int) -> int, T](f: F, x: T) -> (T, T) {\n    return (x, x)\n}\n\nfn main() {\n    let (a, b) = dup(fn(n: int) -> int => n, 1)\n    println(f\"{a} {b}\")\n}\n",
+			"dup[F", "@deprecated(\"call fn dup2 instead\")\npub fn dup[F: fn(int) -> int, T: copyable](f: F, x: T) -> (T, T) {"},
 		// An effect attribute asks its marker of a parameter whose call
 		// would break it (#1649), beside a bound written in a where.
 		{"an effect's marker",
@@ -122,4 +128,32 @@ func TestBoundsActionNotOffered(t *testing.T) {
 		}
 		c.finish()
 	}
+}
+
+// TestBoundsActionOrder: with two such functions in the range, the
+// actions come in the file's order, whatever the order of the map they
+// are read from.
+func TestBoundsActionOrder(t *testing.T) {
+	src := "fn b[T](x: T) -> (T, T) {\n    return (x, x)\n}\n\nfn a[T](x: T) -> (T, T) {\n    return (x, x)\n}\n\nfn main() {\n    let (p, q) = a(1)\n    let (r, s) = b(2)\n    println(f\"{p} {q} {r} {s}\")\n}\n"
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	c.diagnostics(path)
+	for round := 0; round < 5; round++ {
+		var actions []CodeAction
+		c.must("textDocument/codeAction", map[string]any{
+			"textDocument": map[string]any{"uri": uriOf(path)},
+			"range":        Range{Start: Position{Line: 0}, End: Position{Line: 9}},
+			"context":      map[string]any{"diagnostics": []any{}, "only": []string{"refactor.rewrite"}},
+		}, &actions)
+		var titles []string
+		for _, a := range actions {
+			titles = append(titles, a.Title)
+		}
+		if len(titles) != 2 || !strings.HasPrefix(titles[0], "Make b ") || !strings.HasPrefix(titles[1], "Make a ") {
+			t.Fatalf("round %d: actions %q, want b's then a's", round, titles)
+		}
+	}
+	c.finish()
 }
