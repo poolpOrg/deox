@@ -198,7 +198,7 @@ td_check() {
 	local want=$1 fn=$2 got
 	shift 2
 	# shellcheck disable=SC2034,SC2317 # changed is read by the functions eval'd from ci-quick.sh; the stub is called through $fn
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p; /^guard_pkgs()/,/^}/p; /^edited_only_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; guard_testrun() { guard_edited internal/testrun; }; guard_cmd() { guard_edited cmd/deox; }; guard_cgen() { guard_edited internal/cgen; }; "$fn") | paste -sd' ')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p; /^guard_pkgs()/,/^}/p; /^edited_only_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; guard_testrun() { guard_edited internal/testrun; }; guard_cmd() { guard_edited cmd/deox; }; guard_cgen() { guard_edited internal/cgen; }; guard_checker() { guard_edited internal/checker; }; "$fn") | paste -sd' ')
 	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
 }
 td_check './internal/cgen' testdata_pkgs internal/cgen/testdata/acvp.dx
@@ -232,22 +232,37 @@ td_check TestOwnershipAgrees guard_cgen internal/gpugen/gen.go
 td_check TestOwnershipAgrees guard_cgen std/strings/strings.dx
 td_check TestOwnershipAgrees guard_cgen std/strings/strings_test.dx
 td_check '' guard_cgen std/strings/README.md
-# Every package of the module internal/cgen imports, as go list -deps
-# says, is a trigger of TestOwnershipAgrees' row: a new import is
-# covered, or this fails (#2037: internal/target and internal/gpugen).
-cgen_deps=$(go list -deps ./internal/cgen | sed -n 's|^github.com/poolpOrg/deox/||p')
-grep -qx internal/checker <<< "$cgen_deps" || { echo "FAIL: go list -deps ./internal/cgen gave no internal/checker: '$cgen_deps'" >&2; status=1; }
-for d in $cgen_deps; do
-	# shellcheck disable=SC2034 # changed is read by the function eval'd from ci-quick.sh
-	got=$(printf '%s/x.go\n' "$d" | (changed=$(cat); eval "$(sed -n '/^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p' scripts/ci-quick.sh)"; guard_edited internal/cgen))
-	[ "$got" = TestOwnershipAgrees ] || { echo "FAIL: internal/cgen imports $d, which TestOwnershipAgrees' row does not trigger on" >&2; status=1; }
-done
+# TestLentAgrees (#2038) runs whole for a change to the checker, a
+# package it imports, its ok programs, or a std .dx; alone when the
+# change gives internal/checker no other test.
+td_check TestLentAgrees guard_checker internal/checker/expr.go
+td_check TestLentAgrees guard_checker internal/checker/testdata/ok/x.dx
+td_check TestLentAgrees guard_checker internal/target/target.go
+td_check TestLentAgrees guard_checker std/strings/strings_test.dx
+td_check '' guard_checker internal/cgen/own.go
+td_check '' guard_checker internal/gpugen/gen.go
+td_check ./internal/cgen edited_only_pkgs internal/checker/expr.go
+# Every package of the module a deps-held row's package imports, as go
+# list -deps says, is a trigger of that row: a new import is covered, or
+# this fails (#2037: internal/target and internal/gpugen). PACKAGE TEST
+# SENTINEL, the sentinel a dependency go list must name, so that a failed
+# or empty go list does not pass.
+while read -r pkg test sentinel; do
+	deps=$(go list -deps "./$pkg" | sed -n 's|^github.com/poolpOrg/deox/||p')
+	grep -qx "$sentinel" <<< "$deps" || { echo "FAIL: go list -deps ./$pkg gave no $sentinel: '$deps'" >&2; status=1; }
+	for d in $deps; do
+		# shellcheck disable=SC2034 # changed is read by the function eval'd from ci-quick.sh
+		got=$(printf '%s/x.go\n' "$d" | (changed=$(cat); eval "$(sed -n '/^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p' scripts/ci-quick.sh)"; guard_edited "$pkg"))
+		grep -qx "$test" <<< "$got" || { echo "FAIL: $pkg imports $d, which $test's row does not trigger on" >&2; status=1; }
+	done
+done <<< 'internal/cgen TestOwnershipAgrees internal/checker
+internal/checker TestLentAgrees internal/types'
 td_check '' guard_cgen internal/format/format.go
 td_check '' guard_cgen docs/x.md
-td_check ./internal/cgen edited_only_pkgs std/strings/strings.dx
-td_check ./internal/cgen edited_only_pkgs internal/parser/parser.go
+td_check './internal/cgen ./internal/checker' edited_only_pkgs std/strings/strings.dx
+td_check './internal/cgen ./internal/checker' edited_only_pkgs internal/parser/parser.go
 td_check '' edited_only_pkgs internal/cgen/own.go
-td_check ./cmd/deox edited_only_pkgs std/strings/strings.dx internal/cgen/runtime/deox.c
+td_check './cmd/deox ./internal/checker' edited_only_pkgs std/strings/strings.dx internal/cgen/runtime/deox.c
 # Each name guard_tests gives is a test of its package: a rename would
 # drop it without a word (edited_plan keeps only what go test -list
 # knows, and the unit step runs again only what the edited part kept).
