@@ -474,7 +474,7 @@ func kernelTypeWhy(t types.Type) string {
 		case u.Kind == types.I128 || u.Kind == types.U128:
 			return fmt.Sprintf("a device has no %s; compute in two 64-bit halves", u)
 		}
-	case *types.Ref, *types.Weak:
+	case *types.Ref:
 		return "a handle is a heap value; pass the values it holds"
 	case *types.Chan:
 		return "a channel belongs to tasks, and a kernel starts none"

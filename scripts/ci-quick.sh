@@ -27,6 +27,13 @@
 #                 for ci.yml, fast=true, driver=true or cgen=true for the
 #                 jobs whose tools those that skipped for a tool need,
 #                 which unit then runs again (and only those)
+#   heavy         the slow list's pr tests of the Go packages the change
+#                 touches (as unit takes them: any .go file, test files
+#                 included), in QUICK_SHARD's share (heavy in work, they
+#                 ran in the unit shares until the list counted work)
+#   heavy-any     run=true when heavy has a test to run in some share,
+#                 run=false when none, for ci.yml, without Go: the heavy
+#                 shares set up nothing on a change with no such package
 #   all           every part, one after another
 # and each prints what it runs and why, and exits non-zero on a failure.
 set -uo pipefail
@@ -48,7 +55,7 @@ elif [ "$#" -eq 2 ]; then
 	changed=$(git diff --name-only "$1...$2") || exit 2
 	diff_base=$(git merge-base "$1" "$2") diff_head=$2
 else
-	sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,/^# and each prints/p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 fi
 changed=$(grep -v '^$' <<< "$changed" || true)
@@ -170,6 +177,8 @@ run() {
 # those run there, after the merge. The quick unit job installs the rest
 # of the owning job's tools first (ci.yml, the needs step: needs below).
 eval "$(grep -E '^skips_(fast|sde|driver|cgen)=' scripts/test.sh)"
+# secret-scan's tests, which the heavy part leaves to it.
+eval "$(grep -E '^secret_tests=' scripts/test.sh)"
 not_here=': python3 with the [a-z0-9_]+ module is not installed|: jupyter_client and ipykernel are not installed'
 # shellcheck disable=SC2154 # skips_* are set by the eval of test.sh's lists above
 edited_skips() {
@@ -239,7 +248,7 @@ go_test() {
 	local t
 	for t in ${go_test_expect:-}; do
 		grep -q -- "^--- PASS: $t " "$log" && continue
-		grep -q -- "^--- SKIP: $t " "$log" && grep -E -- "^$t: " <<< "$skipped" | grep -qE -- "$allow" && continue
+		grep -q -- "^--- SKIP: $t " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$t: " <<< "$skipped")" && continue
 		echo "$t did not pass here: it failed, skipped, or did not run" >&2
 		status=1
 	done
@@ -253,6 +262,37 @@ go_test() {
 			echo
 		} >> "$GITHUB_STEP_SUMMARY"
 	fi
+}
+
+# wasm_list_agrees: every wasm, web, UI and todo test of cmd/deox is in
+# scripts/test.sh's wasm_pr_list (pr, ui or main, with its reason), and
+# every test the list names is one, read from the test files (no build):
+# the wasm-pr parts check the same with go test -list, but they run only
+# for a web path, and a test added in another file (free_test.go's
+# TestWasm*) would fail the next web pull request, not its own.
+# shellcheck disable=SC2317 # called through run, from lint
+wasm_list_agrees() {
+	local names_re listed names ok=0
+	names_re=$(sed -nE "s/^wasm_pr_names='(.*)'\$/\1/p" scripts/test.sh)
+	listed=$(sed -n "/^wasm_pr_list='/,/^'\$/p" scripts/test.sh | awk 'NF >= 3 { print $3 }' | sort -u)
+	names=$(grep -ohE '^func Test[A-Za-z0-9_]*\(' cmd/deox/*_test.go | sed -E 's/^func //; s/\($//' |
+		grep -E -- "$names_re" | sort -u)
+	if [ -z "$names_re" ] || [ -z "$listed" ]; then
+		echo "scripts/test.sh has no wasm_pr_names or wasm_pr_list to read" >&2
+		return 1
+	fi
+	local where="scripts/test.sh's wasm_pr_list" t
+	while read -r t; do
+		[ -n "$t" ] || continue
+		echo "$t: a wasm, web, UI or todo test of cmd/deox that $where does not place: add it there as pr (before merging, on every web-path pull request), ui (std/ui's per-feature tests) or main (waits for main), with its seconds and why" >&2
+		ok=1
+	done < <(comm -23 <(printf '%s\n' "$names") <(printf '%s\n' "$listed"))
+	while read -r t; do
+		[ -n "$t" ] || continue
+		echo "$t: in $where, but no test of cmd/deox: renamed or removed? Change the list with it" >&2
+		ok=1
+	done < <(comm -13 <(printf '%s\n' "$names") <(printf '%s\n' "$listed"))
+	return "$ok"
 }
 
 # apt_lists_agree: ci.yml's quick job installs, for an edited test,
@@ -280,6 +320,13 @@ want = {"fast": apt("fast", "fast"), "driver": apt("driver", "driver"),
 bad = [n for n in want if quick.get(n) != want[n]]
 for n in bad:
     print(f"ci.yml: the quick job's apt list {n!r} is not its job's: copy it from there", file=sys.stderr)
+# A job that installs a list under the driver's cache name installs the
+# driver's list (wasm-pr has a list and a cache name of its own).
+wasm = [st["with"]["packages"].split() for st in jobs.get("wasm-pr", {}).get("steps", [])
+        if "actions/apt" in st.get("uses", "") and st["with"].get("name") == "driver"]
+if wasm and wasm[0] != want["driver"]:
+    print("ci.yml: wasm-pr's apt list 'driver' is not the driver's: copy it from there", file=sys.stderr)
+    bad.append("wasm-pr")
 sys.exit(1 if bad else 0)
 PY
 }
@@ -294,6 +341,16 @@ lint() {
 	# wrapper) changes.
 	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/ci\.yml' <<< "$changed"; then
 		run scripts/ci-quick-test.sh
+	fi
+	if grep -qE '^(cmd/deox/[^/]+_test\.go|scripts/test\.sh)$' <<< "$changed"; then
+		run wasm_list_agrees
+	fi
+	# scripts/test.sh read to its end, every list and pattern taken
+	# (test.sh dry-run), when anything under scripts/ changes: a broken
+	# quote can leave the file valid shell, which bash -n and ShellCheck
+	# pass, and only running it shows (#1880's apostrophe).
+	if grep -q '^scripts/' <<< "$changed"; then
+		run scripts/test.sh dry-run
 	fi
 	go=$(grep -E '\.go$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 	if [ -n "$go" ]; then
@@ -465,6 +522,82 @@ edited_first() {
 	return 0
 }
 
+# heavy_any: run=true when a package the change touches has a pr test
+# on the slow list (or the module changed: every package, which needs
+# go list), run=false otherwise. heavy's list less its exclusions,
+# which can only make it shorter: a share it says true for may still
+# find nothing of its own, as heavy says.
+heavy_any() {
+	local p
+	if grep -qxE 'go\.(mod|sum)' <<< "$changed"; then
+		echo run=true
+		return
+	fi
+	for p in $(go_pkgs); do
+		p=${p#./}
+		if awk -v p="$p" '$1 == p && $4 == "pr" { f = 1 } END { exit !f }' scripts/ci-slow-tests.txt; then
+			echo run=true
+			return
+		fi
+	done
+	echo "no package the change touches has a pr test on the slow list: no heavy share runs" >&2
+	echo run=false
+}
+
+# heavy_part: the slow list's pr tests (heavy in work, in subtests, and in
+# the quick shares until the list counted work) of each Go package the
+# change touches (go_pkgs'), run as the shares ran them (-short)
+# but in shares of their own: with QUICK_SHARD=K/N, the K-th of N, the
+# tests dealt by their work, heaviest first, to the least loaded share.
+# A package's tests that secret-scan runs whenever its code changes
+# (internal/cgen's secret and scrub tests) are left to it. Every test
+# named must show that it ran.
+# shellcheck disable=SC2154 # secret_tests is set by the eval of test.sh's above
+heavy_part() {
+	local k=1 n=1 p list mine names w q t
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	# The packages the change touches, as the unit shares take them
+	# (go_pkgs: any of their .go files, test files included, and the
+	# runtime's C for internal/cgen), with pr tests on the list: those
+	# tests ran in the unit shares for such a change before the list
+	# counted work. Less the tests the change edits, which its edited run
+	# runs whole; and less internal/cgen's secret and scrub tests when
+	# secret-scan runs them (its gate: internal/cgen's non-test code or
+	# its runtime changed), and only then.
+	local secret_runs=0 ed
+	if grep -E '^internal/cgen/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$' ||
+		grep -q '^internal/cgen/runtime/' <<< "$changed"; then
+		secret_runs=1
+	fi
+	list=$(for p in $(go_pkgs); do
+		p=${p#./}
+		ed=$(edited "$p")
+		awk -v p="$p" '$1 == p && $4 == "pr" { print $3, $1, $2 }' scripts/ci-slow-tests.txt |
+			while read -r w q t; do
+				grep -qxF "$t" <<< "$ed" && continue
+				if [ "$secret_runs" = 1 ] && [ "$q" = internal/cgen ] && grep -qE -- "$secret_tests" <<< "$t"; then
+					continue
+				fi
+				echo "$w $q $t"
+			done
+	done |
+		sort -k1,1nr -k3,3 |
+		awk -v n="$n" -v k="$k" '
+			{ best = 1; for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
+			  load[best] += $1; if (best == k) print $2, $3 }')
+	[ -n "$list" ] || { echo "no pr test of a changed package in this share" >&2; return 0; }
+	while read -r p; do
+		names=$(awk -v p="$p" '$1 == p { print $2 }' <<< "$list")
+		mine=$(paste -sd'|' <<< "$names")
+		go_test_expect=$(paste -sd' ' <<< "$names")
+		go_test "heavy, -short" . "./$p" -short -timeout 15m -run "^($mine)\$"
+		go_test_expect=
+	done < <(awk '{ print $1 }' <<< "$list" | sort -u)
+}
+
 unit() {
 	local p mine theirs s std k=1 n=1 fresh=0
 	# The edited part's state, if it was made for this commit, range and
@@ -525,12 +658,14 @@ fixtures() {
 case "$part" in
 lint) lint ;;
 unit) unit ;;
+heavy) heavy_part ;;
+heavy-any) heavy_any ;;
 edited) edited_first ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
 all) lint; unit; fixtures TestOK; fixtures TestErrors ;;
 *)
-	echo "the part is lint, edited, unit, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, edited, unit, heavy, heavy-any, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac

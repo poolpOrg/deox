@@ -163,6 +163,10 @@ jobs:
       crypto: ${{ steps.jobs.outputs.crypto }}
       secret: ${{ steps.jobs.outputs.secret }}
       runtime: ${{ steps.jobs.outputs.runtime }}
+      # The wasm exceptions' parts for wasm-pr, a JSON list: web-1 to
+      # web-4 when wasm_web or wasm_ui, ui-1 to ui-4 when ui_features,
+      # and wasi when wasi.
+      wasm_parts: ${{ steps.jobs.outputs.wasm_parts }}
       full: ${{ steps.jobs.outputs.full }}
       tested: ${{ steps.jobs.outputs.tested }}
     steps:
@@ -224,8 +228,18 @@ jobs:
               --jq ".workflow_runs[] | select(.head_commit.tree_id == \"$tree\") | .id" | head -1) || tested=
           fi
           if [ "$EVENT" = pull_request ]; then
-            scripts/ci-changes.sh --jobs "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+            out=$(scripts/ci-changes.sh --jobs "$BEFORE" "$AFTER")
+            echo "$out" >> "$GITHUB_OUTPUT"
             echo "full=false" >> "$GITHUB_OUTPUT"
+            parts=()
+            if grep -qxE 'wasm_(web|ui)=true' <<< "$out"; then
+              parts+=('"web-1"' '"web-2"' '"web-3"' '"web-4"')
+            fi
+            if grep -qx 'ui_features=true' <<< "$out"; then
+              parts+=('"ui-1"' '"ui-2"' '"ui-3"' '"ui-4"')
+            fi
+            grep -qx 'wasi=true' <<< "$out" && parts+=('"wasi"')
+            echo "wasm_parts=[$(IFS=,; echo "${parts[*]}")]" >> "$GITHUB_OUTPUT"
           elif [ -n "$tested" ]; then
             echo "tree $tree passed in merge group run $tested: the full tier does not run again"
             for job in android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime full; do echo "$job=false" >> "$GITHUB_OUTPUT"; done
@@ -301,6 +315,13 @@ jobs:
           - {part: unit, shard: 6/8}
           - {part: unit, shard: 7/8}
           - {part: unit, shard: 8/8}
+          # The slow list's pr tests of the packages a change's code
+          # touches (scripts/ci-quick.sh, heavy): TestPrograms,
+          # TestLLVMBackend, TestRecheckRecordsTheSame and the like,
+          # heavy in work in parallel subtests, in three shares by work.
+          - {part: heavy, shard: 1/3}
+          - {part: heavy, shard: 2/3}
+          - {part: heavy, shard: 3/3}
     runs-on: ubuntu-24.04
     # 35: a test the change edits runs whole (go test -timeout 20m) after
     # the share's -short run (5m), and its tools may be installed first.
@@ -316,9 +337,6 @@ jobs:
           # The merge commit and its first parent: the diff's hunks say
           # which tests the change edits (scripts/ci-quick.sh).
           fetch-depth: 2
-      - uses: ./.github/actions/go
-        with:
-          name: quick
       - name: The slow list of main's latest run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -329,6 +347,16 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+      # A heavy share sets up nothing when no package the change touches
+      # has a pr test on the slow list (heavy-any, without Go).
+      - name: Whether a heavy share has a test to run
+        id: heavy
+        if: ${{ matrix.part == 'heavy' }}
+        run: scripts/ci-quick.sh heavy-any - < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
+      - if: ${{ matrix.part != 'heavy' || steps.heavy.outputs.run == 'true' }}
+        uses: ./.github/actions/go
+        with:
+          name: quick
       # A test the change edits must run here, not skip. The share's
       # edited tests run first as they are; those that skip for a tool
       # the job that owns their package installs (fast, driver, or the C
@@ -378,13 +406,14 @@ jobs:
         uses: ./.github/actions/tree-sitter
       - if: ${{ steps.edited.outputs.driver == 'true' }}
         uses: ./.github/actions/wasm
-      - run: scripts/ci-quick.sh "$PART" - < "$RUNNER_TEMP/changed.txt"
+      - if: ${{ matrix.part != 'heavy' || steps.heavy.outputs.run == 'true' }}
+        run: scripts/ci-quick.sh "$PART" - < "$RUNNER_TEMP/changed.txt"
         env:
           PART: ${{ matrix.part }}
           QUICK_SHARD: ${{ matrix.shard }}
 
   secret-scan:
-    name: the secret and scrub tests (gcc and clang)
+    name: the secret and scrub tests (${{ matrix.part }})
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.secret == 'true' }}
     # An exception of the quick tier: a pull request that changes the
@@ -393,7 +422,13 @@ jobs:
     # tests under gcc and under clang as cc (scripts/test.sh,
     # job_secret_scan): a miss there is a secret left in a frame, not an
     # inconvenience (#1762's and #1805's were in body.go). On main they
-    # run in the C half of internal/cgen's job.
+    # run in the C half of internal/cgen's job. Four parts side by side
+    # (SECRET_PART), each asserting what it ran passed: internal/cgen's
+    # and TestAesGcmFrames, under gcc and under clang.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [gcc, gcc-frames, clang, clang-frames]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -409,10 +444,12 @@ jobs:
           packages: gcc clang libssl-dev
       - run: scripts/test.sh ci-job secret-scan 2>&1 | tee test-secret-scan.log
         shell: bash -e -o pipefail {0}
+        env:
+          SECRET_PART: ${{ matrix.part }}
       - if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-secret-scan-log
+          name: test-secret-scan-${{ matrix.part }}-log
           path: test-*.log
           if-no-files-found: ignore
           retention-days: 7
@@ -1815,10 +1852,62 @@ jobs:
   # hand, once it passes, whichever of its jobs the run ran or skipped.
   # prose.yml has a job of the same name for the pushes this workflow
   # does not run for.
+  # The wasm exceptions of a pull request (scripts/ci-changes.sh's
+  # wasm_web, wasm_ui, ui_features and wasi; scripts/test.sh's
+  # job_wasm_pr): what only the driver's wasm and browser tests and the
+  # wasi job saw, run on a
+  # pull request that touches it. web-1 to web-4, for the web command,
+  # the wasm builder, the page host, std/ui, the example pages and the
+  # runtime C a page links (every .c and .h of the runtime but the fuzz
+  # host's, the REPL's and Windows's, whose change moves a page's
+  # bytes): scripts/test.sh's wasm_pr_list's pr tests, those to run
+  # before merging, in four parts by their times; the list says why
+  # each runs or waits for main, and web-1's summary names those that
+  # wait. ui-1 to ui-4, for std/ui's code: its per-feature browser
+  # tests, the list's ui, likewise. wasi, for the task runtime's
+  # files and std/task: std/task on wasi/wasm32 (std/runtime has no
+  # file for wasi). With an apt list of its own (below), Node and the
+  # wasm toolchain.
+  wasm-pr:
+    name: the wasm exceptions (${{ matrix.part }})
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.wasm_parts != '[]' && needs.changes.outputs.wasm_parts != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.wasm_parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: driver
+      # Its own list, under its own cache name: what the web, UI and wasi
+      # tests run (clang and lld for the host, clang-20 with lld-20 and
+      # the wasm32 runtime for the pages, WebKitGTK's WebDriver on Xvfb);
+      # the driver's whole list (cross compilers, qemu and the rest) took
+      # about 80 s of each part to install (#1880's probe). Chromium,
+      # Firefox and their drivers are the runner's own. A test whose tool
+      # is missing here does not pass, and its part fails.
+      - uses: ./.github/actions/apt
+        with:
+          name: wasm-pr
+          packages: gcc clang lld clang-20 lld-20 libclang-rt-20-dev-wasm32 webkit2gtk-driver xvfb
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - uses: ./.github/actions/wasm
+      - run: scripts/test.sh ci-job wasm-pr
+        env:
+          WASM_PART: ${{ matrix.part }}
+
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [changes, lint, quick, secret-scan, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, quick, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not

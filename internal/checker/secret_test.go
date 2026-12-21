@@ -15,7 +15,7 @@ func TestSecrets(t *testing.T) {
 	const head = `import "ffi"
 struct Fe { v: [5]Secret[u64] }
 extern "c" fn c_fill(p: *mut Secret[u8], n: int)
-extern "c" fn c_use(p: *Secret[u8], n: int) -> Secret[u64]
+extern "c" fn c_use(p: *Secret[u8], n: int) -> u64
 extern "c" fn c_bytes(p: *u8, n: int)
 let mask44: u64 = 0xfffffffffff
 let ks: Secret[u64] = 5
@@ -51,11 +51,12 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: int, x: Secret[i32], k: 
     fill(&t)`, "cannot pass &t of type [4]u8 as mut [4]Secret[u8]"},
 		{"public slice", `let s: []Secret[u8] = tab[..]`, "cannot use a value of type []u8 as []Secret[u8] in let"},
 		{"array of another length", `let s: [2]Secret[u8] = tab`, "cannot use a value of type [4]u8 as [2]Secret[u8] in let"},
-		// Foreign code is trusted with secrets its signature takes.
+		// A pointer to secrets still crosses as its signature says, until
+		// #1793's open question is settled; a secret number does not.
 		{"foreign pointer to secrets", `let mut key = k
     unsafe {
         c_fill(&key[0], 2)
-        let r: Secret[u64] = c_use(&key[0], 2)
+        let r: Secret[u64] = c_use(&key[0], 2) as Secret[u64]
         let at: *Secret[u8] = &key[0]
         let first: Secret[u8] = *at
     }`, ""},
@@ -207,43 +208,142 @@ func TestSecretsPoly1305(t *testing.T) {
 	}
 }
 
-// The C boundary already opts into foreign trust through unsafe calls
-// and exported symbols. Secret types do not require a second marker.
+// The C boundary (#1793, "require declassify"): a Secret of a number
+// is refused on C's side of every crossing, with the message that says
+// what to write, and passes once the program writes it. Arrays, structs,
+// pointers and slices of secrets wait for #1793's open question and
+// cross as before; an exported value holding a secret is refused
+// whatever its shape.
 func TestSecretForeignSignatures(t *testing.T) {
-	const head = `@c struct Key { @secret bytes: [32]u8 }
-extern "c" fn scalar(x: Secret[u64]) -> Secret[u64]
+	const rule = "a secret never crosses to C unmarked (SPEC §4.6, #1793)"
+	cases := []struct {
+		name, src string
+		want      []string
+	}{
+		{"extern parameter", `extern "c" fn mix(x: Secret[u64])
+fn f(s: Secret[u64]) {
+    unsafe { mix(s) }
+}`, []string{
+			"mix's parameter x is Secret[u64], and " + rule + ": declare it u64, and pass declassify(...) where mix is called",
+			"s goes to C in this call of mix: pass declassify(s), and declare parameter x u64; " + rule,
+		}},
+		{"extern parameter, a number passed", `extern "c" fn mix(x: Secret[u64])
+fn f() {
+    unsafe { mix(3) }
+}`, []string{
+			"mix's parameter x is Secret[u64], and " + rule + ": declare it u64, and pass declassify(...) where mix is called",
+		}},
+		{"extern result", `extern "c" fn get() -> Secret[u64]
+fn f() -> Secret[u64] {
+    unsafe { return get() }
+}`, []string{
+			"get returns Secret[u64], and " + rule + ": declare it -> u64, and make it a secret where it is received, get(...) as Secret[u64]",
+			"the result of get comes from C: receive it as (get(...) as Secret[u64]), and declare get -> u64; " + rule,
+		}},
+		{"variadic part", `extern "c" fn printf(fmt: *u8, ...) -> int
+fn f(fmt: *u8, s: Secret[u64], a: [2]Secret[u8]) {
+    unsafe {
+        discard printf(fmt, s)
+        discard printf(fmt, a)
+    }
+}`, []string{
+			"s is Secret[u64], in the variadic part of printf, and " + rule + ": pass declassify(s)",
+			"a holds a secret, in the variadic part of printf, and " + rule + ": pass public values",
+		}},
+		{"C function type", `extern "c" fn on(f: extern "c" fn(Secret[u64]) -> Secret[u64])`, []string{
+			"parameter 1 of a C function type is Secret[u64], and " + rule + ": declare it u64, and declassify what goes to C, or classify what comes from it, where the function is called or defined",
+			"the result of a C function type is Secret[u64], and " + rule + ": declare it u64, and declassify what goes to C, or classify what comes from it, where the function is called or defined",
+		}},
+		{"export parameter and result", `@export("out") fn out(x: Secret[u64]) -> Secret[u64] => x`, []string{
+			"@export: parameter x of out is Secret[u64], and " + rule + ": declare it u64, and make it a secret in the body, x as Secret[u64]",
+			"@export: out returns Secret[u64], and " + rule + ": declare it -> u64, and return declassify(...)",
+		}},
+		{"exported value", `@c struct Key { @secret bytes: [32]u8 }
+@export("secret_global") let global_key: Secret[u64] = 7
+@export("secret_struct") let global_struct: Key = Key{ bytes: [32]u8{} }`, []string{
+			"@export: global_key is Secret[u64], which holds a secret, and C reads and writes an exported value at any time: " + rule + ", so keep the secret in deox and export a public value",
+			"@export: global_struct is Key, which holds a secret, and C reads and writes an exported value at any time: " + rule + ", so keep the secret in deox and export a public value",
+		}},
+		{"declassified at the crossing", `extern "c" fn mix(x: u64)
+extern "c" fn get() -> u64
+extern "c" fn printf(fmt: *u8, ...) -> int
+@export("out") fn out(x: u64) -> u64 {
+    let s = x as Secret[u64]
+    return declassify(s)
+}
+fn f(fmt: *u8, s: Secret[u64]) -> Secret[u64] {
+    unsafe {
+        mix(declassify(s))
+        discard printf(fmt, declassify(s))
+        return get() as Secret[u64]
+    }
+}`, nil},
+		{"a user's asm function is a crossing", `extern "c" fn k(x: Secret[u64]) -> Secret[u64] asm {
+    amd64 {
+        "mov rax, rdi"
+        "ret"
+    }
+    arm64 {
+        "ret"
+    }
+}`, []string{
+			"k's parameter x is Secret[u64], and " + rule + ", into assembly too, which the checker does not read: declare it u64, and pass declassify(...) where k is called",
+			"k returns Secret[u64], and " + rule + ", into assembly too, which the checker does not read: declare it -> u64, and make it a secret where it is received, k(...) as Secret[u64]",
+		}},
+		{"aggregates and pointers wait for the open question", `@c struct Key { @secret bytes: [32]u8 }
 extern "c" fn array(x: [32]Secret[u8]) -> [32]Secret[u8]
 extern "c" fn key(x: Key) -> Key
 extern "c" fn view(x: []Secret[u8])
-extern "c" fn plain(x: u64)
-@export("secret_scalar") fn out_scalar(x: Secret[u64]) -> Secret[u64] => x
-@export("secret_array") fn out_array(x: [32]Secret[u8]) -> [32]Secret[u8] => x
-@export("secret_key") fn out_key(x: Key) -> Key => x
-@export("secret_view") fn out_view(x: []Secret[u8]) { }
-@export("secret_global") let global_key: Secret[u64] = 7
-fn f(s: Secret[u64], a: [32]Secret[u8], k: Key) {
-`
-	for _, tc := range []struct{ name, body, want string }{
-		{"typed calls", `unsafe {
-            let x: Secret[u64] = scalar(s)
-            let y: [32]Secret[u8] = array(a)
-            let z: Key = key(k)
-            view(a[..])
-        }`, ""},
-		{"unsafe required", `discard scalar(s)`, "unsafe"},
-		{"public scalar refused", `unsafe { plain(s) }`, "declassify"},
-		{"explicit declassification", `unsafe { plain(declassify(s)) }`, ""},
-	} {
+extern "c" fn fill(p: *mut Secret[u8], n: int)
+fn f(a: [32]Secret[u8], k: Key) {
+    let mut b = a
+    unsafe {
+        let y: [32]Secret[u8] = array(a)
+        let z: Key = key(k)
+        view(a[..])
+        fill(&b[0], 32)
+    }
+}`, nil},
+		{"public scalar refused", `extern "c" fn plain(x: u64)
+fn f(s: Secret[u64]) {
+    unsafe { plain(s) }
+}`, []string{"declassify(s) lets it out"}},
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, errs := Check(Config{StdRoot: stdRoot}, "foreign.dx", []byte(head+tc.body+"\n}"))
+			_, errs := Check(Config{StdRoot: stdRoot}, "foreign.dx", []byte(tc.src+"\n"))
 			var msgs []string
 			for _, e := range errs {
 				msgs = append(msgs, e.Msg)
 			}
-			got := strings.Join(msgs, "\n")
-			if tc.want == "" && len(errs) != 0 || tc.want != "" && (len(errs) != 1 || !strings.Contains(got, tc.want)) {
-				t.Fatalf("want %q, got %q", tc.want, got)
+			ok := len(msgs) == len(tc.want)
+			for i := 0; ok && i < len(msgs); i++ {
+				// The whole message, but for the case that holds the
+				// older refusal of a secret given as a public number.
+				ok = msgs[i] == tc.want[i] || tc.name == "public scalar refused" && strings.Contains(msgs[i], tc.want[i])
+			}
+			if !ok {
+				t.Errorf("want:\n%s\ngot:\n%s", strings.Join(tc.want, "\n"), strings.Join(msgs, "\n"))
 			}
 		})
+	}
+}
+
+// Which asm function is the standard library's, and so no crossing, is
+// decided by where its file lies, under the library's root: a path
+// beside it that starts the same is not under it (#1793).
+func TestUnderStdRoot(t *testing.T) {
+	t.Parallel()
+	c := newChecker(Config{StdRoot: stdRoot})
+	for file, want := range map[string]bool{
+		filepath.Join(stdRoot, "runtime", "switch", "entry_none_arm.dx"): true,
+		filepath.Join(stdRoot, "x.dx"):                                   true,
+		stdRoot + "x" + string(filepath.Separator) + "a.dx":              false,
+		filepath.Join(t.TempDir(), "kern.dx"):                            false,
+		"":                                                               false,
+	} {
+		if got := c.underStdRoot(file); got != want {
+			t.Errorf("underStdRoot(%q) = %v, want %v", file, got, want)
+		}
 	}
 }

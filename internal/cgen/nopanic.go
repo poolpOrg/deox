@@ -185,7 +185,7 @@ func boundSize1(t types.Type, seen map[*types.Named]bool) int {
 			widest = max(widest, n)
 		}
 		return widest + 8
-	case *types.Slice, *types.Ref, *types.Weak, *types.Chan, *types.Signature, *types.Interface:
+	case *types.Slice, *types.Ref, *types.Chan, *types.Signature, *types.Interface:
 		return 16
 	case *types.TypeParam:
 		// Not bound where the instance is not known: a drop of a

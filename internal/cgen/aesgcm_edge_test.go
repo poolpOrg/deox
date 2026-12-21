@@ -59,7 +59,6 @@ static dx_string edge_at(unsigned char *end, const unsigned char *bytes, dx_size
 	b->hdr.count = 1;
 	b->hdr.flags = DX_IMMORTAL;
 	b->hdr.xl = 0;
-	b->hdr.weak = 0;
 	dx_size off = (dx_size)(data - (unsigned char *)b->data);
 	b->len = off + n;
 	b->cap = off + n;

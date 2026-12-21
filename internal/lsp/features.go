@@ -447,9 +447,6 @@ func (sn *snapshot) valueItems(t types.Type, items map[string]CompletionItem) {
 	if types.IsCopyable(whole) {
 		items["copy"] = CompletionItem{Label: "copy", Kind: itemMethod, Detail: "builtin"}
 	}
-	if _, ok := whole.(*types.Weak); ok {
-		items["upgrade"] = CompletionItem{Label: "upgrade", Kind: itemMethod, Detail: "builtin"}
-	}
 	switch u := types.Underlying(whole).(type) {
 	case *types.Basic:
 		if u.Kind == types.String || u.Kind == types.Bytes {
