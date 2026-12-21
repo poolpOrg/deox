@@ -93,7 +93,9 @@ on:
 # of the group with the newer one), so at most one run of main runs and
 # one waits.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Probe branch: each arm64 dispatch a group of its own (two lanes'
+  # dispatches on this one ref cancelled each other, 2026-12-21).
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.probe_only && github.run_id || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
