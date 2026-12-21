@@ -134,3 +134,5 @@ fn main() {
     println(f"alive after: {runtime.live_boxes() - before}")
     println("end")
 }
+
+// probe, do not merge: a comment for #1997's probe.
