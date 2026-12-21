@@ -190,5 +190,73 @@ if ! grep -qF "if: \${{ steps.edited.outputs.fast == 'true' }}" .github/workflow
 	status=1
 fi
 
+# A change under a package's testdata/, at any depth, tests that
+# package in the unit shares and starts no heavy share; a std package's
+# testdata is that package's (step 14's internal/cgen/testdata programs,
+# std/encoding/yaml's suite).
+td_check() {
+	local want=$1 fn=$2 got
+	shift 2
+	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; "$fn") | paste -sd' ')
+	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
+}
+td_check './internal/cgen' testdata_pkgs internal/cgen/testdata/acvp.dx
+td_check './internal/checker' testdata_pkgs internal/checker/testdata/ok/sub/f.dx
+td_check '' testdata_pkgs std/encoding/yaml/testdata/a/b.yaml
+td_check 'std/encoding/yaml' std_pkgs std/encoding/yaml/testdata/a/b.yaml
+td_check '. ./internal/cgen ./internal/lists' unit_pkgs internal/cgen/testdata/acvp.dx
+# A testdata file's readers by name: a slow-list reader of by_file as
+# the file's subtest (refcycles.dx: TestPrograms and TestLLVMBackend,
+# 975 s and 402 s whole), another slow-list reader whole (acvp.dx's
+# TestACVP, through its "acvp" driver name), and a checker fixture's
+# reader in internal/cgen, a package a fixture change does not test.
+td_readers() {
+	local want=$1 got
+	shift
+	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	grep -qF -- "$want" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got', no '$want'" >&2; status=1; }
+}
+td_readers './internal/cgen TestPrograms refcycles.dx' internal/cgen/testdata/refcycles.dx
+td_readers './internal/cgen TestLLVMBackend refcycles.dx' internal/cgen/testdata/refcycles.dx
+td_readers './internal/cgen TestACVP' internal/cgen/testdata/acvp.dx
+td_readers './internal/cgen TestPrograms adapterfn.dx' internal/checker/testdata/ok/adapterfn.dx
+# A testdata file's subtest is expected by name: a parent that passes
+# with no subtest run (a case whose name drifted from its file) fails,
+# a #01 twin alone does not stand for the file's own subtest, and the
+# file's subtest passing does.
+sub_check() {
+	local want=$1 out=$2 got
+	# shellcheck disable=SC2016 # the stub's own variable, expanded when it runs
+	printf '#!/bin/sh\nprintf %%b "%s" | tee "${CI_TEST_LOG:-/dev/null}"\n' "$out" > "$tmp/ci-sub"
+	chmod +x "$tmp/ci-sub"
+	got=$(
+		eval "$(sed -n '/^go_test() {/,/^}/p' scripts/ci-quick.sh)"
+		# shellcheck disable=SC2034 # read by the eval'd go_test
+		ci_test=$tmp/ci-sub edited_state=$tmp status=0 GITHUB_STEP_SUMMARY=''
+		# shellcheck disable=SC2034 # read by the eval'd go_test
+		go_test_expect=TestPrograms/x.dx
+		go_test "a testdata file's subtests" . ./internal/cgen > /dev/null 2>&1
+		echo "$status"
+	)
+	[ "$got" = "$want" ] || { echo "FAIL: go_test on '$out' gave status $got, want $want" >&2; status=1; }
+}
+sub_check 1 '--- PASS: TestPrograms (0.00s)\nok\n'
+sub_check 1 '    --- PASS: TestPrograms/x.dx#01 (0.10s)\n--- PASS: TestPrograms (0.10s)\nok\n'
+sub_check 0 '    --- PASS: TestPrograms/x.dx (0.10s)\n    --- PASS: TestPrograms/x.dx#01 (0.10s)\n--- PASS: TestPrograms (0.20s)\nok\n'
+# A std testdata change whose package links a library the runner lacks
+# (std/gpu, vulkan) asks for that library's apt list through the edited
+# step, as a change to the package's .dx does (#1990's fast=true).
+if ! printf 'std/gpu/testdata/kernel.spv\n' | CC="$tmp/cc/cc" QUICK_SHARD=1/1 RUNNER_TEMP="$tmp" GITHUB_STEP_SUMMARY='' \
+	scripts/ci-quick.sh edited - 2> /dev/null | grep -qx fast=true; then
+	echo "FAIL: a change under std/gpu/testdata did not ask for the fast apt list" >&2
+	status=1
+fi
+if printf 'internal/checker/testdata/ok/f.dx\n' | scripts/ci-quick.sh heavy-any - 2> /dev/null | grep -qx run=true; then
+	echo "FAIL: a checker fixture change alone starts a heavy share" >&2
+	status=1
+fi
+
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"
