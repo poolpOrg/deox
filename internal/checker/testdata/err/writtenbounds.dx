@@ -1,0 +1,34 @@
+// A function that is not pub writes no marker bound: its body says what
+// each type parameter needs, and the checker reads it (SPEC §3.1, #608
+// step 14b). The fix removes the written marker; an interface bound
+// stays written.
+
+interface Shape {
+    fn area() -> int
+}
+
+fn largest[T: ordered](xs: []T) -> int {  // ERROR "largest is not pub, so it writes no marker bound: its body says what T needs"
+    let mut at = 0
+    for i in 1..xs.len() {
+        if xs[i] > xs[at] { at = i }
+    }
+    return at
+}
+
+fn total[T: Shape + equatable](xs: []T) -> int {  // ERROR "total is not pub, so it writes no marker bound: its body says what T needs, and the checker reads it (SPEC §3.1); remove equatable"
+    let mut n = 0
+    for x in xs { n += x.area() }
+    return n
+}
+
+fn (b: Box) sum[T: numeric + formattable](xs: []T) -> string {  // ERROR "sum is not pub, so it writes no marker bound: its body says what T needs, and the checker reads it (SPEC §3.1); remove numeric + formattable"
+    let mut s = T()
+    for x in xs { s += x }
+    return f"{b.n} {s}"
+}
+
+struct Box {
+    n: int
+}
+
+fn main() {}
