@@ -1,0 +1,36 @@
+// A read method reached through an interface value over a shared handle
+// lets a closure change the object through another handle while it reads
+// the object's list: the borrow the forwarder counts for the call traps
+// the change, as for a direct call through the handle (#2044, asm's
+// review; a use after free before). Both backends give this output
+// (TestLLVMBackend).
+interface Walk {
+    fn walk(f: fn()) -> int
+}
+
+struct Bag {
+    items: List[string]
+}
+
+fn heap(s: string) -> string => f"{s}, a heap string long enough to leave the inline form"
+
+fn (b: Bag) walk(f: fn()) -> int {
+    let mut n = 0
+    for s in b.items {
+        f()
+        n += s.len()
+    }
+    return n
+}
+
+@noinline fn through_iface(h: shared Bag) -> int {
+    let other = h.copy()
+    let w: Walk = h
+    return w.walk(fn() { for i in 0..64 { other.items.push(heap("grow")) } })
+}
+
+fn main() {
+    let h = shared Bag{ items: [heap("a"), heap("b")] }
+    println(f"iface {through_iface(h)}")
+    println("not reached")
+}

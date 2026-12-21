@@ -510,8 +510,10 @@ edited() {
 #   phases (TestCycleDropPhases, 16 s), tasks under ThreadSanitizer
 #   (102 s), each allocation failing in turn (33 s), the debugger
 #   scripts that read the task table through dx_debug_layout
-#   (TestGDBTasks, TestGDBLLVM, TestLLDBTasks) and the task dump's
-#   frames and symbols (TestTaskDump, TestTaskDumpClangAliases).
+#   (TestGDBTasks, TestGDBLLVM, TestLLDBTasks), the task dump's frames
+#   and symbols (TestTaskDump, TestTaskDumpClangAliases) and the
+#   deadlock report's dump under AddressSanitizer, both backends
+#   (TestDeadlockDumpASan, #2053, about 10 s).
 #   The other runtime readers (TestDropCompletes, TestDropOrder,
 #   TestDropsInDrops) run with the package (runtime_pkgs).
 #   The code generator, the packages it imports (go list -deps: the
@@ -525,7 +527,7 @@ edited() {
 #   against the Borrowed reading over the checker's ok programs and
 #   std's packages and tests (#2038).
 guard_tests='^internal/cgen/runtime/ internal/testrun TestConnectionLifetimeFrames|TestDeepDrops|TestDropPanics
-^internal/cgen/runtime/ cmd/deox TestAllocFailure|TestCycleDropPhases|TestGDBLLVM|TestGDBTasks|TestLLDBTasks|TestTaskDump|TestTaskDumpClangAliases|TestThreadSanitizerSeesTasks
+^internal/cgen/runtime/ cmd/deox TestAllocFailure|TestCycleDropPhases|TestDeadlockDumpASan|TestGDBLLVM|TestGDBTasks|TestLLDBTasks|TestTaskDump|TestTaskDumpClangAliases|TestThreadSanitizerSeesTasks
 ^(internal/cgen/|internal/(lexer|token|parser|ast|bind|types|checker|target|gpugen)/|std/.+\.dx$) internal/cgen TestOwnershipAgrees
 ^(internal/(lexer|token|parser|ast|bind|types|checker|target)/|std/.+\.dx$) internal/checker TestLentAgrees'
 
