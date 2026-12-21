@@ -1896,6 +1896,7 @@ func (l *llGen) consume0(v llVal, e ast.Expr) llVal {
 		return v
 	}
 	if e != nil && l.g.valueCopy(e) && (v.tmp == nil || v.tmp.cond != "") && v.part == nil {
+		l.noteOwn(e, "copy", "copied", v.t)
 		// A value taken where its source stays: a copy of its own
 		// (checker.Info.ValueCopies). The result of an if or a match
 		// that may have borrowed is copied too, and its temporary left
@@ -3085,6 +3086,7 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 		}
 		res := l.allocaFor(rt, "bv")
 		l.markBorrowRes(res, l.g.info.Borrowed[x])
+		l.noteResult(x, rt)
 		l.blockValue(x.Block, rt, res)
 		out := llVal{t: rt, v: l.load(rt, res)}
 		out.tmp = l.resultTemp(rt, res)
@@ -3103,6 +3105,7 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 		}
 		res := l.allocaFor(rt, "iv")
 		l.markBorrowRes(res, l.g.info.Borrowed[x])
+		l.noteResult(x, rt)
 		l.ifValue(x.If, rt, res)
 		out := llVal{t: rt, v: l.load(rt, res)}
 		out.tmp = l.resultTemp(rt, res)
@@ -3923,6 +3926,9 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 		return llVal{t: inner, v: "undef"}
 	}
 	owned := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
+	if in := l.g.subst(inner); !isTrivial(in) {
+		l.noteOwn(x, "or", ownedOrLent(owned), in)
+	}
 	if owned {
 		// The payload moves out: the shell is not dropped, and a variable
 		// it came from holds nothing any more. Taken before the payload's
