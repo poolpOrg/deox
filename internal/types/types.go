@@ -2446,7 +2446,12 @@ func (s *Scope) Names() map[string]Object { return s.names }
 // type reaches itself through an unnamed box (#1980's crash). The
 // instance set is finite: a type that holds itself at a growing instance
 // is refused, SPEC §11.21, #1986.
-func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bool) {
+//
+// An interface value is a counted handle to an unnamed box holding one of
+// the concrete types the program boxes into that interface (ifaces, the
+// whole program's, #2010): its edges are theirs, each held in such a box,
+// as a tuple box's are its contents' (#1981).
+func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bool, ifaces *IfaceImpls) {
 	k := walkKey{t, mut}
 	if t == nil || seen[k] {
 		return
@@ -2465,34 +2470,48 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 			// one of them, a `shared` tuple whose struct holds the tuple
 			// again, which the graph, having no node for the tuple,
 			// did not see (#1981).
-			strongRefTargets(x.Elem, out, seen, m)
+			strongRefTargets(x.Elem, out, seen, m, ifaces)
 			boxedNamed(x.Elem, out, m)
 		}
 	case *Tuple:
 		for _, e := range x.Elems {
-			strongRefTargets(e, out, seen, mut)
+			strongRefTargets(e, out, seen, mut, ifaces)
 		}
 	case *Array:
-		strongRefTargets(x.Elem, out, seen, mut)
+		strongRefTargets(x.Elem, out, seen, mut, ifaces)
 	case *Named:
 		switch u := x.Underlying().(type) {
 		case *Struct:
 			for _, f := range u.Fields {
-				strongRefTargets(f.Type, out, seen, mut)
+				strongRefTargets(f.Type, out, seen, mut, ifaces)
 			}
 		case *Enum:
 			for _, v := range u.Variants {
 				for _, f := range v.Fields {
-					strongRefTargets(f.Type, out, seen, mut)
+					strongRefTargets(f.Type, out, seen, mut, ifaces)
 				}
 			}
 		case *Opaque:
 			for _, a := range x.Args {
-				strongRefTargets(a, out, seen, mut)
+				strongRefTargets(a, out, seen, mut, ifaces)
+			}
+		case *Interface:
+			if ifaces.open {
+				if u.Marker == "" {
+					out[anyBox] = true
+				}
+				return
+			}
+			for _, d := range ifaces.of(x) {
+				strongRefTargets(&Ref{Elem: d}, out, seen, mut, ifaces)
 			}
 		}
 	}
 }
+
+// anyBox stands, in an open map's walk, for whatever box an interface
+// value may hold (OpenIfaceImpls): reaching it is reaching a cycle.
+var anyBox = &Named{}
 
 // boxedNamed records as targets, as mutable as mut, the named types t
 // holds by value, through tuples, arrays and the arguments of a generic
@@ -2534,9 +2553,20 @@ type walkKey struct {
 // immutable `ref T` boxes alone cannot close, since each was complete
 // before anything could point at it; a loop with a `shared T` on it can,
 // whatever `ref T` boxes it passes through (#1978).
-func CanCycle(t Type) bool {
+//
+// ifaces is the program's map of the concrete types boxed into each
+// interface, complete: one is made only from a checked program
+// (checker.IfaceImpls), and a nil one is a caller that asked too early,
+// a panic rather than an answer that would change later (#2010).
+func CanCycle(t Type, ifaces *IfaceImpls) bool {
+	if ifaces == nil {
+		panic("types.CanCycle: no interface map: ask it of a checked program (checker.IfaceImpls)")
+	}
 	start := map[*Named]bool{}
-	strongRefTargets(t, start, map[walkKey]bool{}, false)
+	strongRefTargets(t, start, map[walkKey]bool{}, false, ifaces)
+	if start[anyBox] {
+		return true
+	}
 	// The box graph reachable from t, each edge marked mutable or not.
 	visited := map[*Named]bool{}
 	var stack []*Named
@@ -2552,7 +2582,10 @@ func CanCycle(t Type) bool {
 		}
 		visited[n] = true
 		targets := map[*Named]bool{}
-		strongRefTargets(n, targets, map[walkKey]bool{}, false)
+		strongRefTargets(n, targets, map[walkKey]bool{}, false, ifaces)
+		if targets[anyBox] {
+			return true
+		}
 		reach[n] = targets
 		for m := range targets {
 			stack = append(stack, m)
@@ -2693,6 +2726,45 @@ func HasBoxedFields(t Type) bool {
 					return true
 				}
 			}
+		}
+	}
+	return false
+}
+
+// IfaceImpls is a program's map from each interface, by its origin, to
+// the concrete types it boxes into it anywhere, generic instances
+// included (#2010). Made from a checked program only
+// (checker.IfaceImpls); read by CanCycle.
+type IfaceImpls struct {
+	m    map[*Named][]Type
+	open bool
+}
+
+// NewIfaceImpls seals m, the concrete types boxed into each interface,
+// keyed by the interface's origin. The order of each list is not
+// meaningful: Cycles reads them as a set.
+func NewIfaceImpls(m map[*Named][]Type) *IfaceImpls { return &IfaceImpls{m: m} }
+
+// OpenIfaceImpls is the map of a program still being written, the
+// REPL's: a later input may box any type into any interface, and a
+// value an earlier input made keeps the layout its type had then, so
+// the map is sealed at its widest from the first input. Every interface
+// cycles, and so does every type whose boxes reach an interface value.
+func OpenIfaceImpls() *IfaceImpls { return &IfaceImpls{open: true} }
+
+// of is the concrete types boxed into the interface named n.
+func (s *IfaceImpls) of(n *Named) []Type { return s.m[n.Origin()] }
+
+// Cycles reports whether some concrete type boxed into iface can be part
+// of a cycle: the interface's boxes are then cycle candidates, traced
+// and released through the collector (cgen's cycling interfaces).
+func (s *IfaceImpls) Cycles(iface *Named) bool {
+	if s.open {
+		return true
+	}
+	for _, d := range s.of(iface) {
+		if CanCycle(d, s) {
+			return true
 		}
 	}
 	return false

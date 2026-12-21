@@ -39,6 +39,11 @@ type Gen struct {
 	// offerWrappers are the builtin wrappers that offer what the builtin
 	// stored (offerWrapper), by name.
 	offerWrappers map[string]bool
+	// ifaces is the program's map of the concrete types boxed into each
+	// interface (checker.IfaceImpls), made on the first question
+	// canCycle asks, the program checked by then (#2010); the REPL's is
+	// open (GenerateInput).
+	ifaces *types.IfaceImpls
 	// tids are the type ids given to method tables so far, by id, with
 	// the canonical key each was made from: shared by the units of one
 	// program (typeID).
@@ -118,6 +123,7 @@ type Gen struct {
 	typeDone   map[string]bool
 	typeActive map[string]bool
 	helpers    map[string]string // "drop:"+key -> function name (emitted)
+	descFields map[string]string // a candidate descriptor -> its initializer's fields (ifaceDesc)
 	mayNest    map[string]bool   // dropMayNest's answers, by type key
 	// Definitions that may only be written once no type is being defined:
 	// what a pointer-only use of a type needs after its forward
@@ -389,7 +395,7 @@ func GenerateTestsLines(info *checker.Info) (string, error) {
 func newGen(info *checker.Info) *Gen {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
-		typeActive: map[string]bool{}, helpers: map[string]string{}, filled: map[string]bool{},
+		typeActive: map[string]bool{}, helpers: map[string]string{}, descFields: map[string]string{}, filled: map[string]bool{},
 		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{},
 		tids: map[uint64]string{}, own: ownRecorderFor(info)}
 	for _, p := range info.Packages {
@@ -1482,6 +1488,14 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			// box crosses to another task; NULL when it holds nothing
 			// counted, as in a table without it.
 			sb.WriteString("\tvoid (*share)(dx_hdr *);\n")
+			if g.cyclingIface(x) {
+				// An interface some cycle candidate is boxed into: the box
+				// of such a value is a candidate, which trace visits and
+				// release lets go of through the collector; both NULL in
+				// the table of a value that is not one (#2010).
+				sb.WriteString("\tvoid (*trace)(dx_hdr *, void (*)(dx_hdr *, void *), void *);\n")
+				sb.WriteString("\tvoid (*release)(dx_hdr *);\n")
+			}
 			sb.WriteString("};\n")
 			fmt.Fprintf(&sb, "struct %s { dx_hdr *box; const struct %s_vt *vt; };\n", name, name)
 		case *types.Opaque:
@@ -1573,12 +1587,39 @@ func (g *Gen) boxName(elem types.Type) string {
 	// The box holds its value by value, so its definition waits until no
 	// type is mid-definition; handles only need the forward declaration.
 	g.pending = append(g.pending, func() {
-		if types.CanCycle(elem) {
+		if g.canCycle(elem) {
 			// A cycle candidate: the descriptor follows the header (dx_cbox).
 			fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; const dx_box_desc *desc; %s val; };\n", name, g.cType(elem))
 		} else {
 			fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; %s val; };\n", name, g.cType(elem))
 		}
+	})
+	g.flushPending()
+	return name
+}
+
+// fwdBoxName is the box of an interface value held where another
+// interface is wanted (#1345): its header and then the value, whatever
+// the value's interface can hold. findThrough and convertFn walk a chain
+// of them by that layout, and such a box is no cycle candidate
+// (forwardTable), so it has no descriptor even when the interface it
+// holds can cycle, as a ref box of that interface would (#2010).
+func (g *Gen) fwdBoxName(inner *types.Named) string {
+	key := "fwdbox:" + g.typeKey(inner)
+	if name, ok := g.typeNames[key]; ok {
+		return name
+	}
+	if !g.canCycle(inner) {
+		// The one layout already: the counted box of the interface.
+		name := g.boxName(inner)
+		g.typeNames[key] = name
+		return name
+	}
+	name := g.uniqueName("dxt_fwd_" + g.mangle(inner))
+	g.typeNames[key] = name
+	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", name, name)
+	g.pending = append(g.pending, func() {
+		fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; %s val; };\n", name, g.cType(inner))
 	})
 	g.flushPending()
 	return name
@@ -1627,6 +1668,24 @@ func (g *Gen) boxDesc(elem types.Type) string {
 	fmt.Fprintf(&sb, "static void %s_fields(dx_hdr *h) { %s *b = (%s *)h; %s%s }\n", name, box, box, g.structuralDropStmt(elem, "b->val"), fieldsWipe)
 	fmt.Fprintf(&sb, "static const dx_box_desc %s = { %s_drop, %s_shallow, %s_trace, %s, %s_fshallow, %s_fields, %s };\n\n", name, name, name, name, user, name, name, consumes)
 	g.funcs.WriteString(sb.String())
+	g.descFields[name] = fmt.Sprintf("%s_drop, %s_shallow, %s_trace, %s, %s_fshallow, %s_fields, %s", name, name, name, user, name, name, consumes)
+	return name
+}
+
+// ifaceDesc is the descriptor of an interface value's candidate box of
+// elem: boxDesc's functions, marked uncounted, for dx_box_raw made the
+// box and runtime.live_boxes counts the handles' boxes only, so its end
+// must not count it out (#2010).
+func (g *Gen) ifaceDesc(elem types.Type) string {
+	key := "idesc:" + g.typeKey(elem)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	d := g.boxDesc(elem)
+	name := d + "_iface"
+	g.helpers[key] = name
+	fmt.Fprintf(&g.protos, "static const dx_box_desc %s;\n", name)
+	fmt.Fprintf(&g.funcs, "static const dx_box_desc %s = { %s, true };\n\n", name, g.descFields[d])
 	return name
 }
 
@@ -1727,7 +1786,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 			fmt.Fprintf(sb, "\tif (%s != NULL && !((%s)->hdr.flags & DX_IMMORTAL)) visit(&(%s)->hdr, ctx);\n", path, path, path)
 		}
 	case *types.Ref:
-		if types.CanCycle(x.Elem) {
+		if g.canCycle(x.Elem) {
 			fmt.Fprintf(sb, "\tvisit(&%s->hdr, ctx);\n", path)
 		}
 	case *types.Tuple:
@@ -1735,12 +1794,12 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 			g.traceBody(sb, e, fmt.Sprintf("%s._%d", path, i))
 		}
 	case *types.Array:
-		if types.CanCycle(x.Elem) {
+		if g.canCycle(x.Elem) {
 			fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %d; i++) %s(&%s.a[i], visit, ctx);\n", x.Len, g.traceFn(x.Elem), path)
 		}
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
-			if types.CanCycle(pt) {
+			if g.canCycle(pt) {
 				fmt.Fprintf(sb, "\tif %s %s(&%s, visit, ctx);\n", g.optIsSome(x, path), g.traceFn(pt), path)
 			}
 			return
@@ -1767,14 +1826,19 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 				sb.WriteString("\t\tbreak;\n")
 			}
 			sb.WriteString("\tdefault: break;\n\t}\n")
+		case *types.Interface:
+			if g.cyclingIface(x) {
+				// The box, when the value's is a candidate (#2010).
+				fmt.Fprintf(sb, "\tif (%s.vt->trace) %s.vt->trace(%s.box, visit, ctx);\n", path, path, path)
+			}
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
-				if types.CanCycle(x.Args[0]) {
+				if g.canCycle(x.Args[0]) {
 					fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) %s(&%s.items[i], visit, ctx);\n", path, g.traceFn(x.Args[0]), path)
 				}
 			case "Map":
-				if types.CanCycle(x.Args[0]) || types.CanCycle(x.Args[1]) {
+				if g.canCycle(x.Args[0]) || g.canCycle(x.Args[1]) {
 					fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s(&%s.ents[i].key, visit, ctx); %s(&%s.ents[i].val, visit, ctx); } }\n",
 						path, path, g.traceFn(x.Args[0]), path, g.traceFn(x.Args[1]), path)
 				}
@@ -1789,7 +1853,7 @@ func (g *Gen) shallowDropStmt(t types.Type, lvalue string) string {
 	if isTrivial(t) {
 		return ""
 	}
-	if !types.CanCycle(t) {
+	if !g.canCycle(t) {
 		return g.dropStmt(t, lvalue)
 	}
 	key := "shallow:" + g.typeKey(t)
@@ -1997,7 +2061,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Signature:
 		fmt.Fprintf(sb, "\tif (%s.drop) DX_DROP_PTR(%s.drop, %s.env);\n", path, path, path)
 	case *types.Ref:
-		if types.CanCycle(x.Elem) {
+		if g.canCycle(x.Elem) {
 			if !g.shallow {
 				fmt.Fprintf(sb, "\tdx_cbox_release(&%s->hdr);\n", path)
 			}
@@ -2068,7 +2132,18 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			}
 			sb.WriteString("\tdefault: break;\n\t}\n")
 		case *types.Interface:
-			fmt.Fprintf(sb, "\tif (dx_dec(%s.box)) DX_DROP_HDR(%s.vt->drop, %s.box);\n", path, path, path)
+			if g.cyclingIface(x) && g.shallow {
+				// A candidate box is the collection's to free, a member,
+				// as a candidate Ref is (#2010).
+				fmt.Fprintf(sb, "\tif (!%s.vt->release && dx_dec(%s.box)) DX_DROP_HDR(%s.vt->drop, %s.box);\n", path, path, path, path)
+			} else if g.cyclingIface(x) {
+				// A candidate box is let go of through the collector,
+				// which buffers it when its count stays above zero
+				// (#2010); the table of any other value has no release.
+				fmt.Fprintf(sb, "\tif (%s.vt->release) %s.vt->release(%s.box);\n\telse if (dx_dec(%s.box)) DX_DROP_HDR(%s.vt->drop, %s.box);\n", path, path, path, path, path, path)
+			} else {
+				fmt.Fprintf(sb, "\tif (dx_dec(%s.box)) DX_DROP_HDR(%s.vt->drop, %s.box);\n", path, path, path)
+			}
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
@@ -2085,7 +2160,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				// lists can defer it (dropJob).
 				et := g.cType(elem)
 				key, base := "dropjob:list:"+g.typeKey(elem), "dxh_droplist_"+g.mangle(elem)
-				if g.shallow && types.CanCycle(elem) {
+				if g.shallow && g.canCycle(elem) {
 					// The collector's shallow drop leaves the candidate
 					// elements to the collection: a job of its own. One
 					// cached for either mode served the other, and an
@@ -2115,7 +2190,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				secret := types.StoresSecret(vt) || types.StoresSecret(kt)
 				ent := g.cType(x) + "_ent"
 				key, base := "dropjob:map:"+g.typeKey(x), "dxh_dropmap_"+g.mangle(x)
-				if g.shallow && (types.CanCycle(kt) || types.CanCycle(vt)) {
+				if g.shallow && (g.canCycle(kt) || g.canCycle(vt)) {
 					// As a List's (#2022).
 					key, base = key+":shallow", base+"_shallow"
 				}
@@ -2158,7 +2233,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 // dropStmt returns a statement dropping the lvalue, or "". While a
 // shallow drop is being emitted, nested values are dropped shallowly too.
 func (g *Gen) dropStmt(t types.Type, lvalue string) string {
-	if g.shallow && types.CanCycle(t) && !isTrivial(t) {
+	if g.shallow && g.canCycle(t) && !isTrivial(t) {
 		g.shallow = false
 		stmt := g.shallowDropStmt(t, lvalue)
 		g.shallow = true
@@ -2212,7 +2287,13 @@ func (g *Gen) uniqueFn(iface *types.Named) string {
 	g.helpers[key] = name
 	ct := g.cType(iface)
 	fmt.Fprintf(&g.protos, "void %s(%s *v);\n", name, ct)
-	fmt.Fprintf(&g.funcs, "void %s(%s *v) {\n\tdx_hdr *h = v->box;\n\tdx_hdr *n = dx_iface_unique(h, v->vt->clone);\n\tif (n != h) {\n\t\tv->box = n;\n\t\tif (dx_dec(h)) DX_DROP_HDR(v->vt->drop, h);\n\t}\n}\n\n", name, ct)
+	release := "if (dx_dec(h)) DX_DROP_HDR(v->vt->drop, h);"
+	if g.cyclingIface(iface) {
+		// The old box's count given up through the collector, a
+		// candidate's (#2010).
+		release = "if (v->vt->release) v->vt->release(h); else if (dx_dec(h)) DX_DROP_HDR(v->vt->drop, h);"
+	}
+	fmt.Fprintf(&g.funcs, "void %s(%s *v) {\n\tdx_hdr *h = v->box;\n\tdx_hdr *n = dx_iface_unique(h, v->vt->clone);\n\tif (n != h) {\n\t\tv->box = n;\n\t\t%s\n\t}\n}\n\n", name, ct, release)
 	return name
 }
 
@@ -2302,7 +2383,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
-				if !types.CanCycle(x.Args[0]) {
+				if !g.canCycle(x.Args[0]) {
 					// The buffer is shared, and copied by the first
 					// change made through either (listUniqueFn).
 					fmt.Fprintf(sb, "\tdx_list_inc(%s.items);\n", src)
@@ -2313,7 +2394,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 				// when it walks a list: a list of them is never shared.
 				fmt.Fprintf(sb, "\t%s(&%s);\n", g.listCloneFn(x), dst)
 			case "Map":
-				if !types.CanCycle(x.Args[0]) && !types.CanCycle(x.Args[1]) {
+				if !g.canCycle(x.Args[0]) && !g.canCycle(x.Args[1]) {
 					// Shared, as a list's buffer is (listCopy).
 					fmt.Fprintf(sb, "\tdx_list_inc(%s.ents);\n", src)
 					break
@@ -2358,7 +2439,7 @@ func (g *Gen) listCloneFn(t *types.Named) string {
 		fmt.Fprintf(&sb, "\tfor (dx_size i = 0; i < old.len; i++) l->items[i] = %s(&old.items[i]);\n", g.copyFn(elem))
 	}
 	sb.WriteString("\t}\n")
-	if !types.CanCycle(elem) {
+	if !g.canCycle(elem) {
 		// The old buffer was shared, so this drops a count; it frees
 		// the buffer only when another task dropped the last other
 		// handle meanwhile.
@@ -2387,7 +2468,7 @@ func (g *Gen) mapCloneFn(t *types.Named) string {
 	fmt.Fprintf(&sb, "\tm->ents = dx_list_alloc(old.cap, sizeof(%s), false);\n\tm->used = malloc(old.cap);\n\tif (m->used == NULL) dx_panic_cstr(\"out of memory\");\n\tmemcpy(m->used, old.used, old.cap);\n", ent)
 	fmt.Fprintf(&sb, "\tfor (dx_size i = 0; i < old.cap; i++) { if (old.used[i]) { m->ents[i].key = %s(&old.ents[i].key); m->ents[i].val = %s(&old.ents[i].val); } }\n",
 		g.copyFn(t.Args[0]), g.copyFn(t.Args[1]))
-	if !types.CanCycle(t.Args[0]) && !types.CanCycle(t.Args[1]) {
+	if !g.canCycle(t.Args[0]) && !g.canCycle(t.Args[1]) {
 		sb.WriteString("\t" + g.dropStmt(t, "old") + "\n")
 	}
 	sb.WriteString("}\n\n")
@@ -2447,7 +2528,7 @@ func (g *Gen) listMut(t types.Type, place string) string {
 		return ""
 	}
 	for _, a := range lt.Args {
-		if types.CanCycle(a) {
+		if g.canCycle(a) {
 			return "" // never shared (copyBody)
 		}
 	}
@@ -3951,6 +4032,35 @@ func (g *Gen) thunkC(name, args, call string, result types.Type, foreign bool, p
 	return out.String()
 }
 
+// canCycle is types.CanCycle with the program's interface map (#2010).
+func (g *Gen) canCycle(t types.Type) bool {
+	if g.ifaces == nil {
+		g.ifaces = checker.IfaceImpls(g.info)
+	}
+	return types.CanCycle(t, g.ifaces)
+}
+
+// cyclingIface reports whether some concrete type boxed into iface can
+// be part of a cycle: its values' boxes are then candidates, traced and
+// released through the collector by two more slots of its method table
+// (#2010). Every other interface is generated as it was.
+func (g *Gen) cyclingIface(iface *types.Named) bool {
+	if g.ifaces == nil {
+		g.ifaces = checker.IfaceImpls(g.info)
+	}
+	return g.ifaces.Cycles(iface)
+}
+
+// descInit is the statement that sets the descriptor of an interface
+// value's box of t allocated as b, when t is a cycle candidate, whose box
+// layout has one (#2010): the uncounted one, ifaceDesc; "" for any other.
+func (g *Gen) descInit(b string, t types.Type) string {
+	if !g.canCycle(t) {
+		return ""
+	}
+	return fmt.Sprintf(" %s->desc = &%s;", b, g.ifaceDesc(t))
+}
+
 // helperOrder is a test's (TestHelpersEitherOrder, #2022): 1 has newGen
 // make the collector's shallow drop of every cycle-candidate type the
 // program names before anything else, 2 its ordinary drop. A helper
@@ -3964,7 +4074,7 @@ func (g *Gen) helpersFirst(order int) {
 	seen := map[string]bool{}
 	var ts []types.Type
 	for _, t := range g.info.Types {
-		if t == nil || mentionsTypeParam(t, map[types.Type]bool{}) || isTrivial(t) || !types.CanCycle(t) {
+		if t == nil || mentionsTypeParam(t, map[types.Type]bool{}) || isTrivial(t) || !g.canCycle(t) {
 			continue
 		}
 		k := types.KeyString(t)

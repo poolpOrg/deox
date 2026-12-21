@@ -506,6 +506,9 @@ typedef struct dx_box_desc {
 	/* The drop takes its receiver whole (let T{...} = x): it cannot
 	 * leave the fields in place, and runs, fused, after the others. */
 	bool consumes;
+	/* The box of an interface value (dx_box_raw), not counted among the
+	 * live boxes: its end does not count it out (#2010). */
+	bool uncounted;
 } dx_box_desc;
 
 typedef struct dx_cbox {
@@ -555,11 +558,15 @@ static inline dx_size dx_box_live(void) { return (dx_size)__atomic_load_n(&dx_li
  * been dropped: frees the memory, or keeps it while the root buffer
  * names it, for the collector to free. */
 void dx_box_dead(dx_hdr *h);
+/* The same for a box dx_box_raw made, which was never counted in: the
+ * candidate box of an interface value (#2010). */
+void dx_box_dead_raw(dx_hdr *h);
 /* Release a strong reference to a box that cannot be in a cycle. Returns
  * true when the caller must drop the value and then call dx_box_dead. */
 static inline bool dx_box_dec(dx_hdr *h) { return dx_dec(h); }
 /* Release a strong reference to a cycle-candidate box. */
 void dx_cbox_release(dx_hdr *h);
+void dx_cbox_zero(dx_hdr *h);
 /* Offer a cycle-candidate box to the collector as a possible root, its
  * count unchanged: a visit function for a type's trace helper, called
  * right after a store of a handle a variable's last use moved into a

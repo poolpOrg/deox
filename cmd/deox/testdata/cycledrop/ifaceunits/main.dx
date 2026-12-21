@@ -1,0 +1,38 @@
+// Cycles through an interface value whose holder, interface and
+// conversion are in different units (#2010, values' review): separate
+// compilation reads one map for the whole program, so the table's layout
+// agrees across units. Stored in the other unit, converted there by a
+// generic instance, and dropped there. Both backends, plain and under
+// ASan (TestCycleDropPhases).
+import "runtime"
+import "example.com/units/shapes"
+
+struct Back {
+    label: string
+    owner: Option[shared shapes.Holder]
+}
+
+fn (b: Back) name() -> string => b.label
+
+fn main() {
+    let before = runtime.live_boxes()
+    {
+        let h = shapes.holder("across")
+        shapes.keep(h.copy(), Back{ label: "across", owner: Some(h.copy()) })
+    }
+    runtime.collect_cycles()
+    println(f"across units: {runtime.live_boxes() - before} left")
+    {
+        let h = shapes.holder("dropped there")
+        let n: shapes.Named = Back{ label: "dropped there", owner: Some(h.copy()) }
+        shapes.drop_it(n)
+    }
+    runtime.collect_cycles()
+    println(f"dropped in the other unit: {runtime.live_boxes() - before} left")
+    {
+        let h = shapes.holder("generic there")
+        shapes.keep_any(h.copy(), Back{ label: "generic there", owner: Some(h.copy()) })
+    }
+    runtime.collect_cycles()
+    println(f"converted in the other unit: {runtime.live_boxes() - before} left")
+}

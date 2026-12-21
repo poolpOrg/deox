@@ -985,7 +985,7 @@ func (l *llGen) dropBridge(t types.Type) string {
 // noteMoved counts a move of a cycle-candidate value as the C backend's
 // Gen.noteMoved does (#1992).
 func (l *llGen) noteMoved(v llVal) {
-	if v.t == nil || !types.CanCycle(v.t) || l.g.offerDepth == 0 {
+	if v.t == nil || !l.g.canCycle(v.t) || l.g.offerDepth == 0 {
 		return
 	}
 	l.g.moved++
@@ -1001,7 +1001,7 @@ func (l *llGen) poll() {
 // stored there just now, to the collector (dx_cbox_offer, #1992):
 // through a bridge to the type's trace helper.
 func (l *llGen) offerAt(t types.Type, p string) {
-	if !types.CanCycle(t) {
+	if !l.g.canCycle(t) {
 		return
 	}
 	trace := l.g.traceFn(t)
