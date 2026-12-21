@@ -282,13 +282,33 @@ td_readers() {
 	local want=$1 got
 	shift
 	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
 	grep -qF -- "$want" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got', no '$want'" >&2; status=1; }
 }
 td_readers './internal/cgen TestPrograms refcycles.dx' internal/cgen/testdata/refcycles.dx
 td_readers './internal/cgen TestLLVMBackend refcycles.dx' internal/cgen/testdata/refcycles.dx
 td_readers './internal/cgen TestACVP' internal/cgen/testdata/acvp.dx
 td_readers './internal/cgen TestPrograms adapterfn.dx' internal/checker/testdata/ok/adapterfn.dx
+# A reader resolves to the changed path from its own package, never by a
+# bare name (#2041): a nested testdata module's main.dx and deox.mod are
+# its package's tests' (cmd/deox's TestAudit), not internal/cgen's
+# TestPrograms/main.dx (no such subtest) nor internal/tutorial's
+# TestOutputs, whose "deox.mod" is another manifest.
+td_not_readers() {
+	local unwanted=$1 got
+	shift
+	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	! grep -qF -- "$unwanted" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got' has '$unwanted'" >&2; status=1; }
+}
+td_readers './cmd/deox TestAudit' cmd/deox/testdata/audit/app/main.dx
+# A name beside a filepath.Join of literal segments (order_test.go's
+# orderPrograms, read through Join("..", "checker", "testdata", "ok",
+# name)): the slow-listed TestEvalOrderCompilers reads ok/evalorder.dx.
+td_readers './internal/cgen TestEvalOrderCompilers' internal/checker/testdata/ok/evalorder.dx
+td_not_readers 'main.dx' cmd/deox/testdata/audit/app/main.dx
+td_not_readers './internal/' cmd/deox/testdata/audit/app/main.dx
+td_not_readers './internal/tutorial' cmd/deox/testdata/audit/app/deox.mod
 # A testdata file's subtest is expected by name: a parent that passes
 # with no subtest run (a case whose name drifted from its file) fails,
 # a #01 twin alone does not stand for the file's own subtest, and the
@@ -385,6 +405,31 @@ for t in $names TestTreeIsFormatted; do
 	grep -qE -- "^ *--- PASS: $q " <<< "--- PASS: $t (1.00s)" || { echo "FAIL: ere_quote's $q does not match $t's PASS line" >&2; status=1; }
 	! grep -qE -- "^ *--- PASS: $q " <<< "--- PASS: ${t}X (1.00s)" || { echo "FAIL: ere_quote's $q matches ${t}X's PASS line" >&2; status=1; }
 done
+
+# internal/tutorial's TestOutputs and TestExercises build the docs'
+# programs, which link the Vulkan loader through gpu (kernels.md's
+# saxpy): without it they fail, not skip (#2041's unit 1/8), so the edited
+# part names the fast list and leaves them to unit's run after it.
+# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
+got=$( (eval "$(sed -n '/^docs_link_needs()/,/^}/p' scripts/ci-quick.sh)"; link_needs() { [ "$1" = std/gpu ] && echo fast; }; docs_link_needs) )
+[ "$got" = fast ] || { echo "FAIL: docs_link_needs with gpu's library missing: '$got', want 'fast'" >&2; status=1; }
+# And the pages' fenced programs: crypto/mlkem is imported only in
+# docs/*.md's blocks (no docs/*.dx imports it).
+# shellcheck disable=SC2317 # the stub is called by the function eval'd from ci-quick.sh
+got=$( (eval "$(sed -n '/^docs_link_needs()/,/^}/p' scripts/ci-quick.sh)"; link_needs() { [ "$1" = std/crypto/mlkem ] && echo fast; }; docs_link_needs) )
+[ "$got" = fast ] || { echo "FAIL: docs_link_needs does not read the pages' fenced imports: '$got', want 'fast'" >&2; status=1; }
+# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
+got=$( (changed=internal/x/testdata/y.dx; RUNNER_TEMP=$tmp; arm64=0; status=0
+	eval "$(sed -n '/^edited_state=/p; /^state_key()/,/^}/p; /^edited_first()/,/^}/p' scripts/ci-quick.sh)"
+	edited_plan() { printf './internal/tutorial\037\037TestOutputs|TestBlocks\037\n'; }
+	docs_link_needs() { echo fast; }
+	heavy() { :; }; edited_skips() { echo '^$'; }; toolset() { echo fast; }; std_share() { :; }
+	go_test() { echo "ran: $*" >&2; last_skipped=; }
+	edited_first 2>&1; echo "retry: $(tr '\037' ' ' < "$RUNNER_TEMP/quick-edited/retry")") )
+grep -qx 'fast=true' <<< "$got" || { echo "FAIL: edited_first with TestOutputs and the docs' library missing does not ask for the fast list: $got" >&2; status=1; }
+grep -q 'retry: ./internal/tutorial TestOutputs' <<< "$got" || { echo "FAIL: edited_first does not leave TestOutputs to unit's run: $got" >&2; status=1; }
+grep -q 'ran: .*TestOutputs' <<< "$got" && { echo "FAIL: edited_first ran TestOutputs before the fast list: $got" >&2; status=1; }
+grep -q 'ran: .*TestBlocks' <<< "$got" || { echo "FAIL: edited_first did not run TestBlocks: $got" >&2; status=1; }
 
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"

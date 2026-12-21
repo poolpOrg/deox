@@ -282,16 +282,85 @@ unit_pkgs() {
 by_file='./internal/cgen TestPrograms
 ./internal/cgen TestLLVMBackend'
 
+# testdata_names FILE: the lines of the module's _test.go files that name
+# FILE, a line each, TESTFILE:LINE. A string names FILE when, from its
+# test's package directory or that directory's testdata (where
+# filepath.Join("testdata", s) reads it), it is FILE's path; or when it is
+# FILE's base name or stem, or the name of a directory between the
+# testdata directory's first level and FILE, and a string of the same
+# test file (a string, or a filepath.Join of literal segments) is, from
+# there, the directory that holds that name (the
+# filepath.Join(dir, name) of TestPrograms' dir: and file:, of
+# acvp_test.go's "testdata" and "acvp", of cycledrop_test.go's
+# "testdata/cycledrop" and "ifaceunits"). A bare name alone names
+# nothing: "main.dx" in internal/cgen's tests is not
+# cmd/deox/testdata/cycledrop/ifaceunits/main.dx, nor "deox.mod" in
+# internal/tutorial's that module's manifest (#2041). A directory alone
+# does not name each file under it: a test that walks a directory is its
+# package's (testdata_pkgs) or a guard's (guard_tests).
+testdata_names() {
+	local f=$1 base owner d tf line rest str name want
+	local -A at=()
+	base=$(basename "$f")
+	owner=${f%%/testdata/*}
+	# NAME DIR: a name, and the directory a test must name beside it.
+	local pairs
+	pairs=$(
+		printf '%s %s\n' "$base" "$(dirname "$f")" "${base%.*}" "$(dirname "$f")"
+		d=$(dirname "$f")
+		# A directory directly under testdata goes by its path
+		# ("testdata/cycledrop"), never its name alone ("ok").
+		while [ "$(dirname "$d")" != "$owner/testdata" ] && [ "$d" != "$owner/testdata" ] && [ "$d" != "$owner" ] && [ "$d" != . ]; do
+			printf '%s %s\n' "$(basename "$d")" "$(dirname "$d")"
+			d=$(dirname "$d")
+		done
+	)
+	# resolved TF: the paths TF's strings are, from its package and its
+	# testdata, a line each.
+	# One realpath for all of a file's strings: a fork a string took 22 s
+	# for audit/app/main.dx, whose names hit cmd/deox's tests.
+	resolved() {
+		local p str
+		local -a args=()
+		p=$(dirname "$1")
+		while read -r str; do
+			args+=("$p/$str" "$p/testdata/$str")
+		done < <({
+			grep -oE '"[^"]*"' "$1" | tr -d '"'
+			# filepath.Join of literal segments, its leading literal run
+			# as one path: Join("..", "checker", "testdata", "ok", name)
+			# is ../checker/testdata/ok (order_test.go's orderPrograms).
+			grep -oE 'Join\("[^"]*"(, *"[^"]*")*' "$1" | sed -E 's/^Join\(//; s/", *"/\//g; s/"//g'
+		} | grep -v '^$' | sort -u)
+		[ "${#args[@]}" -eq 0 ] || realpath -m -s --relative-to=. -- "${args[@]}" | sort -u
+	}
+	local -a pats=(-e "$base")
+	while read -r name want; do pats+=(-e "$name"); done <<< "$pairs"
+	git grep -nF "${pats[@]}" -- '*_test.go' ':!:.claude/**' 2> /dev/null |
+		while IFS=: read -r tf line rest; do
+			[ -n "${at[$tf]+x}" ] || at[$tf]=$(resolved "$tf")
+			grep -oE '"[^"]*"' <<< "$rest" | tr -d '"' | while read -r str; do
+				[ -n "$str" ] || continue
+				# Only a string that ends in FILE's name can be its path.
+				if [[ $str == *"$base" ]] && [[ $'\n'$(realpath -m -s --relative-to=. -- "$(dirname "$tf")/$str" "$(dirname "$tf")/testdata/$str")$'\n' == *$'\n'"$f"$'\n'* ]]; then
+					echo "$tf:$line"
+					continue
+				fi
+				while read -r name want; do
+					[ "$str" = "$name" ] && [[ $'\n'${at[$tf]}$'\n' == *$'\n'"$want"$'\n'* ]] && echo "$tf:$line"
+				done <<< "$pairs"
+			done
+		done | sort -u
+}
+
 # testdata_readers: the tests that read a testdata file the change
-# touches (outside std), a line each: PACKAGE TEST [SUBTEST], for the
-# unit shares to run by name (testdata_runs). The readers are the Test
-# funcs of any package's _test.go that name the file (its base name, or
-# its stem as a string) in a line of their own or of a helper of their
-# file (scripts/ciedited);
-# those a unit share already runs (not on the slow list, of a package in
-# unit_pkgs) are left out. A slow-list reader of by_file runs as the
-# file's subtest; another slow-list reader runs whole. internal/cgen's
-# TestPrograms, for one, reads internal/checker/testdata/ok's programs.
+# touches (outside std), a line each: PACKAGE TEST [SUBTEST]. The readers
+# are the Test funcs of the module's _test.go files with a line that
+# names the file (testdata_names), or a helper of their file that does
+# (scripts/ciedited). Those a unit share already runs (not on the slow
+# list, of a package in unit_pkgs) are left out. A by_file test reads a
+# file as its subtest, never whole. A slow-list reader of another test
+# runs whole, as an edited test (readers_edited): with its job's tools.
 testdata_readers() {
 	local f base own tf lines t pkg
 	own=$(unit_pkgs)
@@ -300,23 +369,15 @@ testdata_readers() {
 		# it, in a test file the change edits).
 		[ -e "$f" ] || continue
 		base=$(basename "$f")
-		# The name as a string's end ("testdata/x.dx", "x.dx"), or its
-		# stem alone as a string ("x": acvp_test.go's drivers, joined to
-		# "testdata/" and ".dx" where they run).
-		{
-			git grep -nF -- "$base\"" -- '*_test.go' ':!:.claude/**'
-			git grep -nF -- "\"${base%.*}\"" -- '*_test.go' ':!:.claude/**'
-		} 2> /dev/null | awk -F: '{ l[$1] = l[$1] " " $2 } END { for (f in l) print f l[f] }' |
+		testdata_names "$f" | awk -F: '{ l[$1] = l[$1] " " $2 } END { for (f in l) print f l[f] }' |
 			while read -r tf lines; do
 				pkg=./$(dirname "$tf")
 				# shellcheck disable=SC2086 # one word a line number
 				go run ./scripts/ciedited "$tf" $lines < /dev/null 2> /dev/null | while read -r t; do
-					if awk -v p="${pkg#./}" -v t="$t" '$1 == p && $2 == t { f = 1 } END { exit !f }' scripts/ci-slow-tests.txt; then
-						if grep -qxF "$pkg $t" <<< "$by_file"; then
-							echo "$pkg $t $base"
-						else
-							echo "$pkg $t"
-						fi
+					if grep -qxF "$pkg $t" <<< "$by_file"; then
+						echo "$pkg $t $base"
+					elif awk -v p="${pkg#./}" -v t="$t" '$1 == p && $2 == t { f = 1 } END { exit !f }' scripts/ci-slow-tests.txt; then
+						echo "$pkg $t"
 					elif ! grep -qxF -- "$pkg" <<< "$own"; then
 						echo "$pkg $t"
 					fi
@@ -325,27 +386,22 @@ testdata_readers() {
 	done | sort -u
 }
 
-# testdata_runs: this share's testdata readers (every N-th, from the
-# K-th), run -short by name: a package's whole readers in one go test,
-# each by_file test with the changed files' subtests in one of its own
-# (a file listed twice is the subtests x.dx#01, x.dx#02: those too).
-# Each named test must run (go_test_expect).
+# testdata_runs: this share's by_file readers (every N-th, from the
+# K-th), run -short by name: each by_file test with the changed files'
+# subtests in one go test of its own (a file listed twice is the subtests
+# x.dx#01, x.dx#02: those too). Each named test must run
+# (go_test_expect). The whole readers run as edited tests
+# (readers_edited), with their job's tools.
 testdata_runs() {
-	local k=1 n=1 pkg t whole subs esc mine
+	local k=1 n=1 pkg t subs esc mine
 	[ "$arm64" = 0 ] || return 0
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	mine=$(testdata_readers | awk -v k="$k" -v n="$n" '{ key = $1 " " $2 } !(key in seen) { seen[key] = ++i } seen[key] % n == k % n')
+	mine=$(awk -v k="$k" -v n="$n" 'NF == 3 { key = $1 " " $2; if (!(key in seen)) seen[key] = ++i; if (seen[key] % n == k % n) print }' <<< "${readers:-}")
 	[ -n "$mine" ] || return 0
 	while read -r pkg; do
-		whole=$(awk -v p="$pkg" '$1 == p && NF == 2 { print $2 }' <<< "$mine" | sort -u | paste -sd'|')
-		if [ -n "$whole" ]; then
-			go_test_expect=${whole//|/ }
-			go_test "a testdata file's readers, -short" . "$pkg" -short -timeout 10m -run "^($whole)\$"
-			go_test_expect=
-		fi
 		while read -r t; do
 			subs=$(awk -v p="$pkg" -v t="$t" '$1 == p && $2 == t { print $3 }' <<< "$mine" | sort -u | paste -sd'|')
 			esc=$(tr '|' '\n' <<< "$subs" | ere_quote | paste -sd'|')
@@ -409,6 +465,7 @@ edited() {
 	local p=${1#./} f lines
 	{
 	guard_edited "$p"
+	readers_edited "$p"
 	grep -E "^$p/[^/]+_test\.go\$" <<< "$changed" | while read -r f; do
 		[ -f "$f" ] || continue
 		if [ -z "$diff_base" ]; then
@@ -500,7 +557,34 @@ guard_pkgs() {
 edited_only_pkgs() {
 	local own
 	own=$(unit_pkgs)
-	guard_pkgs | grep -vxF -f <(printf '%s\n' "$own")
+	{ guard_pkgs; awk 'NF == 2 { print $1 }' <<< "${readers:-}"; } | sort -u | grep -vxF -f <(printf '%s\n' "$own")
+	return 0
+}
+
+# readers_edited PKG: PKG's whole testdata readers (testdata_readers'
+# lines with no subtest, in $readers), one a line: a slow-list reader, or
+# one of a package the unit shares do not test, runs as an edited test,
+# whole, with its job's tools on a retry and its PASS expected, as a
+# guard does; a by_file test's subtests stay testdata_runs'.
+readers_edited() {
+	local p=./${1#./}
+	awk -v p="$p" '$1 == p && NF == 2 { print $2 }' <<< "${readers:-}"
+	return 0
+}
+
+# docs_link_needs: the apt list (link_tools') that a program of the docs
+# links a library from which this runner lacks: internal/tutorial's
+# TestOutputs and TestExercises build and run the chapters' and the
+# course's programs, files and fenced blocks of the pages alike
+# (docs/chapters/kernels.md's saxpy imports gpu, which links the Vulkan
+# loader). Without it they fail, not skip, so they wait
+# for the list (edited_first).
+docs_link_needs() {
+	local imp
+	git ls-files -- 'docs/*.dx' 'docs/*.md' | xargs -r sed -nE 's/^import +([A-Za-z_][A-Za-z0-9_]* +)?"([^"]+)".*/\2/p' | sort -u |
+		while read -r imp; do
+			[ -d "std/$imp" ] && link_needs "std/$imp"
+		done | sort -u
 	return 0
 }
 
@@ -904,7 +988,7 @@ plan() {
 # (guard_tests) matches.
 edited_plan() {
 	local p s ed names theirs k=1 n=1 i=0
-	grep -qE '_test\.go$' <<< "$changed" || [ -n "$(guard_pkgs)" ] || return 0
+	grep -qE '_test\.go$' <<< "$changed" || [ -n "$(guard_pkgs)" ] || awk 'NF == 2 { f = 1 } END { exit !f }' <<< "${readers:-}" || return 0
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
@@ -986,6 +1070,20 @@ edited_first() {
 	{
 	while IFS=$'\037' read -r p mine theirs s; do
 		[ -n "$theirs" ] || continue
+		# The docs' programs link what this runner lacks until the list is
+		# installed: TestOutputs and TestExercises run after it (unit),
+		# not here, where they would fail, not skip (#2041's kernels.md).
+		if [ "$p" = ./internal/tutorial ] && grep -qE '(^|[|])(TestOutputs|TestExercises)([|]|$)' <<< "$theirs"; then
+			line=$(docs_link_needs)
+			if [ -n "$line" ]; then
+				for name in TestOutputs TestExercises; do
+					grep -qE "(^|[|])$name([|]|\$)" <<< "$theirs" && printf '%s\037%s\n' "$p" "$name" >> "$edited_state/retry"
+				done
+				echo "$line=true"
+				theirs=$(tr '|' '\n' <<< "$theirs" | grep -vxE 'TestOutputs|TestExercises' | paste -sd'|')
+				[ -n "$theirs" ] || continue
+			fi
+		fi
 		allow=$(edited_skips "$p")
 		heavy "$p" "$theirs" | while IFS= read -r line; do
 			echo "$line" >&2
@@ -1250,6 +1348,11 @@ fixtures() {
 		echo "the front end did not change: no $1" >&2
 	fi
 }
+
+# The testdata readers, once (testdata_readers: git grep and go run):
+# for the parts that run tests.
+readers=
+case "$part" in unit | edited | heavy | all) readers=$(testdata_readers) ;; esac
 
 case "$part" in
 lint) lint ;;
