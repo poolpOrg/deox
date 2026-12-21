@@ -52,6 +52,17 @@ func TestCycleDropPhases(t *testing.T) {
 		// offer that collected freed the cycle while the statement still
 		// used it, a push's hold or the store's place (#1992).
 		{file: "offered.dx", out: "live 0\n"},
+		// A cycle closed while a call holds its object (upsert's
+		// function runs after its store), collected in the middle of
+		// it: the held box is kept and buffered again, and taken after
+		// the call. A use after free before.
+		{file: "heldupsert.dx", out: "after upsert\ndrop t\nlive 0\n"},
+		// The held box one member of a larger garbage cycle: the other
+		// member is kept with it, and both go after the call.
+		{file: "heldmember.dx", out: "after upsert\ndrop t\ndrop u\nlive 0\n"},
+		// asm's shape: insert into a key already there, its in-call
+		// poll at the threshold (the held box kept).
+		{file: "heldinsert.dx", out: "drop other\nafter insert\ndrop existing\nlive 0\n"},
 	}
 	backends := []string{"c"}
 	if _, err := llvmClang(); err == nil {

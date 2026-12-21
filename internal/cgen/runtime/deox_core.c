@@ -1219,9 +1219,34 @@ static void dx_scan_child(dx_hdr *c, void *ctx) {
 	DX_UNUSED(ctx);
 	dx_scan(c);
 }
+
+/* The boxes a scan kept only because a borrow or a call held them (xl),
+ * their counts all from the candidate graph: buffered again once the
+ * collection is done, so that the next one, after the hold, takes the
+ * cycle they are in if nothing else holds it. */
+static dx_hdr **dx_held;
+static dx_size dx_nheld, dx_cheld;
+
 static void dx_scan(dx_hdr *h) {
 	if (!(h->flags & DX_GRAY)) return;
 	if (h->count > 0) {
+		dx_scan_black(h);
+		return;
+	}
+	if (h->xl != 0) {
+		/* Held: a borrow through a handle, or a call on it or on a
+		 * field of it (dx_xl_begin_n), uses the object without a count.
+		 * A cycle its last counted handle closed while the hold lasts,
+		 * a builtin's store with code after it (upsert's function) or a
+		 * generic method's, is garbage by its counts and still in use:
+		 * kept, with what it reaches, as if held from outside. */
+		if (dx_nheld == dx_cheld) {
+			dx_size c = dx_cheld ? dx_cheld * 2 : 16;
+			dx_hdr **a = realloc(dx_held, sizeof(dx_hdr *) * c);
+			if (a == NULL) dx_panic_cstr("out of memory");
+			dx_held = a, dx_cheld = c;
+		}
+		dx_held[dx_nheld++] = h;
 		dx_scan_black(h);
 		return;
 	}
@@ -1322,6 +1347,7 @@ DX_COLLECT_FN {
 			free(off);
 		}
 	}
+	dx_nheld = 0;
 	for (dx_size i = 0; i < t->nroots; i++) dx_mark_gray(t->roots[i]);
 	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i]);
 	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~(DX_BUFFERED | DX_OFFERED);
@@ -1333,6 +1359,14 @@ DX_COLLECT_FN {
 	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
 	t->nroots = 0;
 	t->pending = false;
+	/* What a hold kept, buffered again (dx_scan). */
+	for (dx_size i = 0; i < dx_nheld; i++) {
+		dx_hdr *h = dx_held[i];
+		if (h->flags & (DX_BUFFERED | DX_DEAD)) continue;
+		h->flags |= DX_BUFFERED;
+		dx_roots_push(t, h);
+	}
+	dx_nheld = 0;
 	t->collecting = true;
 	/* The members, marked; each count is now the handles from outside
 	 * the cycle, none. */

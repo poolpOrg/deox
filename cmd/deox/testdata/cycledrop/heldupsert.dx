@@ -1,0 +1,40 @@
+// A cycle closed while a call holds its object: upsert stores init,
+// which closes t -> index -> t with t's last handle, then runs f, whose
+// decrements pass the collector's threshold. t's box, counted only by
+// the cycle, is garbage by its counts while upsert still holds it and f
+// writes into its map. The collector keeps a held box (its xl), with
+// what it reaches, and buffers it again; the collection after the call
+// takes the cycle. Freed in the middle, it was a heap use after free.
+import "runtime"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct Tree {
+    name: string
+    index: Map[string, shared Tree]
+}
+
+fn (t: own Tree) drop() => println(f"drop {t.name}")
+
+fn churn(n: int) -> int {
+    for _ in 0..n {
+        let p = shared Node{ next: None }
+        let q = p.copy()
+    }
+    return 0
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    let t = shared Tree{ name: "t", index: [string, shared Tree]{} }
+    let c = t.copy()
+    drop(c)
+    t.index.upsert("self", t, fn(v) {
+        let k = churn(200)
+    })
+    println("after upsert")
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}
