@@ -145,16 +145,13 @@ func TestFreestanding(t *testing.T) {
 							t.Skipf("no %s to build and run for %s", tool, arch)
 						}
 					}
-					if arch == "amd64" {
-						t.Skip("this test runs the other architectures under qemu, and not amd64")
-					}
 					free := target.Target{OS: "none", Arch: arch}
 					if slices.Contains(target.Boards[arch], c.name) {
 						// The host is built for the chip's or the core's ISA.
 						free.Board = c.name
 					}
 					// qemu-ARCH, or Debian's qemu-ARCH-static.
-					emu := qemuUser(map[string]string{"arm64": "aarch64", "riscv64": "riscv64", "arm": "arm", "riscv32": "riscv32"}[arch])
+					emu := qemuUser(map[string]string{"amd64": "x86_64", "arm64": "aarch64", "riscv64": "riscv64", "arm": "arm", "riscv32": "riscv32"}[arch])
 					if emu == "" {
 						t.Skipf("no qemu user emulator to build and run for %s", arch)
 					}
@@ -218,8 +215,10 @@ func TestFreestanding(t *testing.T) {
 							t.Errorf("the object of %s for %s has an atomic instruction it lacks: %s", filepath.Base(src), c.name, m)
 						}
 					}
+					// llvm-nm reads any architecture's object; the host's
+					// binutils may read its own only.
 					nm := "nm"
-					if p, err := exec.LookPath("llvm-nm"); err == nil {
+					if p := llvmTool("llvm-nm"); p != "" {
 						nm = p
 					}
 					undef, err := exec.Command(nm, "-u", obj).Output()
@@ -460,13 +459,32 @@ func wasmReady(t *testing.T) {
 // llvmObjdump is the path of llvm-objdump, or of the newest
 // llvm-objdump-N where only the versioned name is installed, as on
 // GitHub's Ubuntu runners with the llvm-20 package; "" without either.
-func llvmObjdump() string {
-	if p, err := exec.LookPath("llvm-objdump"); err == nil {
+func llvmObjdump() string { return llvmTool("llvm-objdump") }
+
+// llvmTool is the LLVM tool called name: on the PATH, unversioned or
+// versioned, or else beside the clang the driver uses ($DEOX_CLANG,
+// else the PATH's), which Debian's and Ubuntu's clang packages keep in
+// /usr/lib/llvm-N/bin and off the PATH; "" where none is found. Unlike
+// the host's binutils, each reads every architecture LLVM builds for.
+func llvmTool(name string) string {
+	if p, err := exec.LookPath(name); err == nil {
 		return p
 	}
 	for v := 30; v >= 14; v-- {
-		if p, err := exec.LookPath("llvm-objdump-" + strconv.Itoa(v)); err == nil {
+		if p, err := exec.LookPath(name + "-" + strconv.Itoa(v)); err == nil {
 			return p
+		}
+	}
+	// The clang the driver would use: $DEOX_CLANG, else the PATH's.
+	clang := os.Getenv("DEOX_CLANG")
+	if clang == "" {
+		clang = "clang"
+	}
+	if out, err := exec.Command(clang, "-print-prog-name="+name).Output(); err == nil {
+		if p := strings.TrimSpace(string(out)); filepath.IsAbs(p) {
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
 		}
 	}
 	return ""
