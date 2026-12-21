@@ -1166,3 +1166,5 @@ fn verify_bytes[K: int, L: int](public: string, msg: string, sig: string, ctx: s
     let mp = formatted(msg, ctx) or return false
     return pk.verify_internal(mp, sig)
 }
+
+// probe, do not merge: a comment for #1955's cost.
