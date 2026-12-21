@@ -203,3 +203,35 @@ func TestUnrelated(t *testing.T) {}
 		}
 	}
 }
+
+// An external test file (package x_test) calls an exported helper of
+// x's own _test.go files, the export_test.go idiom: it is one of the
+// package's files for the graph, and its tests are the helper's
+// callers.
+func TestCallersExternal(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"x", "x", true}, {"x", "x_test", true}, {"x_test", "x", true}, {"x", "y_test", false}, {"x", "y", false}} {
+		if got := samePackage(c.a, c.b); got != c.want {
+			t.Errorf("samePackage(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+	edit := `package x
+
+func Exported() int {
+	return 1
+}
+`
+	ext := `package x_test
+
+import "testing"
+
+func TestExt(t *testing.T) { _ = x.Exported() }
+`
+	fset := token.NewFileSet()
+	files := parseAll(t, fset, edit, ext)
+	if got := edited(fset, files[0], files[1:], []int{4}); !reflect.DeepEqual(got, []string{"TestExt"}) {
+		t.Errorf("an exported helper's line: %v, want [TestExt]", got)
+	}
+}

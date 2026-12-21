@@ -95,7 +95,10 @@ func main() {
 				fmt.Fprintln(os.Stderr, "ciedited:", err)
 				os.Exit(1)
 			}
-			if o.Name.Name == f.Name.Name {
+			// The package's own test files and its external ones
+			// (package foo_test), which may call an exported helper
+			// of foo's _test.go files (the export_test.go idiom).
+			if samePackage(o.Name.Name, f.Name.Name) {
 				others = append(others, o)
 			}
 		}
@@ -191,6 +194,12 @@ func edited(fset *token.FileSet, f *ast.File, others []*ast.File, lines []int) [
 	return out
 }
 
+// samePackage reports whether test files of packages a and b are one
+// package's: foo and foo, or foo and its external foo_test.
+func samePackage(a, b string) bool {
+	return strings.TrimSuffix(a, "_test") == strings.TrimSuffix(b, "_test")
+}
+
 // isHelper reports whether d is a top-level func a name graph can
 // follow: not a test, not TestMain, not init, not a method.
 func isHelper(d ast.Decl) bool {
@@ -208,7 +217,9 @@ func isHelper(d ast.Decl) bool {
 // naming it or a helper that does, and whether something a name graph
 // cannot follow names one of them on the way (a method, TestMain, an
 // init, a var or const or type declaration): then every test of the
-// edited file counts, as for a change there.
+// edited file counts, as for a change there. Not those of the other
+// files that name that var or type: as before this graph, a change
+// reaching one is the edited file's alone.
 func callers(files []*ast.File, helpers []string) (tests []string, other bool) {
 	// uses[x]: the top-level declarations whose bodies name x; a
 	// helper's own name in its declaration is not a use.
