@@ -124,6 +124,99 @@ fn if_tail() {
     t.name = "replaced"
 }
 
+// The other owning positions of #2020's list, each through a handle with
+// the field replaced after (gpu's review, the leader's ask): a return, a
+// block in a block (parenthesised: a bare `{ { .. } }` is a block
+// statement in a block), a block as an if's arm and an if in a block's tail,
+// an assignment, a struct field, a tuple, a list literal, Some and a
+// push.
+fn ret_block(t: shared T) -> string {
+    return { t.name }
+}
+
+fn returned() {
+    let t = mk("returned")
+    let x = ret_block(t)
+    t.name = "replaced"
+    println(f"read {x}")
+}
+
+fn nested() {
+    let t = mk("nested")
+    let x = { ({ t.name }) }
+    t.name = "replaced"
+    println(f"read {x}")
+}
+
+fn block_in_if_arm() {
+    let t = mk("block_in_if_arm")
+    for k in 0..2 {
+        let x = if k == 0 { ({ t.name }) } else { f"made {k}, a heap string long enough" }
+        println(f"read {x}")
+    }
+    t.name = "replaced"
+}
+
+fn if_in_tail() {
+    let t = mk("if_in_tail")
+    for k in 0..2 {
+        let x = {
+            let j = k + 1
+            if j == 1 { ({ t.name }) } else { first(t.items) }
+        }
+        println(f"read {x}")
+    }
+    t.name = "replaced"
+    t.items.clear()
+}
+
+fn assigned() {
+    let t = mk("assigned")
+    let mut x = f"before, a heap string long enough"
+    x = { t.name }
+    t.name = "replaced"
+    println(f"read {x}")
+}
+
+fn in_struct() {
+    let t = mk("in_struct")
+    let w = W{ v: { t.name } }
+    t.name = "replaced"
+    println(f"read {w.v}")
+}
+
+fn in_tuple() {
+    let t = mk("in_tuple")
+    let p = ({ t.name }, 1)
+    t.name = "replaced"
+    println(f"read {p.0}")
+}
+
+fn in_list() {
+    let t = mk("in_list")
+    let xs: List[string] = [{ t.name }, { first(t.items) }]
+    t.name = "replaced"
+    t.items.clear()
+    println(f"read {xs[0]} {xs[1]}")
+}
+
+fn in_some() {
+    let t = mk("in_some")
+    let o = Some({ t.name })
+    t.name = "replaced"
+    println(f"read {o or "none"}")
+}
+
+fn pushed() {
+    let t = mk("pushed")
+    let mut xs: List[string] = []
+    xs.push({ t.name })
+    xs.push({ first(t.items) })
+    t.name = "replaced"
+    t.items.clear()
+    println(f"read {xs[0]} {xs[1]}")
+}
+
 fn main() {
     handle_field()
     handle_index()
@@ -136,5 +229,15 @@ fn main() {
     made_inside()
     own_local()
     if_tail()
+    returned()
+    nested()
+    block_in_if_arm()
+    if_in_tail()
+    assigned()
+    in_struct()
+    in_tuple()
+    in_list()
+    in_some()
+    pushed()
     println("end")
 }
