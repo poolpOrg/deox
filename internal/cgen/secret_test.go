@@ -360,6 +360,9 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	fmt.Fprintf(&b, "let mut planted_calls: u64 = 0\n@noinline fn planted_side(x: u64) { planted_calls = planted_calls + x }\n")
 	fn("planted_branch", "a: u64, b: u64", "u64", "    if a < b {\n        planted_side(a)\n        return 1\n    }\n    return 0\n")
 	fn("planted_select", "a: u64, b: u64, x: u64, y: u64", "u64", "    return if a < b { x } else { y }\n")
+	// A conditional negate, which arm64 compilers write as cneg, the
+	// alias selectLike must know too (#1935).
+	fn("planted_negate", "a: u64, b: u64, x: u64", "u64", "    return if a < b { u64.wrapping_sub(0, x) } else { x }\n")
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
 }
@@ -408,9 +411,17 @@ func selectLike(mnemonic string) bool {
 		return true
 	}
 	switch m {
-	case "cbz", "cbnz", "tbz", "tbnz", "csel", "csinc", "csinv", "csneg", "fcsel":
+	case "cbz", "cbnz", "tbz", "tbnz", "csel", "csinc", "csinv", "csneg", "fcsel",
+		// csinc, csinv and csneg as gcc and objdump print them when both
+		// sources are one register: a select still (#1935, asm's review).
+		"cinc", "cinv", "cneg",
+		// amd64's conditional branches that do not start with a j.
+		"loop", "loope", "loopz", "loopne", "loopnz":
 		return true
 	}
+	// Not reported: cset and csetm, and amd64's setcc, which make a
+	// flag into a value without choosing between values or paths, as a
+	// mask is made; and ccmp and ccmn, which only set the flags.
 	return false
 }
 
@@ -455,12 +466,14 @@ func plantedChecks(t *testing.T, build, asm string, funcs []string) {
 			t.Errorf("%s: the planted conditional branch is not reported (%v): this build's spelling of a branch is one selectLike does not know\n%s", build, found[fn], funcAsm(asm, fn))
 		case strings.Contains(fn, "planted_select") && len(found[fn]) == 0:
 			t.Errorf("%s: the planted select is not reported: this build's spelling of a select or a branch is one selectLike does not know\n%s", build, funcAsm(asm, fn))
+		case strings.Contains(fn, "planted_negate") && len(found[fn]) == 0:
+			t.Errorf("%s: the planted conditional negate is not reported: this build's spelling of it is one selectLike does not know\n%s", build, funcAsm(asm, fn))
 		default:
 			t.Logf("%s: %s reported: %s", build, fn, strings.Join(found[fn], " "))
 		}
 	}
-	if n != 2 {
-		t.Errorf("%s: %d planted controls in the code made, want 2", build, n)
+	if n != 3 {
+		t.Errorf("%s: %d planted controls in the code made, want 3", build, n)
 	}
 }
 
@@ -468,7 +481,11 @@ func plantedChecks(t *testing.T, build, asm string, funcs []string) {
 // (cmov, csel and its kind) rather than a conditional branch.
 func isSelectInsn(m string) bool {
 	m = strings.ToLower(m)
-	return strings.HasPrefix(m, "cmov") || strings.HasPrefix(m, "cs") || m == "fcsel"
+	switch m {
+	case "fcsel", "cinc", "cinv", "cneg":
+		return true
+	}
+	return strings.HasPrefix(m, "cmov") || strings.HasPrefix(m, "cs")
 }
 
 // subtleEqualChecks holds subtle.equal's verdict out of line (#1916):
@@ -1274,12 +1291,12 @@ func TestSecretArrays(t *testing.T) {
 // TestSelectLikeArm64Bare holds selectLike to arm64's conditions as gcc
 // writes them, and to nothing else that starts with a b (#1931).
 func TestSelectLikeArm64Bare(t *testing.T) {
-	for _, m := range []string{"beq", "bne", "bcs", "bhs", "bcc", "blo", "bmi", "bpl", "bvs", "bvc", "bhi", "bls", "bge", "blt", "bgt", "ble", "b.ne", "b.cc"} {
+	for _, m := range []string{"beq", "bne", "bcs", "bhs", "bcc", "blo", "bmi", "bpl", "bvs", "bvc", "bhi", "bls", "bge", "blt", "bgt", "ble", "b.ne", "b.cc", "cinc", "cinv", "cneg", "loop", "loopne"} {
 		if !selectLike(m) {
 			t.Errorf("%s is a conditional branch and is not reported", m)
 		}
 	}
-	for _, m := range []string{"b", "bl", "blr", "br", "bal", "bic", "bics", "bit", "bif", "bsl", "bfi", "bfxil", "bfm", "brk", "bcax", "bswap", "bsf", "bsr", "bt", "btc", "bts", "btr"} {
+	for _, m := range []string{"b", "bl", "blr", "br", "bal", "bic", "bics", "bit", "bif", "bsl", "bfi", "bfxil", "bfm", "brk", "bcax", "bswap", "bsf", "bsr", "bt", "btc", "bts", "btr", "cset", "csetm", "sete", "ccmp", "ccmn"} {
 		if selectLike(m) {
 			t.Errorf("%s is not a conditional branch and is reported", m)
 		}
