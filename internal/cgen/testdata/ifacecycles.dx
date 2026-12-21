@@ -8,7 +8,8 @@
 // by a store with a copied handle and by a move; in a List and in a Map
 // the struct holds; in a tuple; a generic implementation; a copy of the
 // interface value kept elsewhere and dropped last, whose box's own
-// release offers it; and a value read through as?; and, with no cycle,
+// release offers it; a value read through as?; a copy in an escaping
+// closure's environment; and, with no cycle,
 // a value of one such interface given where another is wanted, whose
 // forwarding box keeps its layout (#1345). An interface value's
 // box is not among runtime.live_boxes, and its end must not count it out.
@@ -101,6 +102,22 @@ fn copy_kept() -> List[Named] {
     return keep
 }
 
+fn later(f: fn() -> string) -> fn() -> string => f
+
+// A copy of the value in a closure's environment, which escapes: the
+// environment's drop releases it through the table, and the cycle then
+// closed by the value itself is collected. A cycle through a closure's
+// environment is not (#1995).
+fn captured() {
+    let h = holder("captured")
+    let n: Named = Back{ label: "captured", owner: Some(h.copy()) }
+    let c = n.copy()
+    let f = later(fn() -> string { return c.name() })
+    println(f"called {f()}")
+    drop(f)
+    h.item = Some(n)
+}
+
 // A Greeter given where a Named is wanted: a forwarding box, header and
 // then the value, though Greeter can cycle (its box of Back is a
 // candidate). Converted, lent, copied, and read through by as?; no
@@ -162,5 +179,7 @@ fn main() {
     check("downcast", before)
     forwarded()
     check("forwarded", before)
+    captured()
+    check("captured", before)
     println(f"end, ballast {ballast.len()}")
 }

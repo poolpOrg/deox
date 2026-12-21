@@ -69,6 +69,10 @@ func TestCycleDropPhases(t *testing.T) {
 		{file: "heldtasks.dx", out: "live 0\n"},
 		// Four tasks collecting at once (#2017): main failed every run.
 		{file: "taskcollect.dx", out: "live 0\n"},
+		// Cycles through an interface value, four tasks collecting at
+		// once (#2010): the interface boxes are candidates of the task
+		// that made them.
+		{file: "ifacetasks.dx", out: "tasks: 0 left\nballast 8\n"},
 		// A collection's lists are the collecting thread's, used up to
 		// its members' drops (#2017, kept within a task's size): a
 		// drop that collects again on the same thread, and drops that
