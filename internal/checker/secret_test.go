@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/ast"
 )
 
 // TestSecrets holds the checker to the rules of Secret[T]
@@ -380,6 +382,26 @@ func TestUnderStd(t *testing.T) {
 			if got := c.underStd(file); got != want {
 				t.Errorf("root %s: underStd(%q) = %v, want %v", cfgRoot, file, got, want)
 			}
+		}
+	}
+
+	// The asm crossing rule reads a file by its directory: a file
+	// linked into the library is the library's wherever it points; a
+	// directory linked into it that leads out is not.
+	if err := os.Symlink(filepath.Join(out, "b.dx"), filepath.Join(root, "linked.dx")); err != nil {
+		t.Fatal(err)
+	}
+	asm := &ast.FuncDecl{Name: "k", Extern: "c", Asm: &ast.AsmStmt{}}
+	c = newChecker(Config{StdRoot: root})
+	for file, crosses := range map[string]bool{
+		filepath.Join(root, "a.dx"):        false,
+		filepath.Join(root, "linked.dx"):   false,
+		filepath.Join(root, "out", "b.dx"): true,
+		filepath.Join(out, "b.dx"):         true,
+	} {
+		c.file = file
+		if got := c.crossingDecl(asm); got != crosses {
+			t.Errorf("crossingDecl of an asm function in %s = %v, want %v", file, got, crosses)
 		}
 	}
 }
