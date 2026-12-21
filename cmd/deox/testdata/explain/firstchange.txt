@@ -13,7 +13,7 @@ firstchange.dx:75:5: a's List[int], shared with b since line 74, is copied whole
 firstchange.dx:86:18: xs, a List[int], is copied to be bound to a variable
 firstchange.dx:87:5: ys's List[int], shared with xs since line 86, is copied whole here, its first change, since xs still holds it; a later change is made in place
 firstchange.dx:94:9: g is a copy of the handle f, an increment: both reach one Folder, so a change through either is seen through the other
-firstchange.dx:101:9: first is lent from xs: no count is taken, and xs may not change while first is used
+firstchange.dx:101:9: first is the element of xs where it lies, read through it: no copy is made, and xs does not change while first is used
 firstchange.dx:115:13: a, a List[int], is copied to bind to b
 firstchange.dx:116:5: a's List[int], shared with b since line 115, is copied whole here, its first change since then, while b still holds it; b keeps the buffer, and a later change of a is made in place
 firstchange.dx:126:17: a, a List[int], is copied to bind to b

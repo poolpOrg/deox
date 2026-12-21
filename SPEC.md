@@ -5961,8 +5961,19 @@ later steps.
   both backends drop locals there (`popScope` in internal/cgen). It
   shows what a `let` decides: a `let` of a `shared T`
   taken from another name, hinted `shares`, a copy of the handle that
-  reaches the one object; and a `let` of a call's lent result, hinted
-  `lent from`, for which no count is taken. Nothing written is shown.
+  reaches the one object; a `let` both backends bind where its value
+  lies, with no copy (`Info.InPlace`, decided once by the checker and
+  read by both): a value of more than 32 bytes with nothing to drop
+  read from a place under a local or a parameter, or an element that
+  `l.get(i) or` a jump lends, hinted `in` and the place, while nothing
+  changes the place, no closure takes the variable and no `onexit`
+  names it; and a `let` of another call's lent result, hinted `lent
+  from`, for which no count is taken. In a generic body, where the
+  size is an instance's, a lent value's note stays `lent from` and
+  says nothing of where it lies. After a method of a struct, or a call
+  it is lent to, a loop's note says each turn "may copy" the buffers
+  it holds: the method copies those it writes, which the note does not
+  follow into its body. Nothing written is shown.
 - **Debugging** (`deox build -g`, C backend). The generated C carries
   `#line` directives, so gdb and lldb see the `.dx` source: `break
   main.dx:12` stops there, `next` and `step` move by source statement,

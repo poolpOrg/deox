@@ -12,4 +12,4 @@ rmwcopy.dx:69:26: nodes[0], a Node, is copied to be bound to a variable
 rmwcopy.dx:70:9: x.kids's List[int], shared with nodes[0].kids since line 69, is copied whole here, its first change, since nodes still holds it; a later change is made in place
 rmwcopy.dx:89:26: nodes[0], a Node, is copied to be bound to a variable
 rmwcopy.dx:90:9: x.kids's List[int], shared with nodes[0].kids since line 89, is copied whole here, its first change, since nodes still holds it; a later change is made in place
-rmwcopy.dx:124:26: nodes[0], a Node, is copied to be bound to a variable; inside the loop at line 123 it is changed and written back at line 126: each turn copies its List and Map whole to change it, so the loop takes time in the square of their size; change nodes[0] in place instead of x
+rmwcopy.dx:124:26: nodes[0], a Node, is copied to be bound to a variable; inside the loop at line 123 it is changed and written back at line 126: each turn may copy its List and Map whole to change it, so the loop takes time in the square of their size; change nodes[0] in place instead of x

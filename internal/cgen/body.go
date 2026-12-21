@@ -7175,75 +7175,17 @@ func (g *Gen) makesCall(e ast.Expr) bool {
 
 // letInPlace reports whether the let of v, of type t, binds the address
 // of what value reads rather than a copy of it (#1775). The checker
-// decides whether the let may borrow: v.Borrowed stays set only where
-// nothing this function does changes the place while v lives, and a
-// trivial aggregate falls back to a copy otherwise (copyBorrow). The
-// place is then reached from a local or a parameter, never a global,
-// which a callee may change unseen, nor through a handle or a pointer;
-// v lives in no frame slot and no closure captures it. Whether to use
-// the address is a matter of size alone: a copy reads the same, and is
-// cheaper under a pointer's size (ptrThreshold).
+// decided once that it may (Info.InPlace): v is still a borrow when its
+// function is checked, so nothing changes the place while v lives; the
+// place is under a local or a parameter of v's function, never a
+// global, which a callee may change unseen, nor through a handle or a
+// pointer; v lives in no frame slot and no closure captures it. What
+// depends on the instance is the backend's to weigh: the value has
+// nothing to drop, and it is over a pointer's size (ptrThreshold),
+// under which a copy reads the same and is cheaper.
 func (g *Gen) letInPlace(v *types.Var, t types.Type, value ast.Expr) bool {
-	if !v.Borrowed || !isTrivial(t) || sizeAtLeast(t) <= ptrThreshold || g.fn.frameVars[v] || g.captured(v) {
-		return false
-	}
-	return g.localPlace(value)
-}
-
-// captured reports whether a closure of the program captures v.
-func (g *Gen) captured(v *types.Var) bool {
-	if g.capturedVars == nil {
-		g.capturedVars = map[*types.Var]bool{}
-		for _, ci := range g.info.Closures {
-			for _, c := range ci.Captures {
-				g.capturedVars[c] = true
-			}
-		}
-	}
-	return g.capturedVars[v]
-}
-
-// localPlace reports whether e is a place under a local or a parameter
-// of this function, through fields and the elements of arrays and
-// Lists alone: no global, which a callee may change where this
-// function's checker does not see, no handle and no raw pointer. A
-// borrow of such a place that the checker keeps holds while the
-// borrow lives (letInPlace, letListGetInPlace).
-func (g *Gen) localPlace(e ast.Expr) bool {
-	for {
-		switch x := e.(type) {
-		case *ast.ParenExpr:
-			e = x.X
-		case *ast.Ident:
-			u, ok := g.info.Uses[x].(*types.Var)
-			return ok && u != nil && g.fn.vars[u] != nil && g.globalVar(u) == nil
-		case *ast.SelectorExpr:
-			sel := g.info.Selections[x]
-			if sel == nil || sel.Kind != checker.SelField || sel.Bits != nil || sel.Raw || sel.Derefs != 0 {
-				return false
-			}
-			e = x.X
-		case *ast.IndexExpr:
-			if g.info.IndexMuts[x] != nil || g.info.OpCalls[x] != nil {
-				return false
-			}
-			if _, ok := x.Index[0].(*ast.RangeExpr); ok {
-				return false
-			}
-			switch u := types.Underlying(g.typeOf(x.X)).(type) {
-			case *types.Array:
-			case *types.Opaque:
-				if u.Name != "List" {
-					return false
-				}
-			default:
-				return false
-			}
-			e = x.X
-		default:
-			return false
-		}
-	}
+	in, ok := g.info.InPlace[v]
+	return ok && !in.ListGet && isTrivial(t) && sizeAtLeast(t) > ptrThreshold
 }
 
 // genDivergingFallback writes an or's fallback that never comes back.
@@ -7281,7 +7223,7 @@ func (g *Gen) genDivergingFallback(fb ast.Expr) {
 // were.
 func (g *Gen) letListGetInPlace(v *types.Var, t types.Type, value ast.Expr) bool {
 	or, ci := g.listGetOr(v, value)
-	if or == nil || g.fn.frameVars[v] || !g.localPlace(ci.Recv) {
+	if or == nil {
 		return false
 	}
 	base := g.readPlace(ci.Recv)
@@ -7300,72 +7242,20 @@ func (g *Gen) letListGetInPlace(v *types.Var, t types.Type, value ast.Expr) bool
 }
 
 // listGetOr is the or and the call of a let's value that both backends
-// may bind in place (#1776): l.get(i) on a List, the builtin, with a
-// fallback that never comes back, and v a borrow the checker kept, of
-// a variable (localVarPlace) no closure captures. What lies in each
-// backend's own state, a frame slot or the variables it knows, each
-// checks for itself.
+// bind in place (#1776): l.get(i) on a List, the builtin, with a
+// fallback that never comes back, which the checker decided once
+// (Info.InPlace, ListGet), so that the backends and deox explain agree.
 func (g *Gen) listGetOr(v *types.Var, value ast.Expr) (*ast.OrExpr, *checker.CallInfo) {
-	or, ok := unparen(value).(*ast.OrExpr)
-	if !ok || !v.Borrowed || g.info.ValueCopies[value] || g.info.ValueCopies[or] || g.captured(v) {
+	if in, ok := g.info.InPlace[v]; !ok || !in.ListGet {
 		return nil, nil
 	}
-	if _, jump := or.Fallback.(*ast.ControlExpr); !jump && !isNever(g.typeOf(or.Fallback)) {
+	or, ok := unparen(value).(*ast.OrExpr)
+	if !ok {
 		return nil, nil
 	}
 	call, ok := unparen(or.X).(*ast.CallExpr)
 	if !ok {
 		return nil, nil
 	}
-	ci := g.info.Calls[call]
-	if ci == nil || len(ci.Args) != 1 || ci.Kind != checker.CallMethod || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Name() != "get" || ci.Derefs != 0 || ci.Recv == nil {
-		return nil, nil
-	}
-	if u, ok := types.Underlying(g.typeOf(ci.Recv)).(*types.Opaque); !ok || u.Name != "List" {
-		return nil, nil
-	}
-	if !g.localVarPlace(ci.Recv) {
-		return nil, nil
-	}
-	return or, ci
-}
-
-// localVarPlace is localPlace from what the checker recorded alone: the
-// root is a variable of a function, not of a package (Var.Pkg), so that
-// both backends ask the same of it.
-func (g *Gen) localVarPlace(e ast.Expr) bool {
-	for {
-		switch x := e.(type) {
-		case *ast.ParenExpr:
-			e = x.X
-		case *ast.Ident:
-			u, ok := g.info.Uses[x].(*types.Var)
-			return ok && u != nil && u.Pkg == nil
-		case *ast.SelectorExpr:
-			sel := g.info.Selections[x]
-			if sel == nil || sel.Kind != checker.SelField || sel.Bits != nil || sel.Raw || sel.Derefs != 0 {
-				return false
-			}
-			e = x.X
-		case *ast.IndexExpr:
-			if g.info.IndexMuts[x] != nil || g.info.OpCalls[x] != nil {
-				return false
-			}
-			if _, ok := x.Index[0].(*ast.RangeExpr); ok {
-				return false
-			}
-			switch u := types.Underlying(g.typeOf(x.X)).(type) {
-			case *types.Array:
-			case *types.Opaque:
-				if u.Name != "List" {
-					return false
-				}
-			default:
-				return false
-			}
-			e = x.X
-		default:
-			return false
-		}
-	}
+	return or, g.info.Calls[call]
 }

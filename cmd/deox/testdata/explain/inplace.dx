@@ -1,0 +1,109 @@
+// Where a let's value lies (#608 step 15): a value of more than 32
+// bytes with nothing to drop, read from a place under a local or a
+// parameter that nothing changes while the let is used, is read where
+// it lies, with no copy, by both backends (Info.InPlace). Where the
+// place changes, a closure takes the variable, an onexit names it, the
+// value is small, holds a string, comes from a global or from a generic
+// body, nothing is said of where it lies.
+
+struct Big {
+    a: int
+    b: int
+    c: int
+    d: int
+    e: int
+}
+
+struct Small {
+    a: int
+    b: int
+}
+
+struct Named {
+    name: string
+    a: int
+    b: int
+    c: int
+    d: int
+}
+
+let table: [2]Big = [2]Big{ Big{ a: 1, b: 2, c: 3, d: 4, e: 5 }, Big{ a: 6, b: 7, c: 8, d: 9, e: 10 } }
+
+// Read in place: from a local array, and from a parameter.
+fn local() -> int {
+    let pts = [2]Big{ Big{ a: 1, b: 2, c: 3, d: 4, e: 5 }, Big{ a: 6, b: 7, c: 8, d: 9, e: 10 } }
+    let p = pts[1]
+    return p.a + p.e
+}
+
+fn param(pts: [2]Big) -> int {
+    let p = pts[0]
+    return p.b
+}
+
+// An element of a List, where it lies, whatever its type; a trivial
+// one is copied out of get's Option instead, as cheap.
+fn element(ns: List[Named], i: int) -> int {
+    let n = ns.get(i) or return 0
+    return n.a
+}
+
+fn trivial_element(bs: List[Big], i: int) -> int {
+    let b = bs.get(i) or return 0
+    return b.c
+}
+
+// Lent by a function of its own: no count is taken, and where it lies
+// is the function's to say.
+fn head(ns: List[Named]) -> Named {
+    return ns[0]
+}
+
+fn lent(ns: List[Named]) -> int {
+    let n = head(ns)
+    return n.a
+}
+
+// The place changes while the let is used: a copy.
+fn changed() -> int {
+    let mut pts = [2]Big{ Big{ a: 1, b: 2, c: 3, d: 4, e: 5 }, Big{ a: 6, b: 7, c: 8, d: 9, e: 10 } }
+    let p = pts[1]
+    pts[1] = pts[0]
+    return p.a + pts[1].a
+}
+
+// A closure that outlives the scope takes it: a copy.
+fn captured() -> fn() -> int {
+    let pts = [2]Big{ Big{ a: 1, b: 2, c: 3, d: 4, e: 5 }, Big{ a: 6, b: 7, c: 8, d: 9, e: 10 } }
+    let p = pts[1]
+    return fn() -> int => p.a
+}
+
+// Small, a copy as cheap; one that holds a string; a global's.
+fn small() -> int {
+    let ss = [2]Small{ Small{ a: 1, b: 2 }, Small{ a: 3, b: 4 } }
+    let s = ss[0]
+    return s.a
+}
+
+fn named() -> int {
+    let ns = [1]Named{ Named{ name: "n", a: 1, b: 2, c: 3, d: 4 } }
+    let n = ns[0]
+    return n.a
+}
+
+fn global() -> int {
+    let p = table[0]
+    return p.a
+}
+
+// In a generic body the size is an instance's: nothing is said.
+fn pick[T](xs: [2]T, i: int) -> int {
+    let x = xs[i]
+    return 0
+}
+
+fn main() {
+    println(f"{local()} {param([2]Big{ Big{ a: 1, b: 2, c: 3, d: 4, e: 5 }, Big{ a: 6, b: 7, c: 8, d: 9, e: 10 } })} {element([], 0)} {trivial_element([], 0)} {lent([Named{ name: "n", a: 1, b: 2, c: 3, d: 4 }])}")
+    println(f"{changed()} {captured()()} {small()} {named()} {global()} {pick([1, 2], 0)}")
+}

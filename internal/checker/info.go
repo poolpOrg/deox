@@ -87,6 +87,13 @@ type Info struct {
 	PatConsts map[*ast.VariantPat]ast.Expr
 	// Closures describes every function literal.
 	Closures map[*ast.FuncLit]*ClosureInfo
+	// InPlace are the lets whose value both backends bind where it lies,
+	// with no copy (#1775, #1776), as far as that does not depend on an
+	// instance; the type's triviality and size, which may, are the
+	// backends' to weigh (types.SizeAtLeast against types.PtrThreshold).
+	// Decided once a function's body is checked, when its borrows are
+	// final; deox explain says where such a value lies (#608 step 15).
+	InPlace map[*types.Var]InPlace
 	// Conversions records what ? and or had to do with the error type.
 	Conversions map[ast.Expr]*ErrConversion
 	// Iters records how each for loop iterates.
@@ -644,6 +651,7 @@ func newInfo() *Info {
 		CopyForcedOn:   map[ast.Node]string{},
 		FirstChange:    map[*types.Var]Change{},
 		Changes:        map[*types.Var]map[Change]bool{},
+		InPlace:        map[*types.Var]InPlace{},
 		InBounds:       map[*ast.IndexExpr]bool{},
 		LanesInBounds:  map[*ast.CallExpr]bool{},
 		CpuFeatures:    map[*types.Func]uint64{},
@@ -778,6 +786,20 @@ func (info *Info) Keeps(fn *types.Func) []KeptParam {
 		}
 	}
 	return out
+}
+
+// InPlace is a let the backends may bind to the place its value is read
+// from (Info.InPlace): the let's variable is still a borrow when its
+// function's body has been checked, so nothing changes the place while
+// it lives; no closure captures it and no onexit or onerror names it,
+// either of which keeps it in a slot of its own; and the place is under
+// a local or a parameter of the let's own function, through fields and
+// the elements of arrays and Lists alone. Place is that place: the let's
+// value, or the List of `l.get(i) or <a jump>` (ListGet), whose element
+// is bound where it lies.
+type InPlace struct {
+	Place   ast.Expr
+	ListGet bool
 }
 
 // Change is where a variable is changed inside, whether that is a

@@ -4,5 +4,8 @@ copyprobe.dx:34:17: a, a List[int], is copied to bind to b
 copyprobe.dx:35:5: a's List[int], shared with b since line 34, is copied whole here, its first change since then, while b still holds it; b keeps the buffer, and a later change of a is made in place
 copyprobe.dx:49:17: cfg, a Config, is copied to bind to c
 copyprobe.dx:51:5: c.items's List[int], shared with cfg.items since line 49, is copied whole here, its first change, since cfg still holds it; a later change is made in place
-copyprobe.dx:61:13: a, a List[int], is copied to bind to b
-copyprobe.dx:62:20: a's List[int], shared with b since line 61, is copied whole by its first change since then, which this call may make, while b still holds it; b keeps the buffer, and a later change of a is made in place
+copyprobe.dx:68:17: cfg, a Pair, is copied to bind to c
+copyprobe.dx:69:5: c.items's List[int], shared with cfg.items since line 68, is copied whole here, its first change, since cfg still holds it; a later change is made in place
+copyprobe.dx:94:26: nodes[0], a Node, is copied to be bound to a variable; inside the loop at line 93 it is changed and written back at line 98: each turn may copy its two Lists whole to change it, so the loop takes time in the square of their size; change nodes[0] in place instead of x
+copyprobe.dx:108:13: a, a List[int], is copied to bind to b
+copyprobe.dx:109:20: a's List[int], shared with b since line 108, is copied whole by its first change since then, which this call may make, while b still holds it; b keeps the buffer, and a later change of a is made in place

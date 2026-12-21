@@ -118,7 +118,7 @@ fn (n: mut Node) grow(i: int) {
 }
 
 // Changed by a method, which may write any of its buffers: each turn
-// copies both.
+// may copy both, and copies those the method writes.
 fn by_method(nodes: mut List[Node], n: int) {
     for i in 0..n {
         let mut x = nodes[0]
