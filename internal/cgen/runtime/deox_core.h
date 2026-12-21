@@ -569,6 +569,7 @@ void dx_cbox_release(dx_hdr *h);
 void dx_cbox_offer(dx_hdr *h, void *ctx);
 void dx_cbox_poll(void);
 void dx_collect_cycles(void);
+dx_size dx_collect_members(void);
 
 /* The cycle collector's buffer of candidate roots (SPEC §2.4): per
  * task in a hosted build, so that it needs no lock, and one for the one

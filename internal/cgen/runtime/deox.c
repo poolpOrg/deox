@@ -2280,11 +2280,20 @@ static void dx_unwind(void) {
 #define DX_END_STR_(n) #n
 #define DX_END_STR(n) DX_END_STR_(n)
 
+/* The rounds end when no root is left, or after a round that found no
+ * member: it ran no destructor, so nothing new can have come, and what
+ * is left is held or kept, as one collection leaves it (rename's review:
+ * a hold a frame still has, or a collection in progress, never empties
+ * the roots). Neither happens at a task's end today, every frame of the
+ * task returned and none in a collection; the stop keeps the trap for
+ * destructors that do keep closing cycles. */
 static void dx_collect_rounds(dx_roots *r) {
+	if (r->collecting) return;
 	for (int i = 0; r->nroots > 0; i++) {
 		/* Trapped before the next collection: no more destructors run. */
 		if (i == DX_END_COLLECTIONS) dx_panic_cstr("a task's end: its destructors kept closing cycles after " DX_END_STR(DX_END_COLLECTIONS) " collections");
 		dx_collect_cycles();
+		if (dx_collect_members() == 0) break;
 	}
 }
 
