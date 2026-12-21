@@ -1332,3 +1332,5 @@ fn destroy_pipe(device: *mut VkDevice_T, p: Pipe) {
 /// own bounds. On gpu.cpu() the group's invocations run as tasks, each
 /// to the barrier, then each on to the next.
 @noalloc @nopanic @builtin pub fn barrier()
+
+// probe, do not merge: a comment for #1990's probe.

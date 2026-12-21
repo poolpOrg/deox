@@ -1280,3 +1280,5 @@ fn shape_string(shape: []int) -> string {
     s.push("]")
     return s
 }
+
+// probe, do not merge: a comment for #1990's probe.
