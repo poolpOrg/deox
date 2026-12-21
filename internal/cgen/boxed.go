@@ -114,9 +114,10 @@ func (g *Gen) cellName(elem types.Type) string {
 // box, {hdr, desc, val}, with the descriptor of a box of elem; released
 // through the collector (dx_cbox_release); left to the collection by a
 // member's shallow drop, as a handle is. The immortal None is neither
-// traced nor released.
+// traced nor released. By the program's map (g.canCycle, #2010): a
+// value that can cycle only through an interface value counts too.
 func (g *Gen) cellCounted(elem types.Type) bool {
-	return types.CanCycle(elem)
+	return g.canCycle(elem)
 }
 
 // optNoneIndex is the tag of None when elem is an Option the cell may

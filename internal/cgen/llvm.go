@@ -985,7 +985,7 @@ func (l *llGen) dropBridge(t types.Type) string {
 // noteMoved counts a move of a cycle-candidate value as the C backend's
 // Gen.noteMoved does (#1992).
 func (l *llGen) noteMoved(v llVal) {
-	if v.t == nil || !types.CanCycle(v.t) || l.g.offerDepth == 0 {
+	if v.t == nil || !l.g.canCycle(v.t) || l.g.offerDepth == 0 {
 		return
 	}
 	l.g.moved++
@@ -1001,14 +1001,14 @@ func (l *llGen) poll() {
 // stored there just now, to the collector (dx_cbox_offer, #1992):
 // through a bridge to the type's trace helper.
 func (l *llGen) offerAt(t types.Type, p string) {
-	if !types.CanCycle(t) {
+	if !l.g.canCycle(t) {
 		return
 	}
 	trace := l.g.traceFn(t)
 	name := "dxb_offer_" + trace
 	if _, ok := l.bridges["offer:"+trace]; !ok {
 		l.bridges["offer:"+trace] = name
-		fmt.Fprintf(&l.g.funcs, "void %s(%s *p) { %s(p, dx_cbox_offer, NULL); }\n", name, l.g.cType(t), trace)
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *p) { %s(p, %s, NULL); }\n", name, l.g.cType(t), trace, l.g.offerVisit())
 		l.declare(name, fmt.Sprintf("declare void @%s(ptr)", name))
 	}
 	l.emit("call void @%s(ptr %s)", name, p)

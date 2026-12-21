@@ -296,9 +296,9 @@ func (l *llGen) downcast(t types.Type, x ast.Expr) llVal {
 
 // ifaceKey begins the canonical key of every forwarding table, the box
 // of an interface value given where another interface is wanted
-// (forwardKey). An interface box has one layout whatever the interface
-// (CanCycle of an interface is false, so no descriptor follows the
-// header). No deox type's key begins with '#'.
+// (forwardKey). A forwarding box has one layout whatever the interface,
+// its header and then the value (fwdBoxName): no descriptor, for it is
+// no cycle candidate. No deox type's key begins with '#'.
 const ifaceKey = "#iface"
 
 // dynamicIfaceOf is t as an interface whose values are boxes with a
@@ -325,7 +325,7 @@ func dynamicIfaceOf(t types.Type) (*types.Named, bool) {
 func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 	it := iface.Underlying().(*types.Interface)
 	iit := inner.Underlying().(*types.Interface)
-	box := g.boxName(inner)
+	box := g.fwdBoxName(inner)
 	ifaceC, innerC := g.cType(iface), g.cType(inner)
 	var sb strings.Builder
 	dropName := name + "_drop"
@@ -434,6 +434,13 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 	} else {
 		entries = append(entries, "NULL")
 	}
+	if g.cyclingIface(iface) {
+		// A forwarding box is no candidate: no trace through it, and
+		// released as it always was (#2010). A cycle through an
+		// interface value held in another's box is not taken (#2042,
+		// ifacechains.dx).
+		entries = append(entries, "NULL", "NULL")
+	}
 	fmt.Fprintf(&sb, "static const struct %s_vt %s = { %s };\n", ifaceC, name, strings.Join(entries, ", "))
 	// findThrough reads such a box as a header and then the value: a
 	// change to an interface box's layout breaks the build, not as?.
@@ -474,7 +481,7 @@ func (g *Gen) convertFn(to, from *types.Named) string {
 	name := g.uniqueName("dxcv_" + g.mangle(to) + "_" + g.mangle(from))
 	g.helpers[key] = name
 	toC, fromC := g.cType(to), g.cType(from)
-	box, vt := g.boxName(from), g.vtable(to, from)
+	box, vt := g.fwdBoxName(from), g.vtable(to, from)
 	fmt.Fprintf(&g.protos, "static %s %s(%s in);\n", toC, name, fromC)
 	fmt.Fprintf(&g.funcs, `static %s %s(%s in) {
 	dx_hdr *b_ = in.box; uint64_t t_ = in.vt->tid;
@@ -502,7 +509,7 @@ func (g *Gen) lendFn(to, from *types.Named) string {
 	name := g.uniqueName("dxlv_" + g.mangle(to) + "_" + g.mangle(from))
 	g.helpers[key] = name
 	toC, fromC := g.cType(to), g.cType(from)
-	box, vt := g.boxName(from), g.vtable(to, from)
+	box, vt := g.fwdBoxName(from), g.vtable(to, from)
 	fmt.Fprintf(&g.protos, "static %s %s(%s *bx, %s in);\n", toC, name, box, fromC)
 	fmt.Fprintf(&g.funcs, `static %s %s(%s *bx, %s in) {
 	dx_hdr *b_ = in.box; uint64_t t_ = in.vt->tid;

@@ -1243,8 +1243,8 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 // moved (noteMoved): the cycle it closes, if any, is in place, so the
 // collector may run from here on (dx_cbox_offer, #1992).
 func (g *Gen) offerStored(t types.Type, place string) {
-	if types.CanCycle(t) {
-		g.w("%s(&%s, dx_cbox_offer, NULL);", g.traceFn(t), place)
+	if g.canCycle(t) {
+		g.w("%s(&%s, %s, NULL);", g.traceFn(t), place, g.offerVisit())
 	}
 }
 
@@ -2951,7 +2951,7 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		val := g.genExpr(x.X, true)
 		b := g.tmp("bx")
 		g.w("%s *%s = (%s *)dx_box_new(sizeof *%s);", box, b, box, b)
-		if types.CanCycle(rt.Elem) {
+		if g.canCycle(rt.Elem) {
 			g.w("%s->desc = &%s;", b, g.boxDesc(rt.Elem))
 		}
 		g.w("%s->val = %s;", b, val)
@@ -3217,7 +3217,7 @@ func (g *Gen) moveWipeTemp(name string, t types.Type) {
 // stores. A move into a local, a return or a literal stores nothing
 // yet: its value is counted when it is stored or passed on in turn.
 func (g *Gen) noteMoved(cv *cvar) {
-	if cv.typ == nil || !types.CanCycle(cv.typ) || g.offerDepth == 0 {
+	if cv.typ == nil || !g.canCycle(cv.typ) || g.offerDepth == 0 {
 		return
 	}
 	g.moved++
@@ -5471,7 +5471,7 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 // is read after the block the call was in.
 func (g *Gen) lendInto(iface *types.Named, concrete types.Type, val string) string {
 	if from, ok := dynamicIfaceOf(concrete); ok {
-		box := g.boxName(concrete)
+		box := g.fwdBoxName(from)
 		b := g.tmp("bx")
 		fmt.Fprintf(&g.fn.decls, "\t%s %s;\n", box, b)
 		return fmt.Sprintf("%s(&%s, %s)", g.lendFn(iface, from), b, val)
@@ -5494,6 +5494,10 @@ func (g *Gen) boxInto(iface *types.Named, concrete types.Type, val string) strin
 	vt := g.vtable(iface, concrete)
 	b := g.tmp("bx")
 	g.w("%s *%s = (%s *)dx_box_raw(sizeof *%s); %s->val = %s;", box, b, box, b, b, val)
+	if g.canCycle(concrete) {
+		// A candidate box (#2010): the collector reads its descriptor.
+		g.w("%s->desc = &%s;", b, g.ifaceDesc(concrete))
+	}
 	return fmt.Sprintf("(%s){ &%s->hdr, &%s }", g.cType(iface), b, vt)
 }
 
@@ -5516,9 +5520,17 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	g.debugVtable(name, iface, concrete, box)
 	ifaceC := g.cType(iface)
 	var sb strings.Builder
-	// drop: destroy the boxed value and free the box.
+	// drop: destroy the boxed value and free the box. A candidate box
+	// (#2010), its value's drop in its descriptor, is let go of as the
+	// collector's own are: not freed while a root or a collection still
+	// names it.
 	dropName := name + "_drop"
-	fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(concrete, "b->val"))
+	cand := g.canCycle(concrete)
+	if cand {
+		fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { dx_cbox_zero(h); }\n", dropName)
+	} else {
+		fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(concrete, "b->val"))
+	}
 	// tid: the concrete type, which x as? T compares (typeID).
 	entries := []string{g.tidC(g.typeID(types.KeyString(concrete)))}
 	if g.hasFinders() {
@@ -5585,7 +5597,12 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			args = append(args, arg)
 		}
 		fmt.Fprintf(&sb, "static %s %s(dx_hdr *h%s) { %s *b = (%s *)h; ", g.resultCType(m.Sig), wrapper, prefixComma(params), box, box)
-		if takes {
+		if takes && cand {
+			// A candidate box may still be a root: freed by the
+			// collection that drops it, and never counted in (dx_box_raw),
+			// so not counted out (dx_box_dead_raw).
+			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_dead_raw(&b->hdr); ", g.cType(concrete))
+		} else if takes {
 			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", g.cType(concrete))
 		}
 		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
@@ -5677,7 +5694,11 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		if !isTrivial(concrete) {
 			init = fmt.Sprintf("%s(&b->val)", g.copyFn(concrete))
 		}
-		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n); n->val = %s; return &n->hdr; }\n", cloneName, box, box, box, box, init)
+		descInit := ""
+		if cand {
+			descInit = fmt.Sprintf(" n->desc = &%s;", g.ifaceDesc(concrete))
+		}
+		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n);%s n->val = %s; return &n->hdr; }\n", cloneName, box, box, box, box, descInit, init)
 		entries = append(entries, cloneName)
 	} else {
 		entries = append(entries, "NULL")
@@ -5690,6 +5711,16 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		entries = append(entries, shareName)
 	} else {
 		entries = append(entries, "NULL")
+	}
+	if g.cyclingIface(iface) {
+		if cand {
+			traceName, releaseName := name+"_trace", name+"_release"
+			fmt.Fprintf(&sb, "static void %s(dx_hdr *h, void (*visit)(dx_hdr *, void *), void *ctx) { if (!(h->flags & DX_LENT)) visit(h, ctx); }\n", traceName)
+			fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { if (!(h->flags & DX_LENT)) dx_cbox_release(h); }\n", releaseName)
+			entries = append(entries, traceName, releaseName)
+		} else {
+			entries = append(entries, "NULL", "NULL")
+		}
 	}
 	fmt.Fprintf(&sb, "static const struct %s_vt %s = { %s };\n\n", ifaceC, name, strings.Join(entries, ", "))
 	g.funcs.WriteString(sb.String())

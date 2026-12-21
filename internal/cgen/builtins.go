@@ -711,7 +711,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		switch u := types.Underlying(et).(type) {
 		case *types.Interface:
 			iface := et.(*types.Named)
-			body = fmt.Sprintf("%s *b = (%s *)dx_box_raw(sizeof *b); b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", g.boxName(from), g.boxName(from), g.cType(iface), g.vtable(iface, from))
+			box, desc := g.boxName(from), g.descInit("b", from)
+			if inner, ok := dynamicIfaceOf(from); ok {
+				// A forwarding box (#1345), header and value.
+				box, desc = g.fwdBoxName(inner), ""
+			}
+			body = fmt.Sprintf("%s *b = (%s *)dx_box_raw(sizeof *b);%s b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", box, box, desc, g.cType(iface), g.vtable(iface, from))
 		case *types.Enum:
 			if types.Identical(et, from) {
 				body = "return p_e;"
@@ -1274,13 +1279,20 @@ func (g *Gen) wrapBody(inst *fnInst) string {
 	if g.hasFinders() {
 		wrapFind = "NULL, "
 	}
-	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); if (dx_dec(w->cause.box)) DX_DROP_HDR(w->cause.vt->drop, w->cause.box); free(w); }
+	// The cause is dropped as any Error value is: through its table's
+	// release when Error can cycle (#2010), its box then a candidate;
+	// otherwise as it always was.
+	causeDrop := "if (dx_dec(w->cause.box)) DX_DROP_HDR(w->cause.vt->drop, w->cause.box);"
+	if g.cyclingIface(errT) {
+		causeDrop = g.dropStmt(errT, "w->cause")
+	}
+	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); %s free(w); }
 static dx_string %s_message(dx_hdr *h) { %s *w = (%s *)h; dx_string c = w->cause.vt->m_message(w->cause.box); dx_sb sb = dx_sb_new(); dx_sb_push_str(&sb, w->msg); dx_sb_push_cstr(&sb, ": "); dx_sb_push_str(&sb, c); dx_str_drop(c); return dx_sb_into_string(&sb); }
 static void %s_share(dx_hdr *h) { %s *w = (%s *)h; dx_str_share(w->msg); %s(&w->cause); }
 static dx_hdr *%s_clone(dx_hdr *h) { %s *w = (%s *)h; %s *n = malloc(sizeof *n); if (n == NULL) dx_panic_cstr("out of memory"); dx_hdr_init(&n->hdr); n->msg = dx_str_copy(w->msg); n->cause = w->cause; n->cause.box = dx_iface_copy(w->cause.box, w->cause.vt->clone, w->cause.vt->tid); return &n->hdr; }
 static const struct %s_vt %s = { %s, %s%s_drop, %s_message, %s_clone, %s_share };
 
-`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), wvt, wrapT, wrapT, wrapT, ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wrapFind, wvt, wvt, wvt, wvt)
+`, wvt, wrapT, wrapT, causeDrop, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), wvt, wrapT, wrapT, wrapT, ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wrapFind, wvt, wvt, wvt, wvt)
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, wvt)
 	if boxed {
 		return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };
@@ -1289,10 +1301,10 @@ static const struct %s_vt %s = { %s, %s%s_drop, %s_message, %s_clone, %s_share }
 			g.cType(rt), wrapT, g.cType(rt), ifaceC, wvt)
 	}
 	return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };
-	%s *b = dx_xmalloc(sizeof *b); dx_hdr_init(&b->hdr); b->val = self.u.v_Err._0;
+	%s *b = dx_xmalloc(sizeof *b); dx_hdr_init(&b->hdr);%s b->val = self.u.v_Err._0;
 	%s *w = dx_xmalloc(sizeof *w); dx_hdr_init(&w->hdr); w->msg = dx_str_copy(p_msg); w->cause = (%s){ &b->hdr, &%s };
 	return (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
-		g.cType(rt), box, wrapT, ifaceC, vt, g.cType(rt), ifaceC, wvt)
+		g.cType(rt), box, g.descInit("b", fromT), wrapT, ifaceC, vt, g.cType(rt), ifaceC, wvt)
 }
 
 // errReturn is the statement with which a builtin returning a
@@ -1590,7 +1602,7 @@ func (g *Gen) offerWrapper(inst *fnInst, callee string) string {
 	default:
 		return callee
 	}
-	if !types.CanCycle(stored) || g.resultByPtr(inst) {
+	if !g.canCycle(stored) || g.resultByPtr(inst) {
 		return callee
 	}
 	var all []*types.Param
@@ -1630,23 +1642,23 @@ func (g *Gen) offerWrapper(inst *fnInst, callee string) string {
 	switch key {
 	case "prelude.List.push":
 		// a0 is the list, a1 the value.
-		body = fmt.Sprintf("%s s_ = a1;\n\t%s;\n\t%s(&s_, dx_cbox_offer, NULL);", ct, call, trace)
+		body = fmt.Sprintf("%s s_ = a1;\n\t%s;\n\t%s(&s_, "+g.offerVisit()+", NULL);", ct, call, trace)
 	case "prelude.List.push_within":
 		// Kept, or handed back in the result: alive either way.
-		body = fmt.Sprintf("%s s_ = a1;\n\t%s r_ = %s;\n\t%s(&s_, dx_cbox_offer, NULL);\n\treturn r_;", ct, ret, call, trace)
+		body = fmt.Sprintf("%s s_ = a1;\n\t%s r_ = %s;\n\t%s(&s_, "+g.offerVisit()+", NULL);\n\treturn r_;", ct, ret, call, trace)
 	case "prelude.List.extend":
-		body = fmt.Sprintf("dx_size n_ = a0->len;\n\t%s;\n\tfor (dx_size i_ = n_; i_ < a0->len; i_++) %s(&a0->items[i_], dx_cbox_offer, NULL);", call, trace)
+		body = fmt.Sprintf("dx_size n_ = a0->len;\n\t%s;\n\tfor (dx_size i_ = n_; i_ < a0->len; i_++) %s(&a0->items[i_], "+g.offerVisit()+", NULL);", call, trace)
 	case "prelude.Map.insert":
 		// a1 is the key, a2 the value, which insert always keeps.
-		body = fmt.Sprintf("%s s_ = a2;\n\t%s;\n\t%s(&s_, dx_cbox_offer, NULL);", ct, call, trace)
+		body = fmt.Sprintf("%s s_ = a2;\n\t%s;\n\t%s(&s_, "+g.offerVisit()+", NULL);", ct, call, trace)
 	case "prelude.Map.upsert":
 		mapT := sig.Recv.Type.(*types.Named)
 		kt := g.cType(mapT.Args[0])
-		body = fmt.Sprintf("bool had_ = false;\n\tif (a0->cap != 0) { %s had_ = a0->used[i_]; }\n\t%s k_ = a1;\n\t%s;\n\tif (!had_) { %s %s(&a0->ents[i_].val, dx_cbox_offer, NULL); }",
+		body = fmt.Sprintf("bool had_ = false;\n\tif (a0->cap != 0) { %s had_ = a0->used[i_]; }\n\t%s k_ = a1;\n\t%s;\n\tif (!had_) { %s %s(&a0->ents[i_].val, "+g.offerVisit()+", NULL); }",
 			g.mapProbe(mapT, "(*a0)", "a1"), kt, call, g.mapProbe(mapT, "(*a0)", "k_"), trace)
 	case "prelude..replace":
 		// a0 is the place, a1 the value.
-		body = fmt.Sprintf("%s r_ = %s;\n\t%s(a0, dx_cbox_offer, NULL);\n\treturn r_;", ret, call, trace)
+		body = fmt.Sprintf("%s r_ = %s;\n\t%s(a0, "+g.offerVisit()+", NULL);\n\treturn r_;", ret, call, trace)
 	}
 	fmt.Fprintf(&g.funcs, "static %s %s(%s) {\n\t%s\n}\n", ret, name, strings.Join(params, ", "), body)
 	return name
