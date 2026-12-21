@@ -124,10 +124,10 @@ What it changes is cost, never meaning:
 
 Because it is not visible, it is not part of a `pub` function's API
 either: a body that stops returning a part of its receiver makes its
-callers take a count they did not, and breaks none of them. It is
-written in export data when there is some (SPEC §8.7; today a package
-is read from its sources), and `deox explain` (step 15) is where a
-reader sees it. `deox doc` and hovers show `-> T`. Beside it `deox doc`
+callers take a count they did not, and breaks none of them. A caller
+in another package sees it because that package's body is checked in
+the same build (there is no export data: SPEC §8.7), and `deox explain`
+(step 15) is where a reader sees it. `deox doc` and hovers show `-> T`. Beside it `deox doc`
 notes the cost the word used to tell, `a part of v: no copy unless
 kept`, from #1391's review: a note, as a kept parameter is noted, and
 not a part of the signature.
