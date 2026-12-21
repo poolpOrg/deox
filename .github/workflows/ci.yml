@@ -703,8 +703,11 @@ jobs:
     # The tests took twelve minutes here in one job, four in each of
     # three. The job once took 38: not the tests but `apt-get`, silent
     # on a stalled mirror for half an hour, which is why the packages
-    # are kept (.github/actions/apt).
-    timeout-minutes: 25
+    # are kept (.github/actions/apt). On 2026-12-21 a shard ran 16 to
+    # 22 minutes; its tests' 30-minute timeout (scripts/test.sh,
+    # job_driver) plus about 4 minutes of setup stay under this one, so
+    # go test's own timeout, listing what was still running, fires first.
+    timeout-minutes: 40
     # Three shards, run at once (SHARD in scripts/test.sh): together
     # they run the job's tests, each test in one of them.
     strategy:

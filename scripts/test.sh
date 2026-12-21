@@ -437,7 +437,14 @@ job_driver() {
 		read -r k n <<< "$part"
 		run=(-run "$(shard_pattern ./cmd/deox "$k" "$n" "$driver_weights")")
 	fi
-	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 20m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
+	# 30 minutes, the job's 40 above it with room for its setup (ci.yml),
+	# so this timeout, which lists the tests still running, fires first:
+	# on 2026-12-21 the second shard's job ran 947 to 1322 s across four
+	# runs of main, 1097 to 1322 s on code that did not change between
+	# the last three (GitHub's runners varying by a quarter), and timed
+	# out at 20 minutes on 41a5709b6. A stopgap: the shards' balance
+	# (driver_weights, 13 December) is its own change.
+	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 30m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
 	warn_weights "test-driver${part:+-$k}.log" "$driver_weights"
 }
 
