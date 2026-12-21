@@ -4850,7 +4850,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	generic := len(sig.TypeParams) > 0
 	ops := make([]*operand, len(params))
 	opChg := make([][2]int, len(params))
-	if generic && want != nil && sig.Result != nil {
+	if generic && want != nil && sig.Result != nil && !resultBoxedInto(sig, want) {
 		types.Unify(sig.Result, want, binds)
 	}
 	unmatched := false
@@ -5543,6 +5543,36 @@ func (c *Checker) boundVar(e ast.Expr) *types.Var {
 	}
 	v, _ := c.info.Uses[id].(*types.Var)
 	return v
+}
+
+// resultBoxedInto reports whether a call's result, a bare type parameter,
+// goes where an interface is wanted: the result is boxed into the
+// interface, and the parameter is what the arguments say, not the
+// interface (#2029). Binding it from the wanted type first would make
+// first(cs), a List[Circle], a List[Named]. A parameter no argument
+// mentions is still bound from the wanted type.
+func resultBoxedInto(sig *types.Signature, want types.Type) bool {
+	tp, ok := sig.Result.(*types.TypeParam)
+	if !ok {
+		return false
+	}
+	// Only where an argument can say what it is: a parameter that
+	// appears in the result alone is still the wanted type's.
+	inArgs := false
+	for _, p := range sig.Params {
+		if holdsParam(p.Type, tp) {
+			inArgs = true
+		}
+	}
+	if !inArgs {
+		return false
+	}
+	n, ok := want.(*types.Named)
+	if !ok {
+		return false
+	}
+	it, ok := n.Underlying().(*types.Interface)
+	return ok && it.Marker == ""
 }
 
 func isMutHandle(t types.Type) bool {

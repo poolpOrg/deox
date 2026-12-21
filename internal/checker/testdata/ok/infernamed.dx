@@ -1,0 +1,36 @@
+// A generic call's result, a bare type parameter, given where an
+// interface is wanted: the type parameter is read from the arguments,
+// and the result is boxed into the interface (SPEC Inference, #2029).
+// The interface is still what binds a parameter no argument mentions.
+
+interface Named {
+    fn name() -> string
+}
+
+struct Circle {
+    r: int
+    label: string
+}
+
+fn (c: Circle) name() -> string => c.label
+
+struct KeepN {
+    v: Named
+}
+
+fn keep_named(v: Named) -> KeepN => KeepN{ v: v }
+
+fn first[E](xs: List[E]) -> E => xs[0]
+
+fn firstc(xs: List[Circle]) -> Circle => xs[0]
+
+fn main() {
+    let cs = [Circle{ r: 1, label: f"c {1}" }]
+    let a = keep_named(cs[0])
+    let b = keep_named(firstc(cs))
+    let c = keep_named(first(cs))
+    let mut ns = [Named][]
+    ns.push(first(cs))
+    let d: Named = first(cs)
+    println(f"{a.v.name()} {b.v.name()} {c.v.name()} {ns[0].name()} {d.name()}")
+}
