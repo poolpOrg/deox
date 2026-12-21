@@ -494,6 +494,10 @@ func TestCtCycles(t *testing.T) {
 	}
 	out := run("1")
 	blocks := ctBlocks(out)
+	// Every timing test, whichever path: none may be lost or untimed.
+	if len(blocks) != 4 {
+		t.Fatalf("%d timing tests, want 4:\n%s", len(blocks), out)
+	}
 	if i := strings.Index(out, "cycles: unavailable: "); i >= 0 {
 		why, _, _ := strings.Cut(out[i:], "\n")
 		for name, block := range blocks {
@@ -506,9 +510,6 @@ func TestCtCycles(t *testing.T) {
 		}
 		t.Logf("the counters cannot be read here, which every test says; the counting is not shown on this host: %s", why)
 		return
-	}
-	if len(blocks) != 4 {
-		t.Fatalf("%d timing tests, want 4:\n%s", len(blocks), out)
 	}
 	for name, block := range blocks {
 		if !strings.Contains(block, "     cycles: zeros ") {
