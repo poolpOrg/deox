@@ -643,7 +643,7 @@ PY
 # such a change.
 # shellcheck disable=SC2317,SC2016 # called through run, from lint; the backquotes are a markdown fence, not a command
 checker_trees() {
-	local deox=${RUNNER_TEMP:-/tmp}/deox-quick tree out bad expected n rc files pkg listed
+	local deox=${RUNNER_TEMP:-/tmp}/deox-quick tree out bad expected n rc files pkg listed line
 	[ -x "$deox" ] || go build -o "$deox" ./cmd/deox || return 1
 	# fails=FILE is relative to its page: ./x.dx and ../code/x.dx
 	# resolved, as the tutorial's test reads them.
@@ -668,7 +668,7 @@ checker_trees() {
 		# A tree whose check stopped before its packages (a parse error
 		# in a shared file, a crash) checks nothing: that fails.
 		if [ "$n" = 0 ] || [ "$n" != "${listed:-x}" ] || { [ "$rc" != 0 ] && [ -z "$files" ]; }; then
-			sed 's/^/	/' <<< "$out" >&2
+			while IFS= read -r line; do printf '\t%s\n' "$line"; done <<< "$out" >&2
 			echo "deox check ./$tree/... reported $n packages of ${listed:-none counted}, or failed without naming a file (exit $rc): it stopped, or checked nothing" >&2
 			bad=1
 			continue
