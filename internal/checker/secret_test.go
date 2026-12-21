@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/ast"
 )
 
 // TestSecrets holds the checker to the rules of Secret[T]
@@ -331,8 +333,10 @@ fn f(s: Secret[u64]) {
 
 // Which asm function is the standard library's, and so no crossing, is
 // decided by where its file lies, under the library's root: a path
-// beside it that starts the same is not under it (#1793).
-func TestUnderStdRoot(t *testing.T) {
+// beside it that starts the same is not under it (#1793). Links are
+// resolved: a root reached through a link is the root, and a link
+// inside it that leads out leads out (asm's review of #1902).
+func TestUnderStd(t *testing.T) {
 	t.Parallel()
 	c := newChecker(Config{StdRoot: stdRoot})
 	for file, want := range map[string]bool{
@@ -342,8 +346,62 @@ func TestUnderStdRoot(t *testing.T) {
 		filepath.Join(t.TempDir(), "kern.dx"):                            false,
 		"":                                                               false,
 	} {
-		if got := c.underStdRoot(file); got != want {
-			t.Errorf("underStdRoot(%q) = %v, want %v", file, got, want)
+		if got := c.underStd(file); got != want {
+			t.Errorf("underStd(%q) = %v, want %v", file, got, want)
+		}
+	}
+
+	// A root of its own, reached through a link, with a link inside it
+	// that leads out.
+	root, out, links := t.TempDir(), t.TempDir(), t.TempDir()
+	for _, f := range []string{filepath.Join(root, "a.dx"), filepath.Join(out, "b.dx")} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked := filepath.Join(links, "std")
+	if err := os.Symlink(root, linked); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	if err := os.Symlink(out, filepath.Join(root, "out")); err != nil {
+		t.Fatal(err)
+	}
+	for _, cfgRoot := range []string{root, linked} {
+		c := newChecker(Config{StdRoot: cfgRoot})
+		for file, want := range map[string]bool{
+			filepath.Join(root, "a.dx"):          true,
+			filepath.Join(linked, "a.dx"):        true,
+			filepath.Join(root, "out", "b.dx"):   false,
+			filepath.Join(linked, "out", "b.dx"): false,
+			filepath.Join(out, "b.dx"):           false,
+			// A source given in memory, not on disk, under the linked
+			// root: resolved as far as it exists (asm's review of #1923).
+			filepath.Join(linked, "new", "c.dx"): true,
+			filepath.Join(linked, "out", "d.dx"): false,
+		} {
+			if got := c.underStd(file); got != want {
+				t.Errorf("root %s: underStd(%q) = %v, want %v", cfgRoot, file, got, want)
+			}
+		}
+	}
+
+	// The asm crossing rule reads a file by its directory: a file
+	// linked into the library is the library's wherever it points; a
+	// directory linked into it that leads out is not.
+	if err := os.Symlink(filepath.Join(out, "b.dx"), filepath.Join(root, "linked.dx")); err != nil {
+		t.Fatal(err)
+	}
+	asm := &ast.FuncDecl{Name: "k", Extern: "c", Asm: &ast.AsmStmt{}}
+	c = newChecker(Config{StdRoot: root})
+	for file, crosses := range map[string]bool{
+		filepath.Join(root, "a.dx"):        false,
+		filepath.Join(root, "linked.dx"):   false,
+		filepath.Join(root, "out", "b.dx"): true,
+		filepath.Join(out, "b.dx"):         true,
+	} {
+		c.file = file
+		if got := c.crossingDecl(asm); got != crosses {
+			t.Errorf("crossingDecl of an asm function in %s = %v, want %v", file, got, crosses)
 		}
 	}
 }

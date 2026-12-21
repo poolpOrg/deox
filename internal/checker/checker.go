@@ -107,6 +107,9 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// stdRootReal is cfg.StdRoot made absolute with its links resolved,
+	// read once (underStd).
+	stdRootReal string
 	// declFiles is the file of each package-level name, which a
 	// second declaration in the package names (#1863).
 	declFiles map[types.Object]string
@@ -510,12 +513,10 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 			}
 		}
 	}
-	if std, err := filepath.Abs(c.cfg.StdRoot); err == nil {
-		// A standard package under test keeps its import path, so a
-		// package it pulls in that imports it back shares its types.
-		if rel, err := filepath.Rel(std, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-			path = filepath.ToSlash(rel)
-		}
+	// A standard package under test keeps its import path, so a
+	// package it pulls in that imports it back shares its types.
+	if rel, ok := c.stdRel(dir); ok && rel != "." {
+		path = filepath.ToSlash(rel)
 	}
 	p := &pkg{Package: &types.Package{Path: path, Name: filepath.Base(dir), Dir: dir, IsMain: true}}
 	p.Scope = types.NewScope(c.universe)

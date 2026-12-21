@@ -639,21 +639,72 @@ func (c *Checker) allowedInternal(path, importer string) bool {
 // program's own package may have a path that looks like one.
 func (c *Checker) inStd(path string) bool {
 	p := c.pkgs[path]
-	if p == nil || c.cfg.StdRoot == "" {
+	if p == nil {
 		return false
 	}
-	// Both absolute: Rel cannot relate an absolute directory to a
-	// relative root, which is how a test names the library.
-	root, err := filepath.Abs(c.cfg.StdRoot)
+	return c.underStd(p.Dir)
+}
+
+// underStd reports whether a file or a directory lies under the
+// standard library's root, both read with their symbolic links
+// resolved: a library reached through a link (an installed root that
+// links to the tree, a build directory) is the library still, and a
+// link inside it that leads out is not (asm's review of #1902). Both
+// are made absolute first, as Rel cannot relate an absolute path to a
+// relative root, which is how a test names the library. A path that
+// does not exist on disk, a source given in memory, is resolved as far
+// as it exists (realPath).
+func (c *Checker) underStd(path string) bool {
+	_, ok := c.stdRel(path)
+	return ok
+}
+
+// stdRel is path relative to the standard library's root, "." for the
+// root itself, as underStd reads both, and whether it lies there: one
+// decision for a package (inStd), a file (the asm crossing rule), the
+// @builtin and capability rules, and the import path of a standard
+// package under test (checkEntry).
+func (c *Checker) stdRel(path string) (string, bool) {
+	if c.cfg.StdRoot == "" || path == "" {
+		return "", false
+	}
+	if c.stdRootReal == "" {
+		c.stdRootReal = realPath(c.cfg.StdRoot)
+	}
+	if c.stdRootReal == "" {
+		return "", false
+	}
+	f := realPath(path)
+	if f == "" {
+		return "", false
+	}
+	rel, err := filepath.Rel(c.stdRootReal, f)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
+}
+
+// realPath is path made absolute with its symbolic links resolved: of
+// a path that does not exist (a source given in memory), its longest
+// part that does, the rest joined as written, so that a file named
+// under a linked root is read under the root it links to; "" where it
+// cannot be made absolute.
+func realPath(path string) string {
+	abs, err := filepath.Abs(path)
 	if err != nil {
-		return false
+		return ""
 	}
-	dir, err := filepath.Abs(p.Dir)
-	if err != nil {
-		return false
+	rest := ""
+	for dir := abs; ; dir = filepath.Dir(dir) {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest)
+		}
+		if parent := filepath.Dir(dir); parent == dir {
+			return abs
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
 	}
-	rel, err := filepath.Rel(root, dir)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // fileSelected applies the file-name suffix rules of SPEC §8.5 for the

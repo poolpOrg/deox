@@ -43,7 +43,7 @@ func (c *Checker) checkBuiltinAttr(p *pkg, d ast.Decl) {
 			at = a
 		}
 	}
-	if at == nil || c.dirInStd(p.Dir) {
+	if at == nil || c.underStd(p.Dir) {
 		return
 	}
 	what := name
@@ -79,28 +79,6 @@ func namedLast(t *ast.NamedType) string {
 		return ""
 	}
 	return t.Path[len(t.Path)-1]
-}
-
-// dirInStd reports whether dir lies under the standard library's root.
-func (c *Checker) dirInStd(dir string) bool {
-	if c.cfg.StdRoot == "" || dir == "" {
-		return false
-	}
-	root, err := filepath.Abs(c.cfg.StdRoot)
-	if err != nil {
-		return false
-	}
-	if dir, err = filepath.Abs(dir); err != nil {
-		return false
-	}
-	if r, err := filepath.EvalSymlinks(root); err == nil {
-		root = r
-	}
-	if d, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = d
-	}
-	rel, err := filepath.Rel(root, dir)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // stdBuiltin returns the import path of the std package named pkgName
