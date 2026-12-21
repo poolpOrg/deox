@@ -93,7 +93,11 @@ type Info struct {
 	// backends' to weigh (types.SizeAtLeast against types.PtrThreshold).
 	// Decided once a function's body is checked, when its borrows are
 	// final; deox explain says where such a value lies (#608 step 15).
-	InPlace map[*types.Var]InPlace
+	// Keyed by the let's pattern, a syntax node of the body, so that a
+	// body checked again (infer.go's rollback, marks.go) has this undone
+	// with the rest of what its first check recorded, and a second check
+	// writes what is true (TestRecheckRecordsTheSame compares the two).
+	InPlace map[*ast.BindPat]InPlace
 	// Conversions records what ? and or had to do with the error type.
 	Conversions map[ast.Expr]*ErrConversion
 	// Iters records how each for loop iterates.
@@ -651,7 +655,7 @@ func newInfo() *Info {
 		CopyForcedOn:   map[ast.Node]string{},
 		FirstChange:    map[*types.Var]Change{},
 		Changes:        map[*types.Var]map[Change]bool{},
-		InPlace:        map[*types.Var]InPlace{},
+		InPlace:        map[*ast.BindPat]InPlace{},
 		InBounds:       map[*ast.IndexExpr]bool{},
 		LanesInBounds:  map[*ast.CallExpr]bool{},
 		CpuFeatures:    map[*types.Func]uint64{},

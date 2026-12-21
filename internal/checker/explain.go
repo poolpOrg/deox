@@ -903,7 +903,7 @@ func (info *Info) letNotes(d ast.Decl) []Note {
 // the type is an instance's, and a lent value's note stays "lent from"
 // (SPEC §10).
 func (info *Info) inPlaceNote(bp *ast.BindPat, v *types.Var) (Note, bool) {
-	in, ok := info.InPlace[v]
+	in, ok := info.InPlace[bp]
 	if !ok || v.Type == nil || containsParam(v.Type) {
 		return Note{}, false
 	}

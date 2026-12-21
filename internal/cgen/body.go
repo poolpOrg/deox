@@ -882,10 +882,10 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		t := g.subst(v.Type)
 		cv, pre := g.fn.letVar, g.fn.letVar != nil
 		g.fn.letVar = nil
-		if !pre && s.Value != nil && g.letListGetInPlace(v, t, s.Value) {
+		if !pre && s.Value != nil && g.letListGetInPlace(p, v, t, s.Value) {
 			return
 		}
-		if !pre && s.Value != nil && g.letInPlace(v, t, s.Value) {
+		if !pre && s.Value != nil && g.letInPlace(p, t, s.Value) {
 			// A borrow of a trivial aggregate that nothing changes while
 			// it lives, as the checker found (#1775): the address of
 			// what it reads, read through, with no copy to make or wipe.
@@ -7183,8 +7183,8 @@ func (g *Gen) makesCall(e ast.Expr) bool {
 // depends on the instance is the backend's to weigh: the value has
 // nothing to drop, and it is over a pointer's size (ptrThreshold),
 // under which a copy reads the same and is cheaper.
-func (g *Gen) letInPlace(v *types.Var, t types.Type, value ast.Expr) bool {
-	in, ok := g.info.InPlace[v]
+func (g *Gen) letInPlace(bp *ast.BindPat, t types.Type, value ast.Expr) bool {
+	in, ok := g.info.InPlace[bp]
 	return ok && !in.ListGet && isTrivial(t) && sizeAtLeast(t) > ptrThreshold
 }
 
@@ -7221,8 +7221,8 @@ func (g *Gen) genDivergingFallback(fb ast.Expr) {
 // it holds a secret (#1623); now there is none. A let the checker made
 // a copy, one in a frame slot and one a closure captures stay as they
 // were.
-func (g *Gen) letListGetInPlace(v *types.Var, t types.Type, value ast.Expr) bool {
-	or, ci := g.listGetOr(v, value)
+func (g *Gen) letListGetInPlace(bp *ast.BindPat, v *types.Var, t types.Type, value ast.Expr) bool {
+	or, ci := g.listGetOr(bp, value)
 	if or == nil {
 		return false
 	}
@@ -7245,8 +7245,8 @@ func (g *Gen) letListGetInPlace(v *types.Var, t types.Type, value ast.Expr) bool
 // bind in place (#1776): l.get(i) on a List, the builtin, with a
 // fallback that never comes back, which the checker decided once
 // (Info.InPlace, ListGet), so that the backends and deox explain agree.
-func (g *Gen) listGetOr(v *types.Var, value ast.Expr) (*ast.OrExpr, *checker.CallInfo) {
-	if in, ok := g.info.InPlace[v]; !ok || !in.ListGet {
+func (g *Gen) listGetOr(bp *ast.BindPat, value ast.Expr) (*ast.OrExpr, *checker.CallInfo) {
+	if in, ok := g.info.InPlace[bp]; !ok || !in.ListGet {
 		return nil, nil
 	}
 	or, ok := unparen(value).(*ast.OrExpr)

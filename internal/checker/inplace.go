@@ -11,22 +11,32 @@ import (
 // decided: both backends read it, and deox explain says where such a
 // value lies (#608 step 15). What depends on an instance, the value's
 // triviality and its size, is left to them.
+//
+// Each let's entry is set or deleted here, never left as it was. A body
+// is checked again only by checkBody's loop (infer.go), after a bound, a
+// mode or a lent result is learned, and before that its first check is
+// undone (rollback): clearMarks removes every entry of a map of Info
+// keyed by the body's syntax nodes, InPlace's among them, since it is
+// keyed by the let's pattern. Each check binds new Vars as well
+// (letStmt's types.NewVar). The REPL and the language server check
+// afresh each time, with a new Info.
 func (c *Checker) settleInPlace(fs *funcState) {
 	for _, s := range fs.lets {
 		bp, ok := s.Pattern.(*ast.BindPat)
 		if !ok {
 			continue
 		}
+		delete(c.info.InPlace, bp)
 		v := c.info.Defs[bp]
 		if v == nil || !v.Borrowed || c.exitNamed[v] || c.capturedVars[v] {
 			continue
 		}
 		if recv := c.listGetPlace(v, s.Value); recv != nil {
-			c.info.InPlace[v] = InPlace{Place: recv, ListGet: true}
+			c.info.InPlace[bp] = InPlace{Place: recv, ListGet: true}
 			continue
 		}
 		if c.localPlace(s.Value, v.Depth) {
-			c.info.InPlace[v] = InPlace{Place: s.Value}
+			c.info.InPlace[bp] = InPlace{Place: s.Value}
 		}
 	}
 }
