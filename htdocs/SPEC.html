@@ -6801,6 +6801,18 @@ cycle, are accepted. The rule is conservative: an associated type
 (<code>T.Item</code>) passed round a cycle counts as growing, since it may be
 larger than <code>T</code>, and such a cycle is refused even where the
 instances would be finite.</p>
+<p>The same holds of a generic type that holds itself, or a cycle of
+types that hold each other, at a larger type argument than its own
+(<code>struct H[T] { s: Option[shared H[List[T]]] }</code>): it is an error at the
+field that grows the type, decided from the declarations alone, used
+or not. "H[T] holds itself with ever larger types: its field s makes T
+become List[T], then List[List[T]], then ...". Each type argument of a
+generic type of the package written in a field or a variant's payload
+is an edge from the parameters of the declaring type it mentions to
+the named type's parameter, and the cycle rule above applies. A type
+that holds itself at its own type arguments (<code>Option[shared
+Node[T]]</code>), parameters that swap round a cycle, and a type that grows
+into another that never comes back are accepted.</p>
 <p>Behind the checker, the compiler stops an instance whose type
 arguments nest more than 64 deep, a type within a type, with an
 internal error rather than compiling without end. The deepest
