@@ -738,7 +738,7 @@ func TestSecretNoBranch(t *testing.T) {
 						t.Errorf("%s carries no stack check: it does not test the rule", fn)
 					}
 					if !overflowJumpExempted(control, fn) {
-						t.Errorf("%s: no jump to a block that is only the call of dx_stack_overflow: the rule exempts nothing here, or its block holds more", fn)
+						t.Errorf("%s: no jump to a block that is only the call of dx_stack_overflow: the rule exempts nothing here, or its block holds more\n%s", fn, funcAsm(control, fn))
 					}
 					if bare, _ := selectsIn(control, []string{fn}); len(bare) == 0 && !strings.HasPrefix(b.name, "gcc") {
 						t.Errorf("%s: without the barrier its select is not reported: the stack-check rule hides it", fn)
