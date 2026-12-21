@@ -395,12 +395,26 @@ func selectLike(mnemonic string) bool {
 		return !strings.HasPrefix(m, "jmp")
 	case strings.HasPrefix(m, "cmov"), strings.HasPrefix(m, "b."):
 		return true
+	case arm64BareConds[m]:
+		return true
 	}
 	switch m {
 	case "cbz", "cbnz", "tbz", "tbnz", "csel", "csinc", "csinv", "csneg", "fcsel":
 		return true
 	}
 	return false
+}
+
+// arm64BareConds are arm64's conditional branches as gcc writes them,
+// without the dot clang puts after the b: bcc where clang writes b.cc
+// (#1931). Exactly the fifteen conditions that branch on the flags,
+// with their aliases (bhs is bcs, blo is bcc); bal and bnv always
+// branch. Spelled out rather than matched as b and a suffix, which
+// would take bl, blr, bic, bit, bif, bsl, bfi and the rest.
+var arm64BareConds = map[string]bool{
+	"beq": true, "bne": true, "bcs": true, "bhs": true, "bcc": true, "blo": true,
+	"bmi": true, "bpl": true, "bvs": true, "bvc": true, "bhi": true, "bls": true,
+	"bge": true, "blt": true, "bgt": true, "ble": true,
 }
 
 // subtleEqualChecks holds subtle.equal's verdict out of line (#1916):
@@ -1204,6 +1218,21 @@ func TestSecretArrays(t *testing.T) {
 // dx_stack_overflow alone is the stack check's, public, and not
 // reported; a jump to a block that does real work before that call, or
 // that code falls into, is reported as any other, on amd64 and arm64.
+// TestSelectLikeArm64Bare holds selectLike to arm64's conditions as gcc
+// writes them, and to nothing else that starts with a b (#1931).
+func TestSelectLikeArm64Bare(t *testing.T) {
+	for _, m := range []string{"beq", "bne", "bcs", "bhs", "bcc", "blo", "bmi", "bpl", "bvs", "bvc", "bhi", "bls", "bge", "blt", "bgt", "ble", "b.ne", "b.cc"} {
+		if !selectLike(m) {
+			t.Errorf("%s is a conditional branch and is not reported", m)
+		}
+	}
+	for _, m := range []string{"b", "bl", "blr", "br", "bal", "bic", "bics", "bit", "bif", "bsl", "bfi", "bfxil", "bfm", "brk", "bcax", "bswap", "bsf", "bsr", "bt", "btc", "bts", "btr"} {
+		if selectLike(m) {
+			t.Errorf("%s is not a conditional branch and is reported", m)
+		}
+	}
+}
+
 func TestSelectsInOverflowRule(t *testing.T) {
 	for _, c := range []struct {
 		name, asm string
@@ -1214,6 +1243,13 @@ func TestSelectsInOverflowRule(t *testing.T) {
 		{"amd64, a loop that falls into the call", "f:\n.LBB0_1:\n\taddq\t$1, %rax\n\tcmpq\t%rsi, %rax\n\tjb\t.LBB0_1\n\tcallq\tdx_stack_overflow@PLT\n", 1},
 		{"arm64, the call alone", "f:\n\tcmp\tx9, x8\n\tb.hi\t.LBB0_2\n\tadd\tx0, x0, #1\n\tret\n.LBB0_2:\n\tbl\tdx_stack_overflow\n", 0},
 		{"arm64, real code before the call", "f:\n\tcmp\tx1, x0\n\tb.hi\t.LBB0_2\n\tret\n.LBB0_2:\n\tadd\tx0, x0, x2\n\tbl\tdx_stack_overflow\n", 1},
+		// gcc on arm64 writes its conditions without the dot (#1931):
+		// the stack check of lanes_control_sb as the native gcc made it,
+		// then the same jump to a block that does more, and a branch on
+		// a value, which must be reported.
+		{"arm64 gcc, the call alone", "f:\n\tcmp\tx29, x5\n\tbcc\t.L92\n\tuxtw\tx2, w2\n\tret\n.L92:\n\tbl\tdx_stack_overflow\n", 0},
+		{"arm64 gcc, real code before the call", "f:\n\tcmp\tx29, x5\n\tbcc\t.L92\n\tret\n.L92:\n\tadd\tx0, x0, x2\n\tbl\tdx_stack_overflow\n", 1},
+		{"arm64 gcc, a branch on a value", "f:\n\tcmp\tw1, w2\n\tbne\t.L3\n\tmov\tw0, w3\n\tret\n.L3:\n\tmov\tw0, w4\n\tret\n", 1},
 	} {
 		found, seen := selectsIn(c.asm, []string{"f"})
 		if !seen["f"] {
