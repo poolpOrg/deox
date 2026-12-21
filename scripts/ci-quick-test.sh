@@ -232,7 +232,7 @@ sub_check() {
 	printf '#!/bin/sh\nprintf %%b "%s" | tee "${CI_TEST_LOG:-/dev/null}"\n' "$out" > "$tmp/ci-sub"
 	chmod +x "$tmp/ci-sub"
 	got=$(
-		eval "$(sed -n '/^go_test() {/,/^}/p' scripts/ci-quick.sh)"
+		eval "$(sed -n '/^ere_quote() {/,/^}/p; /^go_test() {/,/^}/p' scripts/ci-quick.sh)"
 		# shellcheck disable=SC2034 # read by the eval'd go_test
 		ci_test=$tmp/ci-sub edited_state=$tmp status=0 GITHUB_STEP_SUMMARY=''
 		# shellcheck disable=SC2034 # read by the eval'd go_test
@@ -289,6 +289,15 @@ if printf 'internal/checker/testdata/ok/f.dx\n' | scripts/ci-quick.sh heavy-any 
 	echo "FAIL: a checker fixture change alone starts a heavy share" >&2
 	status=1
 fi
+
+# ere_quote: a name with an extended regular expression's characters
+# matches itself only.
+eval "$(sed -n '/^ere_quote() {/,/^}/p' scripts/ci-quick.sh)"
+for name in 'x+y(1).dx' 'a[2]{b}|c?.dx' 'plain.dx'; do
+	q=$(ere_quote <<< "$name")
+	grep -qE -- "^$q\$" <<< "$name" || { echo "FAIL: ere_quote's $q does not match $name" >&2; status=1; }
+	! grep -qE -- "^$q\$" <<< "${name/./X}" || { echo "FAIL: ere_quote's $q matches ${name/./X}" >&2; status=1; }
+done
 
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"

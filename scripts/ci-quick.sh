@@ -327,7 +327,7 @@ testdata_runs() {
 		fi
 		while read -r t; do
 			subs=$(awk -v p="$pkg" -v t="$t" '$1 == p && $2 == t { print $3 }' <<< "$mine" | sort -u | paste -sd'|')
-			esc=${subs//./\\.}
+			esc=$(tr '|' '\n' <<< "$subs" | ere_quote | paste -sd'|')
 			# Each file's own subtest must pass (its #NN twins run too):
 			# a case whose name drifts from its file fails here.
 			go_test_expect=$(tr '|' '\n' <<< "$subs" | sed "s|^|$t/|" | paste -sd' ')
@@ -482,6 +482,15 @@ job_wrap() {
 	esac
 }
 
+# ere_quote: its input, a line each, with every character an extended
+# regular expression gives a meaning to taken as itself (a test or file
+# name with a + or a ( matches itself, not a pattern; go test's -run and
+# grep -E read the same syntax for these).
+ere_quote() {
+	# shellcheck disable=SC2016 # a bracket expression, not an expansion
+	sed 's/[][\.*^$+?(){}|]/\\&/g'
+}
+
 # go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
 # which fails on a skip ALLOW does not match, and every skip listed in
 # the job's summary under KIND: a skipped test does not pass unseen.
@@ -527,7 +536,7 @@ go_test() {
 	# whose subtest pattern matches nothing passes having run nothing).
 	local t q
 	for t in ${go_test_expect:-}; do
-		q=${t//./\\.}
+		q=$(ere_quote <<< "$t")
 		grep -qE -- "^ *--- PASS: $q " "$log" && continue
 		grep -qE -- "^ *--- SKIP: $q " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$q: " <<< "$skipped")" && continue
 		echo "$t did not pass here: it failed, skipped, or did not run" >&2
@@ -925,11 +934,11 @@ arm64_fixtures() {
 			while read -r f; do [ -f "$f" ] && basename "$f"; done)
 		[ -n "$files" ] || continue
 		# go test -run matches level by level: the test, then the file,
-		# its dots taken as dots.
+		# its name taken as itself (ere_quote).
 		go_test "a checker fixture this change edits" . ./internal/checker -timeout "$(budget_left)" \
-			-run "^$test\$/^($(paste -sd'|' <<< "${files//./\\.}"))\$"
+			-run "^$test\$/^($(ere_quote <<< "$files" | paste -sd'|'))\$"
 		while read -r f; do
-			grep -q -- "^ *--- PASS: $test/$f " "${last_log:-/dev/null}" || {
+			grep -qE -- "^ *--- PASS: $test/$(ere_quote <<< "$f") " "${last_log:-/dev/null}" || {
 				echo "$test/$f did not pass on arm64: it failed, skipped, or did not run" >&2
 				echo failed > "$edited_state/failed"
 				status=1
