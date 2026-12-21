@@ -1,9 +1,12 @@
 # Shared objects: a design sketch
 
-Status: being built. Part 1 is built: `shared` is a keyword, `shared
-T` and `shared x` are read as `ref mut T` and `ref mut x`, a kernel's
-group memory is written `group [N]T`, and std's names `shared` are
-renamed. Part 2 is built: a shared T, and a struct made of values and
+Status: being built (2026-12-21, main at 622a4c18b). Parts 1 to 8
+and 9's 9a, 9c-1, 9c-2 and 9c-3A are built; 9b was not needed; 9c-3B
+(the `weak` keyword) waits on the user; part 10, the prose, is left
+(see "How it would be built"). Part 1 is built: `shared` is a keyword,
+`shared T` and `shared x` were read as `ref mut T` and `ref mut x`
+until 9c-2 refused the old spelling, a kernel's group memory is written
+`group [N]T`, and std's names `shared` are renamed. Part 2 is built: a shared T, and a struct made of values and
 shared T handles, is copied where it is taken as a value is, and its
 last use is a move. Part 3 is built: what a match or a for binds
 through a handle is a copy when it is a value. Part 4 needed nothing:
@@ -31,9 +34,10 @@ The compiler, std and the tutorial's chapter 10 still have the four
 handles. So the step is: build what SPEC says, move what is written
 with the old handles, and refuse them.
 
-## What main has today
+## What main had
 
-Read from internal/types, internal/checker and the runtime, and
+As it was on 2026-12-07, before the parts below; its counts are of
+then. Read from internal/types, internal/checker and the runtime, and
 counted in the tree on 2026-12-07 (comments left out).
 
 - **Four handle types, two words to make one.** `ref x` moves `x` into
@@ -238,7 +242,8 @@ are migrations, announced before they are pushed where they pass 50
 files; 9 refuses; 10 is the prose.
 
 1. **The word.** `shared T` as a type and `shared x` as an expression
-   are read as `ref mut T` and `ref mut x`: two spellings of one type
+   are read as `ref mut T` and `ref mut x` (until 9c-2, which refuses
+   the old spelling): two spellings of one type
    for the length of the migration, as `float` and `f64` were. A
    kernel's group memory is read as `group [N]T` and `shared [N]T` is
    refused there, with its five uses moved. If question 3 says
@@ -330,16 +335,26 @@ files; 9 refuses; 10 is the prose.
    the six `ref` of values in std/fft and std/tensor, which become
    captured values whatever the answer. Tests: each package's own,
    and the race tests of std/task.
+
+   *Done.* `sync.Frozen[T]`, a value made once and read by any task
+   (#1591); std/task's group state a `sync.Frozen`, and fft's and
+   tensor's tasks handed values (#1606); tls's context (#1611).
 7. **`ref mut` and `weak` become `shared`**, by a rewriter: std (25
    and 15 in tests), the examples, the programs of the docs and the
    test programs (about 140 in the checker's). `weak h` becomes `h`,
    `w.upgrade()` becomes `Some(w)` where the code matches on it and is
    then simplified by hand (examples 6, docs 5, tests 10). What is
    left of `ref T` after parts 5 and 6 is decided one by one.
+
+   *Done.* #1641, `ref mut` written `shared` and lru's back links
+   shared; examples/gtk's handles, with deox-gtk pinned, #1877.
 8. **`.copy()` on a handle goes**, by the checker-driven rewriter of
    step 9d, which knows a handle from a `sync` handle and from a type
    parameter. std has 420 `.copy()` left today; how many are on a
    handle is its first output.
+
+   *Done.* #1685: `.copy()` on a shared handle goes, and a variable
+   that changes copies one.
 9. **The refusal**, under decision 6: the immutable `ref T` stays.
    9c-1: the messages that named `ref mut` (the runtime's panic, the
    checker's, the effects') say `shared`. 9c-2: `ref mut`, `weak` and
@@ -350,7 +365,23 @@ files; 9 refuses; 10 is the prose.
    reflection's kinds. `types.Ref` keeps its `Mut` flag, which is
    `shared T`. Tests: an err program for each refused spelling, and
    the fix's own; the whole suite.
-10. **The prose**, with part 9: see below. Tick step 12.
+
+   *Done, but for 9c-3B.* 9a, #1690: what was left of `ref T` moves to
+   `sync.Frozen` or a value. 9b, #1696, the test programs' `ref` made
+   `shared`, was closed unmerged on 2026-12-14 under decision 6: the
+   immutable `ref T` stays, so the rewrite was not needed, and the
+   test programs' `weak` and `upgrade()` sites moved in 9c-2 with the
+   fix. 9c-1, #1806: the messages say `shared`. 9c-2, #1881: `ref
+   mut`, `weak` and `upgrade()` refused, with `deox fix`. 9c-3 was
+   split: 9c-3A, #1893, `types.Weak` and the box header's weak count
+   go; 9c-3B, removing the `weak` keyword from the parser, which
+   9c-2's refusal and its fix still read, is the user's call.
+10. **The prose**, with part 9: see below. Tick step 12. *Left.* The
+   tutorial's chapter 10 is rewritten ("Handles: ref and shared", its
+   file name kept). Left: SPEC's and SYNTAX §10b's status lines, the
+   passing `ref mut` of about 25 lines in 13 design pages (the rename
+   lane), and htdocs/security.html, the from-* pages and the reference
+   (the site lane).
 
 ## The prose that moves with it
 
@@ -405,8 +436,8 @@ And what else names today's handles: 98 lines in 32 files of prose.
   agree with it.
 - **Step 15** (`deox explain`): a `let` of a handle taken from
   another name is shown as `shares`, the two names reaching one
-  object; the handle's copy itself, a count, is still not listed as a
-  copy.
+  object (built, #1638); the handle's copy itself, a count, is still
+  not listed as a copy.
 
 ## Alternatives not taken
 
