@@ -1234,6 +1234,15 @@ func TestPrograms(t *testing.T) {
 			dir:     "testdata",
 			wantOut: "cause read: true\ndrop holder wrapped\nwrapped: 0 left\ntwice: outer: inner: bad\ndrop holder twice\nwrapped twice: 0 left\nchain held: chain\nas? through three layers: HEY chain\nas? Greeter through the layers: hello chain\ndrop holder chain\nchain: 0 left\ndrop holder containers\noption and list: 0 left\ngiven back: given back\ndrop holder given back\ngiven back: 0 left\nlent: held\ndrop holder held\nheld: 0 left\nas? through a plain layer: word\ndrop holder plain inside\nplain inside: 0 left\nend, ballast 16\n",
 		},
+		{
+			// Forwarding chains of two and three layers whose middle
+			// value only as? gives (#2042): Greeter holds Back only
+			// through the finder's entry of the map, and both cycles are
+			// collected; without that entry they leave 1 and 2 boxes.
+			file:    "ifacefinder.dx",
+			dir:     "testdata",
+			wantOut: "found: hello two\ndrop holder two\nchain of two: 0 left\nfound: hello three\ndrop holder three\nchain of three: 0 left\nend, ballast 16\n",
+		},
 
 		{
 			// Cycles closed by a variable's last use moving a handle
@@ -2773,6 +2782,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/ifacechains.dx", must: true},
 		{file: "testdata/ifacereleases.dx", must: true},
 		{file: "testdata/ifacenodes.dx", must: true},
+		{file: "testdata/ifacefinder.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
