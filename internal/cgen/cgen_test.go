@@ -1192,13 +1192,15 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			// Cycles through interface values in turn (asm's review of
-			// #2010): two interfaces, and a List of one inside an Option,
-			// both collected; and last a cycle through a forwarding box,
+			// #2010): two interfaces, a List of one inside an Option, and
+			// the prelude's Error, collected; an error of such a type
+			// wrapped, whose cause's box lacked its descriptor (a SEGV in
+			// its drop under ASan); and last a cycle through a forwarding box,
 			// which is not (#2042): its count is recorded so that the fix
 			// changes it knowingly.
 			file:    "ifacechains.dx",
 			dir:     "testdata",
-			wantOut: "drop a two\ntwo interfaces: 0 left\ndrop b list\noption of list: 0 left\nplain 45\nplain: 0 left\nforwarded, not collected (#2042): 1 left\nend, ballast 16\n",
+			wantOut: "drop a two\ntwo interfaces: 0 left\ndrop b list\noption of list: 0 left\nplain 45\nplain: 0 left\ndrop eh error\nerror: 0 left\nwrapped: context: bad\ndrop eh wrapped\nwrapped: 0 left\nforwarded, not collected (#2042): 1 left\nend, ballast 16\n",
 		},
 
 		{

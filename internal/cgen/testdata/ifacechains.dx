@@ -1,10 +1,12 @@
 // Cycles through interface values in turn (#2010, asm's review): through
 // two interfaces, X's value holding a Y's; through an interface value in
-// a List inside an Option; and a non-cycling interface's values, which no
-// change touches (LeakSanitizer). Then, last, a cycle through a value of
-// one interface given where another is wanted: the forwarding box is no
-// candidate and is not traced, so that cycle is not collected (#2042),
-// and its count is recorded here so that the fix changes it knowingly.
+// a List inside an Option; a non-cycling interface's values, which no
+// change touches (LeakSanitizer); through the prelude's Error; and an
+// error of such a type wrapped (Result.wrap), with no cycle. Then, last,
+// a cycle through a value of one interface given where another is
+// wanted: the forwarding box is no candidate and is not traced, so that
+// cycle is not collected (#2042), and its count is recorded here so that
+// the fix changes it knowingly.
 // The boxes held to the end show a box counted out that was never
 // counted in. Both backends give this output (TestLLVMBackend).
 import "runtime"
@@ -77,6 +79,39 @@ struct Tag {
     n: int
 }
 
+// The prelude's Error: a holder of one whose concrete type holds the
+// holder back cycles through it; and Result.wrap boxes such a type as
+// the cause of its wrapper, whose box once lacked its descriptor (a
+// SEGV in its drop under ASan).
+struct EH {
+    name: string
+    err: Option[Error]
+}
+
+fn (h: own EH) drop() => println(f"drop eh {h.name}")
+
+struct Bad {
+    owner: Option[shared EH]
+}
+
+fn (b: Bad) message() -> string => "bad"
+
+fn fails(h: shared EH) -> Result[int, Bad] => Err(Bad{ owner: Some(h) })
+
+fn error_cycle() {
+    let h = shared EH{ name: "error", err: None }
+    let e: Error = Bad{ owner: Some(h.copy()) }
+    h.err = Some(e)
+}
+
+fn wrapped() {
+    let h = shared EH{ name: "wrapped", err: None }
+    match fails(h.copy()).wrap("context") {
+        Ok(_)  => println("ok")
+        Err(e) => println(f"wrapped: {e.message()}")
+    }
+}
+
 fn widen(w: Wide) -> X => w
 
 fn two_ifaces() {
@@ -124,6 +159,10 @@ fn main() {
     check("option of list", before)
     println(f"plain {plain()}")
     check("plain", before)
+    error_cycle()
+    check("error", before)
+    wrapped()
+    check("wrapped", before)
     forwarded()
     check("forwarded, not collected (#2042)", before)
     println(f"end, ballast {ballast.len()}")
