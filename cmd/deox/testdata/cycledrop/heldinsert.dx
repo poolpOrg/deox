@@ -1,0 +1,42 @@
+// asm's shape for #2009: OrderedMap.insert into a key already there
+// pushes g onto the node's own list, inside g, so its offer closes the
+// cycle while the call holds g. With 63 roots buffered first, that
+// offer passes the threshold and the statement's poll, inside insert,
+// collects: g, counted only by the cycle, was freed under the insert
+// (m.root = r wrote to it). The collector keeps a held box and buffers
+// it again; the collection after the call takes the cycle.
+import "runtime"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct Grove {
+    name: string
+    map: OrderedMap[string, shared Grove]
+}
+
+fn (g: own Grove) drop() => println(f"drop {g.name}")
+
+fn closed_by_store() {
+    let n = shared Node{ next: None }
+    n.next = Some(n)
+}
+
+fn existing() {
+    let g = shared Grove{ name: "existing", map: ordered_map() }
+    let h = shared Grove{ name: "other", map: ordered_map() }
+    g.map.insert("self", h)
+    for _ in 0..63 {
+        closed_by_store()
+    }
+    g.map.insert("self", g)
+    println("after insert")
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    existing()
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}

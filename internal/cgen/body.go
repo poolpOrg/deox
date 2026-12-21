@@ -4764,10 +4764,21 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			// temporaries now, before the receiver (SYNTAX §14).
 			pre = g.callArgs(ci, inst, true)
 		}
+		// A method called through a type parameter bound at a handle,
+		// y.grow() in fn poke[T: Grow](x: T) instantiated at shared
+		// Node: the checker saw a T and recorded no deref, and the
+		// instance's receiver is the handle; the method takes the
+		// object behind it (#2012).
+		derefs := ci.Derefs
+		if _, ok := recvT.(*types.Ref); ok && derefs == 0 {
+			if _, recvIsRef := recvParam.Type.(*types.Ref); !recvIsRef {
+				derefs = 1
+			}
+		}
 		var recv string
 		switch {
 		case recvParam.Mode == ast.Mut:
-			if ci.Derefs > 0 {
+			if derefs > 0 {
 				if r, ok := recvT.(*types.Ref); ok && r.Mut {
 					xlHandle = g.tmp("hx")
 					g.w("%s %s = %s;", g.cType(recvT), xlHandle, g.genExpr(ci.Recv, false))
@@ -4790,12 +4801,12 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			recv = g.ownArgAddr(g.genExpr(ci.Recv, true), recvParam.Type)
 		case recvParam.Mode == ast.Own:
 			recv = g.pin(g.genExpr(ci.Recv, true), ci.Recv, ci.Args...)
-		case g.byPtr(inst, recvParam) && ci.Derefs == 0:
+		case g.byPtr(inst, recvParam) && derefs == 0:
 			// By address: the receiver's own storage, or a temporary.
 			recv = g.addrArg(ci.Recv, recvParam.Type, false)
 		default:
 			recv = g.pin(g.genExpr(ci.Recv, false), ci.Recv, ci.Args...)
-			if ci.Derefs > 0 {
+			if derefs > 0 {
 				recv = g.xlHold(x, recvT, recv) + "->val"
 			}
 			if g.byPtr(inst, recvParam) {

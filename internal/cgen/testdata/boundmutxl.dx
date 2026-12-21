@@ -1,0 +1,41 @@
+// A mut method called through a type parameter bounded by an interface
+// that has it, the type parameter given a shared handle, changes the
+// object while a borrow through another handle lives: the exclusivity
+// count traps it, as for a shared T parameter (SPEC §2.3, #2012).
+// Both backends give this output (TestLLVMBackend).
+struct Res {
+    id: int
+}
+
+fn (r: own Res) drop() {
+    if r.id >= 100 { println(f"drop {r.id}") }
+}
+
+struct Box {
+    l: List[Res]
+}
+
+interface Change {
+    fn change(mut)
+}
+
+fn (b: mut Box) change() => b.l[0] = Res{ id: 161 }
+
+@noinline fn poke[T: Change](x: T) {
+    let mut y = x
+    y.change()
+}
+
+@noinline fn through_bound(h: shared Box) -> int {
+    let ys = h.l
+    let x = ys.get(0) or panic("short")
+    let other = h
+    poke(other)
+    return x.id * 1000 + h.l[0].id
+}
+
+fn main() {
+    let h = shared Box{ l: [Res{ id: 120 }] }
+    println(f"through bound {through_bound(h)}")
+    println("not reached")
+}
