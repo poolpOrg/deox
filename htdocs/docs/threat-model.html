@@ -186,6 +186,24 @@ operation and input, is the next step of #1866: these tests call the
 packages' inner functions with the public seed fixed, since sampling
 the public matrix takes a time that depends on it, so they need rows
 of functions that are not exported, which the table does not have yet.</p>
+<p>The hashes and helpers the packages above give their secrets to make
+promises of their own, in their overviews, and are timed too (#1888):
+<code>sha3</code> over a secret absorbed and digested and a SHAKE stream read as
+secrets past its first block, and over public data;
+<code>crypto/internal/keccak4</code>'s four-lane squeeze over its seed; <code>sha1</code>
+and <code>md5</code> over the data; <code>blake3</code>'s keyed mode over the key, short and
+past one chunk, and over the data, and its derivation over the key
+material; and <code>mldsa</code>'s <code>bounded</code>, the arithmetic on each value its
+sampling keeps for s1 and s2, whose rejections FIPS 204 makes public;
+and reading a private key from its expanded bytes, in <code>mldsa</code> (where
+<code>centred</code> decodes s1, s2 and t0) and <code>mlkem</code>, over the key.
+Others are timed through a caller's tests, which vary the secret that
+reaches them: <code>sha256</code> by <code>hmac.sum</code> over the key and the message,
+<code>sha512</code> by <code>ed25519</code>'s signing over the seed and the message,
+<code>crypto/internal/aesgcm_hw</code>'s key expansion by <code>aesgcm</code>'s seal and
+<code>aes</code>'s key schedule over the key, <code>crypto/internal/chacha</code> by
+<code>chacha20</code> over the key and the data, and <code>argon2</code> by <code>password</code>'s
+Argon2id verification over the password. <code>pkey</code>'s promise is OpenSSL's.</p>
 <p>What is verified and what is refused is each function's doc comment.
 The AEADs and <code>hmac</code> refuse a tag of the wrong length at once, since
 the length is public. <code>ed25519.verify</code> follows RFC 8032 without the
