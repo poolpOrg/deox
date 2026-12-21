@@ -206,6 +206,15 @@ A `shared T` never crosses a task (§6.3). State that several tasks
 change goes through a channel or a synchronised type: a `sync.Mutex`,
 an atomic.
 
+Beside it stays the immutable handle, `ref T` (#608 step 12, decision
+6): `ref x` moves `x` into a counted object that never changes. It is
+read through as a `shared T` is, and nothing is assigned through it,
+so it keeps no exclusivity count and is never part of a cycle. It is
+not copied where it is taken: it moves, and `.copy()` makes a second
+handle. A `ref T` is shareable when its `T` is (§6.3), so a value made
+once may be read by several tasks through one; `sync.Frozen[T]` is the
+library's form of that for a value that is not a handle's.
+
 `Option[shared T]` is one word: the handle, with null for `None`.
 
 ### 2.4 Cycles
@@ -3010,8 +3019,8 @@ anything else. This is Rust's `Send` inference without the trait
 vocabulary.
 
 A function value is shareable when its captures are, and a `List[T]`
-or a `Map[K, V]` when what it holds is: a list of handles or of
-interface values is not shareable, and neither is a `Set` or a struct
+or a `Map[K, V]` when what it holds is: a list of `shared` handles or
+of interface values is not shareable, and neither is a `Set` or a struct
 that holds one (#1504). A single buffer
 cannot have two count flavours, so the runtime uses **biased reference
 counting**: a buffer's header records the task that created it, and
