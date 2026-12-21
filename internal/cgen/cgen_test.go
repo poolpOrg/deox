@@ -1164,6 +1164,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "drop tree cycle\ncycle: 0 left\ndrop tree local list\nlocal list: 0 left\ndrop tree local map\nlocal map: 0 left\ndrop tree holds outside\noutside, held: 1 left\ndrop tree outside\noutside, dropped: 0 left\ndrop tree map holds outside\noutside map, held: 1 left\ndrop tree outside map\noutside map, dropped: 0 left\nend\n",
 		},
 		{
+			file:    "cellnodes.dx",
+			dir:     "testdata",
+			wantOut: "kept after\ndrop after\nkept before\ndrop before\nshared_with_a_copy: live 0\nkept contained contained contained\ndrop contained\nin_containers: live 0\ndrop two members\ntwo_members: live 0\ndrop old\nkept written\ndrop written\ncopy_on_write: live 0\ndrop moved in\nkept replaced\ndrop replaced\nreplaced_while_offered: live 0\nthrough_a_cell: live 0\nkept generic\ndrop generic\ngeneric: live 0\ndrop tail\nlong_chain: live 0\nend\n",
+		},
+		{
 			// A cell's release and the collector's shallow one are
 			// helpers of their own (#2022, values' review): the shallow
 			// drop of Holder released the handle Node.next's cell held,
@@ -2706,6 +2711,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/movedcycles.dx", must: true},
 		{file: "testdata/listjobs.dx", must: true},
 		{file: "testdata/cellmodes.dx", must: true},
+		{file: "testdata/cellnodes.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},

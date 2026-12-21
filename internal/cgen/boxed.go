@@ -92,10 +92,31 @@ func (g *Gen) cellName(elem types.Type) string {
 	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", name, name)
 	g.pending = append(g.pending, func() {
 		ct := g.cType(elem)
+		if g.cellCounted(elem) {
+			// A node of the collector's graph, laid out as a candidate
+			// box is (dx_cbox), with the element's descriptor (#2036).
+			fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; const dx_box_desc *desc; %s val; };\n", name, ct)
+			return
+		}
 		fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; %s val; };\n", name, ct)
 	})
 	g.flushPending()
 	return name
+}
+
+// cellCounted reports whether elem's cell is a node of the cycle
+// collector's graph (#2036): a cell whose value can hold a cycle
+// candidate, which a copy may share between a member of a garbage cycle
+// and a value that stays. The collector then traces to the cell, with
+// a count of its own, and not through it to what it holds, which
+// counted the shared edge against the candidate as the member's alone
+// and freed what the live copy still reached. Laid out as a candidate
+// box, {hdr, desc, val}, with the descriptor of a box of elem; released
+// through the collector (dx_cbox_release); left to the collection by a
+// member's shallow drop, as a handle is. The immortal None is neither
+// traced nor released.
+func (g *Gen) cellCounted(elem types.Type) bool {
+	return types.CanCycle(elem)
 }
 
 // optNoneIndex is the tag of None when elem is an Option the cell may
@@ -129,21 +150,30 @@ func (g *Gen) optNoneIndex(elem types.Type) int {
 //	none                the immortal None, for an Option
 func (g *Gen) cellFn(elem types.Type, which string) string {
 	name := g.cellName(elem)
-	if which == "release_shallow" {
-		return g.cellShallowRelease(elem, name)
-	}
 	key := "cellfns:" + g.typeKey(elem)
 	if _, ok := g.helpers[key]; !ok {
 		g.helpers[key] = name
-		// The ordinary helpers, whatever drop first reached the cell: a
-		// shallow one asks for release_shallow (#2022, values' review).
-		defer g.ordinary()()
+		// Made in whatever mode the drop that first reached the cell
+		// is in: the same body either way. A shallow drop never reaches
+		// a counted cell (it leaves the cell to the collection, #2036),
+		// and the helpers of a cell whose value cannot cycle do not
+		// depend on the mode (#2022; TestHelpersEitherOrder).
 		ct := g.cType(elem)
+		counted := g.cellCounted(elem)
+		desc, setDesc := "", func(string) string { return "" }
+		if counted {
+			desc = g.boxDesc(elem)
+			setDesc = func(v string) string { return fmt.Sprintf("\t%s->desc = &%s;\n", v, desc) }
+		}
 		none := g.optNoneIndex(elem)
 		if none >= 0 {
 			// Zeroed but for the header and the tag: a None has no
 			// payload to set.
-			fmt.Fprintf(&g.protos, "static %s %s_none = { .hdr = { .count = 1, .flags = DX_IMMORTAL }, .val = { .tag = %d } };\n", name, name, none)
+			descInit := ""
+			if counted {
+				descInit = fmt.Sprintf(".desc = &%s, ", desc)
+			}
+			fmt.Fprintf(&g.protos, "static %s %s_none = { .hdr = { .count = 1, .flags = DX_IMMORTAL }, %s.val = { .tag = %d } };\n", name, name, descInit, none)
 		}
 		fmt.Fprintf(&g.protos, "static %s *%s_box(%s v);\nstatic %s *%s_mut(%s **pc);\nstatic void %s_free(dx_hdr *h);\nstatic void %s_release(%s *c);\nstatic void %s_share(%s *c);\nstatic void %s_freeze(%s *c);\n",
 			name, name, ct, name, name, name, name, name, name, name, name, name, name)
@@ -153,20 +183,27 @@ func (g *Gen) cellFn(elem types.Type, which string) string {
 		}
 		// A cell is a box's memory (deox_core.h, dx_box_new): the
 		// thread's cache of small blocks, counted among the live boxes.
-		fmt.Fprintf(&g.funcs, "static %s *%s_box(%s v) {\n%s\t%s *c = (%s *)dx_box_new(sizeof *c);\n\tc->val = v;\n\treturn c;\n}\n\n",
-			name, name, ct, boxNone, name, name)
+		fmt.Fprintf(&g.funcs, "static %s *%s_box(%s v) {\n%s\t%s *c = (%s *)dx_box_new(sizeof *c);\n%s\tc->val = v;\n\treturn c;\n}\n\n",
+			name, name, ct, boxNone, name, name, setDesc("c"))
 		copyVal := "\tn->val = c->val;\n"
 		if !isTrivial(elem) {
 			copyVal = fmt.Sprintf("\tn->val = %s(&c->val);\n", g.copyFn(elem))
 		}
-		fmt.Fprintf(&g.funcs, "static %s *%s_mut(%s **pc) {\n\t%s *c = *pc;\n\tif (c != NULL && dx_cell_unique(&c->hdr)) return c;\n\t%s *n = (%s *)dx_box_new(sizeof *n);\n%s\t%s_release(c);\n\t*pc = n;\n\treturn n;\n}\n\n",
-			name, name, name, name, name, name, copyVal, name)
+		fmt.Fprintf(&g.funcs, "static %s *%s_mut(%s **pc) {\n\t%s *c = *pc;\n\tif (c != NULL && dx_cell_unique(&c->hdr)) return c;\n\t%s *n = (%s *)dx_box_new(sizeof *n);\n%s%s\t%s_release(c);\n\t*pc = n;\n\treturn n;\n}\n\n",
+			name, name, name, name, name, name, setDesc("n"), copyVal, name)
 		dropVal := ""
 		if d := g.dropStmt(elem, "c->val"); d != "" {
 			dropVal = "\t" + d + "\n"
 		}
 		fmt.Fprintf(&g.funcs, "static void %s_free(dx_hdr *h) {\n\t%s *c = (%s *)h;\n%s\tdx_box_dead(h);\n}\n\n", name, name, name, dropVal)
-		fmt.Fprintf(&g.funcs, "static void %s_release(%s *c) {\n\tif (c != NULL) dx_cell_release(&c->hdr, %s_free);\n}\n\n", name, name, name)
+		if counted {
+			// Through the collector, as a candidate box's last handle
+			// is: a release that leaves a count buffers the cell as a
+			// root, and the last frees it by its descriptor (#2036).
+			fmt.Fprintf(&g.funcs, "static void %s_release(%s *c) {\n\tif (c != NULL && !(c->hdr.flags & DX_IMMORTAL)) dx_cbox_release(&c->hdr);\n}\n\n", name, name)
+		} else {
+			fmt.Fprintf(&g.funcs, "static void %s_release(%s *c) {\n\tif (c != NULL) dx_cell_release(&c->hdr, %s_free);\n}\n\n", name, name, name)
+		}
 		shareVal := ""
 		if fn := g.shareFn(elem); fn != "" {
 			shareVal = fmt.Sprintf("\t%s(&c->val);\n", fn)
@@ -279,31 +316,4 @@ func (g *Gen) bindsMut(p ast.Pattern) bool {
 		}
 	}
 	return false
-}
-
-// cellShallowRelease returns the release of elem's cell that the
-// collector's shallow drop calls (#2022, values' review): the last count
-// frees the cell with a shallow drop of its value, which leaves the
-// candidate handles it holds to the collection. The ordinary release
-// dropped them, and a collection freed a box a member's cell held from
-// outside the cycle while it was held.
-func (g *Gen) cellShallowRelease(elem types.Type, name string) string {
-	g.cellFn(elem, "free")
-	key := "cellfns:shallow:" + g.typeKey(elem)
-	rel := name + "_release_shallow"
-	if _, ok := g.helpers[key]; ok {
-		return rel
-	}
-	g.helpers[key] = rel
-	fmt.Fprintf(&g.protos, "static void %s_free_shallow(dx_hdr *h);\nstatic void %s(%s *c);\n", name, rel, name)
-	restore := g.ordinary()
-	drop := g.shallowDropStmt(elem, "c->val")
-	restore()
-	dropVal := ""
-	if drop != "" {
-		dropVal = "\t" + drop + "\n"
-	}
-	fmt.Fprintf(&g.funcs, "static void %s_free_shallow(dx_hdr *h) {\n\t%s *c = (%s *)h;\n%s\tdx_box_dead(h);\n}\n\n", name, name, name, dropVal)
-	fmt.Fprintf(&g.funcs, "static void %s(%s *c) {\n\tif (c != NULL) dx_cell_release(&c->hdr, %s_free_shallow);\n}\n\n", rel, name, name)
-	return rel
 }
