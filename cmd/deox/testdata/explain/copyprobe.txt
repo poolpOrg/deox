@@ -1,0 +1,8 @@
+copyprobe.dx:24:17: a, a List[int], is copied to bind to b
+copyprobe.dx:25:5: b's List[int], shared with a since line 24, is copied whole here, its first change, since a still holds it; a later change is made in place
+copyprobe.dx:34:17: a, a List[int], is copied to bind to b
+copyprobe.dx:35:5: a's List[int], shared with b since line 34, is copied whole here, its first change since then, while b still holds it; b keeps the buffer, and a later change of a is made in place
+copyprobe.dx:49:17: cfg, a Config, is copied to bind to c
+copyprobe.dx:51:5: c.items's List[int], shared with cfg.items since line 49, is copied whole here, its first change, since cfg still holds it; a later change is made in place
+copyprobe.dx:61:13: a, a List[int], is copied to bind to b
+copyprobe.dx:62:20: a's List[int], shared with b since line 61, is copied whole by its first change since then, which this call may make, while b still holds it; b keeps the buffer, and a later change of a is made in place

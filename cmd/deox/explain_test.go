@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ import (
 // capture; one that does not check; and the usage.
 func TestExplain(t *testing.T) {
 	cache := t.TempDir()
-	for _, name := range []string{"copies", "inferred", "loopcopy", "rmwcopy", "narrows", "returned", "firstchange"} {
+	for _, name := range []string{"copies", "inferred", "loopcopy", "rmwcopy", "narrows", "returned", "firstchange", "copyprobe"} {
 		want, err := os.ReadFile(filepath.Join("testdata", "explain", name+".txt"))
 		if err != nil {
 			t.Fatal(err)
@@ -71,5 +72,26 @@ func TestExplain(t *testing.T) {
 	}
 	if _, errs, code := cli(t, cache, dir, "", "explain"); code != 2 || !strings.Contains(errs, "usage: deox explain PATH") {
 		t.Errorf("deox explain: exit %d\n%s", code, errs)
+	}
+}
+
+// TestExplainCopiesRun ties what deox explain says of a shared buffer's
+// copy to the program as it runs (#608 step 15): copyprobe.dx, whose
+// notes TestExplain checks, reads the buffers' addresses around each
+// change explain names. The control shows that a probe copies a buffer
+// still shared; each case then shows, by the address of the side that
+// keeps the buffer read first, that the change explain names made the
+// copy, and by the other side's, that it moved. Under both backends.
+func TestExplainCopiesRun(t *testing.T) {
+	backends := []string{"-backend=c"}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, "-backend=llvm")
+	}
+	cache := t.TempDir()
+	want := "control: true\ncopy side: true true\nsource side: true true\nstruct field: true true\n"
+	for _, backend := range backends {
+		if out, errs, code := cli(t, cache, filepath.Join("testdata", "explain"), "", "run", backend, "copyprobe.dx"); code != 0 || out != want {
+			t.Errorf("deox run %s copyprobe.dx: exit %d\n%s%s\nwant\n%s", backend, code, out, errs, want)
+		}
 	}
 }

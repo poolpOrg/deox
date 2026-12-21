@@ -1101,7 +1101,10 @@ func (info *Info) fieldChain(e ast.Expr) ([]string, bool) {
 
 // scopeEnds is, for each local a let of d binds, the offset where its
 // block ends: it holds what it was given until then, after its last
-// use too.
+// use too, since both backends drop a block's locals where it ends
+// (cgen's popScope and emitScopeCleanups, llvm.go's llGen.popScope).
+// A loop's back edge is not followed: a change earlier in its body than
+// a copy, made on the next turn, is not placed (SPEC §10).
 func scopeEnds(d ast.Decl) map[*ast.BindPat]int {
 	ends := map[*ast.BindPat]int{}
 	walkChildren(d, func(n any) bool {
