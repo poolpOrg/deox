@@ -1072,7 +1072,7 @@ Each step stands alone, with its own test:
    reports the |t| of each against random bytes; `TestCtTest` adds a
    walk taken only on the fixed pattern, which fails naming it, and a
    fold that does the same work on every input, which passes with both
-   under the bound, and the zeros loop fails naming zeros.
+   under the bound, and a walk taken only on zeros fails naming zeros.
 6. **`poly1305` migrated: the proving step.** Its limbs, key halves
    and buffer become secrets, `sum` declassifies the tag and `verify`
    one mask; the public API is unchanged. Test: its vectors and those

@@ -322,10 +322,10 @@ func TestBench(t *testing.T) {
 // tests, once on each class of input, all four pass; timed with CT, at
 // the release level, under both backends, a comparison by
 // subtle.equal_secrets and a fold that does the same work on every
-// input pass, with both classes' |t| under the bound; a loop that stops
-// at the first non-zero byte fails, naming zeros as the class that
-// separated; and a walk taken only on the fixed pattern fails, naming
-// the fixed class. The leaks are many times the bound and show within
+// input pass, with both classes' |t| under the bound; a walk taken
+// only on zeros fails, naming zeros alone as the class that separated;
+// and a walk taken only on the fixed pattern fails, naming the fixed
+// class alone. The leaks are many times the bound and show within
 // the first rounds; a pass takes the two seconds given it.
 func TestCtTest(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
@@ -358,7 +358,7 @@ func TestCtTest(t *testing.T) {
 		for _, want := range [][2]string{
 			{"ok   ct compares_in_constant_time (|t| = ", "; zeros "},
 			{"ok   ct does_the_same_work_whatever_the_input (|t| = ", "; zeros "},
-			{"FAIL ct stops_at_the_first_difference (|t| = ", ": zeros against random)"},
+			{"FAIL ct walks_only_on_zeros (|t| = ", ": zeros against random)"},
 			{"FAIL ct walks_only_the_fixed_pattern (|t| = ", ": fixed against random)"},
 		} {
 			line := ""
@@ -397,8 +397,9 @@ func TestCtTest(t *testing.T) {
 }
 
 // TestCtTestFull runs testdata/timing's timing tests with DEOX_CT_FULL=1:
-// each runs its whole budget, the leaks too, which still fail, naming
-// their class.
+// each runs its whole budget, the leaks too, which still fail, each
+// naming its own class alone: run for millions of calls, a fixture that
+// told another class from random bytes too would show it here (#1941).
 func TestCtTestFull(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
@@ -423,7 +424,7 @@ func TestCtTestFull(t *testing.T) {
 	if ran != 4 {
 		t.Errorf("%d timing tests timed, want 4:\n%s", ran, out.String())
 	}
-	for _, want := range []string{"FAIL ct stops_at_the_first_difference", ": zeros against random)", "FAIL ct walks_only_the_fixed_pattern", ": fixed against random)"} {
+	for _, want := range []string{"FAIL ct walks_only_on_zeros", ": zeros against random)", "FAIL ct walks_only_the_fixed_pattern", ": fixed against random)"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}

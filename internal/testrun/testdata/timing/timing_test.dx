@@ -1,9 +1,15 @@
 import "crypto/subtle"
+import "encoding/binary"
 
-// The first two compare their input with a key of zeros: the zeros
-// class matches it, and the fixed pattern and the random class differ
-// from their first byte. The third does slow work only on the fixed
-// pattern, and the last the same work on every input.
+// The first compares its input with a key of zeros in constant time.
+// The second does slow work only on zeros and the third only on the
+// fixed pattern, each deciding by one test of the input's first eight
+// bytes, read as one word, which a random input passes once in 2^64
+// calls: so each leaks in its own class alone, however long it is
+// timed (#1941: a loop that stopped at the first non-zero byte also
+// told the fixed pattern, which always stops at once, from random
+// bytes, which run on one time in 256). The last does the same work on
+// every input.
 
 @ct_test(256)
 fn compares_in_constant_time(input: string) -> Result[(), string] {
@@ -20,21 +26,22 @@ fn compares_in_constant_time(input: string) -> Result[(), string] {
 }
 
 @ct_test(256)
-fn stops_at_the_first_difference(input: string) {
-    let mut i: int = 0
-    while i < 256 && input[i] == 0 { i += 1 }
-    // Keeps the loop: it decides this, which a random input could
-    // reach.
-    assert(!(i == 255 && input[255] == 1), "a difference in the last byte alone")
+fn walks_only_on_zeros(input: string) {
+    let mut acc: u64 = 1
+    if binary.u64_le(input, 0) == 0 {
+        for j in 0..1024 as int {
+            acc = u64.wrapping_mul(acc, 31) ^ (input[j & 255] as u64)
+        }
+    }
+    discard acc
 }
 
 @ct_test(256)
 fn walks_only_the_fixed_pattern(input: string) {
-    // 122 and 72 are the fixed class's first two bytes (deox.c's
-    // DX_CT_FIXED_SEED): it alone takes the walk, which a random input
-    // takes once in 65536 calls.
+    // The fixed class's first eight bytes, 122 72 33 154 226 179 131
+    // 13 (deox.c's DX_CT_FIXED_SEED), read as one little-endian word.
     let mut acc: u64 = 1
-    if input[0] == 122 && input[1] == 72 {
+    if binary.u64_le(input, 0) == 0x0D83B3E29A21487A {
         for j in 0..1024 as int {
             acc = u64.wrapping_mul(acc, 31) ^ (input[j & 255] as u64)
         }
