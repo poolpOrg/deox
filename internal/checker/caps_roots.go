@@ -71,8 +71,14 @@ var stdRoots = map[string]map[Cap]string{
 		// alone does: it is charged here, and the C function is not.
 		CapRandom: `EVP_DigestSign EVP_PKEY_encrypt EVP_PKEY_keygen
 			Key.private_encrypted_der`,
-		0: `BIO_free BIO_new BIO_new_mem_buf BIO_read BIO_s_mem CRYPTO_free
+		// BIO_ctrl asks a memory BIO how much it holds; EVP_PKEY2PKCS8,
+		// i2d_PKCS8_PRIV_KEY_INFO and PKCS8_PRIV_KEY_INFO_free encode a
+		// key and free the structure; OPENSSL_cleanse zeroes memory
+		// (#1901): none reaches the world outside.
+		0: `BIO_ctrl BIO_free BIO_new BIO_new_mem_buf BIO_read BIO_s_mem CRYPTO_free
 			CRYPTO_malloc ERR_clear_error ERR_error_string_n ERR_get_error
+			EVP_PKEY2PKCS8 OPENSSL_cleanse PKCS8_PRIV_KEY_INFO_free
+			i2d_PKCS8_PRIV_KEY_INFO
 			EVP_DigestSignInit EVP_DigestVerify
 			EVP_DigestVerifyInit EVP_MD_CTX_free EVP_MD_CTX_new
 			EVP_PKEY_CTX_ctrl EVP_PKEY_CTX_free EVP_PKEY_CTX_new

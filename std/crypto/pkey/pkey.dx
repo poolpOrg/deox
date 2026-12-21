@@ -37,10 +37,10 @@
 // run in constant time and wipes its own key material. The memory this
 // package owns that holds a secret is wiped before it is freed (#1901):
 // the C buffer a decrypted message, a shared secret or a private key's
-// DER is written into, sized to it, and the C copy of a passphrase. What is not
-// wiped is what passes through strings, which are not yet typed as
-// secrets: the private DER, the decrypted message and the shared
-// secret returned, and the caller's passphrase.
+// DER is written into, sized to it, and the C copy of a passphrase.
+// What is not wiped is what passes through strings, which are not yet
+// typed as secrets: the private DER, the decrypted message and the
+// shared secret returned, and the caller's passphrase.
 
 @build(os != "none" && os != "wasi")
 import "crypto/subtle"
