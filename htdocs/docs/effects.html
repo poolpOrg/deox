@@ -70,7 +70,7 @@ a map, of an f-string's builder; the error boxed by <code>?</code>; the buffer
 the object has crossed a task (§6.3), and a release that may free,
 or put a box in the cycle collector's root buffer and collect (§2.4);</li>
 <li>the overflow, bounds, division and shift checks (§2.6, §4.3), the
-run-time count of a borrow through a <code>ref mut</code> handle (§2.9) and the
+run-time count of a borrow through a <code>shared</code> handle (§2.9) and the
 prologue's stack check (§6.1), each of which panics.</li>
 </ul>
 <p>Other languages answer in parts. Clang checks <code>nonblocking</code> and
@@ -124,7 +124,7 @@ one with one freely; only a function that carries an effect is
 restricted, in what it may reach. §6.1's "no coloured functions"
 stands.</p>
 <h2 id="what-each-effect-refuses"><a href="#what-each-effect-refuses">What each effect refuses</a></h2>
-<p><code>@noalloc</code> refuses, wherever it is reached: a <code>ref</code> or <code>ref mut</code> made;
+<p><code>@noalloc</code> refuses, wherever it is reached: a <code>ref</code> or <code>shared</code> handle made;
 an interface value made by moving a value into it; a closure that
 outlives the call it is passed to, whose environment is boxed (§2.9,
 "Closures"); <code>List.push</code>, <code>insert</code>, <code>extend</code>, <code>Map</code> and <code>Set</code>
@@ -141,7 +141,7 @@ refused: the check that it fits is not a proof. Such code calls
 <code>push_within(x) -&gt; Result[(), T]</code>, which hands the value back when the
 list is full (step 2).</p>
 <p><code>@nopanic</code> refuses every trap of §2.6 and §4.3 not proven
-unreachable, <code>panic</code>, a borrow through a <code>ref mut</code> handle (its count
+unreachable, <code>panic</code>, a borrow through a <code>shared</code> handle (its count
 panics on a conflict), a map index by key, recursion, an unknown
 callee ("Stacks", below), and all that <code>@noalloc</code> refuses.</p>
 <p><code>@noblock</code> refuses a send, a receive, a <code>select</code> without a <code>_</code> arm
@@ -491,7 +491,7 @@ remainder or a shift that the bounds pass did not prove
 (<code>Info.SafeOps</code>); a conversion that may not fit (named with
 <code>truncate</code> and <code>saturate</code>); an index not in <code>Info.InBounds</code>, a
 slice with a bound, <code>m[k]</code> read on a map; a field or a method
-reached through a <code>ref mut</code> handle; a send; <code>panic</code> and <code>assert</code>,
+reached through a <code>shared</code> handle; a send; <code>panic</code> and <code>assert</code>,
 which the error names as such; a call of a generic function,
 whose stack bound is per instance until step 6; and every call on
 a cycle, found by strongly connected components, each call that

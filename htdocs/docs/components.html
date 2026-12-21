@@ -308,7 +308,7 @@ examples/todo/todo_test.dx is such a test.</p>
 <h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
 <ul>
 <li><strong>Signals</strong> (Solid, Leptos). Each piece of state is a cell shared by
-the closures that read it, so every view holds <code>ref mut</code> handles to
+the closures that read it, so every view holds <code>shared</code> handles to
 the state, and a cell's dependents are a graph of closures the
 language cannot check. It is faster per change than a diff. If the
 benchmark below shows the diff too slow for large lists, signals are
@@ -321,8 +321,8 @@ Functions come first; a literal can be added later over them.</li>
 keeps every element and updates it itself. It does not scale to
 lists that reorder, which is what the issue asks for.</li>
 <li><strong>Callbacks that change the state directly.</strong> A closure per handler
-that mutates the state needs the state shared, <code>ref mut</code>, by all of
-them. Messages keep one owner.</li>
+that mutates the state needs the state in a <code>shared</code> handle that all
+of them hold. Messages keep one owner.</li>
 </ul>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step is one pull request with its tests.</p>

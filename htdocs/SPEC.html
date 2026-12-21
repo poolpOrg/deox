@@ -216,6 +216,17 @@ exclusivity, restricted to the objects that asked for identity.</p>
 <p>A <code>shared T</code> never crosses a task (§6.3). State that several tasks
 change goes through a channel or a synchronised type: a <code>sync.Mutex</code>,
 an atomic.</p>
+<p>Beside it stays the immutable handle, <code>ref T</code> (#608 step 12, decision
+6): <code>ref x</code> moves <code>x</code> into a counted object that never changes. It is
+read through as a <code>shared T</code> is, and nothing is assigned through it,
+so it keeps no exclusivity count. A cycle can pass through a <code>ref T</code>
+only by a <code>shared</code> handle its <code>T</code> holds, and the collector is to free
+it as any other (§2.4). (Implementation status, 2026-12-21: such a
+cycle is not collected yet, #1978.) It is
+not copied where it is taken: it moves, and <code>.copy()</code> makes a second
+handle. A <code>ref T</code> is shareable when its <code>T</code> is (§6.3), so a value made
+once may be read by several tasks through one; <code>sync.Frozen[T]</code> is the
+library's form of that for a value that is not a handle's.</p>
 <p><code>Option[shared T]</code> is one word: the handle, with null for <code>None</code>.</p>
 <h3 id="24-cycles"><a href="#24-cycles">2.4 Cycles</a></h3>
 <p>Counting leaks cycles, and only shared objects can form one: a value
@@ -2828,8 +2839,8 @@ everything it contains is, and the compiler refuses to send or capture
 anything else. This is Rust's <code>Send</code> inference without the trait
 vocabulary.</p>
 <p>A function value is shareable when its captures are, and a <code>List[T]</code>
-or a <code>Map[K, V]</code> when what it holds is: a list of handles or of
-interface values is not shareable, and neither is a <code>Set</code> or a struct
+or a <code>Map[K, V]</code> when what it holds is: a list of <code>shared</code> handles or
+of interface values is not shareable, and neither is a <code>Set</code> or a struct
 that holds one (#1504). A single buffer
 cannot have two count flavours, so the runtime uses **biased reference
 counting**: a buffer's header records the task that created it, and

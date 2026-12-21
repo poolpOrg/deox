@@ -130,7 +130,7 @@ interpolation (§19). The string of <code>process.command("...")</code>, closed
 directly by its <code>)</code>, is a command (§19b).</li>
 <li>Keywords (reserved): <code>fn let mut pub if else for while loop match
 return break continue select chan onexit onerror unsafe asm extern
-own shared discard or in as with where true false nil</code>. Using one
+own ref shared discard or in as with where true false nil</code>. Using one
 as a name is an error that says so. <code>var</code> is reserved too, so that a
 <code>var x = ...</code> is told it is written <code>let mut x = ...</code>.
 <code>in</code>, <code>as</code>, <code>with</code> and <code>where</code> each stand in one place of the grammar
@@ -157,10 +157,10 @@ as a type.
 <code>select</code> is one of them: it opens a statement where a call
 <code>select(...)</code> could stand, so a function is not named <code>select</code>
 (<code>subtle</code> has <code>choose</code>).
-The two lists are the language after #608. Until its steps 11 and 12
-land, the compiler differs in four words: it also reserves <code>ref</code> and
-<code>weak</code>, which <code>shared</code> replaces (<code>shared T</code> is read as <code>ref mut T</code>
-until then); and <code>from</code> and <code>borrow</code> are contextual, in a borrowed result,
+The two lists are the language after #608. The compiler differs in
+three words: it also reserves <code>weak</code>, which it parses only to refuse,
+with the edit <code>deox fix</code> makes, until the keyword is removed (#608
+step 12); and <code>from</code> and <code>borrow</code> are contextual, in a borrowed result,
 <code>-&gt; borrow T from p</code>, which step 11 refuses wherever the function's
 body says it: what stays is a cycle of calls, a hook, a function
 with no body and what an arena made (<code>borrow T</code> is its type).
@@ -852,6 +852,19 @@ Node(Tree, Tree) }</code> does. <code>shared</code> is for one object reached fr
 several places and changed through them. Cycles are collected by the
 runtime (SPEC §2.4); <code>runtime.collect_cycles()</code> runs a collection now.
 A <code>shared T</code> stays in the task that made it.</p>
+<p><code>ref x</code> moves <code>x</code> into a new counted object that never changes and
+yields a <code>ref T</code>, the immutable handle that stays beside <code>shared T</code>
+(docs/shared.md, decision 6). Fields and methods are read through it as
+through a <code>shared T</code>; an assignment or a <code>mut</code> method through it is
+refused. Since its object never changes, it keeps no exclusivity
+count, and a cycle can pass through it only by a <code>shared</code> handle its
+<code>T</code> holds (today such a cycle is not collected: #1978, 2026-12-21). A
+<code>ref T</code> is not copied where it is
+taken: it moves, and <code>.copy()</code> makes a second handle. It may cross to
+another task when its <code>T</code> is shareable (SPEC §6.3).</p>
+<pre class="code">let cfg = ref Config{ name: "prod", retries: 3 }
+let mine = cfg.copy()                   // a second handle to the same object
+println(f"{mine.name} {cfg.retries}")   // read through either</pre>
 <h2 id="11-concurrency"><a href="#11-concurrency">11. Concurrency</a></h2>
 <p>Every task is started in a task scope (<code>import "task"</code>, SPEC §6.1), a
 value bound by <code>with</code> whose tasks end at its brace. There is no detached
@@ -1137,7 +1150,7 @@ fn main() -&gt; ()! {
 bottom. Highest first; operators on one line bind equally and associate
 left.</p>
 <pre class="code">postfix   x.f   t.0   x[i]   f(x)   x?
-unary     -x   !x   ~x   &amp;x   *p   &lt;-ch   shared x
+unary     -x   !x   ~x   &amp;x   *p   &lt;-ch   shared x   ref x
                                         (&amp; only at a call site; * only in unsafe)
 as        x as T                        (-x as u8 converts -x; a * b as float converts b)
           x as? T                       (an interface value's concrete type: Option[T])

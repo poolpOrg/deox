@@ -1127,8 +1127,8 @@ the float sums right, and wrong in a copy of std whose entry has the
 saving cut. switchscrub, which switches by a call, still passes.</p>
 <p><strong>What the language does not say yet</strong>, found building it, on file in
 the PR: a package-level <code>let mut</code> holds only scalars, so a package
-cannot keep a program's interface value or a <code>ref mut</code> for an
-interrupt; a method call through a <code>ref mut</code> is not <code>@nopanic</code>, its
+cannot keep a program's interface value or a <code>shared</code> handle for an
+interrupt; a method call through a <code>shared</code> handle is not <code>@nopanic</code>, its
 borrow count panics on a conflict; an assembly function cannot be
 <code>@nopanic</code>; and the checker proves no index of a package-level array
 in range, its suggested guards included, so <code>pick</code> stores through an

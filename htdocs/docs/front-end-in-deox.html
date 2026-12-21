@@ -116,7 +116,7 @@ pub struct BinaryExpr {
 <p>A child is a <code>ref Expr</code>, a shared immutable box, since an enum can't
 hold itself by value (SPEC §11.7). A list of children is a <code>List</code>. The
 parser builds the tree bottom up, and nothing changes a node once it is
-made, so <code>ref</code> is enough and no <code>ref mut</code> is needed. A position is a
+made, so <code>ref</code> is enough and no <code>shared</code> handle is needed. A position is a
 byte offset and a line and column, kept on each node for the errors,
 and left out of the dump as the Go printer leaves it out.</p>
 <h3 id="the-parser"><a href="#the-parser">The parser</a></h3>

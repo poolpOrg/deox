@@ -173,11 +173,11 @@ are strings, builders, lists, <code>binary</code>, <code>bytes</code> and the ex
 refused with its own message, not as impure, so that the fix is known
 to be the compiler's.</p>
 <p>Allocation is allowed. Strings, builders, lists, maps, boxes and
-<code>ref mut</code> handles made during an evaluation live in a compile-time
+<code>shared</code> handles made during an evaluation live in a compile-time
 heap that the evaluator owns, and whatever is not in the result is
 discarded with it. The checks of §2.6 and §2.9 run as they would at
 run time: an index out of bounds, an overflow, a borrow through a
-<code>ref mut</code> handle that the exclusivity flag refuses. Destructors run
+<code>shared</code> handle that the exclusivity flag refuses. Destructors run
 where §2.8 says, since a pure destructor may still write through a
 handle that the result can see.</p>
 <p><code>assert</code> and <code>panic</code> are pure. A panic during an evaluation is a
@@ -593,7 +593,7 @@ plain values; <code>insert</code>, <code>get</code>, <code>contains</code>, <cod
 a <code>mut</code> string. A loop over a <code>Map</code> or a <code>Set</code>, and <code>keys()</code> and
 <code>values()</code>, are refused, as their order is the table's, and so is a
 result that holds a <code>Map</code>, with the sorted array as the fix. What
-takes a closure (<code>sort</code>, <code>map</code>, <code>update</code>), a <code>ref mut</code> and a format
+takes a closure (<code>sort</code>, <code>map</code>, <code>update</code>), a <code>shared</code> handle and a format
 spec are left for later and say so.</p>
 <p>A result is frozen into static data by <code>Gen.constValue</code>: a string
 as a literal's immortal buffer, a list as an array of its items in

@@ -215,7 +215,7 @@ assignment evaluates its right side first and <code>m.rows</code> is a copy;
 <li>Inside, the result must be reached from the receiver itself through
 fields and built-in indexing, as a returned slice must be from its
 parameter (§2.9): <code>return m.data[k]</code>, not a local.</li>
-<li>Through a <code>ref mut</code> handle, <code>h[i, j] = x</code> is a <code>mut</code> call through the
+<li>Through a <code>shared</code> handle, <code>h[i, j] = x</code> is a <code>mut</code> call through the
 handle and takes its exclusivity flag, as any <code>mut</code> method does.</li>
 </ul>
 <p>The checks are the method's. §2.6's proofs leave out a check of the
@@ -372,7 +372,7 @@ on a <code>mut</code> receiver, in the checker (borrow.go and the returned
 borrows of §2.9), a pointer in both backends. Test: assignment,
 compound assignment, <code>&amp;m[i, j]</code> and a <code>mut</code> method through it; a
 <code>let</code> of it, two at once and a result not reached from the receiver
-refused; through a <code>ref mut</code> handle. The prelude's <code>OrderedMap</code>
+refused; through a <code>shared</code> handle. The prelude's <code>OrderedMap</code>
 gains <code>m[k]</code>, and SPEC §8.2 loses the sentence that says it cannot.</p>
 <p><em>Done.</em> The parser reads <code>-&gt; borrow mut E</code> (<code>ResultMut</code> in ast and
 types), and the checker allows it on a method <code>index_mut</code> from a
@@ -396,14 +396,14 @@ refused. Both backends see an <code>index_mut</code> instance as returning
 place's address, and take the pointed-to place where the index is
 changed (<code>genPlace</code> in body.go; <code>place</code> in llvm.go), so <code>m[i, j] +=
 x</code> evaluates <code>x</code>, calls <code>index_mut</code> once and changes the place, and
-through a <code>ref mut</code> handle the change takes the handle's
+through a <code>shared</code> handle the change takes the handle's
 exclusivity flag. The prelude's <code>OrderedMap</code> gains <code>index</code> and
 <code>index_mut</code>: <code>m[k]</code> reads and changes the value of a key that is
 there, and panics on one that is not (<code>m[k] = v</code> does not insert,
 as a <code>Map</code>'s does). Tested by ok/operators.dx under both backends
 (assignment, a compound assignment whose right side prints before
 its indices, <code>&amp;w[1, 0]</code>, a <code>List</code> element pushed to and replaced,
-and a <code>ref mut</code> handle), err/operators.dx (a call by name, two at
+and a <code>shared</code> handle), err/operators.dx (a call by name, two at
 once, a local returned, <code>-&gt; borrow mut</code> elsewhere, <code>index_mut</code>
 without <code>index</code> or disagreeing with it, a change through <code>ref</code>),
 <code>TestContextualKeywords</code> in internal/parser, and

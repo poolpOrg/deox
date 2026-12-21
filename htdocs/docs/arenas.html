@@ -334,7 +334,7 @@ job for the collector; here it is two pointers. Errors are a value,
 borrow.</p>
 <p><code>bench/lisp</code> measures it: <code>arena/</code> is the example, and <code>deox/</code> the
 same interpreter, line for line, over counted boxes (<code>ref Value</code>
-pairs, <code>ref mut Env</code>), which needs a <code>.copy()</code> at every step down a
+pairs, <code>shared Env</code>), which needs a <code>.copy()</code> at every step down a
 list. On <code>(fib 25)</code> and the sum of the squares of a list of 2500:</p>
 <table>
 <thead>

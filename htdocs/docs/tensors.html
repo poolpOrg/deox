@@ -1260,7 +1260,7 @@ a pipeline whose hash another's has is built, used and not kept.
 pipeline up and builds it on a miss, destroying what it built if a
 call fails; the descriptor pool, command pool and fence are still a
 dispatch's own. The core destroys the pipelines before the device.
-A device stays in one task (a <code>ref mut</code>), so the map needs no lock.</p>
+A device stays in one task (a <code>shared</code> handle), so the map needs no lock.</p>
 <p>Tested by std/gpu's <code>a_device_keeps_the_pipelines_it_built</code>: a
 kernel run four times with different arguments builds its pipeline
 once, another kernel builds one more and keeps it, and every result

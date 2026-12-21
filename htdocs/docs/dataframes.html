@@ -462,7 +462,7 @@ lent by <code>i64s</code>, <code>f64s</code>, <code>coefficients</code> and <cod
 null's slot holding zero, and <code>bool_at</code> and <code>str_at</code> read one value.
 Lending a slice of a shared buffer needed one change to the checker:
 a returned borrow may be reached through <code>ref</code> handles the source
-parameter holds, not through a <code>ref mut</code> (SPEC §2.9). <code>format</code> is
+parameter holds, not through a <code>shared</code> handle (SPEC §2.9). <code>format</code> is
 Polars's: the shape, the box with names, <code>---</code> and types over the
 rows, the five first and five last of more than ten rows with a
 <code>…</code> row between, <code>null</code>, a float always with a point (<code>1.0e300</code>),
