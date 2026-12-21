@@ -1141,12 +1141,14 @@ func TestPrograms(t *testing.T) {
 			// into the object (#1992): into a field, a list, a map, a
 			// value that holds it, through a returned struct, in one
 			// branch of an if, by a pattern's binding and inside a local
-			// array stored whole. The move carried the count, nothing
-			// decremented, and the boxes were never offered: on main,
-			// field, pushed, stored, in a value and branch true stay.
+			// array stored whole; and tuplecycles.dx's four tuple shapes
+			// with the last handle moved in. The move carried the count,
+			// nothing decremented, and the boxes were never offered: on
+			// main, field, pushed, stored, in a value, branch true and
+			// the four tuple shapes stay.
 			file:    "movedcycles.dx",
 			dir:     "testdata",
-			wantOut: "drop link field\nfield: 0 left\ndrop tree pushed\npushed: 0 left\ndrop tree stored\nstored: 0 left\ndrop cell in a value\nin a value: 0 left\ndrop cell returned\nreturned: 0 left\ndrop link branch true\nbranch true: 0 left\ndrop link branch false\nbranch false: 0 left\ndrop link pattern\npattern: 0 left\ndrop ring array a\ndrop ring array b\narray: 0 left\nend\n",
+			wantOut: "drop link field\nfield: 0 left\ndrop tree pushed\npushed: 0 left\ndrop tree stored\nstored: 0 left\ndrop cell in a value\nin a value: 0 left\ndrop cell returned\nreturned: 0 left\ndrop link branch true\nbranch true: 0 left\ndrop link branch false\nbranch false: 0 left\ndrop link pattern\npattern: 0 left\ndrop ring array a\ndrop ring array b\narray: 0 left\ndrop tuple shared first\ntuple, shared first: 0 left\ndrop tuple ref first\ntuple, ref first: 0 left\ndrop tuple through an option\ntuple through an option: 0 left\ndrop tuple generic\ntuple, generic: 0 left\nend\n",
 		},
 		{
 			// A cycle of tuple boxes alone (#1981): a shared tuple whose

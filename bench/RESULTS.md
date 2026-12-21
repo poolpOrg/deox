@@ -13,6 +13,32 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-21, cycles closed by a moved last handle collected (#1992)
+
+#1992's fix offers a box to the collector when a variable's last use
+moves its handle into a place or an own parameter (`a.next = Some(a)`,
+`t.kids.push(t)`), a move that closes a cycle with no count dropping.
+Main 19c7e6265 against #1992's head, both backends, on the AMD machine
+(gcc 16.2.1). User-mode instructions (`perf stat`), 2 runs each, the
+same to a few thousand. Two rules were measured: offering at every
+last-use move of a cycle-capable value, and offering only at a move
+into a place or an own parameter, which is what #1992 does. Moves into
+a local, a return or a literal store nothing a box reaches; the value
+is offered when it is stored in turn.
+
+| program | backend | main | every last-use move | into a place or own parameter (#1992) |
+|---|---|---|---|---|
+| binarytrees 18 | C | 8,416.53M | unchanged | 8,416.53M, +0.00% |
+| binarytrees 18 | LLVM | 9,035.02M | unchanged | 9,035.02M, +0.00% |
+| lisp 25 | C | 2,079.54M | 2,221.74M, +6.84% | 2,100.76M, +1.02% |
+| lisp 25 | LLVM | 2,064.61M | 2,199.78M, +6.55% | 2,085.84M, +1.03% |
+
+binarytrees has no cycle-capable type, so its code is the same. With
+#1978's entry below, the day's collector work on lisp 25 is, from the
+merge-base before it (b0d951889): 2,039.45M → 2,100.76M, +3.01%, on
+the C backend and 1,993.24M → 2,085.84M, +4.65%, on LLVM. No timing
+window was run for this one.
+
 ## 2026-12-21, cycles through a `ref` collected: bench/lisp (#1978)
 
 #1978's fix makes a cycle through an immutable `ref T`, closed by a

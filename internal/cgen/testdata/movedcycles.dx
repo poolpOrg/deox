@@ -3,14 +3,16 @@
 // was never offered to the collector. Each shape is closed by such a
 // move: into a field, pushed onto a list the object holds, stored in its
 // map, inside a value that only contains the handle, through a function
-// that returns a struct holding it, in one branch of an if, whose
-// other branch drops the handle instead, through a pattern's binding,
-// and inside a local array that is then stored whole. Moves into a
-// local, a return or a literal are not offered: their value is, when it
-// is stored or passed to an own parameter in turn. runtime.collect_cycles() frees
-// each, its destructor running once, and live_boxes() comes back to where
-// it was, each shape collected on its own. Both backends give this
-// output (TestLLVMBackend).
+// that returns a struct holding it, in one branch of an if, whose other
+// branch drops the handle instead, through a pattern's binding, inside a
+// local array that is then stored whole; and a tuple box moved into a
+// struct it holds by value, tuplecycles.dx's shapes with no read after
+// the move (#1981): either field order, through an Option, and a generic
+// struct. Moves into a local, a return or a literal are not offered:
+// their value is, when it is stored or passed to an own parameter in
+// turn. runtime.collect_cycles() frees each, its destructor running
+// once, and live_boxes() comes back to where it was, each shape
+// collected on its own. Both backends give this output (TestLLVMBackend).
 import "runtime"
 
 struct Link {
@@ -45,6 +47,36 @@ struct Ring {
 }
 
 fn (r: own Ring) drop() => println(f"drop ring {r.name}")
+
+struct TFirst {
+    name: string
+    s: Option[shared (TFirst, int)]
+    r: Option[ref (TFirst, int)]
+}
+
+fn (f: own TFirst) drop() => println(f"drop tuple {f.name}")
+
+struct TSecond {
+    name: string
+    r: Option[ref (TSecond, int)]
+    s: Option[shared (TSecond, int)]
+}
+
+fn (s: own TSecond) drop() => println(f"drop tuple {s.name}")
+
+struct TThird {
+    name: string
+    s: Option[shared (Option[TThird], int)]
+}
+
+fn (t: own TThird) drop() => println(f"drop tuple {t.name}")
+
+struct TP[T] {
+    v: T
+    back: Option[shared (TP[T], int)]
+}
+
+fn (p: own TP[T]) drop() => println("drop tuple generic")
 
 fn wrap(c: shared Cell) -> Wrap => Wrap{ cell: c }
 
@@ -97,6 +129,26 @@ fn array() {
     a.items = Some(arr)
 }
 
+fn tuple_shared_first() {
+    let t = shared (TFirst{ name: "shared first", s: None, r: None }, 1)
+    t.0.s = Some(t)
+}
+
+fn tuple_ref_first() {
+    let t = shared (TSecond{ name: "ref first", r: None, s: None }, 2)
+    t.0.s = Some(t)
+}
+
+fn tuple_through_option() {
+    let t: shared (Option[TThird], int) = shared (None, 3)
+    t.0 = Some(TThird{ name: "through an option", s: Some(t) })
+}
+
+fn tuple_generic() {
+    let t = shared (TP[int]{ v: 4, back: None }, 4)
+    t.0.back = Some(t)
+}
+
 fn check(name: string, before: int) {
     runtime.collect_cycles()
     println(f"{name}: {runtime.live_boxes() - before} left")
@@ -122,5 +174,13 @@ fn main() {
     check("pattern", before)
     array()
     check("array", before)
+    tuple_shared_first()
+    check("tuple, shared first", before)
+    tuple_ref_first()
+    check("tuple, ref first", before)
+    tuple_through_option()
+    check("tuple through an option", before)
+    tuple_generic()
+    check("tuple, generic", before)
     println("end")
 }
