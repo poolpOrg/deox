@@ -274,7 +274,12 @@ unsafe code, and marks it shared there.
 
 The cycle collector of §2.4 runs per task. In a freestanding build it
 runs at the points where the hosted one would, on the one context that
-exists; a host that calls in from several CPUs must not call into the
+exists (but not yet at main's end, noted on 2026-12-21: the
+freestanding runtime runs no collection when main ends, and the wasm
+runtime none when a task ends or when main ends, so a cycle left at
+those points is never collected and its `drop` never runs; on wasm,
+where every task shares one root list, another task's threshold or an
+explicit `runtime.collect_cycles()` may still take such a cycle: #2047); a host that calls in from several CPUs must not call into the
 same graph from two at once. That is the same contract as any data the
 host shares, and is the host's to keep.
 

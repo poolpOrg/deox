@@ -494,8 +494,9 @@ The user's decision of 2026-12-14 (scope.md), on what part 9 refuses:
    line).
 7. **A former weak link keeps its object alive.** The cycle it closes
    is freed by the collector, when its candidates pass the threshold,
-   at `runtime.collect_cycles()`, or when the task ends; the `drop` of
-   an object in it runs then, not when its last outside handle goes
+   at `runtime.collect_cycles()`, or when the task ends (not yet at a
+   task's or main's end on wasm, nor at main's end freestanding, as of
+   2026-12-21: #2047); the `drop` of an object in it runs then, not when its last outside handle goes
    (testdata/backlinkdrop.dx shows both). Where a `drop` lets go of
    something at a time that matters, a file or a lock, the program
    breaks the cycle by hand, setting the back link to `None`, or calls
