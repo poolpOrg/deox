@@ -451,20 +451,13 @@ func TestCtCycles(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
-	// A CT run's output by timing test: each test's line and the lines
-	// under it, by the test's name. A closure, so that this file's every
-	// edit stays within a test func (scripts/ci-quick.sh's edited tests).
-	ctBlocks := func(out string) map[string]string {
-		blocks := map[string]string{}
-		name := ""
-		for _, line := range strings.Split(out, "\n") {
-			f := strings.Fields(line)
-			if len(f) >= 3 && (f[0] == "ok" || f[0] == "FAIL") && f[1] == "ct" {
-				name = f[2]
-			}
-			if name != "" {
-				blocks[name] += line + "\n"
-			}
+	// Each run's output by timing test, all four of them, whichever path
+	// follows (ctBlocks, which TestCtBlocks holds).
+	blocksOf := func(mode, out string) map[string]string {
+		t.Helper()
+		blocks, err := ctBlocks(out, 4)
+		if err != nil {
+			t.Fatalf("%s: %v:\n%s", mode, err, out)
 		}
 		return blocks
 	}
@@ -486,18 +479,15 @@ func TestCtCycles(t *testing.T) {
 		// Only 1 turns the mode on, and any other value is said.
 		"yes": "DEOX_CT_CYCLES=yes is neither 1 nor force-unavailable",
 	} {
-		for name, block := range ctBlocks(run(mode)) {
+		for name, block := range blocksOf(mode, run(mode)) {
 			if !strings.Contains(block, "     cycles: unavailable: "+want+"\n") {
 				t.Errorf("%s: %s does not say %q:\n%s", mode, name, want, block)
 			}
 		}
 	}
 	out := run("1")
-	blocks := ctBlocks(out)
 	// Every timing test, whichever path: none may be lost or untimed.
-	if len(blocks) != 4 {
-		t.Fatalf("%d timing tests, want 4:\n%s", len(blocks), out)
-	}
+	blocks := blocksOf("1", out)
 	if i := strings.Index(out, "cycles: unavailable: "); i >= 0 {
 		why, _, _ := strings.Cut(out[i:], "\n")
 		for name, block := range blocks {
