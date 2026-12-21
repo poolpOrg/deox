@@ -413,6 +413,11 @@ func TestCodeActions(t *testing.T) {
 		{"a let that is changed",
 			"fn main() {\n    let x = 1\n    x = 2\n    println(f\"{x}\")\n}\n",
 			"x = 2", "Declare x with let mut", "    let mut x = 1\n    x = 2\n"},
+		// A pub function states its bounds: the checker's fix writes
+		// the one its body asks in its brackets (#608 step 14, #1993).
+		{"a pub function's missing bound",
+			"pub fn twice[T](x: T) -> (T, T) => (x, x)\n\nfn main() {\n    println(f\"{twice(2).0}\")\n}\n",
+			"(x, x)", "Bound it: T: copyable", "pub fn twice[T: copyable](x: T)"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
