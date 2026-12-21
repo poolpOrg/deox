@@ -225,7 +225,9 @@ Bounds learned while a signature is checked are not recorded in
 <code>Info.Asked</code> yet, so <code>deox doc</code> and hovers do not show them.</p>
 <p><em>The edit, done</em> (#1975): the language server's action "Make f
 pub, writing its bounds", offered on a private
-generic function or method whose body asked a bound. It is one
+generic function or method with a bound its declaration does not
+write, asked by its body or given by a type in its signature (the
+latter since the follow-up to #1975). It is one
 edit, <code>pub</code> and the bounds, since a marker bound written on a
 private function is what 14b refuses. It writes each type
 parameter's final bounds, a bound taken from a type in the
