@@ -182,11 +182,11 @@ and the bodies of two functions of one name all count, and a name it
 cannot place outside the package counts as another package's
 (`TestCtGraph`), and a secret passed on through what a loop, a match,
 an `if let` or a `while let` binds from it counts too. So it fails a
-good row rather than passing a bad one.
-What it does not see: the work a function on the way does in its own
-body, besides its calls (in `mldsa`'s key generation, the bodies of
-`sample_boundeds` and `take_bounded`, on the way to `bounded`, are the
-rejection, which FIPS 204 makes public); a secret inside a type parameter or a type of
+good row rather than passing a bad one. What it does not see: the work a
+function on the way does in its own body, besides its calls (in
+`mldsa`'s key generation, the bodies of `sample_boundeds` and
+`take_bounded`, on the way to `bounded`, are the rejection, which FIPS
+204 makes public); a secret inside a type parameter or a type of
 another package; an input a test reaches its function through by more
 than one helper; and which call of a function a row puts outside the
 promise: the entry names the function, so the row's reason must hold
@@ -199,7 +199,7 @@ reaches `centred` and `encode` only where the kept z is packed).
 | `crypto/mlkem` | encapsulation | `EncapsulationKey768.encapsulate` | `encryption_takes_the_same_time_whatever_the_message` | `Ek.encrypt` | `m` | `reveal` (declassify); `.update_secret` (timed in: crypto/sha3); `.update_bytes` (timed in: crypto/sha3); `.sum_secret_into` (timed in: crypto/sha3) |
 | `crypto/mlkem` | decapsulation | `DecapsulationKey768.decapsulate` | `decapsulation_takes_the_same_time`, `decapsulation_takes_the_same_time_whatever_the_key` | `Dk.decapsulate`, `Dk.decaps` | `c`, `dk` |  |
 | `crypto/mlkem` | reading a key from its expanded bytes | `decapsulation_key768_expanded` | `reading_an_expanded_key_takes_the_same_time` | `from_expanded` | `b` |  |
-| `crypto/mldsa` | key generation | `generate65` | `constructing_a_key_takes_the_same_time`, `bounded_takes_the_same_time_whatever_the_value` | `make_key`, `bounded` | `key`, `b` | `.update_secret` (timed in: crypto/sha3); `.update_bytes` (timed in: crypto/sha3); `.xof` (timed in: crypto/sha3); `.read_secret` (timed in: crypto/sha3); `.squeeze` (timed in: crypto/internal/keccak4); `crypto/internal/keccak4` (timed in: crypto/internal/keccak4); `rejected` (declassify); |
+| `crypto/mldsa` | key generation | `generate65` | `constructing_a_key_takes_the_same_time`, `bounded_takes_the_same_time_whatever_the_value` | `make_key`, `bounded` | `key`, `b` | `.update_secret` (timed in: crypto/sha3); `.update_bytes` (timed in: crypto/sha3); `.xof` (timed in: crypto/sha3); `.read_secret` (timed in: crypto/sha3); `.squeeze` (timed in: crypto/internal/keccak4); `crypto/internal/keccak4` (timed in: crypto/internal/keccak4); `rejected` (declassify) |
 | `crypto/mldsa` | signing | `PrivateKey65.sign` | `an_attempt_takes_the_same_time` | `Sk.attempt` | `sk` | `Sk.private_seed` (timed in, with what it calls: crypto/sha3); `accepted` (declassify); `pack_hint` (declassify); `reveal` (declassify); `centred` (public by design, with what it calls); `encode` (public by design) |
 | `crypto/mldsa` | reading a key from its expanded bytes | `private_key65_expanded` | `reading_an_expanded_key_takes_the_same_time` | `from_expanded` | `b` |  |
 | `crypto/slhdsa` | key generation | `generate` | `keygen_takes_the_same_time_whatever_the_seed` | `keygen` | `sk_seed` |  |

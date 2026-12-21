@@ -1219,6 +1219,19 @@ pub fn matched(o: Option[Key]) {
         None    => { }
     }
 }
+// And through an if let's and a while let's.
+pub fn iflet(o: Option[Key]) {
+    let mut h = sha3.new256()
+    if let Some(k) = o { h.absorb_iflet(k.s[..]) }
+}
+pub fn whilelet(o: Option[Key]) {
+    let mut h = sha3.new256()
+    let mut p = o
+    while let Some(k) = p {
+        h.absorb_whilelet(k.s[..])
+        p = None
+    }
+}
 `))
 	// A second declaration of twice, as an architecture's file has one:
 	// the graph walks both bodies.
@@ -1232,7 +1245,7 @@ fn (k: Key) also(x: Secret[u8]) { }
 	if strings.Join(bad, " ") != strings.Join(want, " ") {
 		t.Errorf("a row of op timing only timed leaves out %v, want %v: a helper given the secret, a function called as a value, a method and another package's method on it", bad, want)
 	}
-	for _, c := range []struct{ entry, want string }{{"looped", ".write_byte"}, {"matched", ".absorb_key"}} {
+	for _, c := range []struct{ entry, want string }{{"looped", ".write_byte"}, {"matched", ".absorb_key"}, {"iflet", ".absorb_iflet"}, {"whilelet", ".absorb_whilelet"}} {
 		if _, bad := g.uncovered(c.entry, nil, nil); !slices.Contains(bad, c.want) {
 			t.Errorf("%s gives a secret to %s through a binding, and the walk finds %v", c.entry, c.want, bad)
 		}
