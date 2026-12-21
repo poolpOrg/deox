@@ -323,7 +323,9 @@ testdata_names() {
 			realpath -m -s --relative-to=. "$p/$str" "$p/testdata/$str"
 		done | sort -u
 	}
-	git grep -nF -e "$base" $(awk '{ printf "-e %s ", $1 }' <<< "$pairs") -- '*_test.go' ':!:.claude/**' 2> /dev/null |
+	local -a pats=(-e "$base")
+	while read -r name want; do pats+=(-e "$name"); done <<< "$pairs"
+	git grep -nF "${pats[@]}" -- '*_test.go' ':!:.claude/**' 2> /dev/null |
 		while IFS=: read -r tf line rest; do
 			[ -n "${at[$tf]+x}" ] || at[$tf]=$(resolved "$tf")
 			grep -oE '"[^"]*"' <<< "$rest" | tr -d '"' | while read -r str; do
