@@ -1,0 +1,108 @@
+// A shared handle boxed into an interface that can cycle (#2044 with
+// #2041): the box's concrete type is the handle, its methods reach the
+// object behind it (a read counting a borrow, a mut one holding it), and
+// the box is a candidate of the collector whose trace goes through the
+// handle. Each shape is collected on its own: a cycle closed through the
+// handle's box, with a read and a mut call through it first; and a box
+// offered by its store, taken back out and given to a method the
+// interface gives the value to but the type only borrows (the lends
+// path), which ends the box as #2041 ends a candidate (marked, freed by
+// the collection). Both backends give this output (TestLLVMBackend).
+import "runtime"
+
+interface Named {
+    fn name() -> string
+}
+
+interface Rename {
+    fn rename(mut, to: string)
+    fn name() -> string
+}
+
+interface Taker {
+    fn take(own) -> string
+}
+
+struct Holder {
+    name: string
+    item: Option[Named]
+    edit: Option[Rename]
+    taker: Option[Taker]
+}
+
+fn (h: own Holder) drop() => println(f"drop holder {h.name}")
+
+struct Back {
+    label: string
+    owner: Option[shared Holder]
+}
+
+fn (b: Back) name() -> string => b.label
+
+fn (b: mut Back) rename(to: string) => b.label = to
+
+// Borrows its receiver: a Taker's take(own) is served by lending it.
+fn (b: Back) take() -> string => f"took {b.label}"
+
+struct Tag {
+    n: int
+}
+
+fn holder(name: string) -> shared Holder {
+    return shared Holder{ name: name, item: None, edit: None, taker: None }
+}
+
+// The cycle: Holder -> its item, a box of a shared Back -> the Back ->
+// its owner, the Holder.
+fn read_through() {
+    let h = holder("read")
+    let b = shared Back{ label: "read", owner: Some(h.copy()) }
+    let n: Named = b
+    println(f"named {n.name()}")
+    h.item = Some(n)
+}
+
+fn mut_through() {
+    let h = holder("mut")
+    let b = shared Back{ label: "before", owner: Some(h.copy()) }
+    let mut r: Rename = b.copy()
+    r.rename("after")
+    println(f"renamed {r.name()} {b.label}")
+    h.edit = Some(r)
+}
+
+fn consume(t: Taker) -> string => t.take()
+
+// A candidate box, offered by the store that closes the cycle, taken
+// back out and ended by the lends path.
+fn taken() {
+    let h = holder("taken")
+    let b = shared Back{ label: "taken", owner: Some(h.copy()) }
+    let t: Taker = b
+    h.taker = Some(t)
+    let out = replace(&h.taker, None)
+    let t2 = out or panic("none")
+    println(consume(t2))
+}
+
+fn check(name: string, before: int) {
+    runtime.collect_cycles()
+    println(f"{name}: {runtime.live_boxes() - before} left")
+}
+
+fn main() {
+    // Boxes held to the end, so a box counted out that was never counted
+    // in shows as a count below them.
+    let mut ballast: List[shared Tag] = []
+    for i in 0..32 {
+        ballast.push(shared Tag{ n: i })
+    }
+    let before = runtime.live_boxes()
+    read_through()
+    check("read", before)
+    mut_through()
+    check("mut", before)
+    taken()
+    check("taken", before)
+    println(f"ballast {ballast.len()}")
+}

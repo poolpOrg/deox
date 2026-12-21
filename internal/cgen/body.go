@@ -5542,9 +5542,21 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		wrapper := fmt.Sprintf("%s_%s", name, sanitize(m.Name))
 		var params []string
 		var args []string
-		recv := "b->val"
+		// A handle boxed into the interface (`let v: Named = h`, h a
+		// shared or ref N): the method takes the object behind it, as a
+		// call through the handle does, and a mut one holds the object
+		// exclusively for the call (#2044). The checker refuses a
+		// method that consumes its receiver, or a mut one on a ref.
+		obj := "b->val"
+		through := false
+		if _, isRef := concrete.(*types.Ref); isRef && inst.sig.Recv != nil {
+			if _, recvRef := inst.sig.Recv.Type.(*types.Ref); !recvRef {
+				obj, through = "b->val->val", true
+			}
+		}
+		recv := obj
 		if inst.sig.Recv != nil && inst.sig.Recv.Mode == ast.Mut {
-			recv = "&b->val"
+			recv = "&" + obj
 		}
 		// A method the interface gives the value to (`fn close(own)`)
 		// takes it out of its box, which ends here: the caller gave
@@ -5557,7 +5569,11 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			recv = "v_"
 			if lends {
 				recv = "f_.self"
-				if g.byPtr(inst, inst.sig.Recv) {
+				if through {
+					// The object behind the lent handle, by value,
+					// as entryV takes its receiver.
+					recv = "f_.self->val"
+				} else if g.byPtr(inst, inst.sig.Recv) {
 					recv = "&" + recv
 				}
 			}
@@ -5590,6 +5606,27 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", g.cType(concrete))
 		}
 		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
+		if through {
+			// The object is held for the call as a call through the
+			// handle holds it: exclusively for a mut method, a borrow
+			// counted for one that reads it, so that a change through
+			// another handle meanwhile traps (#2044, values' review).
+			h := "b->val"
+			if takes && lends {
+				h = "f_.self"
+			}
+			begin := fmt.Sprintf("dx_xl_borrow(&%s->hdr);", h)
+			end := fmt.Sprintf("dx_xl_release(&%s->hdr);", h)
+			if inst.sig.Recv.Mode == ast.Mut {
+				begin = fmt.Sprintf("dx_xl_begin_n(&%s->hdr, 0);", h)
+				end = fmt.Sprintf("dx_xl_end_n(&%s->hdr, 0);", h)
+			}
+			if m.Sig.Result != nil {
+				call = fmt.Sprintf("({ %s __auto_type r__ = %s; %s r__; })", begin, call, end)
+			} else {
+				call = fmt.Sprintf("({ %s %s; %s })", begin, call, end)
+			}
+		}
 		if g.liesOwned(m.Sig, inst.sig) {
 			// The method returns a part of its receiver or of an argument
 			// with no count, by its body, and the interface's caller owns
