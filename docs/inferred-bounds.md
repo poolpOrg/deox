@@ -193,7 +193,9 @@ Each is a PR that only accepts what was refused, until the last two.
 
    *The edit, done* (#1975): the language server's action "Make f
    pub, writing its bounds", offered on a private
-   generic function or method whose body asked a bound. It is one
+   generic function or method with a bound its declaration does not
+   write, asked by its body or given by a type in its signature (the
+   latter since the follow-up to #1975). It is one
    edit, `pub` and the bounds, since a marker bound written on a
    private function is what 14b refuses. It writes each type
    parameter's final bounds, a bound taken from a type in the
