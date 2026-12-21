@@ -72,7 +72,7 @@ on:
         type: string
         default: ''
       arm64_run:
-        description: "go test -run for cmd/deox on arm64, in one job (entries split at ';'); empty, the three shards"
+        description: "go test -run for cmd/deox on arm64, in one job (entries split at ';'; an entry './pkg PATTERN' or './pkg' tests another package); empty, the three shards"
         type: string
         default: ''
   # For main's merge queue: the queue's merge of a pull request with
@@ -1008,8 +1008,12 @@ jobs:
           status=0
           IFS=';' read -ra entries <<< "$ARM64_RUN"
           for pat in "${entries[@]}"; do
-            echo "probe: go test ./cmd/deox -run '$pat'"
-            ALLOW_SKIPS=$skips_driver scripts/ci-test.sh ./cmd/deox -count=1 -timeout 30m -run "$pat" || status=1
+            pkg=./cmd/deox
+            case $pat in
+            ./*) pkg=${pat%% *}; pat=${pat#"$pkg"}; pat=${pat# } ;;
+            esac
+            echo "probe: go test $pkg -run '$pat'"
+            ALLOW_SKIPS=$skips_driver scripts/ci-test.sh "$pkg" -count=1 -timeout 30m ${pat:+-run "$pat"} || status=1
           done
           exit "$status"
       - run: scripts/test.sh ci-job driver
