@@ -343,16 +343,33 @@ def _dx_task_state(layout, t, running):
     return "running"
 
 
+def _dx_code(process, arm64, addr):
+    """A code address as arm64 keeps it, without the pointer
+    authentication code that a signed return address carries in its top
+    bits (#1952): lldb's own mask where it has one, else the 48 bits of a
+    user address. Elsewhere it is the address."""
+    if not arm64:
+        return addr
+    fix = getattr(process, "FixAddress", None)
+    if fix is not None:
+        try:
+            return fix(addr)
+        except Exception:
+            pass
+    return addr & 0x0000FFFFFFFFFFFF
+
+
 def _dx_task_pcs(target, process, t, limit=64):
     """The return addresses up a parked task's stack, by its frame
     pointers, which a debug build keeps in every function."""
     ctx = _dx_member(t, "ctx")
     triple = target.GetTriple()
+    arm64 = triple.startswith(("aarch64", "arm64"))
     if triple.startswith("x86_64"):
         sp = _dx_member(ctx, "rsp").GetValueAsUnsigned(0)
         pc, fp = _dx_word(process, sp), _dx_member(ctx, "rbp").GetValueAsUnsigned(0)
-    elif triple.startswith(("aarch64", "arm64")):
-        pc, fp = _dx_member(ctx, "x30").GetValueAsUnsigned(0), _dx_member(ctx, "x29").GetValueAsUnsigned(0)
+    elif arm64:
+        pc, fp = _dx_code(process, arm64, _dx_member(ctx, "x30").GetValueAsUnsigned(0)), _dx_member(ctx, "x29").GetValueAsUnsigned(0)
     else:
         raise ValueError("the stack of a parked task is read on x86-64 and arm64 only")
     lo = _dx_member(t, "stack").GetValueAsUnsigned(0)
@@ -365,7 +382,7 @@ def _dx_task_pcs(target, process, t, limit=64):
             break
         if ret < 4096:
             break
-        out.append(ret - 1)
+        out.append(_dx_code(process, arm64, ret) - 1)
         if nxt <= fp:
             break
         fp = nxt

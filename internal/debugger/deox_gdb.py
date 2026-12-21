@@ -456,6 +456,22 @@ def _dx_read_word(addr):
     return int.from_bytes(bytes(gdb.selected_inferior().read_memory(addr, 8)), "little")
 
 
+def _dx_code(addr):
+    """A code address as arm64 keeps it, without the pointer
+    authentication code that a signed return address carries in its top
+    bits (#1952): gdb's mask of those bits where the target says, else
+    the 48 bits of a user address. Elsewhere it is the address."""
+    if _dx_arch() != "aarch64":
+        return addr
+    try:
+        mask = int(gdb.parse_and_eval("$pauth_cmask"))
+    except (gdb.error, ValueError, TypeError):
+        mask = 0
+    if mask:
+        return addr & ~mask & 0xFFFFFFFFFFFFFFFF
+    return addr & 0x0000FFFFFFFFFFFF
+
+
 class _AjTask(object):
     def __init__(self, tid, ptr):
         self.id = tid
@@ -476,7 +492,8 @@ class _AjTask(object):
                 regs[r] = int(ctx[r])
             return regs
         if arch == "aarch64":
-            regs = {"pc": int(ctx["x30"]), "sp": int(ctx["sp"]), "x29": int(ctx["x29"]), "x30": int(ctx["x30"])}
+            lr = _dx_code(int(ctx["x30"]))
+            regs = {"pc": lr, "sp": int(ctx["sp"]), "x29": int(ctx["x29"]), "x30": lr}
             for i in range(10):
                 regs["x%d" % (19 + i)] = int(ctx["x19_x28"][i])
             return regs
@@ -497,7 +514,7 @@ class _AjTask(object):
                 break
             if ret < 4096:
                 break
-            out.append(ret - 1)
+            out.append(_dx_code(ret) - 1)
             if nxt <= fp:
                 break
             fp = nxt
@@ -672,6 +689,14 @@ class DeoxTaskUnwinder(gdb.unwinder.Unwinder):
             info = pending.create_unwind_info(_AjFrameId(view["regs"][view["sp"]] - 16, int(pc)))
             for name, value in view["regs"].items():
                 info.add_saved_register(name, gdb.Value(value).cast(pending.read_register(name).type))
+            if "x30" in view["regs"]:
+                # The saved x30 is stripped of its signature, so the
+                # caller's return address is not signed: else gdb asks
+                # for this register and stops the backtrace (#1952).
+                try:
+                    info.add_saved_register("ra_sign_state", gdb.Value(0).cast(pending.read_register("ra_sign_state").type))
+                except (gdb.error, ValueError):
+                    pass
             return info
         except gdb.error:
             return None

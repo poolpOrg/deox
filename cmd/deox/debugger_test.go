@@ -116,6 +116,12 @@ func gdbBatch(t *testing.T, bin string, extra []string, commands ...string) stri
 }
 
 // wantLines checks that out holds each of the lines, whole.
+// pacMark is what gdb writes before "in" in a frame whose return
+// address it took from the stack signed by arm64's pointer
+// authentication, " [PAC]" (#1952), and nothing elsewhere: so a
+// backtrace's pattern matches on either.
+const pacMark = `(?:\[PAC\] )?`
+
 func wantLines(t *testing.T, out string, lines ...string) {
 	t.Helper()
 	have := map[string]bool{}
@@ -228,7 +234,7 @@ func TestGDBFrames(t *testing.T) {
 	if !ok {
 		t.Fatalf("bt -no-filters does not show the C frames:\n%s", out)
 	}
-	if !regexp.MustCompile(`#1  0x[0-9a-f]+ in main\.main \(\) at `).MatchString(filtered) {
+	if !regexp.MustCompile(`#1  0x[0-9a-f]+ ` + pacMark + `in main\.main \(\) at `).MatchString(filtered) {
 		t.Errorf("the backtrace does not name main.main:\n%s", filtered)
 	}
 	// The backtrace alone: gdb's own line for a frame it selects (up)
@@ -264,8 +270,8 @@ func TestGDBBreakAndStep(t *testing.T) {
 		"run", "next", "next", "bt 1",
 		"continue", "bt 1",
 		"continue", "bt 1",
-		"delete", "break dbgtypes.dx:103", "run", "step", "bt 2", "finish")
-	for _, want := range []string{
+		"delete", "break dbgtypes.dx:103", "run", "step", "bt 2", "finish", "next", "deox-locals")
+	wants := []string{
 		"Breakpoint 1, dxe_main_f_parse (p_text=\"abc\", p_limit=200)",
 		"\n52\t    let total = limit + text.len() as int\n",                        // next
 		"\n53\t    let note = if total > 100 { Some(\"shadow\") } else { None }\n", // next
@@ -276,8 +282,18 @@ func TestGDBBreakAndStep(t *testing.T) {
 		// past the checked addition of its argument.
 		"#0  time.at (secs=90061, offset=3600)",
 		"in main.values () at ",
-		"Value returned is $1 = 1970-01-02T02:01:01+01:00",
-	} {
+		// The date, read by deox-locals once it is the variable's, on every
+		// architecture.
+		"date = 1970-01-02T02:01:01+01:00",
+	}
+	// finish's value, where the ABI lets gdb find it: arm64 returns a
+	// structure of this size through memory whose address, x8, the
+	// callee need not keep or give back (AAPCS64), so gdb reads what x8
+	// holds by then (#1952); amd64 gives it back in rax.
+	if runtime.GOARCH != "arm64" {
+		wants = append(wants, "Value returned is $1 = 1970-01-02T02:01:01+01:00")
+	}
+	for _, want := range wants {
 		if !strings.Contains(out, want) {
 			t.Errorf("gdb output lacks %q", want)
 		}
@@ -329,8 +345,8 @@ func TestGDBTasks(t *testing.T) {
 	wantMatches(t, out, tasksWant...)
 	wantMatches(t, out,
 		// task 2: the frame selected is the program's, not the runtime's.
-		`^#[0-9]+ +0x[0-9a-f]+ in main\.sender \(c=chan\(len 0, cap 0, 1 task sending\)\) at .*dbgtypes\.dx:[0-9]+$`,
-		`^#[0-9]+ +0x[0-9a-f]+ in <closure [0-9]+> \(\) at .*dbgtypes\.dx:[0-9]+$`,
+		`^#[0-9]+ +0x[0-9a-f]+ `+pacMark+`in main\.sender \(c=chan\(len 0, cap 0, 1 task sending\)\) at .*dbgtypes\.dx:[0-9]+$`,
+		`^#[0-9]+ +0x[0-9a-f]+ `+pacMark+`in <closure [0-9]+> \(\) at .*dbgtypes\.dx:[0-9]+$`,
 		`^c = chan\(len 0, cap 0, 1 task sending\)$`,
 		`^\[Current task is 2: parked: chan send on 0x[0-9a-f]+\]$`,
 		// task 6, a group's task: its captured channel, which the closure
@@ -341,8 +357,8 @@ func TestGDBTasks(t *testing.T) {
 		`^#0  main\.tasks \(\) at `,
 		`^Task 1 \(running on worker [0-9]+ \(thread [0-9]+\)\):$`,
 		`^Task 4 \(parked: sleep\):$`,
-		`^#[0-9]+ +0x[0-9a-f]+ in main\.sleeper \(\) at `,
-		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(a=chan\(len 0, cap 0, 1 task receiving\), b=chan\(len 0, cap 0, 1 task receiving\)\) at `,
+		`^#[0-9]+ +0x[0-9a-f]+ `+pacMark+`in main\.sleeper \(\) at `,
+		`^#[0-9]+ +0x[0-9a-f]+ `+pacMark+`in main\.chooser \(a=chan\(len 0, cap 0, 1 task receiving\), b=chan\(len 0, cap 0, 1 task receiving\)\) at `,
 		`^there is no task 99; .deox-tasks. lists them$`,
 	)
 	// Under a task's view the thread's own frame is not shown.
@@ -410,11 +426,11 @@ func TestGDBCore(t *testing.T) {
 	out := gdbBatch(t, bin, []string{core}, "bt", "deox-locals", "info tasks", "task 2", "deox-locals", "task apply 5 bt")
 	wantMatches(t, out,
 		// The task that panicked, at the line of the panic.
-		`^#[0-9]+ +0x[0-9a-f]+ in main\.main \(\) at `+regexp.QuoteMeta(src)+`:[0-9]+$`,
+		`^#[0-9]+ +0x[0-9a-f]+ `+pacMark+`in main\.main \(\) at `+regexp.QuoteMeta(src)+`:[0-9]+$`,
 		`^\* 1 +running on worker [0-9]+ \(thread [0-9]+\) +main\.main at dbgtypes\.dx:[0-9]+$`,
 		`^  2 +parked: chan send on 0x[0-9a-f]+ +main\.sender at dbgtypes\.dx:[0-9]+$`,
 		`^c = chan\(len 0, cap 0, 1 task sending\)$`,
-		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(`,
+		`^#[0-9]+ +0x[0-9a-f]+ `+pacMark+`in main\.chooser \(`,
 	)
 }
 
@@ -574,12 +590,12 @@ func TestGDBLLVM(t *testing.T) {
 		}
 	}
 	wantMatches(t, out,
-		`^#1 +0x[0-9a-f]+ in main\.main \(\) at .*dbgtypes\.dx:167$`,
+		`^#1 +0x[0-9a-f]+ `+pacMark+`in main\.main \(\) at .*dbgtypes\.dx:167$`,
 		`^\* 1 +running on worker [0-9]+ \(thread [0-9]+\) +main\.tasks at dbgtypes\.dx:[0-9]+$`,
 		`^  5 +parked: select on 2 channel operations +main\.chooser at dbgtypes\.dx:[0-9]+$`,
 		// A parked task's frames have their arguments too.
-		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(a=chan\(len 0, cap 0, 1 task receiving\), b=chan\(.*\)\) at .*dbgtypes\.dx:129$`,
-		`^#[0-9]+ +0x[0-9a-f]+ in <closure [0-9]+> \(\) at .*dbgtypes\.dx:152$`,
+		`^#[0-9]+ +0x[0-9a-f]+ `+pacMark+`in main\.chooser \(a=chan\(len 0, cap 0, 1 task receiving\), b=chan\(.*\)\) at .*dbgtypes\.dx:129$`,
+		`^#[0-9]+ +0x[0-9a-f]+ `+pacMark+`in <closure [0-9]+> \(\) at .*dbgtypes\.dx:152$`,
 	)
 	// The C functions that lead into the IR are on the generated file's
 	// own lines, and a backtrace of the program leaves them out.
