@@ -10180,11 +10180,23 @@ static const char *dx_prof_asm(uintptr_t pc) {
 	return NULL;
 }
 
+/* A walk of a task's stack from outside its frames: the deadlock
+ * reporter's and the profiler's. It reads the words of other functions'
+ * live frames, the parts AddressSanitizer poisons between a frame's
+ * locals among them (the redzones), which no instrumented read may
+ * touch (#2053). Each such function checks its own bound, the task's
+ * stack [lo, hi) with hi below the task pointer at its top, and reads
+ * nothing outside it, so it is not instrumented: what it reads is the
+ * task's memory, only not that frame's to read. */
+#define DX_STACK_WALK __attribute__((no_sanitize("address")))
+
 /* Follows frame records upward from fp, reading only inside [lo, hi),
  * and appends the callers' addresses, each one byte inside its call
  * instruction. A frame that kept no frame pointer ends the walk or
- * yields an address that names nothing. Async-signal-safe. */
-static int dx_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pcs, int n, int max) {
+ * yields an address that names nothing: a frame pointer register that
+ * held something else may point at a redzone (DX_STACK_WALK).
+ * Async-signal-safe. */
+static DX_STACK_WALK int dx_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pcs, int n, int max) {
 	if (hi < 2 * sizeof(uintptr_t)) return n;
 	fp = DX_FP_RECORD(fp);
 	while (n < max) {
@@ -11476,7 +11488,11 @@ static bool dx_dump_after_call(uintptr_t v) {
 	return false;
 }
 
-static int dx_dump_scan(uintptr_t sp, uintptr_t hi, uintptr_t *pcs, int n, int max) {
+/* Reads the words of [align8(sp), hi), a task's stack from its stack
+ * pointer to the task pointer at its top, which the callers check sp
+ * against first (dx_dump_parked: lo <= sp <= hi - 8; dx_dump_one: lo
+ * <= dump_sp < hi): every frame's, redzones and all (DX_STACK_WALK). */
+static DX_STACK_WALK int dx_dump_scan(uintptr_t sp, uintptr_t hi, uintptr_t *pcs, int n, int max) {
 	sp = (sp + 7) & ~(uintptr_t)7;
 	/* The scan reads words no frame has written yet, on purpose, and
 	 * what it finds decides what is printed: under memcheck that is a

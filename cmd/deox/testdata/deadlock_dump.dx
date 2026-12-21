@@ -1,0 +1,14 @@
+// A deadlock with a parked task, built with AddressSanitizer by
+// TestDeadlockDumpASan: the report's task dump walks the parked task's
+// stack, every live frame of it, redzones and all (#2053).
+import "task"
+
+fn main() {
+    let ch = chan int(0)
+    let g = task.group()
+    g.start(fn() {
+        let v = <-ch or return
+        println(f"{v}")
+    })
+    g.wait()
+}
