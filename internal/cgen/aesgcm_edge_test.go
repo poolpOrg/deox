@@ -72,6 +72,9 @@ dx_int edge_run(void) {
 	unsigned char *base = mmap(NULL, 2 * ps, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (base == MAP_FAILED || mprotect(base + ps, ps, PROT_NONE) != 0) return -1;
 	unsigned char *end = base + ps;
+	/* EDGE_PLANT reads the first byte past the page instead: the fault
+	 * the test rests on, which the run must be seen to take. */
+	if (getenv("EDGE_PLANT")) return *(volatile unsigned char *)end;
 	unsigned char pt[1100], sealed[1116];
 	dx_int wrong = 0;
 	for (int i = 0; i < 1100; i++) pt[i] = (unsigned char)(i * 7 + 3);
@@ -95,13 +98,18 @@ dx_int edge_run(void) {
 // a compiler could widen a masked load. On a host with
 // AVX-512 the tail kernel runs, and its object reads the data with
 // load_first: vmovdqu8 under a k register, zeroing, once for each of
-// its eight vectors.
+// its eight vectors. On arm64 the same seal and open run against the
+// page: there the one-pass kernels are not built (aesgcm_hw.gcm says
+// so), so it is the tail reads of AES-GCM's other path, with or without
+// the AES instructions, that the page holds; the disassembly part is
+// amd64's with AVX-512 alone. Each run also reads, planted, the first
+// byte past the page, and must fault: the test can see an over-read.
 func TestAesGcmTailEdge(t *testing.T) {
 	needCC(t)
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the harness is linux/amd64's")
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("the harness is linux/amd64's and linux/arm64's")
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: "amd64"}}, "aesgcm_edge.dx", []byte(aesGcmEdgeSrc))
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: runtime.GOARCH}}, "aesgcm_edge.dx", []byte(aesGcmEdgeSrc))
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -116,7 +124,7 @@ func TestAesGcmTailEdge(t *testing.T) {
 		t.Fatalf("the C does not include deox.h as %q", header)
 	}
 	c = strings.Replace(c, header, header+"#undef DX_STACK_CHECK\n#define DX_STACK_CHECK() ((void)0)\n", 1)
-	avx := hostAVX512(t)
+	avx := runtime.GOARCH == "amd64" && hostAVX512(t)
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err != nil {
 			continue
@@ -127,6 +135,11 @@ func TestAesGcmTailEdge(t *testing.T) {
 			out, err := exec.Command(bin).CombinedOutput()
 			if err != nil || string(out) != "0 wrong\n" {
 				t.Fatalf("run: %v\n%s", err, out)
+			}
+			plant := exec.Command(bin)
+			plant.Env = append(os.Environ(), "EDGE_PLANT=1")
+			if out, err := plant.CombinedOutput(); err == nil {
+				t.Errorf("the planted read past the page did not fault: %q", out)
 			}
 			if !avx {
 				return
