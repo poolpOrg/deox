@@ -357,13 +357,32 @@ spread of the difference from one run to the next. The interval to
 trust comes from repeating the run in separate processes and comparing
 their differences. The cut-off is one for all the classes, so where
 one class is faster it loses less of its slow tail than the others do,
-and the means printed are of what each kept: in ticks that understates
-a difference, which errs toward a smaller size and toward a pass, but
-any other quantity measured beside the ticks and moving with them
-would be biased by it. Each class's line says the fraction of its
-times the cut dropped. With `DEOX_CT_FULL=1` as well, a test runs for
-the whole of `-cttime` instead of stopping once a |t| passes 10, so
-that repeated runs measure for the same time; a |t| over 10 at the end
+and the means printed are of what each kept: for a difference that
+shifts a class's times as a whole, in ticks that understates it,
+toward a smaller size and toward a pass (where the faster class also
+has a heavier slow tail, it can go either way); and any other quantity
+measured beside the ticks and moving with them is biased by it, toward
+making the class that is faster in ticks look slower in that quantity
+(core cycles, for one, which follow the ticks call by call). Each
+class's line says the fraction of its times the cut dropped. That
+fraction is about a tenth only while the times hold steady: the
+cut-off is set once, from the first ten thousand calls, so a run whose
+calls drift slower afterwards drops more, about a quarter of every
+class in 2026-12-21's five 30-second runs of curve448's
+scalar_reduce57 under gcc. And the cut can change what a difference
+says: in the same runs, curve25519's x25519 over the point under LLVM,
+with about a tenth cut, had a difference that excluded zero with the
+cut and not without it. Neither reading is simply the right one:
+without the cut the times keep the interrupts and migrations the cut
+is there to drop, and the means are far noisier; with it they lose a
+share of the slow tail that drift and an uneven cut decide. So a
+fraction cut far from a tenth says the run drifted, and its difference
+is better read again in shorter runs or repeated runs than trusted; a
+fraction that differs between classes says the cut itself moved their
+means apart, by the mechanism above, and the difference is not the
+code's alone. With `DEOX_CT_FULL=1` as well, a test runs for the whole
+of `-cttime` instead of stopping once a |t| passes 10, so that
+repeated runs measure for the same time; a |t| over 10 at the end
 still fails it. The means are of the calls kept below the cut-off, and
 each time includes the reading of the counter, so the percent is of
 the measured call, a little smaller than the function's own. The

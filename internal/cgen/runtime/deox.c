@@ -8784,9 +8784,9 @@ static int dx_ct_cmp(const void *a, const void *b) {
 /* Times f on inputs of n bytes, of a class chosen at random for each
  * call, until the |t| of zeros or of the fixed pattern against random
  * bytes exceeds DX_CT_LEAK or seconds have passed (only the latter with
- * DEOX_CT_FULL=1). The inputs
- * of a round are all made before the first is timed, so that none is
- * timed just after it was written. The slowest tenth of the first
+ * DEOX_CT_FULL=1). The inputs of a round are all made before the first
+ * is timed, so that none is timed just after it was written. The slowest
+ * tenth of the first
  * DX_CT_FIRST calls sets a cut-off above which a time is dropped: an
  * interrupt or a migration, not f. Prints NAME, the larger t, the
  * number of times kept, and the t of zeros and of the fixed pattern
@@ -8864,7 +8864,7 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	 * class's calls kept, mean and standard deviation in the counter's
 	 * ticks, and the counter's ticks per nanosecond over the run, by
 	 * the monotonic clock. Each class's line ends with the fraction of its
- * times the cut-off dropped. */
+	 * times the cut-off dropped. */
 	const char *stats = getenv("DEOX_CT_STATS");
 	if (stats != NULL && strcmp(stats, "1") == 0) {
 		double ns = (dx_ct_clock() - start) * 1e9;
