@@ -302,6 +302,10 @@ td_not_readers() {
 	! grep -qF -- "$unwanted" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got' has '$unwanted'" >&2; status=1; }
 }
 td_readers './cmd/deox TestAudit' cmd/deox/testdata/audit/app/main.dx
+# A name beside a filepath.Join of literal segments (order_test.go's
+# orderPrograms, read through Join("..", "checker", "testdata", "ok",
+# name)): the slow-listed TestEvalOrderCompilers reads ok/evalorder.dx.
+td_readers './internal/cgen TestEvalOrderCompilers' internal/checker/testdata/ok/evalorder.dx
 td_not_readers 'main.dx' cmd/deox/testdata/audit/app/main.dx
 td_not_readers './internal/' cmd/deox/testdata/audit/app/main.dx
 td_not_readers './internal/tutorial' cmd/deox/testdata/audit/app/deox.mod
