@@ -1245,8 +1245,8 @@ parameter is, when the arguments that mention it are places, which
 have their types already: in `keep(first(cs))`, with `keep` taking a
 `Named` and `cs` a `List[Circle]`, `first`'s `E` is `Circle`, read
 from `cs`, and the `Circle` it returns is boxed into the `Named`
-(#2029). An argument that takes its type from what is wanted, `[]` or
-a generic call, leaves `E` to the expected type, as before. No
+(#2029). Any other argument, a call or a literal among them, leaves
+`E` to the expected type, as before; write `first[Circle](...)` there. No
 inference across statements: `let x = Err("e")` and `let y = None` are
 errors, since nothing in the statement says the `T` they leave open; annotate
 the variable, `let x: Result[int, string] = Err("e")`. So is such a value as
