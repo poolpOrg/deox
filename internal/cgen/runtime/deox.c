@@ -2737,8 +2737,6 @@ static void dx_guest_free(void *p) {
 	dx_task *t = w->current;
 	dx_guest = NULL;
 	free(t->gc.roots);
-	free(t->gc.held);
-	free(t->gc.white);
 	dx_tsan_gone(t);
 #ifdef DX_EFFECTS
 	(free)(t->fx);
@@ -3226,8 +3224,6 @@ static void dx_schedule(void) {
 				break;
 			}
 			free(t->gc.roots);
-			free(t->gc.held);
-			free(t->gc.white);
 			dx_tsan_gone(t);
 #ifdef DX_EFFECTS
 			(free)(t->fx);
@@ -7796,8 +7792,6 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 		case DX_FINISHED:
 			if (t->is_main) dx_sim_exit(dx_exit_code);
 			free(t->gc.roots);
-			free(t->gc.held);
-			free(t->gc.white);
 			dx_tsan_gone(t);
 #ifdef DX_EFFECTS
 			(free)(t->fx);

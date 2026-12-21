@@ -69,6 +69,12 @@ func TestCycleDropPhases(t *testing.T) {
 		{file: "heldtasks.dx", out: "live 0\n"},
 		// Four tasks collecting at once (#2017): main failed every run.
 		{file: "taskcollect.dx", out: "live 0\n"},
+		// A collection's lists are the collecting thread's, used up to
+		// its members' drops (#2017, kept within a task's size): a
+		// drop that collects again on the same thread, and drops that
+		// sleep while other tasks collect.
+		{file: "dropcollect.dx", out: "drop loud 0\ndrop loud 1\ndrop loud 2\nlive 0\n"},
+		{file: "dropsuspend.dx", out: "live 0\n"},
 		// A match binding into a box's list across the arm's move of the
 		// box's last handle into the box, and the same with the box
 		// buffered earlier and churn starting the collection inside the
