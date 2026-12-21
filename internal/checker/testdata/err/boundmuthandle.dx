@@ -1,0 +1,34 @@
+// A shared handle given to a parameter whose type parameter is bounded
+// by an interface with a mut method is a handle the callee can change
+// the object through, as a shared T parameter is: another operand that
+// points into the object is refused with it (SPEC §2.3, #2012). A bare
+// T cannot reach the object, and is not.
+
+interface Grow {
+    fn grow(mut)
+}
+
+struct Node {
+    items: List[int]
+}
+
+fn (n: mut Node) grow() {
+    for i in 0..1000 { n.items.push(i) }
+}
+
+fn poke[T: Grow](xs: []int, x: T) -> int {
+    let mut y = x
+    y.grow()
+    return xs[0]
+}
+
+fn keep[T](xs: []int, x: T) -> int {
+    drop(x)
+    return xs[0]
+}
+
+fn main() {
+    let x = shared Node{ items: [1] }
+    discard poke(x.items[..], x)  // ERROR "this operand points into the object behind x, and the call is also given that shared handle"
+    discard keep(x.items[..], x)
+}
