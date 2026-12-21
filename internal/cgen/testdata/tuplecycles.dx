@@ -1,0 +1,81 @@
+// A cycle made only of unnamed boxes (#1981): a `shared` tuple holds a
+// struct by value, and the struct holds the tuple again. The collector's
+// graph of box types has a node for each named type, and the tuple's box
+// is its named contents. Counting alone keeps each cycle alive;
+// runtime.collect_cycles() frees them, each destructor running once, and
+// live_boxes() comes back to where it was. Each handle is read again
+// after the cycle closes, so its drop at the end of the function is what
+// offers the box to the collector: a cycle closed by moving the last
+// handle into it is never offered, named or not (#1992). The `shared` field is declared
+// first in one struct and after a `ref` field of the same tuple type in
+// the other; a third holds its struct through an Option inside the tuple,
+// and a fourth is a generic struct, whose node in the graph is its
+// origin.
+// Both backends give this output (TestLLVMBackend).
+import "runtime"
+
+struct First {
+    name: string
+    s: Option[shared (First, int)]
+    r: Option[ref (First, int)]
+}
+
+fn (f: own First) drop() => println(f"drop first {f.name}")
+
+struct Second {
+    name: string
+    r: Option[ref (Second, int)]
+    s: Option[shared (Second, int)]
+}
+
+fn (s: own Second) drop() => println(f"drop second {s.name}")
+
+struct Third {
+    name: string
+    s: Option[shared (Option[Third], int)]
+}
+
+fn (t: own Third) drop() => println(f"drop third {t.name}")
+
+struct P[T] {
+    v: T
+    back: Option[shared (P[T], int)]
+}
+
+fn (p: own P[T]) drop() => println("drop p")
+
+fn shared_first() {
+    let t = shared (First{ name: "a", s: None, r: None }, 1)
+    t.0.s = Some(t)
+    println(f"the shared field first, {t.1}")
+}
+
+fn ref_first() {
+    let t = shared (Second{ name: "b", r: None, s: None }, 2)
+    t.0.s = Some(t)
+    println(f"the ref field first, {t.1}")
+}
+
+fn through_option() {
+    let t: shared (Option[Third], int) = shared (None, 3)
+    t.0 = Some(Third{ name: "c", s: Some(t) })
+    println(f"through an option, {t.1}")
+}
+
+fn generic() {
+    let t = shared (P[int]{ v: 4, back: None }, 4)
+    t.0.back = Some(t)
+    println(f"a generic struct, {t.1}")
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    shared_first()
+    ref_first()
+    through_option()
+    generic()
+    println(f"alive before the collection: {runtime.live_boxes() - before}")
+    runtime.collect_cycles()
+    println(f"alive after: {runtime.live_boxes() - before}")
+    println("end")
+}
