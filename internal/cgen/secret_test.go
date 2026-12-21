@@ -351,6 +351,15 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 					n, n, strings.Replace(body, "none_differ(diff)", form.verdict, 1)))
 		}
 	}
+	// The positive controls (#1931): a conditional branch and a select
+	// on public values, planted in the program every build compiles, so
+	// that a spelling of either the matcher does not know fails the
+	// build loudly instead of letting it pass. The branch decides a
+	// call, which no compiler makes a select of; the select picks
+	// between two values and nothing else.
+	fmt.Fprintf(&b, "let mut planted_calls: u64 = 0\n@noinline fn planted_side(x: u64) { planted_calls = planted_calls + x }\n")
+	fn("planted_branch", "a: u64, b: u64", "u64", "    if a < b {\n        planted_side(a)\n        return 1\n    }\n    return 0\n")
+	fn("planted_select", "a: u64, b: u64, x: u64, y: u64", "u64", "    return if a < b { x } else { y }\n")
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
 }
@@ -415,6 +424,51 @@ var arm64BareConds = map[string]bool{
 	"beq": true, "bne": true, "bcs": true, "bhs": true, "bcc": true, "blo": true,
 	"bmi": true, "bpl": true, "bvs": true, "bvc": true, "bhi": true, "bls": true,
 	"bge": true, "blt": true, "bgt": true, "ble": true,
+}
+
+// plantedChecks holds the positive controls (#1931): in each build the
+// planted conditional branch is reported as a branch, and the planted
+// select as a select or a branch, so that a spelling of either that
+// selectLike does not know, as gcc's bcc for b.cc was on arm64, fails
+// the build instead of letting it pass with nothing found.
+func plantedChecks(t *testing.T, build, asm string, funcs []string) {
+	t.Helper()
+	n := 0
+	for _, fn := range funcs {
+		if !strings.Contains(fn, "planted_") {
+			continue
+		}
+		n++
+		found, seen := selectsIn(asm, []string{fn})
+		if !seen[fn] {
+			t.Errorf("%s: %s is not in the code made", build, fn)
+			continue
+		}
+		branches := 0
+		for _, m := range found[fn] {
+			if !isSelectInsn(m) {
+				branches++
+			}
+		}
+		switch {
+		case strings.Contains(fn, "planted_branch") && branches == 0:
+			t.Errorf("%s: the planted conditional branch is not reported (%v): this build's spelling of a branch is one selectLike does not know\n%s", build, found[fn], funcAsm(asm, fn))
+		case strings.Contains(fn, "planted_select") && len(found[fn]) == 0:
+			t.Errorf("%s: the planted select is not reported: this build's spelling of a select or a branch is one selectLike does not know\n%s", build, funcAsm(asm, fn))
+		default:
+			t.Logf("%s: %s reported: %s", build, fn, strings.Join(found[fn], " "))
+		}
+	}
+	if n != 2 {
+		t.Errorf("%s: %d planted controls in the code made, want 2", build, n)
+	}
+}
+
+// isSelectInsn reports whether m, which selectLike reports, is a select
+// (cmov, csel and its kind) rather than a conditional branch.
+func isSelectInsn(m string) bool {
+	m = strings.ToLower(m)
+	return strings.HasPrefix(m, "cmov") || strings.HasPrefix(m, "cs") || m == "fcsel"
 }
 
 // subtleEqualChecks holds subtle.equal's verdict out of line (#1916):
@@ -646,7 +700,7 @@ func TestSecretNoBranch(t *testing.T) {
 		}
 		var cFuncs []string
 		for _, n := range cNames {
-			if strings.HasPrefix(n, "subtle_equal") {
+			if strings.HasPrefix(n, "subtle_equal") || strings.HasPrefix(n, "planted_") {
 				// subtle.equal's consumers hold no secret: no scrub's
 				// entry, the body is the function.
 				cFuncs = append(cFuncs, "dxe_main_f_"+n)
@@ -726,12 +780,16 @@ func TestSecretNoBranch(t *testing.T) {
 					}
 				}
 				subtleEqualChecks(t, b.name, compile(b.text), b.funcs)
+				plantedChecks(t, b.name, compile(b.text), b.funcs)
 				for fn, ins := range found {
 					if strings.Contains(fn, "aesgcm_tag") && verdictBranchOnly(ins) {
 						continue
 					}
 					if strings.Contains(fn, "subtle_equal") {
 						continue // its slices' bounds are checked; subtleEqualChecks holds it
+					}
+					if strings.Contains(fn, "planted_") {
+						continue // the positive controls: plantedChecks holds them
 					}
 					t.Errorf("%s selects on a secret mask: %s", fn, strings.Join(ins, " "))
 				}
@@ -774,7 +832,7 @@ func TestSecretNoBranch(t *testing.T) {
 				}
 				var masks []string
 				for _, fn := range b.funcs {
-					if !strings.Contains(fn, "aesgcm_tag") && !strings.Contains(fn, "subtle_equal") {
+					if !strings.Contains(fn, "aesgcm_tag") && !strings.Contains(fn, "subtle_equal") && !strings.Contains(fn, "planted_") {
 						masks = append(masks, fn)
 					}
 				}
