@@ -431,34 +431,36 @@ func TestCtTestFull(t *testing.T) {
 	}
 }
 
-// ctBlocks is a CT run's output by timing test: each test's line and
-// the lines under it, by the test's name.
-func ctBlocks(out string) map[string]string {
-	blocks := map[string]string{}
-	name := ""
-	for _, line := range strings.Split(out, "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 3 && (f[0] == "ok" || f[0] == "FAIL") && f[1] == "ct" {
-			name = f[2]
-		}
-		if name != "" {
-			blocks[name] += line + "\n"
-		}
-	}
-	return blocks
-}
-
 // TestCtCycles runs testdata/timing's timing tests with DEOX_CT_CYCLES
 // (#1944). Forced unavailable, or set to a value other than 1, each test
 // says so under its line and the verdicts are those without it. Where the counters can be read, each
 // test has its cycles and instructions under its line: the fold that
 // does the same work on every input runs the same instructions for
 // every class, and each walk, a path taken by one class alone, has its
-// instructions differ for that class; where they cannot, it says why
-// and the rest is skipped.
+// instructions differ for that class. Where they cannot be read, as on
+// a CI runner (a stricter perf_event_paranoid, or not x86-64 Linux),
+// every test says why under its line, and the test logs the reason and
+// passes: the counting itself is what such a host cannot show.
 func TestCtCycles(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
+	}
+	// A CT run's output by timing test: each test's line and the lines
+	// under it, by the test's name. A closure, so that this file's every
+	// edit stays within a test func (scripts/ci-quick.sh's edited tests).
+	ctBlocks := func(out string) map[string]string {
+		blocks := map[string]string{}
+		name := ""
+		for _, line := range strings.Split(out, "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 3 && (f[0] == "ok" || f[0] == "FAIL") && f[1] == "ct" {
+				name = f[2]
+			}
+			if name != "" {
+				blocks[name] += line + "\n"
+			}
+		}
+		return blocks
 	}
 	run := func(mode string) string {
 		t.Helper()
@@ -485,11 +487,17 @@ func TestCtCycles(t *testing.T) {
 		}
 	}
 	out := run("1")
+	blocks := ctBlocks(out)
 	if i := strings.Index(out, "cycles: unavailable: "); i >= 0 {
 		why, _, _ := strings.Cut(out[i:], "\n")
-		t.Skipf("the counters cannot be read here, which the mode says: %s", why)
+		for name, block := range blocks {
+			if !strings.Contains(block, "     cycles: unavailable: ") {
+				t.Errorf("the counters cannot be read here, and %s does not say so:\n%s", name, block)
+			}
+		}
+		t.Logf("the counters cannot be read here, which every test says; the counting is not shown on this host: %s", why)
+		return
 	}
-	blocks := ctBlocks(out)
 	if len(blocks) != 4 {
 		t.Fatalf("%d timing tests, want 4:\n%s", len(blocks), out)
 	}
