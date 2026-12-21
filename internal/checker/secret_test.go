@@ -215,6 +215,7 @@ func TestSecretsPoly1305(t *testing.T) {
 // cross as before; an exported value holding a secret is refused
 // whatever its shape.
 func TestSecretForeignSignatures(t *testing.T) {
+	// probe, do not merge: #1919 in CI.
 	const rule = "a secret never crosses to C unmarked (SPEC §4.6, #1793)"
 	cases := []struct {
 		name, src string
