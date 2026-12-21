@@ -210,6 +210,22 @@ func TestPrograms(t *testing.T) {
 			wantErr: "to standard error\na line for standard error\nand two eprints on one\n",
 		},
 		{
+			// A mut method called through a bounded type parameter
+			// given a shared handle changes the object behind it
+			// (#2012).
+			file:    "boundmuthandle.dx",
+			wantOut: "1001 1001\n1000 0\n7\n",
+		},
+		{
+			// The same through a borrow that lives: the change panics
+			// (#2012).
+			file:      "boundmutxl.dx",
+			dir:       "testdata",
+			wantOut:   "drop 120\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
 			file:    "guards.dx",
 			wantOut: "zero\nnegative\ndigit 7\nround 20\neven\nodd\nempty\n!bang-with-a-long-tail\ntext plain\ndrop second\ndrop first\nfirst\ndrop one\ndrop a-long-name\nlong a-long-name\ndrop y\ndrop x\nx+y\nbig\nnum 5\nstop\n42 99 4 0\nnone\ndrop made-1\ngot made-1\ndrop made-2\nanother\nmade-7\n6\nend\ndrop made-7\n",
 		},
@@ -1188,6 +1204,31 @@ func TestPrograms(t *testing.T) {
 			file:    "refcycles.dx",
 			dir:     "testdata",
 			wantOut: "node and holder\na function bound in its own environment\ndrop stem first\na tuple behind a ref and a shared\ndrop twig first\nthe same, the shared field first\ndrop loop l\na struct that reaches itself through a tuple\nalive before the collection: 9\ndrop node a\ndrop holder h\ndrop env global\ndrop binding f\ndrop leaf l\ndrop bud b\ndrop stem second\ndrop twig second\nalive after: 0\nend\n",
+		},
+		{
+			file:    "trylent.dx",
+			dir:     "testdata",
+			wantOut: "opt_handle a opt, a heap string long enough\nres_handle ok a ok, a heap string long enough\nres_handle err b err, a heap string long enough\nafter err b err, a heap string long enough\ncall_get c first, a heap string long enough\ncall_opt d second, a heap string long enough\ncall_res ok e ok, a heap string long enough\nafter ok e ok, a heap string long enough\ncall_res err g err, a heap string long enough\nafter err g err, a heap string long enough\nopt_param 36\nres_param ok 35\nres_param err param err, a heap string long enough\nstill ok param ok, a heap string long enough err param err, a heap string long enough\nstill param opt, a heap string long enough\nopt_mut mut opt, a heap string long enough\nres_lift text param err, a heap string long enough\nres_box err failed, a heap string long enough\nstill err failed, a heap string long enough\nres_code err 42\nres_plain err 7 3\nres_plain ok 35\nstill plain ok, a heap string long enough\nopt_len 32\nend\ndrop d\ndrop c\ndrop b\ndrop a\n",
+		},
+		{
+			file:    "blockborrow.dx",
+			dir:     "testdata",
+			wantOut: "read handle_field, a heap string long enough\ndrop replaced\nread handle_index first, a heap string long enough\ndrop handle_index, a heap string long enough\nread handle_call first, a heap string long enough\ndrop handle_call, a heap string long enough\nread handle_opt opt, a heap string long enough\ndrop handle_opt, a heap string long enough\nread handle_get second, a heap string long enough\ndrop handle_get, a heap string long enough\nread local first, a heap string long enough 0\nread as_argument, a heap string long enough\ndrop replaced\ninside 2\nread statements_before, a heap string long enough\ndrop replaced\nread made inside, a heap string long enough\nread block local, a heap string long enough\nread if_tail, a heap string long enough\nread made 1, a heap string long enough\ndrop replaced\nread returned, a heap string long enough\ndrop replaced\nread nested, a heap string long enough\ndrop replaced\nread block_in_if_arm, a heap string long enough\nread made 1, a heap string long enough\ndrop replaced\nread if_in_tail, a heap string long enough\nread if_in_tail first, a heap string long enough\ndrop replaced\nread assigned, a heap string long enough\ndrop replaced\nread in_struct, a heap string long enough\ndrop replaced\nread in_tuple, a heap string long enough\ndrop replaced\nread in_list, a heap string long enough in_list first, a heap string long enough\ndrop replaced\nread in_some, a heap string long enough\ndrop replaced\nread pushed, a heap string long enough pushed first, a heap string long enough\ndrop replaced\nend\n",
+		},
+		{
+			// A value lent through a shared handle, taken apart by a
+			// pattern (#2013): match, if let and while let over l.get(i),
+			// a let ... or return, a tuple subject, a struct, an enum and
+			// a Result field, each element dropped once, by its owner;
+			// the tuple on a plain struct and a local list; and a tuple
+			// subject whose list is cleared while its binding is bound,
+			// which reads its own copy; and a call of the program's own as
+			// the subject, its result lent or owned. Under
+			// AddressSanitizer the LLVM backend freed the element twice
+			// for a call's subject, and both freed it for the tuple.
+			file:    "lentmatch.dx",
+			dir:     "testdata",
+			wantOut: "read match_get second, a heap string long enough\ndrop match_get\nread if_let_get first, a heap string long enough\ndrop if_let_get\nread while_let_get first, a heap string long enough\nread while_let_get second, a heap string long enough\ndrop while_let_get\nread let_or_get second, a heap string long enough\ndrop let_or_get\nread tuple_subject first, a heap string long enough\ndrop tuple_subject\nread struct_field pair a, a heap string long enough struct_field pair b, a heap string long enough\ndrop struct_field\nread enum_field payload a, a heap string long enough\ndrop enum_field\nread result_field result ok, a heap string long enough\ndrop result_field\nread 1 plain, a heap string long enough\nread 1 local, a heap string long enough\nread changed_inside first, a heap string long enough after the list was cleared\ndrop changed_inside\nread lent_opt second, a heap string long enough\ndrop lent_opt\nread lent_some first, a heap string long enough\ndrop lent_some\nread fresh owned_method, a heap string long enough\ndrop owned_method\nread 2 fresh, a heap string long enough\ndrop owned_fn\nend\n",
 		},
 		{
 			// A shared T copied where it is taken, as a value is (#608
@@ -2593,6 +2634,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.dx", must: true},
 		{file: "../checker/testdata/ok/noinline.dx", must: true},
 		{file: "../checker/testdata/ok/guards.dx", must: true},
+		{file: "../checker/testdata/ok/boundmuthandle.dx", must: true},
 		{file: "../checker/testdata/ok/cowlists.dx", must: true},
 		{file: "../checker/testdata/ok/liesresult.dx", must: true},
 		{file: "../checker/testdata/ok/values.dx", must: true},
@@ -2631,6 +2673,9 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedbindxl.dx", must: true},
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refcycles.dx", must: true},
+		{file: "testdata/lentmatch.dx", must: true},
+		{file: "testdata/trylent.dx", must: true},
+		{file: "testdata/blockborrow.dx", must: true},
 		{file: "testdata/movedcycles.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
@@ -2638,6 +2683,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/letinplace.dx", must: true},
 		{file: "testdata/listgetinplace.dx", must: true},
+		{file: "testdata/boundmutxl.dx", must: true},
 		{file: "testdata/backlinkdrop.dx", must: true},
 		{file: "testdata/indexinplace.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},

@@ -582,6 +582,16 @@ typedef struct dx_roots {
 	/* An offer passed the threshold: the next poll, at the end of a
 	 * statement, collects (dx_cbox_poll, #1992). */
 	bool pending;
+	/* The boxes a collection kept only because a borrow or a call held
+	 * them (xl), to be buffered again once it is done (#2009): the
+	 * task's own, as its roots are, since tasks collect on several
+	 * threads at once. */
+	dx_hdr **held;
+	dx_size nheld, cheld;
+	/* The members a collection gathers (dx_collect_white), the task's
+	 * own for the same reason. */
+	dx_hdr **white;
+	dx_size nwhite, cwhite;
 } dx_roots;
 dx_roots *dx_current_roots(void);
 

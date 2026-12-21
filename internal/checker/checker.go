@@ -3136,6 +3136,18 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			return fmt.Sprintf("it has no method %s", m.Name), false
 		}
 		want, have := m.Sig, ref.sig
+		if r, isRef := t.(*types.Ref); isRef && have.Recv != nil {
+			// Through a handle the method reaches the object behind
+			// it: one that takes its receiver would move the object out
+			// of the box, and a mut one cannot change an immutable ref's
+			// (#2012), as a direct call through the handle is refused.
+			if have.Recv.Mode == ast.Own {
+				return fmt.Sprintf("method %s takes its receiver, and a handle cannot move the object out of its box", m.Name), false
+			}
+			if have.Recv.Mode == ast.Mut && !r.Mut {
+				return fmt.Sprintf("method %s takes its receiver by mut, and the object behind ref %s is immutable", m.Name, r.Elem), false
+			}
+		}
 		if want.Recv != nil && have.Recv != nil && want.Recv.Mode != have.Recv.Mode && !(want.Recv.Mode == ast.Mut && have.Recv.Mode == ast.Borrow) && !(want.Recv.Mode == ast.Own && have.Recv.Mode == ast.Borrow) {
 			// A method that only borrows satisfies an interface that
 			// offers exclusive access: the caller gives more than it

@@ -5405,9 +5405,27 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 				trivial, copied = false, false
 			}
 		}
+		// A shared handle given to a parameter whose type is a type
+		// parameter bounded by an interface with a mut method: the
+		// callee can change the object through it, as through a
+		// shared T parameter (#2012). The operand was converted to
+		// the parameter's type and carries no place of its own; a
+		// variable passed as it is lends its own. Only a bare variable
+		// is seen here: a handle read from a field (s.h) is not, and the
+		// runtime's exclusivity count traps a change made through it
+		// while a borrow lives (boundmutxl.dx).
+		throughBound := false
+		if ps == nil && op.mode == value && isMutHandle(op.typ) && callee.fn != nil && callee.fn.Sig != nil && i < len(callee.fn.Sig.Params) {
+			if tp, ok := callee.fn.Sig.Params[i].Type.(*types.TypeParam); ok && boundHasMutMethod(tp) {
+				if v := c.boundVar(bound[i]); v != nil {
+					ps = c.resolve(borrowPlace{root: v})
+					throughBound = ps != nil
+				}
+			}
+		}
 		borrows := ps != nil && (!copied || op.mutRef)
 		if borrows {
-			moved := i < len(sig.Params) && sig.Params[i].Mode == ast.Own && !op.borrowed && !trivial
+			moved := !throughBound && i < len(sig.Params) && sig.Params[i].Mode == ast.Own && !op.borrowed && !trivial
 			uses = append(uses, use{pos: op.pos, places: ps, mut: op.mutRef || moved, moved: moved, handle: isMutHandle(op.typ) && !op.mutRef})
 		}
 		// Every argument is looked into; only one that borrows from a
@@ -5488,6 +5506,45 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 }
 
 // isMutHandle reports whether t is a ref mut handle.
+// boundHasMutMethod reports whether one of tp's interface bounds has
+// a method that takes its receiver by mut.
+func boundHasMutMethod(tp *types.TypeParam) bool {
+	for _, b := range tp.Bounds {
+		n, ok := b.(*types.Named)
+		if !ok {
+			continue
+		}
+		it, ok := n.Underlying().(*types.Interface)
+		if !ok {
+			continue
+		}
+		for _, m := range it.Methods {
+			if m.Sig != nil && m.Sig.Recv != nil && m.Sig.Recv.Mode == ast.Mut {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// boundVar is the variable an argument names, through parentheses,
+// or nil.
+func (c *Checker) boundVar(e ast.Expr) *types.Var {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	id, ok := e.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v, _ := c.info.Uses[id].(*types.Var)
+	return v
+}
+
 func isMutHandle(t types.Type) bool {
 	r, ok := t.(*types.Ref)
 	return ok && r.Mut
@@ -6043,6 +6100,7 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 				c.checkHeldAcross(op, "an earlier element of the tuple", e.Elems[i+1:]...)
 			}
 			view := &operand{mode: value, typ: tt, pos: e.At, borrowed: true, roots: roots}
+			c.info.TupleViews[e] = true
 			for _, op := range ops {
 				// Every element is read: what binds the tuple holds
 				// the boxes each was read through.

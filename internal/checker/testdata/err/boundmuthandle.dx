@@ -1,0 +1,64 @@
+// A shared handle given to a parameter whose type parameter is bounded
+// by an interface with a mut method is a handle the callee can change
+// the object through, as a shared T parameter is: another operand that
+// points into the object is refused with it (SPEC §2.3, #2012). A bare
+// T cannot reach the object, and is not.
+
+interface Grow {
+    fn grow(mut)
+}
+
+struct Node {
+    items: List[int]
+}
+
+fn (n: mut Node) grow() {
+    for i in 0..1000 { n.items.push(i) }
+}
+
+fn poke[T: Grow](xs: []int, x: T) -> int {
+    let mut y = x
+    y.grow()
+    return xs[0]
+}
+
+fn keep[T](xs: []int, x: T) -> int {
+    drop(x)
+    return xs[0]
+}
+
+// A handle satisfies an interface only through methods it can call on
+// the object behind it: not one that takes the object, nor a mut one
+// through an immutable ref.
+interface Use {
+    fn use(own) -> int
+}
+
+struct Res {
+    n: int
+}
+
+fn (r: own Res) drop() {}
+
+fn (r: Res) use() -> int {
+    let n = r.n
+    drop(r)
+    return n
+}
+
+fn spend[T: Use](x: T) -> int => x.use()
+
+fn bump[T: Grow](x: T) {
+    let mut y = x
+    y.grow()
+}
+
+fn main() {
+    let x = shared Node{ items: [1] }
+    discard poke(x.items[..], x)  // ERROR "this operand points into the object behind x, and the call is also given that shared handle"
+    discard keep(x.items[..], x)
+    let r = shared Res{ n: 5 }
+    discard spend(r)  // ERROR "shared Res does not satisfy Use: method use takes its receiver, and a handle cannot move the object out of its box"
+    let frozen = ref Node{ items: [] }
+    bump(frozen)  // ERROR "method grow takes its receiver by mut, and the object behind ref Node is immutable"
+}

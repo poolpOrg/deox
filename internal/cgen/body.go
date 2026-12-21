@@ -2900,6 +2900,11 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		res := g.tmp("v")
 		g.w("%s %s;", g.cType(t), res)
 		g.branchType(res, t)
+		// A block whose value may be a borrow, of what lives outside
+		// it, says at run time whether its result is to be dropped, as
+		// an if's or a match's does: its tail is stored by its bits and
+		// stays its owner's (#2020).
+		flag := g.borrowedResult(x, res, t)
 		g.w("{")
 		g.fn.indent++
 		g.pushScope(false, "")
@@ -2907,7 +2912,7 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		g.popScope()
 		g.fn.indent--
 		g.w("}")
-		return g.resultTemp(res, t, consume)
+		return g.branchResult(res, t, flag, consume)
 	case *ast.ChanExpr:
 		ct := g.typeOf(x).(*types.Chan)
 		cp := "0"
@@ -4344,9 +4349,11 @@ func (g *Gen) genTupleLit(x *ast.TupleLit, consume bool) string {
 		return "(dx_unit_){ 0 }"
 	}
 	var parts []string
-	if g.info.Borrowed[x] {
+	if g.info.Borrowed[x] || g.info.TupleViews[x] {
 		// A match subject made of borrows: the bits of each element,
-		// which stays where it is and is dropped by its owner.
+		// which stays where it is and is dropped by its owner. One the
+		// checker copies, read through a shared T, is laid down so and
+		// then copied (genExpr's value copy), the copy owned (#2013).
 		for i, v := range g.inOrder(x.Elems, func(i int) string { return g.genExpr(x.Elems[i], false) }) {
 			parts = append(parts, fmt.Sprintf("._%d = %s", i, v))
 		}
@@ -4762,10 +4769,21 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			// temporaries now, before the receiver (SYNTAX §14).
 			pre = g.callArgs(ci, inst, true)
 		}
+		// A method called through a type parameter bound at a handle,
+		// y.grow() in fn poke[T: Grow](x: T) instantiated at shared
+		// Node: the checker saw a T and recorded no deref, and the
+		// instance's receiver is the handle; the method takes the
+		// object behind it (#2012).
+		derefs := ci.Derefs
+		if _, ok := recvT.(*types.Ref); ok && derefs == 0 {
+			if _, recvIsRef := recvParam.Type.(*types.Ref); !recvIsRef {
+				derefs = 1
+			}
+		}
 		var recv string
 		switch {
 		case recvParam.Mode == ast.Mut:
-			if ci.Derefs > 0 {
+			if derefs > 0 {
 				if r, ok := recvT.(*types.Ref); ok && r.Mut {
 					xlHandle = g.tmp("hx")
 					g.w("%s %s = %s;", g.cType(recvT), xlHandle, g.genExpr(ci.Recv, false))
@@ -4788,12 +4806,12 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			recv = g.ownArgAddr(g.genExpr(ci.Recv, true), recvParam.Type)
 		case recvParam.Mode == ast.Own:
 			recv = g.pin(g.genExpr(ci.Recv, true), ci.Recv, ci.Args...)
-		case g.byPtr(inst, recvParam) && ci.Derefs == 0:
+		case g.byPtr(inst, recvParam) && derefs == 0:
 			// By address: the receiver's own storage, or a temporary.
 			recv = g.addrArg(ci.Recv, recvParam.Type, false)
 		default:
 			recv = g.pin(g.genExpr(ci.Recv, false), ci.Recv, ci.Args...)
-			if ci.Derefs > 0 {
+			if derefs > 0 {
 				recv = g.xlHold(x, recvT, recv) + "->val"
 			}
 			if g.byPtr(inst, recvParam) {
@@ -5382,6 +5400,13 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 		errT := g.subst(rt.Args[1])
 		fromT := g.subst(xt.Args[1])
 		src := tmp + ".u.v_Err._0"
+		if g.info.Borrowed[x.X] && !isTrivial(fromT) {
+			// A borrowed Result: its error stays with its owner, and
+			// what propagates is a copy of it (#2021).
+			ec := g.tmp("ec")
+			g.w("%s %s = %s(&%s);", g.cType(fromT), ec, g.copyFn(fromT), src)
+			src = ec
+		}
 		var errVal string
 		switch {
 		case conv == nil || conv.Kind == checker.ConvNone:
@@ -5410,7 +5435,11 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	if isOption {
 		payload = g.optPayload(xt, tmp)
 	}
-	if g.info.Borrowed[x] {
+	if g.info.Borrowed[x] || g.info.Borrowed[x.X] {
+		// The payload of a borrowed operand is lent, whether or not the
+		// ? is: a ? whose value is taken is copied where it is taken
+		// (Info.ValueCopies), which drops Borrowed[x], and the payload
+		// stays its owner's (#2021).
 		return payload
 	}
 	return g.resultTemp(payload, inner, consume)

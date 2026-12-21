@@ -98,6 +98,7 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 ^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
 ^std/.+\.dx$ ./internal/refeval TestTasks|TestSolutions
 ^std/.+\.dx$ ./internal/cgen TestOwnBuiltinsClassified
+^(std|examples|bench|tools|internal/refeval/tasks|internal/[^/]+/testdata)/.+\.dx$ ./internal/format TestTreeIsFormatted
 ^std/crypto/mlkem/mlkem\.dx$ ./internal/checker TestSecretsMLKEM
 ^std/crypto/mldsa/mldsa\.dx$ ./internal/checker TestSecretsMLDSA
 ^std/prelude/prelude\.dx$ ./internal/checker TestConcurrentBasicMethods
@@ -243,13 +244,33 @@ testdata_pkgs() {
 	return 0
 }
 
-# unit_pkgs: the packages the unit shares test, go_pkgs' and
-# testdata_pkgs', in one order for plan and edited_plan, which deal a
-# package's edited tests to a share by its place here.
+# runtime_pkgs: for a change to the runtime's C (internal/cgen/runtime),
+# the packages whose tests hold the runtime's properties through the
+# programs they build, beside internal/cgen (go_pkgs'): internal/testrun,
+# whose std-style tests assert a task's size and the drops' order
+# (testdata/dropdone's tasksize_test.dx: #2016 grew the task past it,
+# and no pull-request job ran it). In the unit shares only, -short and
+# less the slow list: its slow-list tests (TestStdPackages and the like)
+# stay main's, but for the runtime's readers, which runtime_edited
+# names.
+runtime_pkgs() {
+	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
+	echo ./internal/testrun
+	# The REPL's host builds against the runtime and compiles
+	# runtime/deox_repl.c itself (internal/repl/host.go).
+	echo ./internal/repl
+	return 0
+}
+
+# unit_pkgs: the packages the unit shares test, go_pkgs',
+# testdata_pkgs' and runtime_pkgs', in one order for plan and
+# edited_plan, which deal a package's edited tests to a share by its
+# place here.
 unit_pkgs() {
 	{
 		go_pkgs
 		testdata_pkgs
+		runtime_pkgs
 	} | sort -u
 }
 
@@ -386,6 +407,8 @@ frontend_changed() {
 # deletes, or every func of the file when there is no diff to read.
 edited() {
 	local p=${1#./} f lines
+	{
+	runtime_edited "$p"
 	grep -E "^$p/[^/]+_test\.go\$" <<< "$changed" | while read -r f; do
 		[ -f "$f" ] || continue
 		if [ -z "$diff_base" ]; then
@@ -410,7 +433,51 @@ edited() {
 		else
 			git show "$diff_head:$f" | go run ./scripts/ciedited - $lines
 		fi || grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
-	done | sort -u
+	done
+	} | sort -u
+}
+
+# runtime_edited PKG: the tests of PKG a change to the runtime's C
+# (internal/cgen/runtime/) runs as if it edited them, whole, not
+# -short, with their job's tools (edited_first's retry): the runtime
+# layout readers the unit shares' -short run leaves out (and
+# cmd/deox's, edited_only_pkgs').
+# TestConnectionLifetimeFrames counts each connection's stacks,
+# references and pieces against the runtime's frames (testdata
+# connection_lifetimes); it is on the slow list (121 s) and skips
+# under -short, and crypto-frames, which runs it on main, does not run
+# for a runtime change. The other runtime readers (TestDropCompletes,
+# TestDropOrder, TestDropsInDrops) run in the unit shares with the
+# package (runtime_pkgs).
+runtime_edited() {
+	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
+	case "$1" in
+	internal/testrun)
+		# And the slow-listed drop tests, deep chains and panicking drops
+		# (22 s and 11 s).
+		printf '%s\n' TestConnectionLifetimeFrames TestDeepDrops TestDropPanics
+		;;
+	cmd/deox)
+		# The collector's drop phases (TestCycleDropPhases, 16 s); tasks
+		# under ThreadSanitizer (102 s); each allocation failing in turn
+		# (33 s); the debugger scripts, which read the task table through
+		# dx_debug_layout (TestGDBTasks, TestGDBLLVM, TestLLDBTasks); and
+		# the task dump's frames and symbols (TestTaskDump,
+		# TestTaskDumpClangAliases): seconds each, driver_weights' times.
+		printf '%s\n' TestAllocFailure TestCycleDropPhases TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks
+		;;
+	esac
+	return 0
+}
+
+# edited_only_pkgs: the packages whose runtime_edited tests a change
+# runs, alone, the package not otherwise tested in the unit shares:
+# cmd/deox, whose runtime readers main's driver shards run and a
+# runtime change starts no driver shard for (two of them slow-listed
+# and skipping under -short).
+edited_only_pkgs() {
+	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
+	unit_pkgs | grep -qxF ./cmd/deox || echo ./cmd/deox
 }
 
 # skips PKG EDITED: the -skip pattern of PKG's slow tests less EDITED,
@@ -769,9 +836,18 @@ plan() {
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	local i=0
-	for p in $(unit_pkgs); do
+	local i=0 only
+	only=$(edited_only_pkgs)
+	for p in $(unit_pkgs) $only; do
 		i=$((i + 1))
+		# An edited_only_pkgs package: its edited tests, in their share,
+		# and no -short run of the rest.
+		if grep -qxF -- "$p" <<< "$only"; then
+			[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
+			theirs=$(edited "$p" | paste -sd'|')
+			[ -n "$theirs" ] && printf '%s\037\037%s\037\n' "$p" "$theirs"
+			continue
+		fi
 		ed=$(edited "$p")
 		s=$(skips "$p" "$ed")
 		if [ "$n" -gt 1 ]; then
@@ -800,15 +876,16 @@ plan() {
 # edited_plan: plan's lines for the packages whose edited tests this
 # share holds, and none other: no go test -list of a package the share
 # has no edited test of (plan's, for every package, is the unit step's),
-# nothing at all when the change touches no _test.go, the common case.
+# nothing at all when the change touches no _test.go and not the
+# runtime (runtime_edited), the common case.
 edited_plan() {
 	local p s ed names theirs k=1 n=1 i=0
-	grep -qE '_test\.go$' <<< "$changed" || return 0
+	grep -qE '_test\.go$|^internal/cgen/runtime/' <<< "$changed" || return 0
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	for p in $(unit_pkgs); do
+	for p in $(unit_pkgs) $(edited_only_pkgs); do
 		i=$((i + 1))
 		[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
 		arm64_takes "$p" || continue

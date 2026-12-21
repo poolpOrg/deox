@@ -249,7 +249,12 @@ those roots and only through cycle-capable objects, so its cost is
 bounded by the candidate subgraph, never the heap. The threshold adapts: it doubles
 after a collection that freed little and shrinks after one that freed a
 lot. `runtime.collect_cycles()` collects at a known quiet point, and the
-collector runs when a task ends.
+collector runs when a task ends. An object that a borrow or a call in
+progress still uses through a handle, without a count of its own, is
+kept by a collection with everything it reaches, as if held from
+outside, and looked at again by the next one: a cycle closed while a
+call holds its object, as `upsert`'s function runs after its store, is
+taken once the hold has ended.
 
 **The collector is per task.** Shared objects never cross a task, so
 each task collects its own cycles synchronously, with no
@@ -6730,7 +6735,12 @@ interface's method declares an effect, `@realtime fn run(...)`, the
 drop keeps it, or
 the type is not used as the interface. The same holds for a function
 an interface asks of `Self`. The reverse does not fit: an interface that lends a value
-is not met by a method that keeps it. A method that
+is not met by a method that keeps it. A handle, `shared T` or `ref
+T`, satisfies an interface through the methods of `T` it can call on
+the object behind it: not through one that consumes its receiver,
+which would move the object out of its box, nor through a `mut` one on
+a `ref T`, whose object never changes; a direct call through the
+handle is refused the same way (#2012). A method that
 is not `pub` belongs to its package: it satisfies interfaces declared
 in that package and no other, so that a private method cannot be
 called from outside through an interface.

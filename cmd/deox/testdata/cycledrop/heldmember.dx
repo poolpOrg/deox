@@ -1,0 +1,39 @@
+// A held box that is one member of a larger garbage cycle: t -> u -> t,
+// and t -> t, closed by the upsert that holds t while its function's
+// decrements start a collection. t is kept for the hold, and u with it,
+// since t reaches u; t is buffered again, and the collection after the
+// call takes both, the cycle not leaked for good.
+import "runtime"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct Tree {
+    name: string
+    index: Map[string, shared Tree]
+}
+
+fn (t: own Tree) drop() => println(f"drop {t.name}")
+
+fn churn(n: int) -> int {
+    for _ in 0..n {
+        let p = shared Node{ next: None }
+        let q = p.copy()
+    }
+    return 0
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    let t = shared Tree{ name: "t", index: [string, shared Tree]{} }
+    let u = shared Tree{ name: "u", index: [string, shared Tree]{} }
+    u.index["t"] = t.copy()
+    t.index["u"] = u
+    t.index.upsert("self", t, fn(v) {
+        let k = churn(200)
+    })
+    println("after upsert")
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}

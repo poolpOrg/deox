@@ -197,8 +197,8 @@ fi
 td_check() {
 	local want=$1 fn=$2 got
 	shift 2
-	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; "$fn") | paste -sd' ')
+	# shellcheck disable=SC2034,SC2317 # changed is read by the functions eval'd from ci-quick.sh; the stub is called through $fn
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^runtime_edited()/,/^}/p; /^edited_only_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; runtime_edited_testrun() { runtime_edited internal/testrun; }; runtime_edited_cmd() { runtime_edited cmd/deox; }; "$fn") | paste -sd' ')
 	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
 }
 td_check './internal/cgen' testdata_pkgs internal/cgen/testdata/acvp.dx
@@ -206,6 +206,31 @@ td_check './internal/checker' testdata_pkgs internal/checker/testdata/ok/sub/f.d
 td_check '' testdata_pkgs std/encoding/yaml/testdata/a/b.yaml
 td_check 'std/encoding/yaml' std_pkgs std/encoding/yaml/testdata/a/b.yaml
 td_check '. ./internal/cgen ./internal/lists' unit_pkgs internal/cgen/testdata/acvp.dx
+# A change to the runtime's C tests internal/testrun too (#2016's task
+# size), in the unit shares, beside internal/cgen.
+td_check '. ./internal/cgen ./internal/lists ./internal/repl ./internal/testrun' unit_pkgs internal/cgen/runtime/deox_tasks.c
+# And runs TestConnectionLifetimeFrames, slow-listed and skipped under
+# -short, whole as an edited test (runtime_edited): the runtime layout
+# reader the -short run leaves out; a test file's change does not.
+td_check 'TestConnectionLifetimeFrames TestDeepDrops TestDropPanics' runtime_edited_testrun internal/cgen/runtime/deox_tasks.c
+td_check '' runtime_edited_testrun internal/testrun/x_test.go
+# And cmd/deox's runtime readers (the collector's drop phases, TSan,
+# allocation failure, the debuggers' task table, the task dump), alone: cmd/deox is not otherwise tested, unless the change
+# touches its Go too.
+td_check 'TestAllocFailure TestCycleDropPhases TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' runtime_edited_cmd internal/cgen/runtime/deox_cycle.c
+td_check ./cmd/deox edited_only_pkgs internal/cgen/runtime/deox_cycle.c
+td_check '' edited_only_pkgs internal/cgen/runtime/deox_cycle.c cmd/deox/main.go
+td_check '' edited_only_pkgs cmd/deox/main.go
+# Each name runtime_edited gives is a test of its package: a rename
+# would drop it from the plan without a word (edited_plan keeps only
+# what go test -list knows).
+for pkg in internal/testrun cmd/deox; do
+	# shellcheck disable=SC2034 # changed is read by the function eval'd from ci-quick.sh
+	names=$(changed=internal/cgen/runtime/deox.c; eval "$(sed -n '/^runtime_edited()/,/^}/p' scripts/ci-quick.sh)"; runtime_edited "$pkg")
+	for t in $names; do
+		grep -qE "^func $t\(" "$pkg"/*_test.go || { echo "FAIL: runtime_edited names $t, no test of $pkg" >&2; status=1; }
+	done
+done
 # A testdata file's readers by name: a slow-list reader of by_file as
 # the file's subtest (refcycles.dx: TestPrograms and TestLLVMBackend,
 # 975 s and 402 s whole), another slow-list reader whole (acvp.dx's
@@ -215,7 +240,7 @@ td_readers() {
 	local want=$1 got
 	shift
 	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
 	grep -qF -- "$want" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got', no '$want'" >&2; status=1; }
 }
 td_readers './internal/cgen TestPrograms refcycles.dx' internal/cgen/testdata/refcycles.dx
@@ -290,6 +315,12 @@ if printf 'internal/checker/testdata/ok/f.dx\n' | scripts/ci-quick.sh heavy-any 
 	status=1
 fi
 
+# A .dx the formatter's tree test walks, a checker fixture among them
+# (#2015's boundmuthandle.dx), runs TestTreeIsFormatted by name.
+# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
+got=$(printf 'internal/checker/testdata/ok/x.dx\n' | (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' ' ')
+grep -q 'internal/format TestTreeIsFormatted' <<< "$got" || { echo "FAIL: a checker fixture change does not run TestTreeIsFormatted: $got" >&2; status=1; }
+
 # ere_quote: a name with an extended regular expression's characters
 # matches itself only.
 eval "$(sed -n '/^ere_quote() {/,/^}/p' scripts/ci-quick.sh)"
@@ -301,6 +332,17 @@ done
 # A + quoted is a plus, not a quantifier: x+y(1).dx's pattern, unquoted,
 # would match xxy1.dx.
 ! grep -qE -- "^$(ere_quote <<< 'x+y(1).dx')\$" <<< 'xxy1.dx' || { echo "FAIL: ere_quote leaves + a quantifier" >&2; status=1; }
+# ere_quote takes the test names #2027 added as themselves, as
+# go_test's PASS-line check reads them (go_test_expect): runtime_edited's
+# for both packages and the format row's TestTreeIsFormatted. Each
+# matches its own PASS line and not a longer name's.
+# shellcheck disable=SC2034 # changed is read by the function eval'd from ci-quick.sh
+names=$(changed=internal/cgen/runtime/deox.c; eval "$(sed -n '/^runtime_edited()/,/^}/p' scripts/ci-quick.sh)"; runtime_edited internal/testrun; runtime_edited cmd/deox)
+for t in $names TestTreeIsFormatted; do
+	q=$(ere_quote <<< "$t")
+	grep -qE -- "^ *--- PASS: $q " <<< "--- PASS: $t (1.00s)" || { echo "FAIL: ere_quote's $q does not match $t's PASS line" >&2; status=1; }
+	! grep -qE -- "^ *--- PASS: $q " <<< "--- PASS: ${t}X (1.00s)" || { echo "FAIL: ere_quote's $q matches ${t}X's PASS line" >&2; status=1; }
+done
 
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"
