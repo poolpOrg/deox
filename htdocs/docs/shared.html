@@ -532,8 +532,10 @@ line).</p>
 </li>
 <li><strong>A former weak link keeps its object alive.</strong> The cycle it closes
 is freed by the collector, when its candidates pass the threshold,
-at <code>runtime.collect_cycles()</code>, or when the task ends; the <code>drop</code> of
-an object in it runs then, not when its last outside handle goes
+at <code>runtime.collect_cycles()</code>, or when the task ends (not yet at a
+task's or main's end on wasm, nor at main's end freestanding, as of
+2026-12-21: #2047); the <code>drop</code> of an object in it runs then, not when
+its last outside handle goes
 (testdata/backlinkdrop.dx shows both). Where a <code>drop</code> lets go of
 something at a time that matters, a file or a lock, the program
 breaks the cycle by hand, setting the back link to <code>None</code>, or calls
