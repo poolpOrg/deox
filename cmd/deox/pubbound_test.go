@@ -10,8 +10,8 @@ import (
 // TestFixPubBound checks deox fix on pub generic functions whose bodies
 // or signatures need a marker their own type parameter lacks (#608 step
 // 14): the fix writes it in the brackets, after a bare parameter or
-// beside the bounds written, two for one parameter in one edit, and the
-// program the fix writes runs.
+// beside the bounds written, two for one parameter in one edit, the
+// same edit of two errors once, and the program the fix writes runs.
 func TestFixPubBound(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	src := `pub fn is_sorted[T](xs: []T) -> bool {
@@ -27,10 +27,12 @@ pub fn twice[T](x: T) -> (T, T) => (x, x)
 
 pub fn count[K, V](m: Map[K, V], k: K) -> string => f"{k}: {m.len()}"
 
+pub fn down[T](a: T, b: T, c: T) -> bool => a > b && b > c
+
 fn main() {
     let mut m = [int, string]{}
     m[1] = "one"
-    println(f"{is_sorted([3, 9, 4])} {same(1, 1)} {twice(2).1} {count(m, 1)}")
+    println(f"{is_sorted([3, 9, 4])} {same(1, 1)} {twice(2).1} {count(m, 1)} {down(3, 2, 1)}")
 }
 `
 	writeFiles(t, dir, map[string]string{"main.dx": src})
@@ -46,12 +48,14 @@ fn main() {
 		"pub fn same[T: formattable + equatable](a: T, b: T)",
 		"pub fn twice[T: copyable](x: T)",
 		"pub fn count[K: hashable + equatable + formattable, V](m: Map[K, V], k: K)",
+		// Two errors, each with the same edit: written once.
+		"pub fn down[T: ordered](a: T, b: T, c: T)",
 	} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("deox fix wrote no %q:\n%s", want, got)
 		}
 	}
-	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "false true 2 1: 1\n" {
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "false true 2 1: 1 true\n" {
 		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
 	}
 }

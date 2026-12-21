@@ -21,10 +21,13 @@ import (
 // whose lacks are asks while its body is checked, and returns what to
 // run after: the fixes of the errors recorded from index from on.
 func (c *Checker) pubBounds(fd *funcDecl, from int) func() {
-	if fd.decl == nil || !fd.decl.Pub || fd.obj == nil || fd.obj.Sig == nil || len(fd.obj.Sig.TypeParams) == 0 {
-		return func() {}
-	}
 	saved := c.infer.pub
+	if fd.decl == nil || !fd.decl.Pub || fd.obj == nil || fd.obj.Sig == nil || len(fd.obj.Sig.TypeParams) == 0 {
+		// A body checked inside a pub one's, a callee's on demand,
+		// asks nothing of the outer function's parameters.
+		c.infer.pub = nil
+		return func() { c.infer.pub = saved }
+	}
 	c.infer.pub = map[*types.TypeParam]bool{}
 	for _, tp := range fd.obj.Sig.TypeParams {
 		c.infer.pub[tp] = true
