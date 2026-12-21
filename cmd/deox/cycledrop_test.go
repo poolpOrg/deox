@@ -48,6 +48,10 @@ func TestCycleDropPhases(t *testing.T) {
 		// twice: the smallest program that ended in a segmentation fault
 		// (and a use after free in dx_dec under the sanitizer).
 		{file: "twice.dx", out: "live 0\n"},
+		// Cycles closed by a moved last handle, past the threshold: an
+		// offer that collected freed the cycle while the statement still
+		// used it, a push's hold or the store's place (#1992).
+		{file: "offered.dx", out: "live 0\n"},
 	}
 	backends := []string{"c"}
 	if _, err := llvmClang(); err == nil {

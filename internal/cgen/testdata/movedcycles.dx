@@ -8,8 +8,9 @@
 // local array that is then stored whole; and a tuple box moved into a
 // struct it holds by value, tuplecycles.dx's shapes with no read after
 // the move (#1981): either field order, through an Option, and a generic
-// struct; and the other builtins that keep an own argument (extend,
-// replace, upsert, push_within). Moves into a local, a return or a literal are not offered:
+// struct; the other builtins that keep an own argument (extend,
+// replace, upsert, push_within); and a std container written in deox,
+// OrderedMap, whose insert offers at its own store. Moves into a local, a return or a literal are not offered:
 // their value is, when it is stored or passed to an own parameter in
 // turn; offerpoll.dx has an offer passing the collector's threshold. runtime.collect_cycles() frees each, its destructor running
 // once, and live_boxes() comes back to where it was, each shape
@@ -78,6 +79,13 @@ struct TP[T] {
 }
 
 fn (p: own TP[T]) drop() => println("drop tuple generic")
+
+struct Grove {
+    name: string
+    map: OrderedMap[string, shared Grove]
+}
+
+fn (g: own Grove) drop() => println(f"drop grove {g.name}")
 
 fn wrap(c: shared Cell) -> Wrap => Wrap{ cell: c }
 
@@ -172,6 +180,12 @@ fn within() {
     }
 }
 
+// OrderedMap is written in deox: its insert offers at its own store.
+fn ordered() {
+    let g = shared Grove{ name: "ordered", map: ordered_map() }
+    g.map.insert("self", g)
+}
+
 fn check(name: string, before: int) {
     runtime.collect_cycles()
     println(f"{name}: {runtime.live_boxes() - before} left")
@@ -213,5 +227,7 @@ fn main() {
     check("upserted", before)
     within()
     check("within", before)
+    ordered()
+    check("ordered", before)
     println("end")
 }

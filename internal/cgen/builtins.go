@@ -1544,6 +1544,20 @@ func sortWipe(elem types.Type) int {
 	return 0
 }
 
+// offerWrapped are the builtins that keep an own argument in a box's
+// memory, a list or a map, by builtinParts key: offerWrapper wraps each.
+// TestOwnBuiltinsClassified walks every @builtin of std with an own
+// parameter and fails for one that is neither here nor given a reason
+// there why it keeps nothing a collection must see (#1992).
+var offerWrapped = map[string]bool{
+	"prelude.List.push":        true,
+	"prelude.List.push_within": true,
+	"prelude.List.extend":      true,
+	"prelude.Map.insert":       true,
+	"prelude.Map.upsert":       true,
+	"prelude..replace":         true,
+}
+
 // offerWrapper returns the wrapper of callee, an instance of a builtin
 // that keeps an own argument (push, push_within, extend, replace, a
 // Map's insert and upsert), that offers what the builtin stored to the
@@ -1561,6 +1575,9 @@ func sortWipe(elem types.Type) int {
 // key, probed again, only when the key was new.
 func (g *Gen) offerWrapper(inst *fnInst, callee string) string {
 	_, _, key := builtinParts(inst)
+	if !offerWrapped[key] {
+		return callee
+	}
 	sig := inst.sig
 	var stored types.Type
 	switch key {

@@ -1151,7 +1151,7 @@ func TestPrograms(t *testing.T) {
 			// push_within.
 			file:    "movedcycles.dx",
 			dir:     "testdata",
-			wantOut: "drop link field\nfield: 0 left\ndrop tree pushed\npushed: 0 left\ndrop tree stored\nstored: 0 left\ndrop cell in a value\nin a value: 0 left\ndrop cell returned\nreturned: 0 left\ndrop link branch true\nbranch true: 0 left\ndrop link branch false\nbranch false: 0 left\ndrop link pattern\npattern: 0 left\ndrop ring array a\ndrop ring array b\narray: 0 left\ndrop tuple shared first\ntuple, shared first: 0 left\ndrop tuple ref first\ntuple, ref first: 0 left\ndrop tuple through an option\ntuple through an option: 0 left\ndrop tuple generic\ntuple, generic: 0 left\ndrop tree extended\nextended: 0 left\ndrop link replaced\nreplaced: 0 left\ndrop tree upserted\nupserted: 0 left\ndrop tree within\nwithin: 0 left\nend\n",
+			wantOut: "drop link field\nfield: 0 left\ndrop tree pushed\npushed: 0 left\ndrop tree stored\nstored: 0 left\ndrop cell in a value\nin a value: 0 left\ndrop cell returned\nreturned: 0 left\ndrop link branch true\nbranch true: 0 left\ndrop link branch false\nbranch false: 0 left\ndrop link pattern\npattern: 0 left\ndrop ring array a\ndrop ring array b\narray: 0 left\ndrop tuple shared first\ntuple, shared first: 0 left\ndrop tuple ref first\ntuple, ref first: 0 left\ndrop tuple through an option\ntuple through an option: 0 left\ndrop tuple generic\ntuple, generic: 0 left\ndrop tree extended\nextended: 0 left\ndrop link replaced\nreplaced: 0 left\ndrop tree upserted\nupserted: 0 left\ndrop tree within\nwithin: 0 left\ndrop grove ordered\nordered: 0 left\nend\n",
 		},
 		{
 			// A moved handle is offered after its store, so that no
