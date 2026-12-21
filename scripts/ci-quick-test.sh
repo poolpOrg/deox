@@ -228,12 +228,14 @@ td_readers './internal/cgen TestPrograms adapterfn.dx' internal/checker/testdata
 # file's subtest passing does.
 sub_check() {
 	local want=$1 out=$2 got
+	# shellcheck disable=SC2016 # the stub's own variable, expanded when it runs
 	printf '#!/bin/sh\nprintf %%b "%s" | tee "${CI_TEST_LOG:-/dev/null}"\n' "$out" > "$tmp/ci-sub"
 	chmod +x "$tmp/ci-sub"
 	got=$(
 		eval "$(sed -n '/^go_test() {/,/^}/p' scripts/ci-quick.sh)"
 		# shellcheck disable=SC2034 # read by the eval'd go_test
 		ci_test=$tmp/ci-sub edited_state=$tmp status=0 GITHUB_STEP_SUMMARY=''
+		# shellcheck disable=SC2034 # read by the eval'd go_test
 		go_test_expect=TestPrograms/x.dx
 		go_test "a testdata file's subtests" . ./internal/cgen > /dev/null 2>&1
 		echo "$status"
