@@ -10,13 +10,22 @@ struct T {
     name: string
     o: Option[string]
     r: Result[string, string]
+    items: List[string]
 }
 
 fn (t: own T) drop() => println(f"drop {t.name}")
 
 fn mk(name: string, ok: bool) -> shared T {
     let r: Result[string, string] = if ok { Ok(f"{name} ok, a heap string long enough") } else { Err(f"{name} err, a heap string long enough") }
-    return shared T{ name: name, o: Some(f"{name} opt, a heap string long enough"), r: r }
+    return shared T{
+        name: name,
+        o: Some(f"{name} opt, a heap string long enough"),
+        r: r,
+        items: [
+            f"{name} first, a heap string long enough",
+            f"{name} second, a heap string long enough",
+        ],
+    }
 }
 
 // Through a shared handle, the owner changed after the ?.
@@ -29,6 +38,34 @@ fn opt_handle(t: shared T) -> Option[string] {
 fn res_handle(t: shared T) -> Result[string, string] {
     let x = t.r?
     t.r = Err("replaced")
+    return Ok(x)
+}
+
+// A call's result as the operand (gpu's review): List.get, a lent
+// Option and a lent Result from a function of the program's own, the
+// owner changed or read after the ?.
+fn opt_of(xs: List[string]) -> Option[string] => xs.get(1)
+
+struct R {
+    r: Result[string, string]
+}
+
+fn res_of(h: R) -> Result[string, string] => h.r
+
+fn call_get(t: shared T) -> Option[string] {
+    let x = t.items.get(0)?
+    t.items.clear()
+    return Some(x)
+}
+
+fn call_opt(t: shared T) -> Option[string] {
+    let x = opt_of(t.items)?
+    t.items.clear()
+    return Some(x)
+}
+
+fn call_res(h: R) -> Result[string, string] {
+    let x = res_of(h)?
     return Ok(x)
 }
 
@@ -108,6 +145,21 @@ fn main() {
     let b = mk("b", false)
     println(f"res_handle {show(res_handle(b))}")
     println(f"after {show(b.r)}")
+
+    let tc = mk("c", true)
+    if let Some(x) = call_get(tc) {
+        println(f"call_get {x}")
+    }
+    let td = mk("d", true)
+    if let Some(x) = call_opt(td) {
+        println(f"call_opt {x}")
+    }
+    let re = R{ r: Ok(f"e ok, a heap string long enough") }
+    println(f"call_res {show(call_res(re))}")
+    println(f"after {show(re.r)}")
+    let rg = R{ r: Err(f"g err, a heap string long enough") }
+    println(f"call_res {show(call_res(rg))}")
+    println(f"after {show(rg.r)}")
 
     let o = Some(f"param opt, a heap string long enough")
     println(f"opt_param {opt_param(o) or 0}")
