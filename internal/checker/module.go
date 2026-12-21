@@ -652,8 +652,8 @@ func (c *Checker) inStd(path string) bool {
 // link inside it that leads out is not (asm's review of #1902). Both
 // are made absolute first, as Rel cannot relate an absolute path to a
 // relative root, which is how a test names the library. A path that
-// does not exist on disk, a source given in memory, is read as it is
-// written.
+// does not exist on disk, a source given in memory, is resolved as far
+// as it exists (realPath).
 func (c *Checker) underStd(path string) bool {
 	if c.cfg.StdRoot == "" || path == "" {
 		return false
@@ -672,18 +672,26 @@ func (c *Checker) underStd(path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// realPath is path made absolute with its symbolic links resolved, or
-// absolute as written where it cannot be resolved (it does not exist);
-// "" where it cannot be made absolute.
+// realPath is path made absolute with its symbolic links resolved: of
+// a path that does not exist (a source given in memory), its longest
+// part that does, the rest joined as written, so that a file named
+// under a linked root is read under the root it links to; "" where it
+// cannot be made absolute.
 func realPath(path string) string {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return ""
 	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		return real
+	rest := ""
+	for dir := abs; ; dir = filepath.Dir(dir) {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest)
+		}
+		if parent := filepath.Dir(dir); parent == dir {
+			return abs
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
 	}
-	return abs
 }
 
 // fileSelected applies the file-name suffix rules of SPEC §8.5 for the

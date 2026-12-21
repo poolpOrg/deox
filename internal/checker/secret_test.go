@@ -372,6 +372,10 @@ func TestUnderStd(t *testing.T) {
 			filepath.Join(root, "out", "b.dx"):   false,
 			filepath.Join(linked, "out", "b.dx"): false,
 			filepath.Join(out, "b.dx"):           false,
+			// A source given in memory, not on disk, under the linked
+			// root: resolved as far as it exists (asm's review of #1923).
+			filepath.Join(linked, "new", "c.dx"): true,
+			filepath.Join(linked, "out", "d.dx"): false,
 		} {
 			if got := c.underStd(file); got != want {
 				t.Errorf("root %s: underStd(%q) = %v, want %v", cfgRoot, file, got, want)
