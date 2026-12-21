@@ -26,6 +26,10 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// offerDepth is above zero while an assignment into a place, not a
+	// plain variable, is generated: a handle a variable's last use moves
+	// there is offered to the collector (offerMoved, #1992).
+	offerDepth int
 	// tids are the type ids given to method tables so far, by id, with
 	// the canonical key each was made from: shared by the units of one
 	// program (typeID).

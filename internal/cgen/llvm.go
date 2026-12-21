@@ -972,6 +972,28 @@ func (l *llGen) dropBridge(t types.Type) string {
 	return name
 }
 
+// offerMoved offers to the collector the cycle-candidate boxes a
+// variable's last use moves on, as the C backend does (Gen.offerMoved,
+// #1992), through a bridge to the type's trace helper.
+func (l *llGen) offerMoved(v llVal) {
+	if v.t == nil || !types.CanCycle(v.t) || l.g.offerDepth == 0 {
+		return
+	}
+	trace := l.g.traceFn(v.t)
+	name := "dxb_offer_" + trace
+	if _, ok := l.bridges["offer:"+trace]; !ok {
+		l.bridges["offer:"+trace] = name
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *p) { %s(p, dx_cbox_offer, NULL); }\n", name, l.g.cType(v.t), trace)
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr)", name))
+	}
+	p := v.v
+	if l.isScalar(v.t) {
+		p = l.allocaFor(v.t, "offer")
+		l.store(v.t, p, v.v)
+	}
+	l.emit("call void @%s(ptr %s)", name, p)
+}
+
 // zeroInit stores t's default value at p: zero bits, or, where t holds a
 // string or an Option with a tag, the C backend's value through a
 // bridge (zeroNeedsInit).
@@ -1895,6 +1917,7 @@ func (l *llGen) consume0(v llVal, e ast.Expr) llVal {
 		if vr, ok := l.g.info.Uses[id].(*types.Var); ok {
 			if lv := l.fn.vars[vr]; lv != nil && lv.owned {
 				l.emit("store i8 0, ptr %s", lv.live)
+				l.offerMoved(v)
 				return v
 			}
 		}
@@ -2399,6 +2422,10 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 	if sel := l.g.bitsSel(s.LHS); sel != nil {
 		l.bitsAssign(s, sel)
 		return
+	}
+	if _, ok := unparen(s.LHS).(*ast.Ident); !ok {
+		l.g.offerDepth++
+		defer func() { l.g.offerDepth-- }()
 	}
 	target := s.LHS
 	if ix, ok := unparen(target).(*ast.IndexExpr); ok && l.g.info.MapStores[ix] != nil {
@@ -5097,7 +5124,9 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		case !l.isScalar(pt):
 			v := l.expr(e, pt)
 			if p.Mode == ast.Own {
+				l.g.offerDepth++ // a handle the callee keeps (offerMoved)
 				v = l.consumeHeld(l.coerceTo(v, pt, e), e)
+				l.g.offerDepth--
 			} else {
 				v = l.lendTo(v, pt)
 			}
@@ -5114,7 +5143,9 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		default:
 			v := l.coerce(l.expr(e, pt), pt)
 			if p.Mode == ast.Own && !isTrivial(pt) {
+				l.g.offerDepth++
 				v = l.consumeHeld(v, e)
+				l.g.offerDepth--
 			}
 			return l.scalar(pt) + " " + v.v
 		}
@@ -5278,6 +5309,11 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	et := l.g.subst(n.Args[0])
 	self := l.place(stripAnd(ci.Recv))
 	v := l.expr(ci.Args[0], et)
+	// The list keeps the element: a handle a variable's last use moves
+	// in is offered to the collector (offerMoved), as for any own
+	// argument.
+	l.g.offerDepth++
+	defer func() { l.g.offerDepth-- }()
 	if !l.isScalar(et) {
 		// A list of an interface type takes any value that satisfies
 		// it: boxed here, as an argument of an ordinary call is.

@@ -1236,7 +1236,9 @@ func (l *llGen) bridgeArg(p *types.Param, e ast.Expr) string {
 	case !l.isScalar(pt):
 		v := l.expr(e, pt)
 		if p.Mode == ast.Own {
+			l.g.offerDepth++ // a handle the callee keeps (offerMoved)
 			v = l.consumeHeld(l.coerceTo(v, pt, e), e)
+			l.g.offerDepth--
 		} else {
 			v = l.lendTo(v, pt)
 		}
@@ -1246,7 +1248,9 @@ func (l *llGen) bridgeArg(p *types.Param, e ast.Expr) string {
 	if p.Mode == ast.Own && !isTrivial(pt) {
 		// A handle is a scalar that is owned all the same: the callee
 		// takes it, and the statement must not drop it as well.
+		l.g.offerDepth++
 		v = l.consumeHeld(v, e)
+		l.g.offerDepth--
 	}
 	v = l.coerce(v, pt)
 	_, irT := l.bridgeScalar(pt)

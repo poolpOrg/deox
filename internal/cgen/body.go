@@ -1122,6 +1122,10 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		g.genAssign(plain) // a += b on a type with its own add(): a = a + b
 		return
 	}
+	if _, ok := unparen(s.LHS).(*ast.Ident); !ok {
+		g.offerDepth++
+		defer func() { g.offerDepth-- }()
+	}
 	if ix, ok := unparen(s.LHS).(*ast.IndexExpr); ok && g.info.MapStores[ix] != nil {
 		g.genMapStore(ix, s.RHS)
 		return
@@ -3150,6 +3154,29 @@ func (g *Gen) moveWipeTemp(name string, t types.Type) {
 	g.fn.temps = append(g.fn.temps, &cvar{name: name, typ: t, moveWipe: true})
 }
 
+// offerMoved offers to the collector the cycle-candidate boxes a
+// variable holds as its last use moves them into a place that outlives
+// it (dx_cbox_offer): the move carries the counts with it, so no
+// decrement would ever mark a cycle it closes, `a.next = Some(a)` or
+// `t.kids.push(t)` (#1992). Only two kinds of move can store a handle
+// where its own box reaches it: an assignment into a place, not a plain
+// variable, and an argument to an own parameter, which a callee keeps
+// (offerDepth is above zero for both). A move into a local, a return or
+// a literal stores nothing yet, and is offered when its value is stored
+// or passed on in turn. A value that only contains handles, a struct or
+// an Option of one, offers each, by the type's trace helper, the
+// collector's own walk of its children.
+func (g *Gen) offerMoved(cv *cvar) {
+	if cv.typ == nil || !types.CanCycle(cv.typ) || g.offerDepth == 0 {
+		return
+	}
+	v := cv.name
+	if cv.ptr {
+		v = "(*" + cv.name + ")"
+	}
+	g.w("%s(&%s, dx_cbox_offer, NULL);", g.traceFn(cv.typ), v)
+}
+
 func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 	if f := g.info.FuncRefs[x]; f != nil {
 		return g.funcRef(x, f)
@@ -3167,6 +3194,7 @@ func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 		}
 		if consume && cv.owned {
 			g.w("%s = 0;", cv.live)
+			g.offerMoved(cv)
 		}
 		if cv.ptr {
 			return "(*" + cv.name + ")"
@@ -5022,7 +5050,9 @@ func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string 
 		case ast.Mut:
 			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
 		case ast.Own:
+			g.offerDepth++ // a handle the callee keeps (offerMoved)
 			a, ct = g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
+			g.offerDepth--
 			if g.byPtr(inst, p) {
 				a, ct = g.ownArgAddr(a, p.Type), g.cType(p.Type)+" *"
 			}

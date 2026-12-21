@@ -324,8 +324,10 @@ enum {
 	                         * collector kept): it never runs again (SPEC 2.4) */
 	DX_RELEASED = 1u << 13, /* its fields are released too (a drop that took its
 	                         * receiver): the collector frees it without more */
-	DX_MEMBER = 1u << 14    /* a member of the cycle being collected; DX_WHITE is
+	DX_MEMBER = 1u << 14,   /* a member of the cycle being collected; DX_WHITE is
 	                         * trial deletion's colour, which a box can keep */
+	DX_OFFERED = 1u << 15   /* buffered by a move's offer (dx_cbox_offer), not by a
+	                         * decrement: collected after the decremented roots */
 };
 
 /* A box's count of handles is a pointer's width: no more handles than
@@ -558,6 +560,11 @@ void dx_box_dead(dx_hdr *h);
 static inline bool dx_box_dec(dx_hdr *h) { return dx_dec(h); }
 /* Release a strong reference to a cycle-candidate box. */
 void dx_cbox_release(dx_hdr *h);
+/* Offer a cycle-candidate box to the collector as a possible root, its
+ * count unchanged: a visit function for a type's trace helper, called
+ * where a variable's last use moves a handle into a place that outlives
+ * it, which no decrement marks (#1992). */
+void dx_cbox_offer(dx_hdr *h, void *ctx);
 void dx_collect_cycles(void);
 
 /* The cycle collector's buffer of candidate roots (SPEC §2.4): per

@@ -1137,6 +1137,18 @@ func TestPrograms(t *testing.T) {
 			wantOut: "docs is in root, root has 1\nring of three\n2 observers\nalive before the collection: 8\ndrop folder root\ndrop folder docs\ndrop link a\ndrop link c\ndrop link b\ndrop subject s\ndrop observer o0\ndrop observer o1\nalive after: 0\nend\n",
 		},
 		{
+			// Cycles closed by a variable's last use moving a handle
+			// into the object (#1992): into a field, a list, a map, a
+			// value that holds it, through a returned struct, in one
+			// branch of an if, by a pattern's binding and inside a local
+			// array stored whole. The move carried the count, nothing
+			// decremented, and the boxes were never offered: on main,
+			// field, pushed, stored, in a value and branch true stay.
+			file:    "movedcycles.dx",
+			dir:     "testdata",
+			wantOut: "drop link field\nfield: 0 left\ndrop tree pushed\npushed: 0 left\ndrop tree stored\nstored: 0 left\ndrop cell in a value\nin a value: 0 left\ndrop cell returned\nreturned: 0 left\ndrop link branch true\nbranch true: 0 left\ndrop link branch false\nbranch false: 0 left\ndrop link pattern\npattern: 0 left\ndrop ring array a\ndrop ring array b\narray: 0 left\nend\n",
+		},
+		{
 			// A cycle through an immutable ref T, closed by a shared
 			// handle its T holds (#1978): a node and its holder, and a
 			// function bound in its own environment, bench/lisp's shape;
@@ -2589,6 +2601,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedbindxl.dx", must: true},
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refcycles.dx", must: true},
+		{file: "testdata/movedcycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/letinplace.dx", must: true},

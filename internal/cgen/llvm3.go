@@ -1229,7 +1229,9 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 		if p.Mode == ast.Own && !isTrivial(pt) {
 			saved := l.fn.holdArg
 			l.fn.holdArg = leaves[i]
+			l.g.offerDepth++ // a handle the callee keeps (offerMoved)
 			v = l.consumeHeld(v, e)
+			l.g.offerDepth--
 			l.fn.holdArg = saved
 		}
 		args[1+i] = l.scalar(pt) + " " + v.v
