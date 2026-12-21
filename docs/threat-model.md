@@ -162,6 +162,25 @@ packages' inner functions with the public seed fixed, since sampling
 the public matrix takes a time that depends on it, so they need rows
 of functions that are not exported, which the table does not have yet.
 
+The hashes and helpers the packages above give their secrets to make
+promises of their own, in their overviews, and are timed too (#1888):
+`sha3` over a secret absorbed and digested and a SHAKE stream read as
+secrets past its first block, and over public data;
+`crypto/internal/keccak4`'s four-lane squeeze over its seed; `sha1`
+and `md5` over the data; `blake3`'s keyed mode over the key, short and
+past one chunk, and over the data, and its derivation over the key
+material; and `mldsa`'s `bounded`, the arithmetic on each value its
+sampling keeps for s1 and s2, whose rejections FIPS 204 makes public;
+and reading a private key from its expanded bytes, in `mldsa` (where
+`centred` decodes s1, s2 and t0) and `mlkem`, over the key.
+Others are timed through a caller's tests, which vary the secret that
+reaches them: `sha256` by `hmac.sum` over the key and the message,
+`sha512` by `ed25519`'s signing over the seed and the message,
+`crypto/internal/aesgcm_hw`'s key expansion by `aesgcm`'s seal and
+`aes`'s key schedule over the key, `crypto/internal/chacha` by
+`chacha20` over the key and the data, and `argon2` by `password`'s
+Argon2id verification over the password. `pkey`'s promise is OpenSSL's.
+
 What is verified and what is refused is each function's doc comment.
 The AEADs and `hmac` refuse a tag of the wrong length at once, since
 the length is public. `ed25519.verify` follows RFC 8032 without the

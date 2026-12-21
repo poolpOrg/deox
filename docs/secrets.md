@@ -335,6 +335,12 @@ is why `-ct` is asked for and not run by default. Without it, `deox
 test` calls each `@ct_test` function once per class as a plain test,
 as a `@fuzz` function runs over its corpus.
 
+The fixed class is all zeros, and what a test does to its input before
+the code it times runs inside the timed region too: it converts its
+input to a `Secret` before any arithmetic on it, so that no compiler
+can branch on the preparation or set the zeros apart, and prepares it
+with masks, shifts and additions, no division.
+
 **What a timing test keeps.** At the release level a C compiler deletes
 what a function computes and nothing reads, and a timing test whose
 result nothing reads would time what is left and pass: mldsa's
