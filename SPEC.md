@@ -209,10 +209,10 @@ an atomic.
 Beside it stays the immutable handle, `ref T` (#608 step 12, decision
 6): `ref x` moves `x` into a counted object that never changes. It is
 read through as a `shared T` is, and nothing is assigned through it,
-so it keeps no exclusivity count. A cycle can pass through a `ref T`
-only by a `shared` handle its `T` holds, and the collector is to free
-it as any other (§2.4). (Implementation status, 2026-12-21: such a
-cycle is not collected yet, #1978.) It is
+so it keeps no exclusivity count. A `ref T` whose `T` holds no
+`shared` handle cannot be part of a cycle; one whose `T` holds one can,
+by that handle, and the collector frees such a cycle as any other
+(§2.4). It is
 not copied where it is taken: it moves, and `.copy()` makes a second
 handle. A `ref T` is shareable when its `T` is (§6.3), so a value made
 once may be read by several tasks through one; `sync.Frozen[T]` is the
