@@ -3,6 +3,7 @@ package checker
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -39,10 +40,14 @@ type Copy struct {
 	// copied value the change writes into and so copies whole ("List
 	// and Map"; a struct's other buffers are only counted), and Forced
 	// the change's line. Each turn of that loop pays for a copy of those
-	// buffers: the loop takes time in the square of their sizes.
+	// buffers: the loop takes time in the square of their size.
 	InLoop int
 	Holds  string
 	Forced int
+	// May says the change that copies is a method's, or a call's that
+	// is lent the value, which may write any of the buffers Holds names
+	// and copies only those it does write: each turn "may copy" them.
+	May bool
 	// Back is the line where the copy, bound to a let mut, is written
 	// back to the place it was read from in the same loop body, 0 for
 	// none: the change between copies the buffers it writes into, on
@@ -81,22 +86,26 @@ func (cp Copy) loopCost() string {
 	if cp.InLoop == 0 {
 		return ""
 	}
-	// One buffer is its size; two or more, their sizes.
+	// One buffer is its size; two or more, their size.
 	size := "its size"
-	if strings.Contains(cp.Holds, " and ") {
+	if manyBuffers(cp.Holds) {
 		size = "their size"
+	}
+	copies := "copies"
+	if cp.May {
+		copies = "may copy"
 	}
 	if cp.Back > 0 {
 		place := cp.Place
 		if place == "" {
 			place = "the place it came from"
 		}
-		return fmt.Sprintf("; inside the loop at line %d it is changed and written back at line %d: each turn copies its %s whole to change it, so the loop takes time in the square of %s; change %s in place instead of %s", cp.InLoop, cp.Back, cp.Holds, size, place, cp.Var)
+		return fmt.Sprintf("; inside the loop at line %d it is changed and written back at line %d: each turn %s its %s whole to change it, so the loop takes time in the square of %s; change %s in place instead of %s", cp.InLoop, cp.Back, copies, cp.Holds, size, place, cp.Var)
 	}
 	if cp.Loop {
-		return fmt.Sprintf("; inside the loop at line %d: each turn copies its %s whole to walk it, so the loop takes time in the square of %s; walk it by index, or keep what is added and add it after the walk", cp.InLoop, cp.Holds, size)
+		return fmt.Sprintf("; inside the loop at line %d: each turn %s its %s whole to walk it, so the loop takes time in the square of %s; walk it by index, or keep what is added and add it after the walk", cp.InLoop, copies, cp.Holds, size)
 	}
-	return fmt.Sprintf("; inside the loop at line %d: each turn copies its %s whole, so the loop takes time in the square of %s; end the copy in a block before line %d, read the field you need, or change it in place", cp.InLoop, cp.Holds, size, cp.Forced)
+	return fmt.Sprintf("; inside the loop at line %d: each turn %s its %s whole, so the loop takes time in the square of %s; end the copy in a block before line %d, read the field you need, or change it in place", cp.InLoop, copies, cp.Holds, size, cp.Forced)
 }
 
 // copyName is how deox explain names what is copied, or changed: a
@@ -211,23 +220,28 @@ func innermost(loops []span, at int) (span, bool) {
 	return best, found
 }
 
-// buffersOf names what a value of t holds that a copy shares and a
-// change to its source copies whole: "List", "Map", "Set", "string".
-func buffersOf(t types.Type, seen map[types.Type]bool, out map[string]bool) {
+// buffersOf counts what a value of t holds that a copy shares and a
+// change to its source copies whole, by kind: "List", "Map", "Set",
+// "string". Two fields of one type are two buffers; an enum holds those
+// of one variant, so it counts the most any variant does. seen is the
+// types being walked, so that a value that contains itself is walked
+// once.
+func buffersOf(t types.Type, seen map[types.Type]bool, out map[string]int) {
 	if t == nil || seen[t] {
 		return
 	}
 	seen[t] = true
+	defer delete(seen, t)
 	switch x := t.(type) {
 	case *types.Basic:
 		if x.Kind == types.String || x.Kind == types.Bytes {
-			out["string"] = true
+			out["string"]++
 		}
 	case *types.Named:
 		if x.Obj != nil && x.Obj.Pkg != nil && x.Obj.Pkg.Name == "prelude" {
 			switch x.Obj.Name() {
 			case "List", "Map", "Set":
-				out[x.Obj.Name()] = true
+				out[x.Obj.Name()]++
 				return
 			}
 		}
@@ -241,19 +255,33 @@ func buffersOf(t types.Type, seen map[types.Type]bool, out map[string]bool) {
 			buffersOf(e, seen, out)
 		}
 	case *types.Array:
-		buffersOf(x.Elem, seen, out)
+		one := map[string]int{}
+		buffersOf(x.Elem, seen, one)
+		for k, n := range one {
+			out[k] += n * int(x.Len)
+		}
 	case *types.Enum:
+		most := map[string]int{}
 		for _, v := range x.Variants {
+			one := map[string]int{}
 			for _, f := range v.Fields {
-				buffersOf(f.Type, seen, out)
+				buffersOf(f.Type, seen, one)
 			}
+			for k, n := range one {
+				if n > most[k] {
+					most[k] = n
+				}
+			}
+		}
+		for k, n := range most {
+			out[k] += n
 		}
 	}
 }
 
 // holdsText is buffersOf as words: "List and Map", "string".
 func holdsText(t types.Type) string {
-	out := map[string]bool{}
+	out := map[string]int{}
 	buffersOf(t, map[types.Type]bool{}, out)
 	return bufferWords(out)
 }
@@ -261,19 +289,22 @@ func holdsText(t types.Type) string {
 // holdsAt is, as holdsText words them, the buffers of a value of type t
 // that changes at paths, each a path of fields under it, write into
 // (bufferAt): one each, or all of those under a path that ends above
-// them.
-func holdsAt(t types.Type, paths [][]string) string {
-	out := map[string]bool{}
+// them, a method's or a lent call's, which may write any of them and
+// copies only those it does (may).
+func holdsAt(t types.Type, paths [][]string) (holds string, may bool) {
+	out := map[string]int{}
 	for _, p := range paths {
 		pre, bt, kind := bufferAt(t, p)
 		switch kind {
 		case writesBuffer:
 			buffersOf(bt, map[types.Type]bool{}, out)
 		case writesSome:
+			// A method or a lent call: it may write any of them.
 			buffersOf(typeAt(t, pre), map[types.Type]bool{}, out)
+			may = true
 		}
 	}
-	return bufferWords(out)
+	return bufferWords(out), may
 }
 
 // typeAt is the type of the field at path under a value of type t,
@@ -308,12 +339,16 @@ func fieldsOf(rel string) []string {
 	return splitPath(strings.TrimSuffix(rel, "."))
 }
 
-// bufferWords is a set of buffer names as words, in a fixed order.
-func bufferWords(out map[string]bool) string {
+// bufferWords is buffer counts as words, in a fixed order: "List and
+// Map", "two Lists", "string".
+func bufferWords(out map[string]int) string {
 	var names []string
 	for _, n := range []string{"List", "Map", "Set", "string"} {
-		if out[n] {
+		switch c := out[n]; {
+		case c == 1:
 			names = append(names, n)
+		case c > 1:
+			names = append(names, countWord(c)+" "+n+"s")
 		}
 	}
 	switch len(names) {
@@ -323,6 +358,20 @@ func bufferWords(out map[string]bool) string {
 		return names[0]
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// countWord is n in words up to ten, in digits above.
+func countWord(n int) string {
+	if n <= 10 {
+		return [...]string{"", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}[n]
+	}
+	return strconv.Itoa(n)
+}
+
+// manyBuffers says whether holds, as bufferWords gives it, names more
+// than one buffer: "List and Map", "two Lists".
+func manyBuffers(holds string) bool {
+	return strings.Contains(holds, " and ") || strings.HasSuffix(holds, "s")
 }
 
 // CopiesIn lists the copies made in n, a declaration or a body, in the
@@ -359,8 +408,10 @@ func (info *Info) CopiesIn(n any) []Copy {
 		loop  int
 		place string
 		// holds is what the changes between the let and the write
-		// back write into, of all the copy holds.
+		// back write into, of all the copy holds; may, that a method
+		// or a lent call among them may write some of it and not all.
 		holds string
+		may   bool
 	}
 	backs := map[ast.Expr]rmw{}
 	walkChildren(n, func(n any) bool {
@@ -420,10 +471,10 @@ func (info *Info) CopiesIn(n any) []Copy {
 					paths = append(paths, splitPath(ch.Path))
 				}
 			}
-			holds := holdsAt(info.Types[let.Value], paths)
+			holds, may := holdsAt(info.Types[let.Value], paths)
 			mark := func(m any) bool {
 				if e, ok := m.(ast.Expr); ok && info.ValueCopies[e] && !info.ValueMoves[e] {
-					backs[e] = rmw{back: found, name: bind.Name, loop: l.line, place: at, holds: holds}
+					backs[e] = rmw{back: found, name: bind.Name, loop: l.line, place: at, holds: holds, may: may}
 				}
 				return true
 			}
@@ -435,7 +486,7 @@ func (info *Info) CopiesIn(n any) []Copy {
 	cost := func(cp *Copy, node ast.Node, e ast.Expr) {
 		if b, ok := backs[e]; ok && e != nil {
 			if b.holds != "" {
-				cp.InLoop, cp.Holds, cp.Back, cp.Var, cp.Place = b.loop, b.holds, b.back, b.name, b.place
+				cp.InLoop, cp.Holds, cp.Back, cp.Var, cp.Place, cp.May = b.loop, b.holds, b.back, b.name, b.place, b.may
 			}
 			// Changed in no buffer between the let and the write back:
 			// each turn moves counts, and copies nothing whole.
@@ -469,15 +520,17 @@ func (info *Info) CopiesIn(n any) []Copy {
 		if !in || forced.Offset < l.from || forced.Offset >= l.to {
 			return
 		}
-		holds := holdsText(cp.Type)
+		// A change of the whole place, by a method, may write any of
+		// its buffers; one that is a buffer itself, a List, is written.
+		holds, may := holdsAt(cp.Type, [][]string{nil})
 		if cp.What != "" && on != cp.What {
 			// The change writes under a field of the copied place:
 			// only the buffer there is copied (nodes[0].kids.push copies
 			// kids, not the Map nodes[0] also holds).
-			holds = holdsAt(cp.Type, [][]string{fieldsOf(strings.TrimPrefix(on, cp.What+"."))})
+			holds, may = holdsAt(cp.Type, [][]string{fieldsOf(strings.TrimPrefix(on, cp.What+"."))})
 		}
 		if holds != "" {
-			cp.InLoop, cp.Holds, cp.Forced = l.line, holds, forced.Line
+			cp.InLoop, cp.Holds, cp.Forced, cp.May = l.line, holds, forced.Line, may
 		}
 	}
 	walkChildren(n, func(n any) bool {
@@ -819,6 +872,10 @@ func (info *Info) letNotes(d ast.Decl) []Note {
 		t := info.Types[e]
 		src := copyName(e)
 		copied := info.ValueCopies[e] && !info.ValueMoves[e]
+		if note, ok := info.inPlaceNote(bp, v); ok {
+			out = append(out, note)
+			return true
+		}
 		switch {
 		case copied && isSharedHandle(t) && src != "":
 			// A handle's copy is a count, not listed as a copy: what
@@ -833,6 +890,38 @@ func (info *Info) letNotes(d ast.Decl) []Note {
 		return true
 	})
 	return out
+}
+
+// inPlaceNote is the note of a let both backends bind where its value
+// lies (Info.InPlace): read through the place it names, with no copy,
+// since nothing changes the place while the variable is used. It is
+// said only where the backends do it whatever the instance: the type
+// holds no type parameter; and an element that l.get(i) lends is bound
+// in place whatever its type, while a value read from a place is only
+// when it has nothing to drop and is over types.PtrThreshold bytes,
+// under which a copy is what both make, and as cheap. In a generic body
+// the type is an instance's, and a lent value's note stays "lent from"
+// (SPEC §10).
+func (info *Info) inPlaceNote(bp *ast.BindPat, v *types.Var) (Note, bool) {
+	in, ok := info.InPlace[bp]
+	if !ok || v.Type == nil || containsParam(v.Type) {
+		return Note{}, false
+	}
+	if !in.ListGet && (!types.IsTrivial(v.Type) || types.SizeAtLeast(v.Type) <= types.PtrThreshold) {
+		return Note{}, false
+	}
+	place := copyName(in.Place)
+	if place == "" {
+		return Note{}, false
+	}
+	root := place
+	if r := info.rootVar(in.Place); r != nil {
+		root = r.Name()
+	}
+	if in.ListGet {
+		return Note{Pos: bp.At, Hint: "in " + place, PadRight: true, Text: fmt.Sprintf("%s is the element of %s where it lies, read through it: no copy is made, and %s does not change while %s is used", bp.Name, place, root, bp.Name)}, true
+	}
+	return Note{Pos: bp.At, Hint: "in " + place, PadRight: true, Text: fmt.Sprintf("%s is read where it lies, in %s: no copy is made, and %s does not change while %s is used", bp.Name, place, root, bp.Name)}, true
 }
 
 // rootVar is the variable a name or a path of fields and indexes is

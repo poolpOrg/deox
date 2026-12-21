@@ -553,11 +553,11 @@ func TestInlayHintsFirstChange(t *testing.T) {
 		return fmt.Sprintf("%d:%d", pos.Line, pos.Character)
 	}
 	want := map[string]string{
-		p("b.push(2)", 0) + " copies b":      "b's List[int], shared with a since line 7, is copied whole here",
-		p("g = f", 0) + " shares f":          "g is a copy of the handle f, an increment: both reach one Folder",
-		p("first = xs", 0) + " lent from xs": "first is lent from xs: no count is taken, and xs may not change while first is used",
-		p("a.push(2)", 0) + " copies a":      "a's List[int], shared with b since line 26, is copied whole here, its first change since then, while b still holds it",
-		p("q.xs.push", 0) + " copies q.xs":   "q.xs's List[int], shared with p.xs since line 37, is copied whole here",
+		p("b.push(2)", 0) + " copies b":    "b's List[int], shared with a since line 7, is copied whole here",
+		p("g = f", 0) + " shares f":        "g is a copy of the handle f, an increment: both reach one Folder",
+		p("first = xs", 0) + " in xs":      "first is the element of xs where it lies, read through it: no copy is made, and xs does not change while first is used",
+		p("a.push(2)", 0) + " copies a":    "a's List[int], shared with b since line 26, is copied whole here, its first change since then, while b still holds it",
+		p("q.xs.push", 0) + " copies q.xs": "q.xs's List[int], shared with p.xs since line 37, is copied whole here",
 	}
 	for k, tip := range want {
 		if !strings.Contains(got[k], tip) {

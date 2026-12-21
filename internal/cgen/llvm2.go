@@ -2604,7 +2604,7 @@ func (l *llGen) withStmt(s *ast.WithStmt) {
 		}
 		want := l.g.subst(v.Type)
 		val := l.expr(b.Value, want)
-		l.bindLet(v, want, val, b.Value)
+		l.bindLet(nil, v, want, val, b.Value)
 	}
 	l.stmts(s.Body.Stmts)
 	if l.fn.term {

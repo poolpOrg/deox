@@ -441,6 +441,20 @@ pinning the test to one kind of core (`taskset`) avoids that.
 `DEOX_CT_STATS=1` adds each class's cycles and instructions as it does
 the ticks.
 
+No CI job runs the counting path: GitHub's hosted runner refuses the
+events ("Permission denied"), and this repository's own runners are
+Docker containers whose default seccomp filter denies
+`perf_event_open` ("Operation not permitted", whatever the host's
+`perf_event_paranoid`; a probe of the self-hosted shard, 2026-12-21).
+So it is run by hand, on a host where the process may open the
+events; there `DEOX_CT_CYCLES_REQUIRED=1` makes `cycles: unavailable`
+a failure of TestCtCycles rather than a line it logs. The last such
+run is window 30 (2026-12-21, C with gcc, ten seconds a test, nine
+tests): the mode read every test, the instructions were equal across
+the classes everywhere, and the two tests that failed on the ticks
+had equal cycles, with a fraction cut under 5% that calls for them to
+be read again before either is a finding.
+
 A failure against zeros alone is a failure: the code's time depends on
 an operand being zero, which is a time that depends on the value, and
 a secret can be zero. The fixed pattern beside zeros (#1896) says

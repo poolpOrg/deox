@@ -88,7 +88,7 @@ func TestExplainCopiesRun(t *testing.T) {
 		backends = append(backends, "-backend=llvm")
 	}
 	cache := t.TempDir()
-	want := "control: true\ncopy side: true true\nsource side: true true\nstruct field: true true\n"
+	want := "control: true\ncopy side: true true\nsource side: true true\nstruct field: true true\nother field: true true\nby method: true true\n"
 	for _, backend := range backends {
 		if out, errs, code := cli(t, cache, filepath.Join("testdata", "explain"), "", "run", backend, "copyprobe.dx"); code != 0 || out != want {
 			t.Errorf("deox run %s copyprobe.dx: exit %d\n%s%s\nwant\n%s", backend, code, out, errs, want)

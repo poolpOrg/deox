@@ -45,7 +45,7 @@ import (
 // already, in its own functions and through its bridges, and in a
 // bridged build the C functions keep the by-value form the bridges
 // were written for.
-const ptrThreshold = 32
+const ptrThreshold = types.PtrThreshold
 
 // byPtr reports whether the instance takes the parameter p (its
 // receiver or one of its parameters) by address. It is the one place
@@ -394,123 +394,9 @@ func (g *Gen) stablePlace(e ast.Expr) bool {
 // the rest it is a floor. Only the comparison with ptrThreshold is
 // made of it, and what matters there is that a type gives the same
 // answer wherever it is asked.
-func sizeAtLeast(t types.Type) int64 {
-	n, _ := sizeAlign(t, 0)
-	return n
-}
+func sizeAtLeast(t types.Type) int64 { return types.SizeAtLeast(t) }
 
-func sizeAlign(t types.Type, depth int) (size, align int64) {
-	return sizeAlignIn(t, depth, nil)
-}
-
-// sizeAlignIn is sizeAlign within the named types being sized,
-// outermost first: a value type may contain itself (an enum Expr with a
-// case Add(Expr, Expr)), and a type met again inside itself is not
-// sized again. Without it the walk visited every path to the depth
-// limit: two cases of two such fields each made four billion of them,
-// and the compiler did not return.
-func sizeAlignIn(t types.Type, depth int, within []*types.Named) (size, align int64) {
-	if t == nil || depth > 32 {
-		return 0, 1
-	}
-	switch u := t.(type) {
-	case *types.Named:
-		for _, w := range within {
-			if w == u {
-				// A value that contains itself is past the threshold,
-				// as the walk to the depth limit found it to be.
-				return ptrThreshold + 8, 8
-			}
-		}
-		within = append(within[:len(within):len(within)], u)
-		if u.Obj != nil {
-			switch u.Obj.Name() {
-			case "List":
-				return 24, 8
-			}
-		}
-		if len(u.Args) == 1 {
-			if isHandle(u.Args[0]) && u.Obj != nil && u.Obj.Name() == "Option" {
-				return 8, 8 // the niche: a null handle is None
-			}
-		}
-		return sizeAlignIn(u.Underlying(), depth+1, within)
-	case *types.Basic:
-		switch u.Kind {
-		case types.Bool, types.I8, types.U8:
-			return 1, 1
-		case types.I16, types.U16, types.F16, types.BF16:
-			return 2, 2
-		case types.I32, types.U32, types.F32, types.Rune:
-			return 4, 4
-		case types.I128, types.U128:
-			return 16, 16
-		case types.String, types.Bytes:
-			return 24, 8
-		}
-		return 8, 8
-	case *types.Ptr, *types.Ref, *types.Chan:
-		return 8, 8
-	case *types.Signature:
-		if u.Extern != "" {
-			return 8, 8
-		}
-		return 24, 8
-	case *types.Slice:
-		return 16, 8
-	case *types.Interface:
-		return 16, 8
-	case *types.Array:
-		s, a := sizeAlignIn(u.Elem, depth+1, within)
-		return s * u.Len, a
-	case *types.Tuple:
-		return recordSize(u.Elems, depth, within)
-	case *types.Struct:
-		ts := make([]types.Type, len(u.Fields))
-		for i, f := range u.Fields {
-			ts[i] = f.Type
-		}
-		return recordSize(ts, depth, within)
-	case *types.Enum:
-		var most, align int64 = 0, 4
-		for _, v := range u.Variants {
-			ts := make([]types.Type, len(v.Fields))
-			for i, f := range v.Fields {
-				ts[i] = f.Type
-			}
-			s, a := recordSize(ts, depth, within)
-			if s > most {
-				most = s
-			}
-			if a > align {
-				align = a
-			}
-		}
-		if most == 0 {
-			return 4, 4
-		}
-		return (4+align-1)/align*align + most, align
-	case *types.Opaque:
-		return 24, 8
-	}
-	return 0, 1
-}
-
-func recordSize(ts []types.Type, depth int, within []*types.Named) (size, align int64) {
-	align = 1
-	for _, t := range ts {
-		s, a := sizeAlignIn(t, depth+1, within)
-		if a < 1 {
-			a = 1
-		}
-		size = (size + a - 1) / a * a
-		size += s
-		if a > align {
-			align = a
-		}
-	}
-	return (size + align - 1) / align * align, align
-}
+func sizeAlign(t types.Type, depth int) (size, align int64) { return types.SizeAlign(t, depth) }
 
 func isHandle(t types.Type) bool {
 	switch t.(type) {

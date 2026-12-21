@@ -2212,9 +2212,10 @@ func (l *llGen) stmt0(s ast.Stmt) {
 func (l *llGen) letStmt(s *ast.LetStmt) {
 	l.xlBinding(s)
 	var v *types.Var
+	var bp *ast.BindPat
 	switch p := s.Pattern.(type) {
 	case *ast.BindPat:
-		v = l.g.info.Defs[p]
+		v, bp = l.g.info.Defs[p], p
 	case *ast.WildcardPat:
 	case *ast.TuplePat, *ast.StructPat:
 		if s.Value == nil {
@@ -2248,14 +2249,14 @@ func (l *llGen) letStmt(s *ast.LetStmt) {
 	if v != nil {
 		want = l.g.subst(v.Type)
 	}
-	if v != nil && l.letListGetInPlace(v, want, s.Value) {
+	if v != nil && l.letListGetInPlace(bp, v, want, s.Value) {
 		return
 	}
 	val := l.expr(s.Value, want)
 	if v == nil {
 		return
 	}
-	l.bindLet(v, want, val, s.Value)
+	l.bindLet(bp, v, want, val, s.Value)
 }
 
 // letListGetInPlace binds the let of v to an element of a List where it
@@ -2264,9 +2265,9 @@ func (l *llGen) letStmt(s *ast.LetStmt) {
 // kept. The index is tested once against the length, the fallback runs
 // on the path where it is out of range, and the variable's memory is
 // the element's.
-func (l *llGen) letListGetInPlace(v *types.Var, t types.Type, value ast.Expr) bool {
-	or, ci := l.g.listGetOr(v, value)
-	if or == nil || l.fn.deferVars[v] {
+func (l *llGen) letListGetInPlace(bp *ast.BindPat, v *types.Var, t types.Type, value ast.Expr) bool {
+	or, ci := l.g.listGetOr(bp, value)
+	if or == nil {
 		return false
 	}
 	n, ok := l.g.subst(l.typeOf(ci.Recv)).(*types.Named)
@@ -2317,7 +2318,9 @@ func (l *llGen) declareVar(v *types.Var) {
 }
 
 // bindLet declares a variable holding val.
-func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr) {
+// bp is the let's pattern, nil for a binding that is no let of a name
+// (a with's), which is never bound in place.
+func (l *llGen) bindLet(bp *ast.BindPat, v *types.Var, want types.Type, val llVal, value ast.Expr) {
 	lv := &llVar{t: want, wipe: wipesLocal(want)}
 	val = l.coerceTo(val, want, value)
 	// What may be a borrow, the result of an if or a match whose branch
@@ -2339,7 +2342,7 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 			lv.owned = true
 		}
 		l.store(want, lv.ptr, l.coerce(val, want).v)
-	case val.place && val.tmp == nil && v.Borrowed && isTrivial(want) && sizeAtLeast(want) > ptrThreshold && !l.fn.deferVars[v] && !l.g.captured(v):
+	case bp != nil && val.place && val.tmp == nil && l.g.letInPlace(bp, want, value):
 		// A borrow of a trivial aggregate that nothing changes while it
 		// lives, as the checker found (#1775): the variable is where the
 		// value lies, with no copy to make or wipe. The C backend binds

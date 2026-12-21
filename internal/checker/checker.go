@@ -107,6 +107,11 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// exitNamed are the locals an onexit or onerror names, and
+	// capturedVars those a closure captures: neither is bound in place
+	// (settleInPlace).
+	exitNamed    map[*types.Var]bool
+	capturedVars map[*types.Var]bool
 	// stdRootReal is cfg.StdRoot made absolute with its links resolved,
 	// read once (underStd).
 	stdRootReal string
@@ -492,6 +497,8 @@ func newChecker(cfg Config) *Checker {
 	c.universe = types.NewScope(nil)
 	c.fieldNarrow = map[*types.Var]types.Type{}
 	c.trapIdents = map[*ast.Ident]bool{}
+	c.exitNamed = map[*types.Var]bool{}
+	c.capturedVars = map[*types.Var]bool{}
 	c.printCalls = map[*ast.Ident]bool{}
 	c.printDests = map[*ast.SelectorExpr]bool{}
 	c.printAmps = map[*ast.SelectorExpr]bool{}

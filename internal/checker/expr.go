@@ -36,9 +36,12 @@ type funcState struct {
 	captures     map[*types.Var]token.Pos // outer variables used by this closure
 	captureOrder []*types.Var
 	varLoop      map[*types.Var]int // loop depth at declaration
-	loops        []*loopFrame       // the loops around the current statement, innermost last
-	loopDepth    int
-	labels       map[string]bool
+	// lets are the lets of a name this function's body binds, for
+	// Info.InPlace (settleInPlace).
+	lets      []*ast.LetStmt
+	loops     []*loopFrame // the loops around the current statement, innermost last
+	loopDepth int
+	labels    map[string]bool
 	// cpuProven are the CPU's features the code being checked is
 	// under an if cpu.X() for, closures within included (cpu.go).
 	cpuProven  uint64
@@ -6456,7 +6459,9 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	ci := &ClosureInfo{Sig: sig, Escapes: escaping, Task: spawning, mutated: fs.mutated}
 	for _, v := range fs.captureOrder {
 		ci.Captures = append(ci.Captures, v)
+		c.capturedVars[v] = true
 	}
+	c.settleInPlace(fs)
 	for v := range fs.mutated {
 		c.noteMutated(v) // a closure nested in a closure mutates for both
 	}

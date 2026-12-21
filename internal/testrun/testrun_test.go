@@ -441,9 +441,10 @@ func TestCtTestFull(t *testing.T) {
 // test says why under its line, and the test logs the reason and passes:
 // the counting itself is what such a host cannot show. On a pull
 // request no CI job runs the counting path: GitHub's hosted amd64
-// runner refuses the perf event (Permission denied) and arm64 is not a
-// target, and main's jobs on this repository's own runners do not run
-// this test; it is tested by hand, as window 30 did. A host that must
+// runner refuses the perf event (Permission denied), arm64 is not a
+// target, and this repository's own runners are Docker containers
+// whose default seccomp filter denies perf_event_open (Operation not
+// permitted); it is tested by hand, as window 30 did (docs/secrets.md). A host that must
 // count says so with DEOX_CT_CYCLES_REQUIRED=1, and there an
 // unavailable reason fails the test, so that a regression cannot hide
 // behind "unavailable".

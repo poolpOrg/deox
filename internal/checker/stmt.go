@@ -84,6 +84,7 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 	}
 	c.lastUses(fs)
 	c.recordLie(fd, fs)
+	c.settleInPlace(fs)
 	c.fn = nil
 }
 
@@ -289,6 +290,16 @@ func (c *Checker) stmt(s ast.Stmt) {
 		c.popScope()
 	case *ast.ExitStmt:
 		c.deferStmt(s)
+		// A variable an onexit or onerror names lives in a slot of its
+		// own, which the handler reaches: never bound in place.
+		walkChildren(s.Stmt, func(n any) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				if v, ok := c.info.Uses[id].(*types.Var); ok && v.Pkg == nil {
+					c.exitNamed[v] = true
+				}
+			}
+			return true
+		})
 	case *ast.DiscardStmt:
 		op := c.expr(s.X, nil)
 		if op.mode == novalue {
@@ -436,6 +447,9 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.consume(op, "bind")
 	}
 	bp, isBind := s.Pattern.(*ast.BindPat)
+	if isBind && s.Value != nil && c.fn != nil && bp.Name != "_" {
+		c.fn.lets = append(c.fn.lets, s)
+	}
 	if isBind {
 		// Binding a borrow makes a borrow local; binding an owned value
 		// moves it.

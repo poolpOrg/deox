@@ -1,0 +1,5 @@
+inplace.dx:35:9: p is read where it lies, in pts[1]: no copy is made, and pts does not change while p is used
+inplace.dx:40:9: p is read where it lies, in pts[0]: no copy is made, and pts does not change while p is used
+inplace.dx:47:9: n is the element of ns where it lies, read through it: no copy is made, and ns does not change while n is used
+inplace.dx:58:29: head returns a part of ns, read from line 59 of its body: -> borrow Named from ns, with no count taken; a caller reads it where it lies
+inplace.dx:63:9: n is lent from ns: no count is taken, and ns may not change while n is used

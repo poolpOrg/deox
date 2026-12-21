@@ -53,6 +53,53 @@ fn struct_field() -> (bool, bool) {
     return (at(&c.items) != before, kept)
 }
 
+struct Pair {
+    items: List[int]
+    tags: List[int]
+}
+
+// A struct's other buffer field stays shared: the change to items
+// copies items alone. tags is probed on the source, where a probe that
+// moves it shows it was still shared with c.
+fn other_field() -> (bool, bool) {
+    let mut cfg = Pair{ items: [1, 2], tags: [3, 4] }
+    let items = at(&cfg.items)
+    let tags = at(&cfg.tags)
+    let mut c = cfg
+    c.items[0] = 9
+    let kept = at(&cfg.items) == items
+    let still = at(&cfg.tags) != tags
+    return (kept, still && c.tags.len() == 2)
+}
+
+struct Node {
+    kids: List[int]
+    names: List[int]
+}
+
+fn (n: mut Node) add(i: int) {
+    n.kids.push(i)
+}
+
+// A method writes one of the copy's two buffers: explain says each turn
+// may copy both, and the program copies kids alone. Probed before the
+// write back, on the list's element: kids no longer shared, names still.
+fn by_method() -> (bool, bool) {
+    let mut nodes = [Node{ kids: [1], names: [2] }]
+    let kids = at(&nodes[0].kids)
+    let names = at(&nodes[0].names)
+    let mut copied = false
+    let mut still = false
+    for i in 0..1 {
+        let mut x = nodes[0]
+        x.add(i)
+        copied = at(&nodes[0].kids) == kids
+        still = at(&nodes[0].names) != names
+        nodes[0] = x
+    }
+    return (copied, still)
+}
+
 // The control: a probe of a buffer still shared copies it, so a probe
 // that finds the address unmoved found the buffer unshared.
 fn probe_copies() -> bool {
@@ -71,4 +118,8 @@ fn main() {
     println(f"copy side: {b_copied} {a_kept}")
     println(f"source side: {a_copied} {b_kept}")
     println(f"struct field: {c_copied} {cfg_kept}")
+    let (items_kept, tags_shared) = other_field()
+    println(f"other field: {items_kept} {tags_shared}")
+    let (kids_copied, names_shared) = by_method()
+    println(f"by method: {kids_copied} {names_shared}")
 }
