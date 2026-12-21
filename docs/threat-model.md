@@ -526,6 +526,18 @@ By promise, the timing tests in the table. Beyond them, by kind:
   one test. The barrier was not used there because it holds a secret,
   which makes `equal` scrub its stack on every call: that cost
   ChaCha20-Poly1305's open 3 to 4%.
+- **ML-KEM's compress under clang on arm64 (#1938), closed.** Clang and
+  the LLVM backend compiled compress's two rounding fix-ups into a
+  compare and a conditional increment (`cinc`) on the secret remainder
+  on arm64: a select, which `TestSecretNoBranch` did not see because it
+  knew `csinc` but not `cinc`, the name it is printed under. Found on
+  2026-12-21. It breaks the rule, and is not a measured leak: CSINC is
+  one of the instructions Arm guarantees to take a time independent of
+  its data when the DIT bit is set, which deox does not set. The native
+  arm64 gcc made no such select, and amd64 makes a flag into a value
+  (`setge`, or a shift), which is not one. Each rounding bit now goes
+  through `subtle.barrier`, and the guard knows `cinc`, `cinv` and `cneg`,
+  with a planted conditional negate every build must report.
 - **AES-GCM's key material below a call (#1520), closed.**
   Measured from a caller that holds the cipher in a `sync.Frozen`, as
   QUIC does, so that each call is scrubbed, at 64, 255, 511, 1400 and
