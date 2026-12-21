@@ -9817,6 +9817,67 @@ static struct {
 #define DX_UC_LR(uc) ((uintptr_t)0)
 #endif
 
+/* Whether the arm64 code at ip is a function's way in or out at an
+ * instruction where its own frame record is not what x29 points at:
+ * before the record is made, or after it is undone, so that x29 is
+ * still (or again) the caller's frame pointer and x30 holds the
+ * return address into the caller (#1953). What a way in is:
+ * paciasp, pacibsp, bti c or bti jc, the first instruction of a
+ * function under -mbranch-protection; and any instruction from which
+ * nothing but the prologue's stores and stack moves (stp, str, sub
+ * sp) lead to the add (or mov) that sets x29, gcc's `sub sp; stp
+ * x29, x30, [sp, #M]; add x29, sp, #M` and clang's callee-saved stp
+ * before its mov included. A way out: any instruction from which
+ * nothing but the epilogue's loads, stack moves and autiasp lead to a
+ * return, unless one of the loads is into x29 or x30 (the ldp of the
+ * two, or either alone, by ldp or ldr), before which the record is
+ * still in use. A leaf that makes no
+ * record has x29 its caller's throughout and is told only at its
+ * return; a profile build gives every leaf a record
+ * (-mno-omit-leaf-frame-pointer, cmd/deox). A tail call's branch is
+ * not told: a sample on it misses the caller. Reads ip[0] and at most
+ * DX_A64_SCAN - 1 more words, each only after the one before matched
+ * a prologue's or an epilogue's form, and never one outside the 4 KiB
+ * block that holds ip: that block lies inside the page of the code
+ * the signal interrupted, whatever the page size (4, 16 or 64 KiB),
+ * while the next page may be unmapped, past the end of a freestanding
+ * object's text, after an asm fn that ends without a return. A scan
+ * that would cross returns false, as one that meets an unknown form
+ * does: the sample misses its caller, and names no wrong frame. Pure,
+ * and tested on any host (internal/cgen, TestProfEntryArm64). */
+#define DX_A64_SCAN 8
+static inline bool dx_a64_frameless_at(const uint32_t *ip) {
+	uint32_t w = ip[0];
+	if (w == 0xd503233fu || w == 0xd503237fu || w == 0xd503245fu || w == 0xd50324dfu) return true; /* paciasp, pacibsp, bti c, bti jc */
+	uintptr_t end = ((uintptr_t)ip | 4095u) + 1; /* the first byte past ip's 4 KiB block */
+	for (int i = 0; i < DX_A64_SCAN; i++) {
+		if ((uintptr_t)(ip + i) + sizeof(uint32_t) > end) return false;
+		w = ip[i];
+		if (w == 0xd65f03c0u || w == 0xd65f0bffu || w == 0xd65f0fffu) return true; /* ret, retaa, retab */
+		if (w == 0xd50323bfu || w == 0xd50323ffu) continue;                        /* autiasp, autibsp */
+		if ((w & 0xff8003ffu) == 0x910003fdu) return true;                         /* add x29, sp, #N; mov x29, sp */
+		if ((w & 0xff8003ffu) == 0xd10003ffu || (w & 0xff8003ffu) == 0x910003ffu) continue; /* sub sp, sp, #N; add sp, sp, #N */
+		if (((w >> 5) & 31) != 31) return false; /* every other form here has sp for its base */
+		uint32_t op = w & 0xffc00000u, rt = w & 31, rt2 = (w >> 10) & 31;
+		if (op == 0xa8c00000u || op == 0xa9400000u || op == 0xa9c00000u) { /* ldp x, post-index, offset, pre-index */
+			if (rt == 29 || rt == 30 || rt2 == 29 || rt2 == 30) return false; /* the record is in use until this load */
+			continue;
+		}
+		if (op == 0xf9400000u || (w & 0xffe00c00u) == 0xf8400400u) { /* ldr x, offset and post-index */
+			if (rt == 29 || rt == 30) return false;
+			continue;
+		}
+		if (op == 0xa9800000u || op == 0xa9000000u || op == 0xa8800000u ||       /* stp x */
+		    op == 0x6d800000u || op == 0x6d000000u || op == 0x6c800000u ||       /* stp d */
+		    op == 0x6cc00000u || op == 0x6d400000u || op == 0x6dc00000u ||       /* ldp d */
+		    op == 0xfd000000u || op == 0xfd400000u ||                            /* str d, ldr d */
+		    op == 0xf9000000u || (w & 0xffe00c00u) == 0xf8000c00u)               /* str x, offset and pre-index */
+			continue;
+		return false;
+	}
+	return false;
+}
+
 /* The caller of the function a signal interrupted, when the function
  * was at an instruction where its frame record does not exist: on its
  * way in, before the record is made, or on its way out, after it is
@@ -9840,10 +9901,7 @@ static uintptr_t dx_prof_entry_caller(uintptr_t pc, uintptr_t sp, uintptr_t hi, 
 	DX_UNUSED(sp);
 	DX_UNUSED(hi);
 	if ((pc & 3) != 0) return 0;
-	uint32_t insn = *(const uint32_t *)pc;
-	/* stp x29, x30, [sp, #-N]!; mov x29, sp; ret */
-	if ((insn & 0xffc07fffu) == 0xa9807bfdu || insn == 0x910003fdu || insn == 0xd65f03c0u) return lr;
-	return 0;
+	return dx_a64_frameless_at((const uint32_t *)pc) ? lr : 0;
 #else
 	return 0;
 #endif
@@ -9921,6 +9979,10 @@ static int dx_prof_walk(dx_prof_thread *pt, uintptr_t pc, uintptr_t sp, uintptr_
 	}
 #if defined(DX_BT_FP)
 	if (on_task) {
+		/* lr is x30 as the signal handler read it, already stripped of
+		 * its pointer-authentication signature (dx_ret_addr there):
+		 * between paciasp and autiasp x30 is signed, and the caller taken
+		 * from it is an address the symbols know. */
 		uintptr_t caller = dx_prof_entry_caller(pc, sp, hi, lr);
 		if (caller >= 4096) pcs[n++] = caller - 1;
 		n = dx_prof_chain(fp, sp, hi, pcs, n, max - 2);
