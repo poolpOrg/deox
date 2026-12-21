@@ -217,9 +217,11 @@ func (c *Checker) packArg(e *ast.CallExpr, elems []ast.Expr, elem types.Type) as
 	arr := &ast.ArrayLit{At: pos, Elems: elems}
 	c.info.Types[arr] = &types.Array{Elem: elem, Len: int64(len(elems))}
 	c.info.Borrowed[arr] = true
+	c.info.Lent[arr] = LentYes
 	whole := &ast.IndexExpr{At: pos, X: arr, Index: []ast.Expr{&ast.RangeExpr{At: pos}}}
 	c.info.Types[whole] = &types.Slice{Elem: elem}
 	c.info.Borrowed[whole] = true
+	c.info.Lent[whole] = LentYes
 	return whole
 }
 

@@ -385,6 +385,18 @@ func (l *llGen) dropUnbound(t types.Type, ptr string, owned bool) {
 // subject evaluates a match subject into memory: its place when it has
 // one, else a temporary; owned says the bindings take the payloads.
 func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.Type) {
+	if l.g.own != nil {
+		// A tag test's subject (opt == None) is the LLVM backend's
+		// alone: the C backend reads the tag without a subject.
+		what := "subject"
+		if l.tagTest {
+			// Read and cleared: a subject nested in the tag test's
+			// operand is a subject of its own (gpu's review).
+			what = "test-subject"
+			l.tagTest = false
+		}
+		defer func() { l.noteOwn(e, what, ownedOrLent(owned), l.typeOf(e)) }()
+	}
 	l.xlBinding(e)
 	t = l.typeOf(e)
 	if l.g.info.MatchMut[e] {
@@ -453,6 +465,7 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 	}
 	v := l.expr(e, nil)
 	if own && !isTrivial(t) && l.g.valueCopy(e) {
+		l.noteOwn(e, "copy", "copied", t)
 		// A subject the checker copies (Info.ValueCopies), read through
 		// a shared T: List.get's Option of an element, say, whose payload
 		// borrows the list. The bindings own their parts of a copy of
@@ -494,6 +507,7 @@ func (l *llGen) matchExpr(x *ast.MatchExpr, want types.Type) llVal {
 	}
 	// A match whose value is a borrow copies bits, consuming nothing.
 	l.markBorrowRes(res, l.g.info.Borrowed[x])
+	l.noteResult(x, rt)
 	done := l.label("endmatch")
 	anyOpen := false
 	for i, arm := range x.Arms {
@@ -663,7 +677,11 @@ func (l *llGen) storeResult(rt types.Type, res string, v llVal, e ast.Expr) {
 	if flag := l.fn.borrowRes[res]; flag != "" {
 		// A value boxed into an interface value on the way is owned by
 		// the result like one the branch made.
-		if (!l.g.info.Borrowed[e] || l.g.boxes(v.t, rt) || l.g.valueCopy(e)) && !isTrivial(rt) {
+		owns := (!l.g.info.Borrowed[e] || l.g.boxes(v.t, rt) || l.g.valueCopy(e)) && !isTrivial(rt)
+		if !isTrivial(rt) {
+			l.noteOwn(e, "branch", ownedOrLent(owns), l.typeOf(e))
+		}
+		if owns {
 			// This branch made the value: the result owns it.
 			l.storeValue(rt, res, v, e)
 			l.emit("store i8 1, ptr %s", flag)
@@ -865,6 +883,9 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 	l.emit("%s = icmp ne i32 %s, %d", bad, tag, good)
 	fail, okb := l.label("tryfail"), l.label("tryok")
 	moved := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
+	if in := l.g.subst(xt.Args[0]); !isTrivial(in) {
+		l.noteOwn(x, "try", ownedOrLent(moved), in)
+	}
 	if moved {
 		// The payload moves out of the temporary or the variable, on
 		// either path: the shell is not dropped.
@@ -892,6 +913,7 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 			if !moved && !isTrivial(fromT) {
 				// A borrowed Result: its error stays with its owner, and
 				// what propagates is a copy of it (#2021).
+				l.noteOwn(x, "try-err", "copied", fromT)
 				cp := l.allocaFor(fromT, "errcp")
 				l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(fromT), cp, src)
 				src = cp
@@ -1400,20 +1422,35 @@ func (l *llGen) captures(vars []*types.Var) ([]llCapture, []types.Type) {
 
 // fillEnv copies the captures into an environment; move says the
 // sources give their values up.
-func (l *llGen) fillEnv(env string, lo *llLayout, caps []llCapture, move bool, byRef bool, copies map[*types.Var]bool) {
+func (l *llGen) fillEnv(lit ast.Node, env string, lo *llLayout, caps []llCapture, move bool, byRef bool, copies map[*types.Var]bool) {
 	for i := range caps {
 		caps[i].off = lo.fields[i].off
 		c := caps[i]
 		dst := l.gep(env, c.off)
 		if byRef || c.ref {
+			// A closure that does not escape points at every capture
+			// (byRef), where the C backend copies its captures' bits:
+			// both read the variable as it is, recorded as "bits" but
+			// for ClosureInfo.ByRef; a capture the checker copies that
+			// it points at is recorded apart.
+			how := "bits"
+			switch {
+			case c.ref:
+				how = "ref"
+			case copies[c.v]:
+				how = "pointed-at"
+			}
+			l.noteOwn(lit, "capture "+c.v.Name(), how, c.t)
 			l.emit("store ptr %s, ptr %s", c.src.ptr, dst)
 			continue
 		}
 		if copies[c.v] {
 			// A value: the closure's own copy, and the variable stays.
+			l.noteOwn(lit, "capture "+c.v.Name(), "copied", c.t)
 			l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(c.t), dst, c.src.ptr)
 			continue
 		}
+		l.noteOwn(lit, "capture "+c.v.Name(), "bits", c.t)
 		if l.isScalar(c.t) {
 			l.store(c.t, dst, l.load(c.t, c.src.ptr))
 		} else {
@@ -1472,7 +1509,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	default:
 		env = l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, "env")
 	}
-	l.fillEnv(env, lo, caps, ci.Escapes, !ci.Escapes, ci.Copies)
+	l.fillEnv(lit, env, lo, caps, ci.Escapes, !ci.Escapes, ci.Copies)
 	if ci.Task && ci.Escapes {
 		// The body of a task of a scope: what it captures crosses.
 		for i, c := range caps {
@@ -2248,6 +2285,7 @@ func (l *llGen) forCopy(s *ast.ForStmt, base string) string {
 	if !l.g.info.ForCopies[s] {
 		return base
 	}
+	l.noteOwn(s, "for", "copied", l.typeOf(s.Iter))
 	t := l.typeOf(s.Iter)
 	out := l.allocaFor(t, "forcopy")
 	l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(t), out, base)
@@ -2476,6 +2514,7 @@ func (l *llGen) tupleLit(x *ast.TupleLit, want types.Type) llVal {
 	lo := l.layoutOf(t)
 	p := l.allocaFor(t, "tup")
 	if l.g.info.Borrowed[x] || l.g.info.TupleViews[x] {
+		l.noteOwn(x, "tuple", "view", l.g.typeOf(x))
 		// A match subject made of borrows: the bits of each element,
 		// which stays where it is and is dropped by its owner. One the
 		// checker copies, read through a shared T, is laid down so and
@@ -2721,8 +2760,12 @@ func (l *llGen) eqBridge(t types.Type) string {
 // it as it copies any borrow (#1380's review: a chan through a bound
 // and through an interface, clean under ASan and LeakSanitizer on both
 // backends).
-func (l *llGen) callResult(ci *checker.CallInfo, sig *types.Signature, rt types.Type, out string) llVal {
+func (l *llGen) callResult(x ast.Node, ci *checker.CallInfo, sig *types.Signature, rt types.Type, out string) llVal {
 	if ci != nil && l.g.liesOwned(ci.Sig, sig) {
+		// Unreachable today: a call through a bound is made in a generic
+		// instance, which an LLVM build compiles through a C bridge, and
+		// the C backend's copy is the one taken (own.go, asm's review).
+		l.noteOwn(x, "result-lies", "copied", rt)
 		cp := l.allocaFor(rt, "lcopy")
 		l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(rt), cp, out)
 		return llVal{t: rt, v: cp, tmp: l.newTemp(rt, cp)}
