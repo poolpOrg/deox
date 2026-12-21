@@ -129,9 +129,15 @@ func (g *Gen) optNoneIndex(elem types.Type) int {
 //	none                the immortal None, for an Option
 func (g *Gen) cellFn(elem types.Type, which string) string {
 	name := g.cellName(elem)
+	if which == "release_shallow" {
+		return g.cellShallowRelease(elem, name)
+	}
 	key := "cellfns:" + g.typeKey(elem)
 	if _, ok := g.helpers[key]; !ok {
 		g.helpers[key] = name
+		// The ordinary helpers, whatever drop first reached the cell: a
+		// shallow one asks for release_shallow (#2022, values' review).
+		defer g.ordinary()()
 		ct := g.cType(elem)
 		none := g.optNoneIndex(elem)
 		if none >= 0 {
@@ -273,4 +279,31 @@ func (g *Gen) bindsMut(p ast.Pattern) bool {
 		}
 	}
 	return false
+}
+
+// cellShallowRelease returns the release of elem's cell that the
+// collector's shallow drop calls (#2022, values' review): the last count
+// frees the cell with a shallow drop of its value, which leaves the
+// candidate handles it holds to the collection. The ordinary release
+// dropped them, and a collection freed a box a member's cell held from
+// outside the cycle while it was held.
+func (g *Gen) cellShallowRelease(elem types.Type, name string) string {
+	g.cellFn(elem, "free")
+	key := "cellfns:shallow:" + g.typeKey(elem)
+	rel := name + "_release_shallow"
+	if _, ok := g.helpers[key]; ok {
+		return rel
+	}
+	g.helpers[key] = rel
+	fmt.Fprintf(&g.protos, "static void %s_free_shallow(dx_hdr *h);\nstatic void %s(%s *c);\n", name, rel, name)
+	restore := g.ordinary()
+	drop := g.shallowDropStmt(elem, "c->val")
+	restore()
+	dropVal := ""
+	if drop != "" {
+		dropVal = "\t" + drop + "\n"
+	}
+	fmt.Fprintf(&g.funcs, "static void %s_free_shallow(dx_hdr *h) {\n\t%s *c = (%s *)h;\n%s\tdx_box_dead(h);\n}\n\n", name, name, name, dropVal)
+	fmt.Fprintf(&g.funcs, "static void %s(%s *c) {\n\tif (c != NULL) dx_cell_release(&c->hdr, %s_free_shallow);\n}\n\n", rel, name, name)
+	return rel
 }
