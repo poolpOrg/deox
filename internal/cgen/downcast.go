@@ -59,8 +59,13 @@ const forwardBit = uint64(1) << 63
 // nodeBit, under forwardBit, marks a forwarding layer that is a node of
 // the collector's graph (#2042): a descriptor follows its header, and
 // its value is one pointer further on. Set or cleared explicitly only in
-// a program with node layers (nodeLayers); in any other a forwarding
-// id's bit is the hash's, and nothing reads it.
+// a forwarding table's id, only in a program with node layers
+// (nodeLayers), and before typeID's collision check, so two keys whose
+// ids differ only by it are still caught. Every other id (a type's, a
+// package's, wrap's "#wrapped", or a forwarding one in a program without
+// node layers) keeps the hash's bit: only a walk that has seen
+// forwardBit reads this one. The REPL's open map has node layers from
+// its first input, so no id it gave out changes.
 const nodeBit = uint64(1) << 62
 
 // forwardID is the id of the forwarding tables over a box of inner's

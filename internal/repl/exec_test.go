@@ -615,6 +615,64 @@ ballast.len()
 	}
 }
 
+// TestForwardingCycles collects cycles through forwarding boxes and
+// wrap's boxes in a session (#2042). Under the session's open map every
+// such box is a node from the first input: one made by an input before
+// the type that closes its cycle exists keeps its layout, and the cycle
+// a later input closes through it is collected. A cycle closed and
+// dropped inside one input is taken at once; one whose last outside
+// handle is a session value, when the session ends.
+func TestForwardingCycles(t *testing.T) {
+	slow(t, "cycles through forwarding boxes in a session")
+	t.Parallel()
+	in := `import "runtime"
+interface Named { fn name() -> string }
+interface Greeter { fn name() -> string
+ fn hello() -> string }
+struct Holder { name: string, item: Option[Named], err: Option[Error] }
+fn (h: own Holder) drop() => println(f"drop holder {h.name}")
+fn as_named(g: Greeter) -> Named => g
+struct Tag { n: int }
+let mut ballast = [shared Tag][]
+for i in 0..8 { ballast.push(shared Tag{ n: i }) }
+let base = runtime.live_boxes()
+let early = shared Holder{ name: "early", item: None, err: None }
+struct Back { label: string, owner: Option[shared Holder] }
+fn (b: Back) name() -> string => b.label
+fn (b: Back) hello() -> string => f"hello {b.label}"
+fn (b: Back) message() -> string => b.label
+fn forward(name: string) { let h = shared Holder{ name: name, item: None, err: None }; let g: Greeter = Back{ label: name, owner: Some(h.copy()) }; h.item = Some(as_named(g)) }
+forward("forwarded")
+runtime.collect_cycles()
+runtime.live_boxes() - base
+fn fails(h: shared Holder) -> Result[int, Back] => Err(Back{ label: "bad", owner: Some(h) })
+fn wrapped(name: string) { let h = shared Holder{ name: name, item: None, err: None }; match fails(h.copy()).wrap("context") { Ok(_) => { }, Err(e) => { h.err = Some(e) } } }
+wrapped("wrapped")
+runtime.collect_cycles()
+runtime.live_boxes() - base
+let g: Greeter = Back{ label: "early", owner: Some(early.copy()) }
+early.item = Some(as_named(g))
+early.name
+runtime.collect_cycles()
+runtime.live_boxes() - base
+ballast.len()
+`
+	out, errs := runSession(t, in)
+	if errs != "" {
+		t.Errorf("errors:\n%s", errs)
+	}
+	want := []string{"drop holder forwarded", "int = 1", "drop holder wrapped", "int = 1", `string = "early"`, "int = 1", "int = 8", "drop holder early"}
+	var got []string
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		if strings.HasPrefix(l, "drop holder ") || strings.HasPrefix(l, "int = ") || strings.HasPrefix(l, "string = ") {
+			got = append(got, l)
+		}
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("printed\n%s\nwant\n%s\nsession:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), out)
+	}
+}
+
 // TestInputTime measures what an input costs once the host is running:
 // the session's check, the input's own check, the generation and the C
 // compile of its unit, and the run. A small input is about 0.2 s of

@@ -77,7 +77,7 @@ func TestCycleDropPhases(t *testing.T) {
 		// type that closes the cycle in main, each package a unit of its
 		// own (#2010, values' review): every unit reads the whole
 		// program's interface map, so the table's slots agree.
-		{file: "ifaceunits", out: "drop holder across\nacross units: 0 left\ndrop holder dropped there\ndropped in the other unit: 0 left\ndrop holder generic there\nconverted in the other unit: 0 left\n"},
+		{file: "ifaceunits", out: "drop holder across\nacross units: 0 left\ndrop holder dropped there\ndropped in the other unit: 0 left\ndrop holder generic there\nconverted in the other unit: 0 left\ndrop holder forwarded there\nforwarded in the other unit: 0 left\ndrop holder wrapped there\nwrapped in the other unit: 0 left\n"},
 		// A collection's lists are the collecting thread's, used up to
 		// its members' drops (#2017, kept within a task's size): a
 		// drop that collects again on the same thread, and drops that
@@ -138,5 +138,53 @@ func TestCycleDropPhases(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// TestNodeLayersShareCache builds, with one cache, a program without
+// node layers and then one with them (#2042): a unit's object is cached
+// under its whole C text, which the program's interface map shapes (a
+// layer's layout, the walks' offset term, a table's slots and ids), so
+// the second build links none of the first's objects that disagree with
+// it. The second runs under AddressSanitizer with its own output.
+func TestNodeLayersShareCache(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds two programs under a sanitizer")
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := t.TempDir()
+	build := func(src string) string {
+		bin := filepath.Join(t.TempDir(), "prog")
+		cmd := exec.Command(driver(t), "build", "-o", bin, src)
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address -g")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			if strings.Contains(string(out), "asan") || strings.Contains(string(out), "sanitize") {
+				t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", out)
+			}
+			t.Fatalf("build %s: %v\n%s", src, err, out)
+		}
+		return bin
+	}
+	plain, err := filepath.Abs(filepath.Join("testdata", "cycledrop", "ifacetasks.dx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := filepath.Abs(filepath.Join("testdata", "cycledrop", "ifaceunits"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	build(plain)
+	bin := build(nodes)
+	cmd := exec.Command(bin)
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil || strings.Contains(stderr.String(), "AddressSanitizer") {
+		t.Fatalf("exit %v:\n%s", err, stderr.String())
+	}
+	if want := "forwarded in the other unit: 0 left\n"; !strings.Contains(stdout.String(), want) {
+		t.Errorf("output:\n%s\nwant a line %q", stdout.String(), want)
 	}
 }

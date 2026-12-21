@@ -1221,6 +1221,19 @@ func TestPrograms(t *testing.T) {
 			dir:     "testdata",
 			wantOut: "drop holder local\nlocal: 0 left\ndrop holder element\nelement: 0 left\ndrop holder field\nfield: 0 left\nbumped unique\ndrop holder unique\nunique: 0 left\ndrop holder converted\nconverted: 0 left\nwrapped: context: wrapped\ndrop holder wrapped\nwrapped: 0 left\nend, ballast 16\n",
 		},
+		{
+			// Forwarding boxes and wrap's boxes as nodes of the
+			// collector's graph (#2042): a cycle through a wrapped error
+			// and a wrap of a wrap; a chain of three conversions, as? to
+			// the concrete type and to an interface through every layer
+			// after the collection; conversions kept in an Option and a
+			// List; a layer's value given back out by a conversion; a
+			// value lent through a layer to a call that collects; and a
+			// plain layer inside a node one.
+			file:    "ifacenodes.dx",
+			dir:     "testdata",
+			wantOut: "cause read: true\ndrop holder wrapped\nwrapped: 0 left\ntwice: outer: inner: bad\ndrop holder twice\nwrapped twice: 0 left\nchain held: chain\nas? through three layers: HEY chain\nas? Greeter through the layers: hello chain\ndrop holder chain\nchain: 0 left\ndrop holder containers\noption and list: 0 left\ngiven back: given back\ndrop holder given back\ngiven back: 0 left\nlent: held\ndrop holder held\nheld: 0 left\nas? through a plain layer: word\ndrop holder plain inside\nplain inside: 0 left\nend, ballast 16\n",
+		},
 
 		{
 			// Cycles closed by a variable's last use moving a handle
@@ -2759,6 +2772,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/ifacecycles.dx", must: true},
 		{file: "testdata/ifacechains.dx", must: true},
 		{file: "testdata/ifacereleases.dx", must: true},
+		{file: "testdata/ifacenodes.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},

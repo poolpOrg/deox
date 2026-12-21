@@ -82,6 +82,12 @@ const symConstWant = "tick 55, total 15, again 67, ticks 27\n"
 // fnValuesWant is what testdata/freestanding/fnvalues.dx prints.
 const fnValuesWant = "3 18 7 1\n"
 
+// ifaceNodesWant is what testdata/freestanding/ifacenodes.dx prints on
+// the checking host: every value kept from a layer whose holder died in
+// a cycle through a forwarding box or a wrapped error reads back whole
+// (#2042).
+const ifaceNodesWant = "kept 200, read back 200\nfirst forwarded 0, a heap string long enough\n"
+
 // lentShapesWant is what testdata/freestanding/lentshapes.dx prints, on
 // the checking host as on any other: values taken from what they borrow,
 // none of them read after its free.
@@ -117,6 +123,7 @@ func TestFreestanding(t *testing.T) {
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
 	lentShapes, _ := filepath.Abs("testdata/freestanding/lentshapes.dx")
+	ifaceNodes, _ := filepath.Abs("testdata/freestanding/ifacenodes.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
 		{"amd64", "amd64", "", freeWant, ""},
@@ -149,8 +156,10 @@ func TestFreestanding(t *testing.T) {
 		{"general-regs", runtime.GOARCH, "-mgeneral-regs-only", lanesWant, ""},
 		// This machine's, on the checking host (hostFlags): prog.dx,
 		// switch.dx, symconst.dx, fnvalues.dx and the stack_context
-		// programs as on the plain host, and lentshapes.dx, the values
-		// the audit of #2020 and #2021 found read after their free. A
+		// programs as on the plain host, lentshapes.dx, the values the
+		// audit of #2020 and #2021 found read after their free, and
+		// ifacenodes.dx, cycles through forwarding and wrap boxes
+		// (#2042). A
 		// read after a free fails the case only where the fill it reads
 		// reaches the output; a free of a block that is not live, or of
 		// a size that is not the block's, always does.
@@ -393,6 +402,10 @@ func TestFreestanding(t *testing.T) {
 					out, err := build(lentShapes, c.name+"-lentshapes", hooks)
 					if err != nil || out != lentShapesWant {
 						t.Errorf("lentshapes.dx on the checking host ended with %v and printed:\n%s\nwant:\n%s", err, out, lentShapesWant)
+					}
+					out, err = build(ifaceNodes, c.name+"-ifacenodes", hooks)
+					if err != nil || out != ifaceNodesWant {
+						t.Errorf("ifacenodes.dx on the checking host ended with %v and printed:\n%s\nwant:\n%s", err, out, ifaceNodesWant)
 					}
 				}
 				if c.cflags != "" {

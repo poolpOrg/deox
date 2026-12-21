@@ -1,0 +1,74 @@
+// Forwarding boxes and wrap's boxes as nodes of the collector's graph
+// (#2042), on a freestanding build, for the checking host (free_test.go's
+// "checked" case): it has no runtime.collect_cycles, so the program
+// closes cycles through a forwarding box, a wrapped error and a chain of
+// two conversions until the collector's threshold collects them, and
+// keeps, from every tenth, a value given back out of a layer whose
+// holder dies. A box freed while a kept value still reaches it would
+// read the host's fill into the names printed at the end.
+
+interface Named {
+    fn name() -> string
+}
+
+interface Greeter {
+    fn name() -> string
+    fn hello() -> string
+}
+
+interface Same {
+    fn name() -> string
+}
+
+struct Holder {
+    item: Option[Named]
+    err: Option[Error]
+}
+
+struct Back {
+    label: string
+    owner: Option[shared Holder]
+}
+
+fn (b: Back) name() -> string => b.label
+
+fn (b: Back) hello() -> string => f"hello {b.label}"
+
+fn (b: Back) message() -> string => b.label
+
+fn as_named(g: Greeter) -> Named => g
+
+fn same_of(n: Named) -> Same => n
+
+fn named_of(s: Same) -> Named => s
+
+fn fails(h: shared Holder, i: int) -> Result[int, Back] {
+    return Err(Back{ label: f"wrapped {i}, a heap string long enough", owner: Some(h) })
+}
+
+fn main() {
+    let mut kept: List[Named] = []
+    for i in 0..2000 {
+        let h = shared Holder{ item: None, err: None }
+        let g: Greeter = Back{ label: f"forwarded {i}, a heap string long enough", owner: Some(h.copy()) }
+        let s = same_of(as_named(g))
+        if i % 10 == 0 {
+            kept.push(named_of(s.copy()))
+        }
+        h.item = Some(named_of(s))
+        match fails(h.copy(), i).wrap("context") {
+            Ok(_)  => { }
+            Err(e) => h.err = Some(e)
+        }
+    }
+    let mut ok = 0
+    let mut i = 0
+    for n in kept {
+        if n.name() == f"forwarded {i * 10}, a heap string long enough" {
+            ok += 1
+        }
+        i += 1
+    }
+    println(f"kept {kept.len()}, read back {ok}")
+    println(f"first {kept[0].name()}")
+}

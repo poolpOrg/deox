@@ -573,7 +573,16 @@ void dx_cbox_zero(dx_hdr *h);
  * place that outlives it, which no decrement marks (#1992). It never
  * collects: past the threshold it asks, and dx_cbox_poll, after the
  * statement, collects. */
-void dx_cbox_offer(dx_hdr *h, void *ctx);
+void dx_cbox_offer(dx_hdr *h, void *ctx)
+#if defined(__ELF__)
+	/* Hidden, as DX_IR_FN is and for its reason (#1735): an interface
+	 * value's trace is an indirect call (its table's trace slot,
+	 * #2010), so an offer through one passes this function's address,
+	 * which -fPIE took through the GOT and a freestanding object then
+	 * named _GLOBAL_OFFSET_TABLE_, which no host's link defines. */
+	__attribute__((visibility("hidden")))
+#endif
+	;
 void dx_cbox_poll(void);
 void dx_collect_cycles(void);
 
