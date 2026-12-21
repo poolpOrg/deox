@@ -1,7 +1,7 @@
 // A value read out of a collection, changed and written back in one
 // loop: the copy shares its buffers with the collection's until the
-// change, which then copies them all, on every turn. deox explain says
-// so, and where it does not happen, says nothing more.
+// change, which copies those it writes into, on every turn. deox
+// explain says so, and where it does not happen, says nothing more.
 
 struct Node {
     kids: List[int]

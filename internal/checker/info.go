@@ -208,7 +208,7 @@ type Info struct {
 	// CopyForcedAt is, for a copy that a later change made (CopyWhy
 	// "since line 9 would ..."), where that change is: deox explain
 	// tells when the two are in one loop, where each turn pays for a
-	// copy of everything the value holds (explain.go).
+	// copy of the buffers the change writes into (explain.go).
 	CopyForcedAt map[ast.Node]token.Pos
 	// CopyForcedOn is the place that change writes, named as deox
 	// explain names a copy ("nodes[0].kids"), "" when it has no name:

@@ -35,17 +35,18 @@ type Copy struct {
 	// Loop says the copy is the collection a for loop walks.
 	Loop bool
 	// InLoop is the line of the loop whose body holds both the copy and
-	// the change that forced it, 0 for none; Holds is what the copied
-	// value holds that the change then copies whole ("List and Map"),
-	// and Forced the change's line. Each turn of that loop pays for a
-	// copy of all it holds: the loop takes time in the square of their
-	// size.
+	// the change that forced it, 0 for none; Holds is what of the
+	// copied value the change writes into and so copies whole ("List
+	// and Map"; a struct's other buffers are only counted), and Forced
+	// the change's line. Each turn of that loop pays for a copy of those
+	// buffers: the loop takes time in the square of their size.
 	InLoop int
 	Holds  string
 	Forced int
 	// Back is the line where the copy, bound to a let mut, is written
 	// back to the place it was read from in the same loop body, 0 for
-	// none: the change between copies all it holds on every turn.
+	// none: the change between copies the buffers it writes into, on
+	// every turn.
 	Back int
 	// Var is that let's name, and Place the place it is read from and
 	// written back to.
@@ -85,12 +86,12 @@ func (cp Copy) loopCost() string {
 		if place == "" {
 			place = "the place it came from"
 		}
-		return fmt.Sprintf("; inside the loop at line %d it is changed and written back at line %d: each turn copies all it holds (its %s) to change it, so the loop takes time in the square of their size; change %s in place instead of %s", cp.InLoop, cp.Back, cp.Holds, place, cp.Var)
+		return fmt.Sprintf("; inside the loop at line %d it is changed and written back at line %d: each turn copies its %s whole to change it, so the loop takes time in the square of their size; change %s in place instead of %s", cp.InLoop, cp.Back, cp.Holds, place, cp.Var)
 	}
 	if cp.Loop {
-		return fmt.Sprintf("; inside the loop at line %d: each turn copies all it holds (its %s) to walk it, so the loop takes time in the square of their size; walk it by index, or keep what is added and add it after the walk", cp.InLoop, cp.Holds)
+		return fmt.Sprintf("; inside the loop at line %d: each turn copies its %s whole to walk it, so the loop takes time in the square of their size; walk it by index, or keep what is added and add it after the walk", cp.InLoop, cp.Holds)
 	}
-	return fmt.Sprintf("; inside the loop at line %d: each turn copies all it holds (its %s), so the loop takes time in the square of their size; end the copy in a block before line %d, read the field you need, or change it in place", cp.InLoop, cp.Holds, cp.Forced)
+	return fmt.Sprintf("; inside the loop at line %d: each turn copies its %s whole, so the loop takes time in the square of their size; end the copy in a block before line %d, read the field you need, or change it in place", cp.InLoop, cp.Holds, cp.Forced)
 }
 
 // copyName is how deox explain names what is copied, or changed: a
@@ -249,6 +250,61 @@ func buffersOf(t types.Type, seen map[types.Type]bool, out map[string]bool) {
 func holdsText(t types.Type) string {
 	out := map[string]bool{}
 	buffersOf(t, map[types.Type]bool{}, out)
+	return bufferWords(out)
+}
+
+// holdsAt is, as holdsText words them, the buffers of a value of type t
+// that changes at paths, each a path of fields under it, write into
+// (bufferAt): one each, or all of those under a path that ends above
+// them.
+func holdsAt(t types.Type, paths [][]string) string {
+	out := map[string]bool{}
+	for _, p := range paths {
+		pre, bt, kind := bufferAt(t, p)
+		switch kind {
+		case writesBuffer:
+			buffersOf(bt, map[types.Type]bool{}, out)
+		case writesSome:
+			buffersOf(typeAt(t, pre), map[types.Type]bool{}, out)
+		}
+	}
+	return bufferWords(out)
+}
+
+// typeAt is the type of the field at path under a value of type t,
+// following struct fields; t itself where the path cannot be followed.
+func typeAt(t types.Type, path []string) types.Type {
+	cur := t
+	for _, f := range path {
+		st, ok := types.Underlying(cur).(*types.Struct)
+		if !ok {
+			return t
+		}
+		var next types.Type
+		for _, fl := range st.Fields {
+			if fl.Name == f {
+				next = fl.Type
+			}
+		}
+		if next == nil {
+			return t
+		}
+		cur = next
+	}
+	return cur
+}
+
+// fieldsOf is the fields at the start of a place deox explain names,
+// up to its first index: [kids] for "kids", [a b] for "a.b[0].c".
+func fieldsOf(rel string) []string {
+	if i := strings.IndexByte(rel, '['); i >= 0 {
+		rel = rel[:i]
+	}
+	return splitPath(strings.TrimSuffix(rel, "."))
+}
+
+// bufferWords is a set of buffer names as words, in a fixed order.
+func bufferWords(out map[string]bool) string {
 	var names []string
 	for _, n := range []string{"List", "Map", "Set", "string"} {
 		if out[n] {
@@ -291,12 +347,15 @@ func (info *Info) CopiesIn(n any) []Copy {
 	// Read, changed, written back: let mut x = xs[i] (or xs.get(i), or
 	// m[k], m.get(k)), then xs[i] = x or m.insert(k, x), in one loop
 	// body. The copy shares its buffers with the place until the change,
-	// which then copies them all, on every turn.
+	// which then copies the buffers it writes into, on every turn.
 	type rmw struct {
 		back  int
 		name  string
 		loop  int
 		place string
+		// holds is what the changes between the let and the write
+		// back write into, of all the copy holds.
+		holds string
 	}
 	backs := map[ast.Expr]rmw{}
 	walkChildren(n, func(n any) bool {
@@ -315,7 +374,7 @@ func (info *Info) CopiesIn(n any) []Copy {
 		place := copyName(let.Value)
 		from, key := readFrom(let.Value)
 		// The write back, later in the same loop body.
-		found := 0
+		found, foundAt := 0, -1
 		walkChildren(l.body, func(m any) bool {
 			if found > 0 {
 				return false
@@ -327,7 +386,7 @@ func (info *Info) CopiesIn(n any) []Copy {
 				}
 				to := copyName(w.LHS)
 				if to != "" && (to == place || (from != "" && key != "" && to == from+"["+key+"]")) {
-					found = w.At.Line
+					found, foundAt = w.At.Line, w.At.Offset
 				}
 			case *ast.CallExpr:
 				if w.At.Offset <= let.At.Offset || from == "" || key == "" || len(w.Args) != 2 {
@@ -338,7 +397,7 @@ func (info *Info) CopiesIn(n any) []Copy {
 					return true
 				}
 				if copyName(w.Args[0].Value) == key && isName(w.Args[1].Value, bind.Name) {
-					found = w.At.Line
+					found, foundAt = w.At.Line, w.At.Offset
 				}
 			}
 			return true
@@ -348,9 +407,18 @@ func (info *Info) CopiesIn(n any) []Copy {
 			if at == "" && from != "" && key != "" {
 				at = from + "[" + key + "]"
 			}
+			// Only the buffers a change writes into are copied: x.kids
+			// for x.kids.push(i), not the Map x also holds.
+			var paths [][]string
+			if v := info.Defs[bind]; v != nil {
+				for _, ch := range info.changesAfter(v, let.At, foundAt) {
+					paths = append(paths, splitPath(ch.Path))
+				}
+			}
+			holds := holdsAt(info.Types[let.Value], paths)
 			mark := func(m any) bool {
 				if e, ok := m.(ast.Expr); ok && info.ValueCopies[e] && !info.ValueMoves[e] {
-					backs[e] = rmw{back: found, name: bind.Name, loop: l.line, place: at}
+					backs[e] = rmw{back: found, name: bind.Name, loop: l.line, place: at, holds: holds}
 				}
 				return true
 			}
@@ -361,10 +429,12 @@ func (info *Info) CopiesIn(n any) []Copy {
 	})
 	cost := func(cp *Copy, node ast.Node, e ast.Expr) {
 		if b, ok := backs[e]; ok && e != nil {
-			if holds := holdsText(cp.Type); holds != "" {
-				cp.InLoop, cp.Holds, cp.Back, cp.Var, cp.Place = b.loop, holds, b.back, b.name, b.place
-				return
+			if b.holds != "" {
+				cp.InLoop, cp.Holds, cp.Back, cp.Var, cp.Place = b.loop, b.holds, b.back, b.name, b.place
 			}
+			// Changed in no buffer between the let and the write back:
+			// each turn moves counts, and copies nothing whole.
+			return
 		}
 		forced, ok := info.CopyForcedAt[node]
 		if !ok {
@@ -394,7 +464,14 @@ func (info *Info) CopiesIn(n any) []Copy {
 		if !in || forced.Offset < l.from || forced.Offset >= l.to {
 			return
 		}
-		if holds := holdsText(cp.Type); holds != "" {
+		holds := holdsText(cp.Type)
+		if cp.What != "" && on != cp.What {
+			// The change writes under a field of the copied place:
+			// only the buffer there is copied (nodes[0].kids.push copies
+			// kids, not the Map nodes[0] also holds).
+			holds = holdsAt(cp.Type, [][]string{fieldsOf(strings.TrimPrefix(on, cp.What+"."))})
+		}
+		if holds != "" {
 			cp.InLoop, cp.Holds, cp.Forced = l.line, holds, forced.Line
 		}
 	}
