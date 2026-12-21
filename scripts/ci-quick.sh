@@ -86,12 +86,13 @@ status=0
 # constant); the pull request that added the table lists each site,
 # mapped or left out, and why. data_reads_agree holds each name to a
 # func of its package's tests.
-# Not here, though they check the whole of std, until their runner
-# times are weighed: internal/checker's TestStdSortsForNone (94 s
-# -short on a workstation) and TestRecheckRecordsTheSame (the slow
-# list's, 401 s of work).
+# Not here, though they check the whole of std, gaps accepted: main
+# runs them. internal/checker's TestStdSortsForNone takes 131 s -short
+# on a runner, which took a pull request's longest unit share from
+# 146 s to 193 s; TestRecheckRecordsTheSame is the slow list's, 401 s
+# of work.
 data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|TestStdChecksForEveryTarget|TestStdInternal|TestUnderStd|TestCtInstr
-^std/.+\.dx$ ./internal/doc TestStd|TestCtCoverage|TestCtPackageCoverage|TestCtGraph|TestDocKeepsOnce|TestDocUses|TestSecretResultSignature
+^std/.+\.dx$ ./internal/doc TestStd|TestCtCoverage|TestCtPackageCoverage|TestCtGraph|TestDocKeepsOnce|TestDocUses|TestSecretResultSignature|TestDocAsks|TestDocKeeps|TestDocLies|TestDocLentBuiltins
 ^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
 ^std/.+\.dx$ ./internal/refeval TestTasks|TestSolutions
 ^std/crypto/mlkem/mlkem\.dx$ ./internal/checker TestSecretsMLKEM
@@ -129,17 +130,55 @@ data_plan() {
 		awk '{ t[$1] = ($1 in t) ? t[$1] "|" $2 : $2 } END { for (p in t) printf "%s\037%s\037\037\n", p, t[p] }' | sort
 }
 
+# data_sites: FILE DECLARATION for each top-level declaration of a
+# tracked _test.go that holds a string literal naming a root outside
+# its package (scripts/ci-data-sites.txt's), the scan of each line's
+# quotes keeping raw strings apart.
+# shellcheck disable=SC2016,SC2317 # awk's program, in single quotes; called from data_reads_agree
+data_sites() {
+	git ls-files -- '*_test.go' ':!:.claude/**' | xargs awk '
+		FNR == 1 { decl = ""; raw = 0 }
+		!raw && /^func / { d = $0; sub(/^func (\([^)]*\) )?/, "", d); sub(/[\[(].*/, "", d); decl = d }
+		!raw && /^(var|const) [A-Za-z_]/ { decl = "var " $2 }
+		/"[^"]*\.\.\/(std|examples|docs|htdocs|bench|tools)[\/"]|"\.\.\/[^"]*\.md"/ { if (decl != "") print FILENAME " " decl }
+		{
+			s = raw ? 2 : 0
+			for (i = 1; i <= length($0); i++) {
+				c = substr($0, i, 1)
+				if (s == 2) { if (c == "`") s = 0; continue }
+				if (s == 1) { if (c == "\\") i++; else if (c == "\"") s = 0; continue }
+				if (s == 3) { if (c == "\\") i++; else if (c == "\x27") s = 0; continue }
+				if (c == "/" && substr($0, i + 1, 1) == "/") break
+				if (c == "`") s = 2; else if (c == "\"") s = 1; else if (c == "\x27") s = 3
+			}
+			raw = (s == 2)
+		}
+	' | sort -u
+}
+
 # data_reads_agree: each test data_reads names is a func of its
 # package's _test.go files (a renamed test would leave its row running
-# nothing: go test -run ends "no tests to run" and passes).
+# nothing: go test -run ends "no tests to run" and passes); and every
+# test declaration that names a root of the tree is in
+# scripts/ci-data-sites.txt, classified, and every one listed there
+# still does, so the table cannot fall behind the tests. A data test
+# there is one data_reads names.
+# shellcheck disable=SC2317 # called through run, from lint
 data_reads_agree() {
-	local re pkg tests t bad=0
+	local re pkg tests t bad=0 listed found
 	while read -r re pkg tests; do
 		[ -n "$re" ] || continue
 		for t in ${tests//|/ }; do
 			grep -qE "^func $t\(" "$pkg"/*_test.go || { echo "data_reads: $pkg has no test $t" >&2; bad=1; }
 		done
 	done <<< "$data_reads"
+	listed=$(grep -v '^#' scripts/ci-data-sites.txt | awk '{ $1 = ""; sub(/^ /, ""); print }' | sort -u)
+	found=$(data_sites)
+	comm -13 <(echo "$listed") <(echo "$found") | sed 's/^/scripts\/ci-data-sites.txt: not listed (data, library or left?): /' | grep . >&2 && bad=1
+	comm -23 <(echo "$listed") <(echo "$found") | sed 's/^/scripts\/ci-data-sites.txt: names no root any more: /' | grep . >&2 && bad=1
+	tests=$(awk '{ print $3 }' <<< "$data_reads" | tr '|' '\n' | tr -d "'")
+	awk '$1 == "data" && $3 ~ /^Test/ { print $3 }' scripts/ci-data-sites.txt | grep -vxF "$tests" |
+		sed 's/^/scripts\/ci-data-sites.txt: a data test data_reads does not name: /' | grep . >&2 && bad=1
 	return "$bad"
 }
 
