@@ -150,7 +150,10 @@ func TestFreestanding(t *testing.T) {
 		// This machine's, on the checking host (hostFlags): prog.dx,
 		// switch.dx, symconst.dx, fnvalues.dx and the stack_context
 		// programs as on the plain host, and lentshapes.dx, the values
-		// the audit of #2020 and #2021 found read after their free.
+		// the audit of #2020 and #2021 found read after their free. A
+		// read after a free fails the case only where the fill it reads
+		// reaches the output; a free of a block that is not live, or of
+		// a size that is not the block's, always does.
 		{"checked", runtime.GOARCH, "", freeWant, ""},
 	}
 	for _, c := range cases {
