@@ -251,9 +251,14 @@ testdata_pkgs() {
 # (testdata/dropdone's tasksize_test.dx: #2016 grew the task past it,
 # and no pull-request job ran it). In the unit shares only, -short and
 # less the slow list: its slow-list tests (TestStdPackages and the like)
-# stay main's.
+# stay main's, but for the runtime's readers, which runtime_edited
+# names.
 runtime_pkgs() {
-	grep -q '^internal/cgen/runtime/' <<< "$changed" && echo ./internal/testrun
+	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
+	echo ./internal/testrun
+	# The REPL's host builds against the runtime and compiles
+	# runtime/deox_repl.c itself (internal/repl/host.go).
+	echo ./internal/repl
 	return 0
 }
 
@@ -436,7 +441,7 @@ edited() {
 # (internal/cgen/runtime/) runs as if it edited them, whole, not
 # -short, with their job's tools (edited_first's retry): the runtime
 # layout readers the unit shares' -short run leaves out (and
-# TestCycleDropPhases, edited_only_pkgs').
+# cmd/deox's, edited_only_pkgs').
 # TestConnectionLifetimeFrames counts each connection's stacks,
 # references and pieces against the runtime's frames (testdata
 # connection_lifetimes); it is on the slow list (121 s) and skips
@@ -447,18 +452,29 @@ edited() {
 runtime_edited() {
 	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
 	case "$1" in
-	internal/testrun) echo TestConnectionLifetimeFrames ;;
-	cmd/deox) echo TestCycleDropPhases ;;
+	internal/testrun)
+		# And the slow-listed drop tests, deep chains and panicking drops
+		# (22 s and 11 s).
+		printf '%s\n' TestConnectionLifetimeFrames TestDeepDrops TestDropPanics
+		;;
+	cmd/deox)
+		# The collector's drop phases (TestCycleDropPhases, 16 s); tasks
+		# under ThreadSanitizer (102 s); each allocation failing in turn
+		# (33 s); the debugger scripts, which read the task table through
+		# dx_debug_layout (TestGDBTasks, TestGDBLLVM, TestLLDBTasks); and
+		# the task dump's frames and symbols (TestTaskDump,
+		# TestTaskDumpClangAliases): seconds each, driver_weights' times.
+		printf '%s\n' TestAllocFailure TestCycleDropPhases TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks
+		;;
 	esac
 	return 0
 }
 
 # edited_only_pkgs: the packages whose runtime_edited tests a change
 # runs, alone, the package not otherwise tested in the unit shares:
-# cmd/deox, for TestCycleDropPhases, the cycle collector's drop phases
-# under AddressSanitizer and plain (slow-listed 15 s, skips under
-# -short; main's driver shards run it, and a runtime change runs no
-# driver shard).
+# cmd/deox, whose runtime readers main's driver shards run and a
+# runtime change starts no driver shard for (two of them slow-listed
+# and skipping under -short).
 edited_only_pkgs() {
 	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
 	unit_pkgs | grep -qxF ./cmd/deox || echo ./cmd/deox
