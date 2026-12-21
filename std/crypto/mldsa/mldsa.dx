@@ -29,35 +29,45 @@
 // bytes of `rand` (§3.4); `sign_deterministic` signs with none, so the
 // same key and message give the same signature.
 //
-// What is promised about time: key generation and signing take the
-// same time whatever the secrets hold, but for what FIPS 204 lets be
-// known. The arithmetic is over `Secret[u32]` (docs/secrets.md), so
-// the checker refuses a branch, an index or a division on a secret in
-// this package. Signing tries candidates until one is small enough,
-// and how many it took is public, as it is in every implementation:
-// each attempt computes its four checks by masks and makes one bit
-// public, whether the candidate is kept; an attempt takes the same time
-// whatever the key holds, which `an_attempt_takes_the_same_time`, a
-// `@ct_test`, measures. The challenge of an attempt is sampled by
-// masks over two blocks of SHAKE256, which hold it but with a
-// probability below 2^-200, and only whether they did is made public.
-// Key generation samples s1 and s2 by rejecting bytes, and which were
-// rejected is public: a rejected byte is thrown away, and the values
-// kept are independent of where the rejections fell. Decompose divides by 2γ2,
-// and is a multiplication and a shift. The matrix Â and the public key
-// are public, and sampling Â from its seed branches on public bytes.
-// Verification works on public values, through the same arithmetic,
-// and samples the challenge of the c̃ it is given with branches.
-// A secret is made public in eight functions, the package's only
-// `declassify` calls: in `rejected`, whether a byte sampled for s1 or
-// s2 is thrown away, or whether a challenge needed a third block; in
-// `accepted`, whether a candidate signature is kept; in
-// `keygen` of ρ, and in `public_t1` of t1, the two halves of the
-// public key; in `consistent`, whether an expanded key is one; in
-// `pack_hint`, the hint of a signature that was kept, as it is packed;
-// in `reveal`, the rest of the signature, the seed and the key's bytes
-// where they leave as strings; and in `verify_mu`, verification's
-// answer.
+// What is promised about time: key generation, signing and reading a
+// key from its expanded bytes take the same time whatever the secrets
+// hold, but for what FIPS 204 lets be known. The arithmetic is over
+// `Secret[u32]` (docs/secrets.md), so the checker refuses a branch, an
+// index or a division on a secret in this package. Signing tries
+// candidates until one is small enough, and how many it took is public,
+// as it is in every implementation: each attempt computes its four
+// checks by masks and makes one bit public, whether the candidate is
+// kept; an attempt takes the same time whatever the key holds, which
+// `an_attempt_takes_the_same_time`, a `@ct_test`, measures. The
+// challenge of an attempt is sampled by masks over two blocks of
+// SHAKE256, which hold it but with a probability below 2^-200, and only
+// whether they did is made public. Key generation samples s1 and s2 by
+// rejecting bytes, and which were rejected is public: a rejected byte
+// is thrown away, and the values kept are independent of where the
+// rejections fell. That is FIPS 204's claim, for RejBoundedPoly
+// (Algorithm 31): `sample_boundeds` and `take_bounded`, which do the
+// rejecting, take a time that depends on where it fell, and are outside
+// the promise; `bounded`, the arithmetic on each value kept, is inside
+// it. Once a candidate is kept, its z is part of the signature: where
+// `centred` and `encode` pack that z, they work on what is public from
+// then on; where `make_key` packs s1, s2 and t0 with them, they are
+// inside the promise. Decompose divides by 2γ2, and is a multiplication
+// and a shift. The matrix Â and the public key are public, and sampling
+// Â from its seed branches on public bytes. Verification works on
+// public values, through the same arithmetic, and samples the challenge
+// of the c̃ it is given with branches. A secret is made public in eight
+// functions, the package's only `declassify` calls: in `rejected`,
+// whether a byte sampled for s1 or s2 is thrown away, or whether a
+// challenge needed a third block; in `accepted`, whether a candidate
+// signature is kept; in `keygen` of ρ, and in `public_t1` of t1, the
+// two halves of the public key; in `consistent`, whether an expanded
+// key is one; in `pack_hint`, the hint of a signature that was kept, as
+// it is packed; in `reveal`, the rest of the signature, the seed and
+// the key's bytes where they leave as strings; and in `verify_mu`,
+// verification's answer. `accepted` and `consistent` pass their mask
+// through `subtle.barrier` before they declassify it: the barrier
+// computes nothing on the secret, and only keeps a compiler from
+// testing the mask in parts (#1916).
 //
 // A private key keeps its vectors in `List`s, which are wiped when
 // they are dropped, and does not keep the matrix Â, which is expanded

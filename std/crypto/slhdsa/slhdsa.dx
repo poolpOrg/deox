@@ -26,15 +26,16 @@
 // §9.2); `sign_deterministic` uses PK.seed instead, so the same key
 // and message give the same signature.
 //
-// What is promised about time: key generation and signing take the
-// same time whatever SK.seed and SK.prf hold. Everything computed from
-// them is `Secret[u8]` (docs/secrets.md) until it leaves: the hashes
-// of the SHA2 sets are this package's own SHA-256 and SHA-512 over
-// secret words (sha2.dx), those of the SHAKE sets sha3's over secret
-// lanes. What a signature's work branches on is public by the
+// What is promised about time: key generation, signing and reading a
+// key from its bytes, which makes the key again to check PK.root, take
+// the same time whatever SK.seed and SK.prf hold. Everything computed
+// from them is `Secret[u8]` (docs/secrets.md) until it leaves: the
+// hashes of the SHA2 sets are this package's own SHA-256 and SHA-512
+// over secret words (sha2.dx), those of the SHAKE sets sha3's over
+// secret lanes. What a signature's work branches on is public by the
 // algorithm: the tree indices and the digits of the message digest,
-// which come from R and the message, both public once the signature
-// is. A secret is made public in four functions, the package's only
+// which come from R and the message, both public once the signature is.
+// A secret is made public in four functions, the package's only
 // `declassify` calls: in `reveal`, the bytes of a signature and of a
 // key as they leave; in `digits` and `public_digest`, a message digest
 // that a WOTS+ or FORS signature or the hypertree walks by, which is a
