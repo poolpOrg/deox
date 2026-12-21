@@ -86,7 +86,7 @@ var isaBase = map[string]map[string]bool{
 		"add", "sub", "neg", "adc", "sbc", "mul", "madd", "msub", "umull", "smull", "umulh",
 		"smulh", "and", "orr", "orn", "eor", "eon", "bic", "mvn", "lsl", "lsr", "asr", "ror",
 		"ubfx", "ubfiz", "sbfx", "sbfiz", "bfi", "bfxil", "extr", "sxtb", "sxth", "sxtw",
-		"uxtb", "uxth", "cmp", "cmn", "tst",
+		"uxtb", "uxth", "uxtw", "cmp", "cmn", "tst",
 		// Moves and addresses.
 		"mov", "movk", "movz", "movn", "adrp", "adr", "fmov",
 		// Loads and stores.
@@ -100,6 +100,17 @@ var isaBase = map[string]map[string]bool{
 		// NEON that scalar code is vectorised into: moves, logic, the
 		// masks of a compare, and the pairwise add that folds them.
 		"movi", "mvni", "dup", "umov", "ins", "cmeq", "addp",
+		// Seen first on the arm64 host's own toolchains (#1939, run
+		// 50745360597), from memory like the rest: ext takes bytes of
+		// two vectors from a fixed offset; st1 stores vectors; cmge is
+		// a compare against zero made into a mask, as cmeq is.
+		"ext", "st1", "cmge",
+		// umaxv, the largest lane, which clang uses to test whether any
+		// byte of subtle.equal's difference is non-zero: a selection by
+		// value, by arithmetic, with no choice of path, which is why it
+		// is here; but it does choose among values, so the reviewers of
+		// #1939 were asked to judge it rather than take it from this.
+		"umaxv",
 	),
 }
 
