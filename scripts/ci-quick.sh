@@ -516,9 +516,10 @@ lint() {
 		run apt_lists_agree
 	fi
 	# ci-quick.sh's own test of its edited tests' skips and wrapper
-	# (ci-quick-test.sh), when it, its test or ci.yml (job_wrap's
-	# wrapper) changes.
-	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/ci\.yml' <<< "$changed"; then
+	# (ci-quick-test.sh), when it, its test, ci.yml (job_wrap's
+	# wrapper) or internal/testrun's needsLibrary (link_skip's other
+	# list) changes.
+	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/ci\.yml|internal/testrun/testrun_test\.go' <<< "$changed"; then
 		run scripts/ci-quick-test.sh
 	fi
 	if grep -qE '^(cmd/deox/[^/]+_test\.go|scripts/test\.sh)$' <<< "$changed"; then
@@ -881,9 +882,11 @@ unit() {
 # here that does not link fails deox test as before, so a runner image
 # that loses libssl or sqlite3 turns the step red rather than skipping
 # std/crypto or std/database/sql. #1979 met vulkan: GitHub's
-# ubuntu-24.04 image has no libvulkan.so, and main's fast job installs
-# libvulkan-dev and lavapipe (mesa-vulkan-drivers).
-link_skip="vulkan main's fast job (internal/testrun's TestStdPackages, shard 1/4, with libvulkan-dev and lavapipe)"
+# ubuntu-24.04 image has no libvulkan.so, and the fast job installs
+# libvulkan-dev and lavapipe (mesa-vulkan-drivers). ci-quick-test.sh
+# holds it to internal/testrun's needsLibrary: each package listed
+# there with a library of link_skip is skipped by it.
+link_skip="vulkan the fast job (shard 1/4, internal/testrun's TestStdPackages, with libvulkan-dev and lavapipe)"
 
 # link_skipped P: P's skip line, and true, when P, or a std package it
 # imports, directly or not, links a library of link_skip that this

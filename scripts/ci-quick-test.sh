@@ -168,7 +168,7 @@ eval "$(sed -n '/^link_skip=/,/^}/p' scripts/ci-quick.sh)"
 if ! why=$(CC="$tmp/cc/cc" link_skipped "$tmp/std/gpu"); then
 	echo "FAIL: a package linking vulkan, which does not link here, was not skipped" >&2
 	status=1
-elif ! grep -q "links vulkan, which this runner cannot link: not tested here; main's fast job" <<< "$why"; then
+elif ! grep -q "links vulkan, which this runner cannot link: not tested here; the fast job" <<< "$why"; then
 	echo "FAIL: the link skip does not say where the package is tested: $why" >&2
 	status=1
 fi
@@ -181,6 +181,15 @@ elif ! grep -q "links vulkan through $tmp/std/gpu" <<< "$why"; then
 	echo "FAIL: the link skip of an importer does not name the package it links through: $why" >&2
 	status=1
 fi
+# On the tree: every package internal/testrun's needsLibrary lists with
+# a library of link_skip (gpu, tensor/device, quantum/device for vulkan)
+# is skipped where it does not link, so the two lists cannot drift.
+for lib in $(awk '{ print $1 }' <<< "$link_skip"); do
+	for pkg in $(grep -ohE '"[a-z0-9/]+": *\{[^}]*"'"$lib"'"' internal/testrun/testrun_test.go | sed -E 's/^"([^"]+)".*/\1/'); do
+		CC="$tmp/cc/cc" link_skipped "std/$pkg" > /dev/null ||
+			{ echo "FAIL: needsLibrary lists std/$pkg with $lib, and link_skipped does not skip it" >&2; status=1; }
+	done
+done
 if why=$(CC="$tmp/cc/cc" link_skipped "$tmp/std/sql"); then
 	echo "FAIL: a package linking sqlite3, which is not on link_skip, was skipped: $why" >&2
 	status=1
