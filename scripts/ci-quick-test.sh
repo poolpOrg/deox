@@ -295,6 +295,7 @@ fi
 
 # A .dx the formatter's tree test walks, a checker fixture among them
 # (#2015's boundmuthandle.dx), runs TestTreeIsFormatted by name.
+# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
 got=$(printf 'internal/checker/testdata/ok/x.dx\n' | (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' ' ')
 grep -q 'internal/format TestTreeIsFormatted' <<< "$got" || { echo "FAIL: a checker fixture change does not run TestTreeIsFormatted: $got" >&2; status=1; }
 
