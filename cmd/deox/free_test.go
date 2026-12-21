@@ -82,6 +82,26 @@ const symConstWant = "tick 55, total 15, again 67, ticks 27\n"
 // fnValuesWant is what testdata/freestanding/fnvalues.dx prints.
 const fnValuesWant = "3 18 7 1\n"
 
+// lentShapesWant is what testdata/freestanding/lentshapes.dx prints, on
+// the checking host as on any other: values taken from what they borrow,
+// none of them read after its free.
+const lentShapesWant = `block first 1, a heap string long enough | name 1, a heap string long enough
+try opt opt 2, a heap string long enough
+try err err 2, a heap string long enough
+still err err 2, a heap string long enough
+match second 3, a heap string long enough
+tuple first 3, a heap string long enough
+kept first 3, a heap string long enough | first 3, a heap string long enough
+end
+`
+
+// hostFlags are what a case's host is compiled with besides the
+// freestanding flags: "checked" builds the checking allocator of
+// host.c (HOST_CHECKED), which fills each freed block and reports a
+// free of a block that is not live, where the bump allocator sees
+// neither.
+var hostFlags = map[string][]string{"checked": {"-DHOST_CHECKED"}}
+
 func TestFreestanding(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
@@ -96,6 +116,7 @@ func TestFreestanding(t *testing.T) {
 	fnValues, _ := filepath.Abs("testdata/freestanding/fnvalues.dx")
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
+	lentShapes, _ := filepath.Abs("testdata/freestanding/lentshapes.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
 		{"amd64", "amd64", "", freeWant, ""},
@@ -126,6 +147,11 @@ func TestFreestanding(t *testing.T) {
 		// refuses to return a vector. prog.dx computes with floats,
 		// which the flag refuses; lanes.dx is built alone.
 		{"general-regs", runtime.GOARCH, "-mgeneral-regs-only", lanesWant, ""},
+		// This machine's, on the checking host (hostFlags): prog.dx,
+		// switch.dx, symconst.dx, fnvalues.dx and the stack_context
+		// programs as on the plain host, and lentshapes.dx, the values
+		// the audit of #2020 and #2021 found read after their free.
+		{"checked", runtime.GOARCH, "", freeWant, ""},
 	}
 	for _, c := range cases {
 		for _, backend := range []string{"c", "llvm"} {
@@ -181,7 +207,7 @@ func TestFreestanding(t *testing.T) {
 					}
 				}
 				hostObj := filepath.Join(dir, c.name+"-host.o")
-				args := append(append([]string{}, cc[1:]...), "-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-c", hostC, "-o", hostObj)
+				args := append(append(append([]string{}, cc[1:]...), hostFlags[c.name]...), "-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-c", hostC, "-o", hostObj)
 				if out, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
 					t.Fatalf("compiling the host: %v\n%s", err, out)
 				}
@@ -358,6 +384,12 @@ func TestFreestanding(t *testing.T) {
 						t.Logf("nocleanup.dx: %s", strings.TrimSpace(out))
 					} else if err != nil || !strings.HasPrefix(out, "host: panic: the drop of 50000 panics") || !strings.HasSuffix(out, want) || strings.Contains(out, "not reached") {
 						t.Errorf("nocleanup.dx ended with %v and printed:\n%s\nwant the panic, then %q", err, out, want)
+					}
+				}
+				if c.name == "checked" {
+					out, err := build(lentShapes, c.name+"-lentshapes", hooks)
+					if err != nil || out != lentShapesWant {
+						t.Errorf("lentshapes.dx on the checking host ended with %v and printed:\n%s\nwant:\n%s", err, out, lentShapesWant)
 					}
 				}
 				if c.cflags != "" {
