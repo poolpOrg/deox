@@ -238,3 +238,5 @@ fn main() -> ()! {
     if !report(hash_all(expand(flags.rest())?, workers, algo)) { os.exit(1) }
     return Ok
 }
+
+// probe, do not merge: a comment for #1955's examples/ row.
