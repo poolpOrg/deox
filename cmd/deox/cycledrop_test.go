@@ -69,6 +69,15 @@ func TestCycleDropPhases(t *testing.T) {
 		{file: "heldtasks.dx", out: "live 0\n"},
 		// Four tasks collecting at once (#2017): main failed every run.
 		{file: "taskcollect.dx", out: "live 0\n"},
+		// A match binding into a box's list across the arm's move of the
+		// box's last handle into the box, and the same with the box
+		// buffered earlier and churn starting the collection inside the
+		// arm: the subject is a copy, so the binding owns its own; the
+		// LLVM backend bound the list's element itself and read it freed
+		// (#2013, #2014). And the lent let beside them, a copy as well.
+		{file: "matchmove.dx", out: "drop pattern\nread: pattern second, a heap string long enough\nlive 0\n"},
+		{file: "matchbuffered.dx", out: "drop pattern\npattern read: pattern second, a heap string long enough\nb: 0\n"},
+		{file: "lentmove.dx", out: "drop lent\nread: lent first, a heap string long enough\nlive 0\n"},
 	}
 	backends := []string{"c"}
 	if _, err := llvmClang(); err == nil {

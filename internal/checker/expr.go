@@ -6100,6 +6100,7 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 				c.checkHeldAcross(op, "an earlier element of the tuple", e.Elems[i+1:]...)
 			}
 			view := &operand{mode: value, typ: tt, pos: e.At, borrowed: true, roots: roots}
+			c.info.TupleViews[e] = true
 			for _, op := range ops {
 				// Every element is read: what binds the tuple holds
 				// the boxes each was read through.
