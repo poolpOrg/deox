@@ -341,6 +341,7 @@ library internal/testrun/testrun_test.go copyStd
 library internal/testrun/testrun_test.go TestBench
 library internal/testrun/testrun_test.go TestBenchOptLevel
 library internal/testrun/testrun_test.go TestBoundSanitizer
+library internal/testrun/testrun_test.go TestCtCycles
 library internal/testrun/testrun_test.go TestCtTest
 library internal/testrun/testrun_test.go TestCtTestFull
 library internal/testrun/testrun_test.go TestFailures

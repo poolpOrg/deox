@@ -395,6 +395,52 @@ on a quiet one, which is why `-ct` is asked for and not run by
 default. Without it, `deox test` calls each `@ct_test` function once
 per class as a plain test, as a `@fuzz` function runs over its corpus.
 
+With `DEOX_CT_CYCLES=1`, the runner also reads, around each call, the
+core's cycles and the instructions it retired, from two perf events
+the test opens for its own thread and reads from user space (`rdpmc`),
+and prints the t of zeros and of the fixed pattern against random
+bytes in each, under the test's line (#1944). It is a diagnostic: the
+ticks stay the verdict, since what an attacker measures is wall time,
+and a difference in wall time with the cycles equal is still a time
+that depends on the value. Each counter says what it can see, not why:
+they count the cycles and instructions of user mode only, the kernel's
+time left out, and a cycle whatever its length. So ticks that differ
+with the cycles equal show that the code took the same core cycles in
+user mode, and the difference lies in something the counters do not
+see; the ticks are still the verdict. Ticks and cycles that differ put
+it in the cycles the core spent; and instructions that differ are a
+different path, which the runner names ("instructions differ, a
+different path"), a finding to be read even when the test passes.
+Equal instructions do not make the paths the same, since two paths can
+retire the same count. The t of the cycles and the t of the ticks are
+over different kept calls, each cut on its own percentile, so their
+sizes are not to be compared call for call. Cycles are cut on their
+own 90th percentile of the first ten thousand calls, never on the
+ticks', and instructions are not cut. The cycles' fraction cut is read
+by the same rule as the ticks', for each quantity on its own: on
+2026-12-21 the cycles' cut dropped 29.6% of one test's calls where the
+ticks' dropped 0.3% (a synthetic multiply chain, under gcc), and the
+ticks' 0.3% is itself far from a tenth, the other way, so by the same
+rule that reading drifted too: a reading of either quantity whose
+fraction cut is far from a tenth is to be read again, not trusted,
+whatever the other's says. The reads are outside the ticks' fenced
+reads, the same work for every class, but they change what the
+processor holds around each call, so a tick reading taken with the
+mode on is not to be pooled with one taken without it. The mode is
+Linux on x86-64 only; elsewhere, where the kernel refuses the events
+(a stricter `perf_event_paranoid`, a seccomp profile, a virtual
+machine without counters), where it does not let user space read them,
+or where another user shares the counters at the start or the end of
+the run or a read finds no counter, or where `DEOX_CT_CYCLES` is set
+to anything but `1`, the test's line is followed by `cycles:
+unavailable:` and the reason, and the run goes on with the ticks
+alone; the runner never asks for a setting to be changed. On a CPU
+with two kinds of core, an event can belong to one kind's counters; a
+test whose thread moves to the other kind then loses it and says so;
+pinning the test to one kind of core (`taskset`) avoids that.
+`DEOX_CT_STATS=1` adds each class's cycles and instructions as it does
+the ticks.
+
 A failure against zeros alone is a failure: the code's time depends on
 an operand being zero, which is a time that depends on the value, and
 a secret can be zero. The fixed pattern beside zeros (#1896) says

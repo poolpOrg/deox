@@ -431,6 +431,97 @@ func TestCtTestFull(t *testing.T) {
 	}
 }
 
+// TestCtCycles runs testdata/timing's timing tests with DEOX_CT_CYCLES
+// (#1944). Forced unavailable, or set to a value other than 1, each test
+// says so under its line and the verdicts are those without it. Where the counters can be read, each
+// test has its cycles and instructions under its line: the fold that
+// does the same work on every input runs the same instructions for
+// every class, and each walk, a path taken by one class alone, has its
+// instructions differ for that class. Where they cannot be read, every
+// test says why under its line, and the test logs the reason and passes:
+// the counting itself is what such a host cannot show. On a pull
+// request no CI job runs the counting path: GitHub's hosted amd64
+// runner refuses the perf event (Permission denied) and arm64 is not a
+// target, and main's jobs on this repository's own runners do not run
+// this test; it is tested by hand, as window 30 did. A host that must
+// count says so with DEOX_CT_CYCLES_REQUIRED=1, and there an
+// unavailable reason fails the test, so that a regression cannot hide
+// behind "unavailable".
+func TestCtCycles(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	// Each run's output by timing test, all four of them, whichever path
+	// follows (ctBlocks, which TestCtBlocks holds).
+	blocksOf := func(mode, out string) map[string]string {
+		t.Helper()
+		blocks, err := ctBlocks(out, 4)
+		if err != nil {
+			t.Fatalf("%s: %v:\n%s", mode, err, out)
+		}
+		return blocks
+	}
+	run := func(mode string) string {
+		t.Helper()
+		t.Setenv("DEOX_CT_CYCLES", mode)
+		var out strings.Builder
+		res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, CT: true, CTTime: 2 * time.Second}, "testdata/timing", &out)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", mode, err, out.String())
+		}
+		if res.Passed != 6 || res.Failed != 2 {
+			t.Errorf("%s: want 6 passed, 2 failed, the verdicts without it; got %d, %d:\n%s", mode, res.Passed, res.Failed, out.String())
+		}
+		return out.String()
+	}
+	for mode, want := range map[string]string{
+		"force-unavailable": "forced by DEOX_CT_CYCLES=force-unavailable",
+		// Only 1 turns the mode on, and any other value is said.
+		"yes": "DEOX_CT_CYCLES=yes is neither 1 nor force-unavailable",
+	} {
+		for name, block := range blocksOf(mode, run(mode)) {
+			if !strings.Contains(block, "     cycles: unavailable: "+want+"\n") {
+				t.Errorf("%s: %s does not say %q:\n%s", mode, name, want, block)
+			}
+		}
+	}
+	out := run("1")
+	// Every timing test, whichever path: none may be lost or untimed.
+	blocks := blocksOf("1", out)
+	if i := strings.Index(out, "cycles: unavailable: "); i >= 0 {
+		why, _, _ := strings.Cut(out[i:], "\n")
+		for name, block := range blocks {
+			if !strings.Contains(block, "     cycles: unavailable: ") {
+				t.Errorf("the counters cannot be read here, and %s does not say so:\n%s", name, block)
+			}
+		}
+		if os.Getenv("DEOX_CT_CYCLES_REQUIRED") == "1" {
+			t.Fatalf("DEOX_CT_CYCLES_REQUIRED=1, and the counters cannot be read: %s", why)
+		}
+		t.Logf("the counters cannot be read here, which every test says; the counting is not shown on this host: %s", why)
+		return
+	}
+	for name, block := range blocks {
+		if !strings.Contains(block, "     cycles: zeros ") {
+			t.Errorf("%s has no cycles under its line:\n%s", name, block)
+		}
+	}
+	for name, want := range map[string]string{
+		"does_the_same_work_whatever_the_input": "",
+		"compares_in_constant_time":             "",
+		"walks_only_on_zeros":                   "instructions differ, a different path: zeros against random",
+		"walks_only_the_fixed_pattern":          "instructions differ, a different path: fixed against random",
+	} {
+		block := blocks[name]
+		if want == "" && strings.Contains(block, "instructions differ") {
+			t.Errorf("%s runs the same instructions for every class, and they differ:\n%s", name, block)
+		}
+		if want != "" && !strings.Contains(block, want) {
+			t.Errorf("%s takes its walk in one class alone, and its instructions do not say so (%q):\n%s", name, want, block)
+		}
+	}
+}
+
 // TestCtStats holds ctStats's arithmetic: a class's difference from the
 // random bytes, and its interval's half-width, 1.96 times Welch's
 // standard error, in ticks and in percent; and the fraction cut, which a
@@ -448,6 +539,22 @@ func TestCtStats(t *testing.T) {
 	}
 	if !strings.Contains(lines[1], "(0.0% cut)") || !strings.Contains(lines[1], "+0.0 ±2.8 ticks") || strings.Contains(lines[2], "against") {
 		t.Errorf("fixed or random: %q", lines[1:])
+	}
+	// DEOX_CT_CYCLES's lines: the t's, an instruction count that differs,
+	// and the classes of each quantity, cycles cut, instructions not.
+	cyc := ctCycles("x 1.0 300 1.0 0.5\ncycles 0.40 1.20\ninstructions 25.00 0.00\ncycles_class zeros 90 500.000 5.000 0.100000\ncycles_class random 90 500.000 5.000 0.100000\ninstructions_class zeros 100 900.000 0.000\ninstructions_class random 100 890.000 0.000\n")
+	want := []string{
+		"cycles: zeros 0.4, fixed 1.2; instructions: zeros 25.0, fixed 0.0 (a diagnostic: the ticks are the verdict); instructions differ, a different path: zeros against random",
+		"cycles zeros  90 calls (10.0% cut), mean 500.0 cycles, sd 5.0, +0.0 ±1.5 cycles (+0.0000% ±0.2922%) against random",
+		"cycles random 90 calls (10.0% cut), mean 500.0 cycles, sd 5.0",
+		"instructions zeros  100 calls, mean 900.0 instructions, sd 0.0, +10.0 ±0.0 instructions (+1.1236% ±0.0000%) against random",
+		"instructions random 100 calls, mean 890.0 instructions, sd 0.0",
+	}
+	if strings.Join(cyc, "\n") != strings.Join(want, "\n") {
+		t.Errorf("ctCycles:\n%s\nwant\n%s", strings.Join(cyc, "\n"), strings.Join(want, "\n"))
+	}
+	if got := ctCycles("x 1.0 300 1.0 0.5\ncycles unavailable not on this target: Linux on x86-64 only\n"); len(got) != 1 || got[0] != "cycles: unavailable: not on this target: Linux on x86-64 only" {
+		t.Errorf("ctCycles, unavailable: %q", got)
 	}
 }
 
