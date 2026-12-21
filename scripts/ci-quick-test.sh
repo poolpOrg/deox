@@ -416,7 +416,7 @@ got=$( (changed=internal/x/testdata/y.dx; RUNNER_TEMP=$tmp; arm64=0; status=0
 	docs_link_needs() { echo fast; }
 	heavy() { :; }; edited_skips() { echo '^$'; }; toolset() { echo fast; }; std_share() { :; }
 	go_test() { echo "ran: $*" >&2; last_skipped=; }
-	edited_first 2>&1; echo "retry: $(tr '\037' ' ' < "$edited_state/retry")") )
+	edited_first 2>&1; echo "retry: $(tr '\037' ' ' < "$RUNNER_TEMP/quick-edited/retry")") )
 grep -qx 'fast=true' <<< "$got" || { echo "FAIL: edited_first with TestOutputs and the docs' library missing does not ask for the fast list: $got" >&2; status=1; }
 grep -q 'retry: ./internal/tutorial TestOutputs' <<< "$got" || { echo "FAIL: edited_first does not leave TestOutputs to unit's run: $got" >&2; status=1; }
 grep -q 'ran: .*TestOutputs' <<< "$got" && { echo "FAIL: edited_first ran TestOutputs before the fast list: $got" >&2; status=1; }
