@@ -181,11 +181,76 @@ signatures, whatever SK.seed holds, and its PRF over SK.prf. These
 promises are each package's, in its overview, and the column and
 <code>TestCtCoverage</code>'s check of it reach only the functions of the table:
 which input each of these tests varies is read from the test, which is
-where #1862's mistake lay. Bringing them under the check, one row per
-operation and input, is the next step of #1866: these tests call the
-packages' inner functions with the public seed fixed, since sampling
-the public matrix takes a time that depends on it, so they need rows
-of functions that are not exported, which the table does not have yet.</p>
+where #1862's mistake lay. The table below brings them under a check
+of its own, <code>TestCtPackageCoverage</code> (internal/doc). A row names an
+operation its package's time paragraph names, the exported function
+that performs it (the entry), and for each timing test the function of
+the package it times, which may be unexported, and the input it
+varies, held as the first table's are. The check then walks the
+package from the entry, by name, without entering the timed functions,
+and every function it reaches that is given a secret (by a parameter,
+its receiver, or a field of one of the package's types), and every
+other package or other package's method a reached function gives a
+secret to, must be either on the way to a timed function or listed
+outside the promise with its reason: <code>declassify</code> or <code>public by
+design</code>, each named in the package's time paragraph; <code>public parts
+only</code>, with the sentence that says what it reads, which a reviewer
+confirms; <code>untimed</code>, with the issue that will time it; or <code>timed in</code>
+a package with timing tests of its own. A reason written <code>with what it
+calls</code> speaks for the function's callees too, and the walk stops
+there. A listed function the walk does not find fails, so the column
+does not go stale.</p>
+<p>By name, the walk finds more than the code does, never less: a call
+through a function value, a method (every type's method of that name),
+and the bodies of two functions of one name all count, and a name it
+cannot place outside the package counts as another package's
+(<code>TestCtGraph</code>), and a secret passed on through what a loop, a match,
+an <code>if let</code> or a <code>while let</code> binds from it counts too. So it fails a
+good row rather than passing a bad one. What it does not see: the work a
+function on the way does in its own body, besides its calls (in
+<code>mldsa</code>'s key generation, the bodies of <code>sample_boundeds</code> and
+<code>take_bounded</code>, on the way to <code>bounded</code>, are the rejection, which FIPS
+204 makes public); a secret inside a type parameter or a type of
+another package; an input a test reaches its function through by more
+than one helper; and which call of a function a row puts outside the
+promise: the entry names the function, so the row's reason must hold
+of every call of it the walk from the entry finds (mldsa's signing
+reaches <code>centred</code> and <code>encode</code> only where the kept z is packed).</p>
+<table>
+<thead>
+<tr><th>Package</th><th>Operation</th><th>Entry</th><th>Timing tests</th><th>Functions</th><th>What each varies</th><th>Outside the promise</th></tr>
+</thead>
+<tbody>
+<tr><td><code>crypto/mlkem</code></td><td>key generation</td><td><code>generate768</code></td><td><code>key_generation_takes_the_same_time_whatever_the_seed</code></td><td><code>keygen_from</code></td><td><code>sigma</code></td><td><code>.update_secret</code> (timed in: crypto/sha3); <code>.update_bytes</code> (timed in: crypto/sha3); <code>.sum_secret_into</code> (timed in: crypto/sha3)</td></tr>
+<tr><td><code>crypto/mlkem</code></td><td>encapsulation</td><td><code>EncapsulationKey768.encapsulate</code></td><td><code>encryption_takes_the_same_time_whatever_the_message</code></td><td><code>Ek.encrypt</code></td><td><code>m</code></td><td><code>reveal</code> (declassify); <code>.update_secret</code> (timed in: crypto/sha3); <code>.update_bytes</code> (timed in: crypto/sha3); <code>.sum_secret_into</code> (timed in: crypto/sha3)</td></tr>
+<tr><td><code>crypto/mlkem</code></td><td>decapsulation</td><td><code>DecapsulationKey768.decapsulate</code></td><td><code>decapsulation_takes_the_same_time</code>, <code>decapsulation_takes_the_same_time_whatever_the_key</code></td><td><code>Dk.decapsulate</code>, <code>Dk.decaps</code></td><td><code>c</code>, <code>dk</code></td><td></td></tr>
+<tr><td><code>crypto/mlkem</code></td><td>reading a key from its expanded bytes</td><td><code>decapsulation_key768_expanded</code></td><td><code>reading_an_expanded_key_takes_the_same_time</code></td><td><code>from_expanded</code></td><td><code>b</code></td><td></td></tr>
+<tr><td><code>crypto/mldsa</code></td><td>key generation</td><td><code>generate65</code></td><td><code>constructing_a_key_takes_the_same_time</code>, <code>bounded_takes_the_same_time_whatever_the_value</code></td><td><code>make_key</code>, <code>bounded</code></td><td><code>key</code>, <code>b</code></td><td><code>.update_secret</code> (timed in: crypto/sha3); <code>.update_bytes</code> (timed in: crypto/sha3); <code>.xof</code> (timed in: crypto/sha3); <code>.read_secret</code> (timed in: crypto/sha3); <code>.squeeze</code> (timed in: crypto/internal/keccak4); <code>crypto/internal/keccak4</code> (timed in: crypto/internal/keccak4); <code>rejected</code> (declassify)</td></tr>
+<tr><td><code>crypto/mldsa</code></td><td>signing</td><td><code>PrivateKey65.sign</code></td><td><code>an_attempt_takes_the_same_time</code></td><td><code>Sk.attempt</code></td><td><code>sk</code></td><td><code>Sk.private_seed</code> (timed in, with what it calls: crypto/sha3); <code>accepted</code> (declassify, with what it calls); <code>pack_hint</code> (declassify); <code>reveal</code> (declassify); <code>centred</code> (public by design, with what it calls); <code>encode</code> (public by design)</td></tr>
+<tr><td><code>crypto/mldsa</code></td><td>reading a key from its expanded bytes</td><td><code>private_key65_expanded</code></td><td><code>reading_an_expanded_key_takes_the_same_time</code></td><td><code>from_expanded</code></td><td><code>b</code></td><td></td></tr>
+<tr><td><code>crypto/slhdsa</code></td><td>key generation</td><td><code>generate</code></td><td><code>keygen_takes_the_same_time_whatever_the_seed</code></td><td><code>keygen</code></td><td><code>sk_seed</code></td><td></td></tr>
+<tr><td><code>crypto/slhdsa</code></td><td>signing</td><td><code>PrivateKey.sign</code></td><td><code>fors_takes_the_same_time_whatever_the_seed</code>, <code>xmss_sign_takes_the_same_time_whatever_the_seed</code>, <code>prf_msg_takes_the_same_time_whatever_the_key</code></td><td><code>Ctx.fors_sign</code>, <code>Ctx.xmss_sign</code>, <code>Ctx.prf_msg</code></td><td><code>c</code>, <code>c</code>, <code>c</code></td><td><code>Ctx.h_msg</code> (public parts only, with what it calls: it hashes R, which the signature reveals, with PK.seed, PK.root and the message, and reads neither SK.seed nor SK.prf); <code>Ctx.fors_pk_from_sig</code> (public parts only, with what it calls: it hashes the FORS signature just made, which the signature reveals, under PK.seed and the addresses); <code>Ctx.xmss_pk_from_sig</code> (public parts only, with what it calls: it hashes the WOTS+ signature and authentication path just made, which the signature reveals, under PK.seed and the addresses); <code>public_digest</code> (declassify); <code>reveal</code> (declassify); <code>crypto/rand</code> (public parts only: sign gives rand.bytes n, the set's public parameter)</td></tr>
+<tr><td><code>crypto/slhdsa</code></td><td>reading a key from its bytes</td><td><code>private_key</code></td><td><code>keygen_takes_the_same_time_whatever_the_seed</code></td><td><code>keygen</code></td><td><code>sk_seed</code></td><td><code>reveal</code> (declassify: of PK.root, which private_key compares with the key's last bytes; the seeds' bytes are copied into nodes as they are, no secret is decoded)</td></tr>
+</tbody>
+</table>
+<p>The hashes and helpers the packages above give their secrets to make
+promises of their own, in their overviews, and are timed too (#1888):
+<code>sha3</code> over a secret absorbed and digested and a SHAKE stream read as
+secrets past its first block, and over public data;
+<code>crypto/internal/keccak4</code>'s four-lane squeeze over its seed; <code>sha1</code>
+and <code>md5</code> over the data; <code>blake3</code>'s keyed mode over the key, short and
+past one chunk, and over the data, and its derivation over the key
+material; and <code>mldsa</code>'s <code>bounded</code>, the arithmetic on each value its
+sampling keeps for s1 and s2, whose rejections FIPS 204 makes public;
+and reading a private key from its expanded bytes, in <code>mldsa</code> (where
+<code>centred</code> decodes s1, s2 and t0) and <code>mlkem</code>, over the key.
+Others are timed through a caller's tests, which vary the secret that
+reaches them: <code>sha256</code> by <code>hmac.sum</code> over the key and the message,
+<code>sha512</code> by <code>ed25519</code>'s signing over the seed and the message,
+<code>crypto/internal/aesgcm_hw</code>'s key expansion by <code>aesgcm</code>'s seal and
+<code>aes</code>'s key schedule over the key, <code>crypto/internal/chacha</code> by
+<code>chacha20</code> over the key and the data, and <code>argon2</code> by <code>password</code>'s
+Argon2id verification over the password. <code>pkey</code>'s promise is OpenSSL's.</p>
 <p>The hashes and helpers the packages above give their secrets to make
 promises of their own, in their overviews, and are timed too (#1888):
 <code>sha3</code> over a secret absorbed and digested and a SHAKE stream read as

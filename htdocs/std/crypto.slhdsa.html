@@ -59,15 +59,16 @@ and a public key 2n, PK.seed || PK.root, n being 16, 24 or 32.
 Signing is hedged by default, with n fresh bytes of <code>rand</code> (FIPS 205
 §9.2); <code>sign_deterministic</code> uses PK.seed instead, so the same key
 and message give the same signature.</p>
-<p>What is promised about time: key generation and signing take the
-same time whatever SK.seed and SK.prf hold. Everything computed from
-them is <code>Secret[u8]</code> (docs/secrets.md) until it leaves: the hashes
-of the SHA2 sets are this package&#39;s own SHA-256 and SHA-512 over
-secret words (sha2.dx), those of the SHAKE sets sha3&#39;s over secret
-lanes. What a signature&#39;s work branches on is public by the
+<p>What is promised about time: key generation, signing and reading a
+key from its bytes, which makes the key again to check PK.root, take
+the same time whatever SK.seed and SK.prf hold. Everything computed
+from them is <code>Secret[u8]</code> (docs/secrets.md) until it leaves: the
+hashes of the SHA2 sets are this package&#39;s own SHA-256 and SHA-512
+over secret words (sha2.dx), those of the SHAKE sets sha3&#39;s over
+secret lanes. What a signature&#39;s work branches on is public by the
 algorithm: the tree indices and the digits of the message digest,
-which come from R and the message, both public once the signature
-is. A secret is made public in four functions, the package&#39;s only
+which come from R and the message, both public once the signature is.
+A secret is made public in four functions, the package&#39;s only
 <code>declassify</code> calls: in <code>reveal</code>, the bytes of a signature and of a
 key as they leave; in <code>digits</code> and <code>public_digest</code>, a message digest
 that a WOTS+ or FORS signature or the hypertree walks by, which is a

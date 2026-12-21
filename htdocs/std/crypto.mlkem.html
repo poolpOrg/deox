@@ -68,31 +68,31 @@ Decapsulation never fails on a ciphertext of the right length: one
 that was tampered with gives the implicit rejection secret of §6.3,
 which the sender cannot compute, and the protocol fails later where
 the keys differ.</p>
-<p>What is promised about time: key generation, encapsulation and
-decapsulation take the same time whatever the secrets hold. The
-arithmetic is over <code>Secret[u16]</code> and <code>Secret[u32]</code> (docs/secrets.md),
-so the checker refuses a branch, an index or a division on a secret
-in this package: compression is Barrett&#39;s multiplication and a
-shift rather than a division by q, and decapsulation picks its
-result with <code>subtle.choose_secret</code> on the mask that
-<code>subtle.equal_secrets</code> gives for the two ciphertexts. Four
+<p>What is promised about time: key generation, encapsulation,
+decapsulation and reading a key from its expanded bytes take the same
+time whatever the secrets hold. The arithmetic is over <code>Secret[u16]</code>
+and <code>Secret[u32]</code> (docs/secrets.md), so the checker refuses a branch,
+an index or a division on a secret in this package: compression is
+Barrett&#39;s multiplication and a shift rather than a division by q, and
+decapsulation picks its result with <code>subtle.choose_secret</code> on the
+mask that <code>subtle.equal_secrets</code> gives for the two ciphertexts. Four
 <code>@ct_test</code>s measure it, each varying one secret with everything
-public fixed: <code>decapsulation_takes_the_same_time</code> the ciphertext,
-as made or tampered with, under a fixed key;
+public fixed: <code>decapsulation_takes_the_same_time</code> the ciphertext, as
+made or tampered with, under a fixed key;
 <code>decapsulation_takes_the_same_time_whatever_the_key</code> the key, ŝ and
-z, of a fixed ciphertext; <code>key_generation_takes_the_same_time_whatever_the_seed</code>
-σ, the secret polynomials&#39; seed, with ρ fixed; and
-<code>encryption_takes_the_same_time_whatever_the_message</code> m and the
-coins r under a fixed key (#1862). The matrix and
-the encapsulation key are public, and sampling the matrix from its
-seed rejects candidates by branches on public bytes. A secret is
-made public at three places, the package&#39;s only <code>declassify</code> calls:
-in <code>keygen</code>, of ρ, and in <code>public_poly</code>, of t̂, the two halves of the
-public key that key generation computes; and in <code>reveal</code>, of the
-ciphertext, the shared secret and the keys&#39; bytes where they leave
-as strings. A decapsulation key is wiped where its
-scope ends, as every aggregate of secrets is; the strings it leaves
-as are not.</p>
+z, of a fixed ciphertext;
+<code>key_generation_takes_the_same_time_whatever_the_seed</code> σ, the secret
+polynomials&#39; seed, with ρ fixed; and
+<code>encryption_takes_the_same_time_whatever_the_message</code> m and the coins
+r under a fixed key (#1862). The matrix and the encapsulation key are
+public, and sampling the matrix from its seed rejects candidates by
+branches on public bytes. A secret is made public at three places,
+the package&#39;s only <code>declassify</code> calls: in <code>keygen</code>, of ρ, and in
+<code>public_poly</code>, of t̂, the two halves of the public key that key
+generation computes; and in <code>reveal</code>, of the ciphertext, the shared
+secret and the keys&#39; bytes where they leave as strings. A
+decapsulation key is wiped where its scope ends, as every aggregate
+of secrets is; the strings it leaves as are not.</p>
 <p>This is portable code with no SIMD; the field elements are u16 in
 [0, q), as in Go&#39;s crypto/mlkem.</p>
 <p>ML-KEM&#39;s NTT, its inverse and its products in the NTT form on eight
