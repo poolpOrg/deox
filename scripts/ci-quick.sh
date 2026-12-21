@@ -458,10 +458,11 @@ edited() {
 #   The other runtime readers (TestDropCompletes, TestDropOrder,
 #   TestDropsInDrops) run with the package (runtime_pkgs).
 #   The code generator, the packages it imports (go list -deps: the
-#   front end, internal/target, internal/gpugen), and std, its input: internal/cgen's TestOwnershipAgrees, which compares each
-#   backend's ownership decision per node over internal/cgen's and the
-#   checker's ok programs and std's packages and tests (#2034; the class
-#   of #2019, #2026 and #2028); its programs are under those paths.
+#   front end, internal/target, internal/gpugen), and std, its input:
+#   internal/cgen's TestOwnershipAgrees, which compares each backend's
+#   ownership decision per node over internal/cgen's and the checker's
+#   ok programs and std's packages and tests (#2034; the class of
+#   #2019, #2026 and #2028); its programs are under those paths.
 guard_tests='^internal/cgen/runtime/ internal/testrun TestConnectionLifetimeFrames|TestDeepDrops|TestDropPanics
 ^internal/cgen/runtime/ cmd/deox TestAllocFailure|TestCycleDropPhases|TestGDBLLVM|TestGDBTasks|TestLLDBTasks|TestTaskDump|TestTaskDumpClangAliases|TestThreadSanitizerSeesTasks
 ^(internal/cgen/|internal/(lexer|token|parser|ast|bind|types|checker|target|gpugen)/|std/.+\.dx$) internal/cgen TestOwnershipAgrees'
