@@ -222,6 +222,27 @@ td_readers './internal/cgen TestPrograms refcycles.dx' internal/cgen/testdata/re
 td_readers './internal/cgen TestLLVMBackend refcycles.dx' internal/cgen/testdata/refcycles.dx
 td_readers './internal/cgen TestACVP' internal/cgen/testdata/acvp.dx
 td_readers './internal/cgen TestPrograms adapterfn.dx' internal/checker/testdata/ok/adapterfn.dx
+# A testdata file's subtest is expected by name: a parent that passes
+# with no subtest run (a case whose name drifted from its file) fails,
+# a #01 twin alone does not stand for the file's own subtest, and the
+# file's subtest passing does.
+sub_check() {
+	local want=$1 out=$2 got
+	printf '#!/bin/sh\nprintf %%b "%s" | tee "${CI_TEST_LOG:-/dev/null}"\n' "$out" > "$tmp/ci-sub"
+	chmod +x "$tmp/ci-sub"
+	got=$(
+		eval "$(sed -n '/^go_test() {/,/^}/p' scripts/ci-quick.sh)"
+		# shellcheck disable=SC2034 # read by the eval'd go_test
+		ci_test=$tmp/ci-sub edited_state=$tmp status=0 GITHUB_STEP_SUMMARY=''
+		go_test_expect=TestPrograms/x.dx
+		go_test "a testdata file's subtests" . ./internal/cgen > /dev/null 2>&1
+		echo "$status"
+	)
+	[ "$got" = "$want" ] || { echo "FAIL: go_test on '$out' gave status $got, want $want" >&2; status=1; }
+}
+sub_check 1 '--- PASS: TestPrograms (0.00s)\nok\n'
+sub_check 1 '    --- PASS: TestPrograms/x.dx#01 (0.10s)\n--- PASS: TestPrograms (0.10s)\nok\n'
+sub_check 0 '    --- PASS: TestPrograms/x.dx (0.10s)\n    --- PASS: TestPrograms/x.dx#01 (0.10s)\n--- PASS: TestPrograms (0.20s)\nok\n'
 # A std testdata change whose package links a library the runner lacks
 # (std/gpu, vulkan) asks for that library's apt list through the edited
 # step, as a change to the package's .dx does (#1990's fast=true).
