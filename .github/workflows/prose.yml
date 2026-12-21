@@ -12,8 +12,9 @@ on:
     # The list ci.yml ignores, kept in scripts/ci-changes.sh.
     paths:
       - 'docs/**/*.md'
-      # A page a test reads as data (scripts/ci-changes.sh).
+      # Pages a test reads as data (scripts/ci-changes.sh).
       - '!docs/threat-model.md'
+      - '!docs/course/README.md'
       - 'editors/**'
       - 'htdocs/**'
       - 'deploy/**'
@@ -31,8 +32,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'docs/**/*.md'
-      # A page a test reads as data (scripts/ci-changes.sh).
+      # Pages a test reads as data (scripts/ci-changes.sh).
       - '!docs/threat-model.md'
+      - '!docs/course/README.md'
       - 'editors/**'
       - 'htdocs/**'
       - 'deploy/**'

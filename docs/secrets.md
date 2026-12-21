@@ -348,13 +348,48 @@ in nanoseconds (the counter's rate taken over the run by the monotonic
 clock), and how far the mean of zeros and of the fixed pattern is from
 the random bytes', in ticks and in percent to four places, since the
 effects worth sizing can be thousandths of a percent: the size of an
-effect, beside its |t|. The means are of the calls kept below the
-cut-off, and each time includes the reading of the counter, so the
-percent is of the measured call, a little smaller than the function's
-own. The counter runs at a constant rate, not the core's clock
-(`rdtsc`'s invariant counter on amd64, the generic timer on arm64), so
-its ticks are the same unit from call to call, and the nanoseconds are
-the figure to compare between machines. A pass is evidence on this
+effect, beside its |t|. Each difference comes with the half-width of
+its 95% interval, 1.96 times Welch's standard error of the two means.
+That interval is nominal: it takes the calls of a run as independent,
+and they are not, since a run's times drift with the processor's
+frequency, its caches and its temperature, so it is narrower than the
+spread of the difference from one run to the next. The interval to
+trust comes from repeating the run in separate processes and comparing
+their differences. The cut-off is one for all the classes, so where
+one class is faster it loses less of its slow tail than the others do,
+and the means printed are of what each kept: for a difference that
+shifts a class's times as a whole, in ticks that understates it,
+toward a smaller size and toward a pass (where the faster class also
+has a heavier slow tail, it can go either way); and any other quantity
+measured beside the ticks and moving with them is biased by it, toward
+making the class that is faster in ticks look slower in that quantity
+(core cycles, for one, which follow the ticks call by call). Each
+class's line says the fraction of its times the cut dropped. That
+fraction is about a tenth only while the times hold steady: the
+cut-off is set once, from the first ten thousand calls, so a run whose
+calls drift slower afterwards drops more, about a quarter of every
+class in 2026-12-21's five 30-second runs of curve448's
+scalar_reduce57 under gcc. And the cut can change what a difference
+says: in the same runs, curve25519's x25519 over the point under LLVM,
+with about a tenth cut, had a difference that excluded zero with the
+cut and not without it. Neither reading is simply the right one:
+without the cut the times keep the interrupts and migrations the cut
+is there to drop, and the means are far noisier; with it they lose a
+share of the slow tail that drift and an uneven cut decide. So a
+fraction cut far from a tenth says the run drifted, and its difference
+is better read again in shorter runs or repeated runs than trusted; a
+fraction that differs between classes says the cut itself moved their
+means apart, by the mechanism above, and the difference is not the
+code's alone. With `DEOX_CT_FULL=1` as well, a test runs for the whole
+of `-cttime` instead of stopping once a |t| passes 10, so that
+repeated runs measure for the same time; a |t| over 10 at the end
+still fails it. The means are of the calls kept below the cut-off, and
+each time includes the reading of the counter, so the percent is of
+the measured call, a little smaller than the function's own. The
+counter runs at a constant rate, not the core's clock (`rdtsc`'s
+invariant counter on amd64, the generic timer on arm64), so its ticks
+are the same unit from call to call, and the nanoseconds are the
+figure to compare between machines. A pass is evidence on this
 machine, not a proof, and a noisy machine fails tests that would pass
 on a quiet one, which is why `-ct` is asked for and not run by
 default. Without it, `deox test` calls each `@ct_test` function once
@@ -1037,7 +1072,7 @@ Each step stands alone, with its own test:
    reports the |t| of each against random bytes; `TestCtTest` adds a
    walk taken only on the fixed pattern, which fails naming it, and a
    fold that does the same work on every input, which passes with both
-   under the bound, and the zeros loop fails naming zeros.
+   under the bound, and a walk taken only on zeros fails naming zeros.
 6. **`poly1305` migrated: the proving step.** Its limbs, key halves
    and buffer become secrets, `sum` declassifies the tag and `verify`
    one mask; the public API is unchanged. Test: its vectors and those

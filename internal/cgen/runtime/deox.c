@@ -8783,9 +8783,10 @@ static int dx_ct_cmp(const void *a, const void *b) {
 
 /* Times f on inputs of n bytes, of a class chosen at random for each
  * call, until the |t| of zeros or of the fixed pattern against random
- * bytes exceeds DX_CT_LEAK or seconds have passed. The inputs
- * of a round are all made before the first is timed, so that none is
- * timed just after it was written. The slowest tenth of the first
+ * bytes exceeds DX_CT_LEAK or seconds have passed (only the latter with
+ * DEOX_CT_FULL=1). The inputs of a round are all made before the first
+ * is timed, so that none is timed just after it was written. The slowest
+ * tenth of the first
  * DX_CT_FIRST calls sets a cut-off above which a time is dropped: an
  * interrupt or a migration, not f. Prints NAME, the larger t, the
  * number of times kept, and the t of zeros and of the fixed pattern
@@ -8793,6 +8794,9 @@ static int dx_ct_cmp(const void *a, const void *b) {
 int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds) {
 	uint64_t rng = dx_ct_seed();
 	dx_ct_class k[DX_CT_CLASSES] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+	/* The times of each class above the cut-off, dropped: the cut is one
+	 * for all classes, so a faster class loses less of its tail. */
+	double cut_off[DX_CT_CLASSES] = {0, 0, 0};
 	int round = n >= DX_CT_BYTES / DX_CT_ROUND ? (int)(DX_CT_BYTES / n) : DX_CT_ROUND;
 	if (round < 1) round = 1;
 	uint64_t *first = dx_xmalloc(DX_CT_FIRST * sizeof *first);
@@ -8804,6 +8808,11 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	uint64_t cut = UINT64_MAX;
 	double start = dx_ct_clock(), t = 0, tz = 0, tf = 0, end = start + seconds;
 	uint64_t ticks0 = dx_ct_cycles();
+	/* DEOX_CT_FULL=1: the whole of seconds, without the stop at a leak,
+	 * so that runs to be compared measure for the same time; a |t| over
+	 * DX_CT_LEAK at the end is a leak still. */
+	const char *full_env = getenv("DEOX_CT_FULL");
+	int full = full_env != NULL && strcmp(full_env, "1") == 0;
 	long long calls = 0;
 	int failed = 0;
 	while (!failed) {
@@ -8821,6 +8830,7 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 		for (int i = 0; i < round && !failed; i++, calls++) {
 			if (calls >= DX_CT_FIRST) {
 				if (took[i] <= cut) dx_ct_add(&k[cls[i]], (double)took[i]);
+				else cut_off[cls[i]] += 1;
 				continue;
 			}
 			first[calls] = took[i];
@@ -8834,13 +8844,14 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 			free(sorted);
 			for (int j = 0; j < DX_CT_FIRST; j++) {
 				if (first[j] <= cut) dx_ct_add(&k[first_c[j]], (double)first[j]);
+				else cut_off[first_c[j]] += 1;
 			}
 		}
 		if (failed || calls < DX_CT_FIRST) continue;
 		tz = dx_ct_t(&k[DX_CT_ZEROS], &k[DX_CT_RANDOM]);
 		tf = dx_ct_t(&k[DX_CT_FIXED], &k[DX_CT_RANDOM]);
 		t = fabs(tz) >= fabs(tf) ? tz : tf;
-		if (fabs(t) > DX_CT_LEAK || dx_ct_clock() >= end) break;
+		if ((!full && fabs(t) > DX_CT_LEAK) || dx_ct_clock() >= end) break;
 	}
 	free(first);
 	free(first_c);
@@ -8852,7 +8863,8 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	/* With DEOX_CT_STATS=1, the size of an effect beside its t: each
 	 * class's calls kept, mean and standard deviation in the counter's
 	 * ticks, and the counter's ticks per nanosecond over the run, by
-	 * the monotonic clock. */
+	 * the monotonic clock. Each class's line ends with the fraction of its
+	 * times the cut-off dropped. */
 	const char *stats = getenv("DEOX_CT_STATS");
 	if (stats != NULL && strcmp(stats, "1") == 0) {
 		double ns = (dx_ct_clock() - start) * 1e9;
@@ -8860,7 +8872,8 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 		static const char *const names[DX_CT_CLASSES] = {"zeros", "fixed", "random"};
 		for (int c = 0; c < DX_CT_CLASSES; c++) {
 			double sd = k[c].n > 1 ? dx_ct_sqrt(k[c].m2 / (k[c].n - 1)) : 0;
-			printf("class %s %.0f %.3f %.3f\n", names[c], k[c].n, k[c].mean, sd);
+			double seen = k[c].n + cut_off[c];
+			printf("class %s %.0f %.3f %.3f %.6f\n", names[c], k[c].n, k[c].mean, sd, seen > 0 ? cut_off[c] / seen : 0);
 		}
 		printf("ticks_per_ns %.6f\n", ns > 0 ? (double)ticks / ns : 0);
 	}
