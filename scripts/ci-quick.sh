@@ -98,6 +98,7 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 ^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
 ^std/.+\.dx$ ./internal/refeval TestTasks|TestSolutions
 ^std/.+\.dx$ ./internal/cgen TestOwnBuiltinsClassified
+^(std|examples|bench|tools|internal/refeval/tasks|internal/[^/]+/testdata)/.+\.dx$ ./internal/format TestTreeIsFormatted
 ^std/crypto/mlkem/mlkem\.dx$ ./internal/checker TestSecretsMLKEM
 ^std/crypto/mldsa/mldsa\.dx$ ./internal/checker TestSecretsMLDSA
 ^std/prelude/prelude\.dx$ ./internal/checker TestConcurrentBasicMethods
@@ -243,13 +244,28 @@ testdata_pkgs() {
 	return 0
 }
 
-# unit_pkgs: the packages the unit shares test, go_pkgs' and
-# testdata_pkgs', in one order for plan and edited_plan, which deal a
-# package's edited tests to a share by its place here.
+# runtime_pkgs: for a change to the runtime's C (internal/cgen/runtime),
+# the packages whose tests hold the runtime's properties through the
+# programs they build, beside internal/cgen (go_pkgs'): internal/testrun,
+# whose std-style tests assert a task's size and the drops' order
+# (testdata/dropdone's tasksize_test.dx: #2016 grew the task past it,
+# and no pull-request job ran it). In the unit shares only, -short and
+# less the slow list: its slow-list tests (TestStdPackages and the like)
+# stay main's.
+runtime_pkgs() {
+	grep -q '^internal/cgen/runtime/' <<< "$changed" && echo ./internal/testrun
+	return 0
+}
+
+# unit_pkgs: the packages the unit shares test, go_pkgs',
+# testdata_pkgs' and runtime_pkgs', in one order for plan and
+# edited_plan, which deal a package's edited tests to a share by its
+# place here.
 unit_pkgs() {
 	{
 		go_pkgs
 		testdata_pkgs
+		runtime_pkgs
 	} | sort -u
 }
 

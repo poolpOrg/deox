@@ -198,7 +198,7 @@ td_check() {
 	local want=$1 fn=$2 got
 	shift 2
 	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; "$fn") | paste -sd' ')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; "$fn") | paste -sd' ')
 	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
 }
 td_check './internal/cgen' testdata_pkgs internal/cgen/testdata/acvp.dx
@@ -206,6 +206,9 @@ td_check './internal/checker' testdata_pkgs internal/checker/testdata/ok/sub/f.d
 td_check '' testdata_pkgs std/encoding/yaml/testdata/a/b.yaml
 td_check 'std/encoding/yaml' std_pkgs std/encoding/yaml/testdata/a/b.yaml
 td_check '. ./internal/cgen ./internal/lists' unit_pkgs internal/cgen/testdata/acvp.dx
+# A change to the runtime's C tests internal/testrun too (#2016's task
+# size), in the unit shares, beside internal/cgen.
+td_check '. ./internal/cgen ./internal/lists ./internal/testrun' unit_pkgs internal/cgen/runtime/deox_tasks.c
 # A testdata file's readers by name: a slow-list reader of by_file as
 # the file's subtest (refcycles.dx: TestPrograms and TestLLVMBackend,
 # 975 s and 402 s whole), another slow-list reader whole (acvp.dx's
@@ -215,7 +218,7 @@ td_readers() {
 	local want=$1 got
 	shift
 	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
 	grep -qF -- "$want" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got', no '$want'" >&2; status=1; }
 }
 td_readers './internal/cgen TestPrograms refcycles.dx' internal/cgen/testdata/refcycles.dx
@@ -289,6 +292,11 @@ if printf 'internal/checker/testdata/ok/f.dx\n' | scripts/ci-quick.sh heavy-any 
 	echo "FAIL: a checker fixture change alone starts a heavy share" >&2
 	status=1
 fi
+
+# A .dx the formatter's tree test walks, a checker fixture among them
+# (#2015's boundmuthandle.dx), runs TestTreeIsFormatted by name.
+got=$(printf 'internal/checker/testdata/ok/x.dx\n' | (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' ' ')
+grep -q 'internal/format TestTreeIsFormatted' <<< "$got" || { echo "FAIL: a checker fixture change does not run TestTreeIsFormatted: $got" >&2; status=1; }
 
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"
