@@ -198,24 +198,36 @@ func HostWASINames() []string {
 // The marking lines go too. The import loop binds what it finds and
 // answers ENOSYS for the rest, so a function left out that a module
 // imports would be ENOSYS at its call; deox web checks the modules'
-// imports against keep before writing the page.
+// imports against what the cut kept (WebHostCut) before writing the
+// page.
 func WebHostOnly(host string, keep []string) string {
-	kept := make(map[string]bool, len(keep))
+	out, _ := WebHostCut(host, keep)
+	return out
+}
+
+// WebHostCut is WebHostOnly, with the names whose marks it kept, read
+// from the marks as it cuts.
+func WebHostCut(host string, keep []string) (string, []string) {
+	want := make(map[string]bool, len(keep))
 	for _, name := range keep {
-		kept[name] = true
+		want[name] = true
 	}
 	var out strings.Builder
+	var kept []string
 	in := true
 	for _, line := range strings.SplitAfter(host, "\n") {
 		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "// wasi "); ok {
-			in = name == "}" || kept[name]
+			in = name == "}" || want[name]
+			if in && name != "}" {
+				kept = append(kept, name)
+			}
 			continue
 		}
 		if in {
 			out.WriteString(line)
 		}
 	}
-	return out.String()
+	return out.String(), kept
 }
 
 // WebTests returns the JavaScript that runs a package's tests, built by

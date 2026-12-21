@@ -122,10 +122,12 @@ func TestKeptWASI(t *testing.T) {
 func TestTrimLost(t *testing.T) {
 	imported := map[string]bool{"fd_write": true, "proc_exit": true, "sock_accept": true}
 	whole := cgen.WebHostBoth()
-	if lost := trimLost(cgen.WebHostOnly(whole, keptWASI(imported)), imported); len(lost) != 0 {
+	_, kept := cgen.WebHostCut(whole, keptWASI(imported))
+	if lost := trimLost(kept, imported); len(lost) != 0 {
 		t.Errorf("the right cut lost %v", lost)
 	}
-	if lost := trimLost(cgen.WebHostOnly(whole, []string{"proc_exit"}), imported); strings.Join(lost, " ") != "fd_write" {
+	_, kept = cgen.WebHostCut(whole, []string{"proc_exit"})
+	if lost := trimLost(kept, imported); strings.Join(lost, " ") != "fd_write" {
 		t.Errorf("a cut without fd_write lost %v, want [fd_write]", lost)
 	}
 }

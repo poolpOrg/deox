@@ -130,7 +130,10 @@ func TestWebHostOnly(t *testing.T) {
 		if !strings.Contains(none, "const wasi = {") || !strings.Contains(none, "wasi[imp.name]") {
 			t.Errorf("WebHostOnly with no names lost the wasi object or its use")
 		}
-		some := WebHostOnly(host, []string{"fd_write", "proc_exit"})
+		some, kept := WebHostCut(host, []string{"fd_write", "proc_exit", "sock_accept"})
+		if strings.Join(kept, " ") != "proc_exit fd_write" {
+			t.Errorf("WebHostCut kept the marks %v, want [proc_exit fd_write]", kept)
+		}
 		if !strings.Contains(some, "    fd_write(") || !strings.Contains(some, "    proc_exit(") || strings.Contains(some, "    path_open(") {
 			t.Errorf("WebHostOnly with fd_write and proc_exit kept the wrong functions")
 		}

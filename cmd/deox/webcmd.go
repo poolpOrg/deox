@@ -173,8 +173,9 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "deox web: %v\n", err)
 			return 1
 		}
-		host = cgen.WebHostOnly(host, keptWASI(imported))
-		if lost := trimLost(host, imported); len(lost) > 0 {
+		var kept []string
+		host, kept = cgen.WebHostCut(host, keptWASI(imported))
+		if lost := trimLost(kept, imported); len(lost) > 0 {
 			fmt.Fprintf(stderr, "deox web: the page's host lost WASI functions its modules import and the whole host defines: %s (a bug in deox web's cut of deox_host.js, cgen.WebHostOnly)\n", strings.Join(lost, ", "))
 			return 1
 		}
@@ -394,12 +395,16 @@ func keptWASI(imported map[string]bool) []string {
 }
 
 // trimLost is the WASI functions that are imported and that the whole
-// host defines but host, a page's cut one, does not: none, unless the
-// cut is wrong, for a lost one would be ENOSYS where it worked before.
-func trimLost(host string, imported map[string]bool) []string {
+// host defines but the cut kept no mark of: none, unless the cut is
+// wrong, for a lost one would be ENOSYS where it worked before.
+func trimLost(kept []string, imported map[string]bool) []string {
+	has := make(map[string]bool, len(kept))
+	for _, name := range kept {
+		has[name] = true
+	}
 	var lost []string
 	for _, name := range cgen.HostWASINames() {
-		if imported[name] && !strings.Contains(host, "\n    "+name+"(") && !strings.Contains(host, "\n    "+name+":") {
+		if imported[name] && !has[name] {
 			lost = append(lost, name)
 		}
 	}
