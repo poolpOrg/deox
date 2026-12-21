@@ -14,7 +14,7 @@ fn moved_after(t: shared T) -> string {
             let u = t
             return f"{x} {u.items.len()}"
         }
-        _ => { return "" }
+        _            => { return "" }
     }
 }
 
@@ -24,7 +24,7 @@ fn changed_inside(t: shared T) -> string {
             t.items.clear()
             return x
         }
-        _ => { return "" }
+        _            => { return "" }
     }
 }
 
@@ -35,7 +35,7 @@ struct P {
 fn plain(p: P) -> string {
     match (p.items.get(0), 1) {
         (Some(x), _) => { return x }
-        _ => { return "" }
+        _            => { return "" }
     }
 }
 
