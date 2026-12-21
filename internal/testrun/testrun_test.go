@@ -365,7 +365,11 @@ func TestCtTest(t *testing.T) {
 			}
 			if line == "" || !strings.Contains(line, want[1]) {
 				t.Errorf("%s: no line %q…%q:\n%s", backend, want[0], want[1], out.String())
+				continue
 			}
+			// Which backend ran each case, for a CI log's count of them;
+			// a test's figures, not a reading.
+			t.Logf("%s: %s", backend, line)
 		}
 	}
 }
