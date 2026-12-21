@@ -20,6 +20,10 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 		return
 	}
 	c.refuseWrittenOwn(fd)
+	// probe, do not merge: refuses a name only a chapter's program uses.
+	if d.Name == "tomorrow" {
+		c.errorf(d.At, "probe, do not merge: a function named tomorrow is refused")
+	}
 	if d.Asm != nil {
 		c.asmFunc(fd)
 		return
