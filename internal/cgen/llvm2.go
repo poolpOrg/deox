@@ -889,6 +889,13 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 			errT := l.g.subst(rt.Args[1])
 			fromT := l.g.subst(xt.Args[1])
 			src := l.gep(xv.v, lo.unionOff+lo.variants["Err"][0].off)
+			if !moved && !isTrivial(fromT) {
+				// A borrowed Result: its error stays with its owner, and
+				// what propagates is a copy of it (#2021).
+				cp := l.allocaFor(fromT, "errcp")
+				l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(fromT), cp, src)
+				src = cp
+			}
 			conv := l.g.info.Conversions[x]
 			switch {
 			case conv == nil || conv.Kind == checker.ConvNone:
