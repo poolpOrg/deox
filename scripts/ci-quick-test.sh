@@ -227,9 +227,21 @@ td_check TestOwnershipAgrees guard_cgen internal/cgen/own.go
 td_check TestOwnershipAgrees guard_cgen internal/cgen/testdata/x.dx
 td_check TestOwnershipAgrees guard_cgen internal/checker/testdata/ok/x.dx
 td_check TestOwnershipAgrees guard_cgen internal/types/types.go
+td_check TestOwnershipAgrees guard_cgen internal/target/target.go
+td_check TestOwnershipAgrees guard_cgen internal/gpugen/gen.go
 td_check TestOwnershipAgrees guard_cgen std/strings/strings.dx
 td_check TestOwnershipAgrees guard_cgen std/strings/strings_test.dx
 td_check '' guard_cgen std/strings/README.md
+# Every package of the module internal/cgen imports, as go list -deps
+# says, is a trigger of TestOwnershipAgrees' row: a new import is
+# covered, or this fails (#2037: internal/target and internal/gpugen).
+cgen_deps=$(go list -deps ./internal/cgen | sed -n 's|^github.com/poolpOrg/deox/||p')
+grep -qx internal/checker <<< "$cgen_deps" || { echo "FAIL: go list -deps ./internal/cgen gave no internal/checker: '$cgen_deps'" >&2; status=1; }
+for d in $cgen_deps; do
+	# shellcheck disable=SC2034 # changed is read by the function eval'd from ci-quick.sh
+	got=$(printf '%s/x.go\n' "$d" | (changed=$(cat); eval "$(sed -n '/^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p' scripts/ci-quick.sh)"; guard_edited internal/cgen))
+	[ "$got" = TestOwnershipAgrees ] || { echo "FAIL: internal/cgen imports $d, which TestOwnershipAgrees' row does not trigger on" >&2; status=1; }
+done
 td_check '' guard_cgen internal/format/format.go
 td_check '' guard_cgen docs/x.md
 td_check ./internal/cgen edited_only_pkgs std/strings/strings.dx
