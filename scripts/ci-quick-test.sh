@@ -409,6 +409,11 @@ done
 # shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
 got=$( (eval "$(sed -n '/^docs_link_needs()/,/^}/p' scripts/ci-quick.sh)"; link_needs() { [ "$1" = std/gpu ] && echo fast; }; docs_link_needs) )
 [ "$got" = fast ] || { echo "FAIL: docs_link_needs with gpu's library missing: '$got', want 'fast'" >&2; status=1; }
+# And the pages' fenced programs: crypto/mlkem is imported only in
+# docs/*.md's blocks (no docs/*.dx imports it).
+# shellcheck disable=SC2317 # the stub is called by the function eval'd from ci-quick.sh
+got=$( (eval "$(sed -n '/^docs_link_needs()/,/^}/p' scripts/ci-quick.sh)"; link_needs() { [ "$1" = std/crypto/mlkem ] && echo fast; }; docs_link_needs) )
+[ "$got" = fast ] || { echo "FAIL: docs_link_needs does not read the pages' fenced imports: '$got', want 'fast'" >&2; status=1; }
 # shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
 got=$( (changed=internal/x/testdata/y.dx; RUNNER_TEMP=$tmp; arm64=0; status=0
 	eval "$(sed -n '/^edited_state=/p; /^state_key()/,/^}/p; /^edited_first()/,/^}/p' scripts/ci-quick.sh)"

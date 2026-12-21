@@ -316,12 +316,16 @@ testdata_names() {
 	)
 	# resolved TF: the paths TF's strings are, from its package and its
 	# testdata, a line each.
+	# One realpath for all of a file's strings: a fork a string took 22 s
+	# for audit/app/main.dx, whose names hit cmd/deox's tests.
 	resolved() {
-		local p
+		local p str
+		local -a args=()
 		p=$(dirname "$1")
-		grep -oE '"[^"]*"' "$1" | tr -d '"' | grep -v '^$' | sort -u | while read -r str; do
-			realpath -m -s --relative-to=. "$p/$str" "$p/testdata/$str"
-		done | sort -u
+		while read -r str; do
+			args+=("$p/$str" "$p/testdata/$str")
+		done < <(grep -oE '"[^"]*"' "$1" | tr -d '"' | grep -v '^$' | sort -u)
+		[ "${#args[@]}" -eq 0 ] || realpath -m -s --relative-to=. -- "${args[@]}" | sort -u
 	}
 	local -a pats=(-e "$base")
 	while read -r name want; do pats+=(-e "$name"); done <<< "$pairs"
@@ -330,12 +334,13 @@ testdata_names() {
 			[ -n "${at[$tf]+x}" ] || at[$tf]=$(resolved "$tf")
 			grep -oE '"[^"]*"' <<< "$rest" | tr -d '"' | while read -r str; do
 				[ -n "$str" ] || continue
-				if grep -qxF -- "$f" <<< "$(realpath -m -s --relative-to=. "$(dirname "$tf")/$str" "$(dirname "$tf")/testdata/$str")"; then
+				# Only a string that ends in FILE's name can be its path.
+				if [[ $str == *"$base" ]] && [[ $'\n'$(realpath -m -s --relative-to=. -- "$(dirname "$tf")/$str" "$(dirname "$tf")/testdata/$str")$'\n' == *$'\n'"$f"$'\n'* ]]; then
 					echo "$tf:$line"
 					continue
 				fi
 				while read -r name want; do
-					[ "$str" = "$name" ] && grep -qxF -- "$want" <<< "${at[$tf]}" && echo "$tf:$line"
+					[ "$str" = "$name" ] && [[ $'\n'${at[$tf]}$'\n' == *$'\n'"$want"$'\n'* ]] && echo "$tf:$line"
 				done <<< "$pairs"
 			done
 		done | sort -u
@@ -563,12 +568,13 @@ readers_edited() {
 # docs_link_needs: the apt list (link_tools') that a program of the docs
 # links a library from which this runner lacks: internal/tutorial's
 # TestOutputs and TestExercises build and run the chapters' and the
-# course's programs (docs/chapters/kernels.md's saxpy imports gpu, which
-# links the Vulkan loader). Without it they fail, not skip, so they wait
+# course's programs, files and fenced blocks of the pages alike
+# (docs/chapters/kernels.md's saxpy imports gpu, which links the Vulkan
+# loader). Without it they fail, not skip, so they wait
 # for the list (edited_first).
 docs_link_needs() {
 	local imp
-	git ls-files -- 'docs/*.dx' | xargs -r sed -nE 's/^import +([A-Za-z_][A-Za-z0-9_]* +)?"([^"]+)".*/\2/p' | sort -u |
+	git ls-files -- 'docs/*.dx' 'docs/*.md' | xargs -r sed -nE 's/^import +([A-Za-z_][A-Za-z0-9_]* +)?"([^"]+)".*/\2/p' | sort -u |
 		while read -r imp; do
 			[ -d "std/$imp" ] && link_needs "std/$imp"
 		done | sort -u
