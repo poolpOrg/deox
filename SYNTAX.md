@@ -994,8 +994,10 @@ A `shared T` stays in the task that made it.
 yields a `ref T`, the immutable handle that stays beside `shared T`
 (docs/shared.md, decision 6). Fields and methods are read through it as
 through a `shared T`; an assignment or a `mut` method through it is
-refused. Since its object never changes, it keeps no exclusivity count
-and is never part of a cycle. A `ref T` is not copied where it is
+refused. Since its object never changes, it keeps no exclusivity
+count, and a cycle can pass through it only by a `shared` handle its
+`T` holds (today such a cycle is not collected: #1978, 2026-12-21). A
+`ref T` is not copied where it is
 taken: it moves, and `.copy()` makes a second handle. It may cross to
 another task when its `T` is shareable (SPEC §6.3).
 
