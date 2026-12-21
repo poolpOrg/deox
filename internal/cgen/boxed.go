@@ -153,10 +153,11 @@ func (g *Gen) cellFn(elem types.Type, which string) string {
 	key := "cellfns:" + g.typeKey(elem)
 	if _, ok := g.helpers[key]; !ok {
 		g.helpers[key] = name
-		// The ordinary helpers, whatever drop first reached the cell: a
-		// shallow drop leaves a counted cell to the collection (#2022,
-		// #2036).
-		defer g.ordinary()()
+		// Made in whatever mode the drop that first reached the cell
+		// is in: the same body either way. A shallow drop never reaches
+		// a counted cell (it leaves the cell to the collection, #2036),
+		// and the helpers of a cell whose value cannot cycle do not
+		// depend on the mode (#2022; TestHelpersEitherOrder).
 		ct := g.cType(elem)
 		counted := g.cellCounted(elem)
 		desc, setDesc := "", func(string) string { return "" }

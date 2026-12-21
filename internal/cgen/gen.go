@@ -1723,11 +1723,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 		// garbage cycle and a live value counted the edge to what it
 		// holds as the member's alone.
 		if g.cellCounted(x.elem) {
-			// The descriptor made now, in the ordinary mode whatever
-			// asked for this trace (boxDesc keeps no guard of its own).
-			restore := g.ordinary()
 			g.boxDesc(x.elem)
-			restore()
 			fmt.Fprintf(sb, "\tif (%s != NULL && !((%s)->hdr.flags & DX_IMMORTAL)) visit(&(%s)->hdr, ctx);\n", path, path, path)
 		}
 	case *types.Ref:
@@ -3953,22 +3949,6 @@ func (g *Gen) thunkC(name, args, call string, result types.Type, foreign bool, p
 	}
 	fmt.Fprintf(&out, "static void %s_thunk(void *p) {\n\tstruct %s *a = p;\n%s}\n", name, args, sb.String())
 	return out.String()
-}
-
-// ordinary sets the generator to the ordinary drop, neither the
-// collector's shallow one nor a structural one, while a helper cached by
-// its type alone is made, and returns what puts the mode back: the body
-// is then the same whatever drop first reached it (#2022, values'
-// review). A cell's helpers need it (TestHelpersEitherOrder fails for
-// cellmodes.dx without it); the other helpers cached by type that a
-// drop reaches are reached in a mode only for a type that cannot cycle,
-// whose body the mode does not change (dropFn, the box and the list and
-// map jobs, whose candidate cases are keyed by the mode), or only
-// through a cell's helpers (copy, the clones, share and freeze).
-func (g *Gen) ordinary() func() {
-	s, t := g.shallow, g.structuralTop
-	g.shallow, g.structuralTop = false, false
-	return func() { g.shallow, g.structuralTop = s, t }
 }
 
 // helperOrder is a test's (TestHelpersEitherOrder, #2022): 1 has newGen
