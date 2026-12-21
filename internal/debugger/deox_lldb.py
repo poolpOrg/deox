@@ -346,8 +346,10 @@ def _dx_task_state(layout, t, running):
 def _dx_code(process, arm64, addr):
     """A code address as arm64 keeps it, without the pointer
     authentication code that a signed return address carries in its top
-    bits (#1952), by lldb's own mask of those bits (SBProcess.FixAddress).
-    Elsewhere it is the address. Where lldb has no FixAddress, an address
+    bits (#1952), by lldb's own mask of those bits: SBProcess.FixAddress
+    where this lldb has it, else the code_mask register that lldb reads
+    from a Linux process (lldb 18 has that and not FixAddress).
+    Elsewhere it is the address. Where lldb gives neither, an address
     with bits above the 48th set is refused rather than masked: that it
     is signed and not a user address of a 52-bit address space is an
     assumption this script will not make."""
@@ -356,9 +358,22 @@ def _dx_code(process, arm64, addr):
     fix = getattr(process, "FixAddress", None)
     if fix is not None:
         return fix(addr)
+    mask = _dx_code_mask(process)
+    if mask:
+        return addr & ~mask & 0xFFFFFFFFFFFFFFFF
     if addr >> 48:
-        raise RuntimeError("return address 0x%x has bits above the 48th set and this lldb has no SBProcess.FixAddress to strip them by" % addr)
+        raise RuntimeError("return address 0x%x has bits above the 48th set and this lldb gives no pointer authentication mask (no SBProcess.FixAddress, no code_mask register) to strip them by" % addr)
     return addr
+
+
+def _dx_code_mask(process):
+    """The process's code_mask register, from any thread's innermost
+    frame, or 0 where lldb shows none."""
+    for thread in process:
+        reg = thread.GetFrameAtIndex(0).FindRegister("code_mask")
+        if reg.IsValid():
+            return reg.GetValueAsUnsigned(0)
+    return 0
 
 
 def _dx_task_pcs(target, process, t, limit=64):

@@ -115,13 +115,31 @@ func gdbBatch(t *testing.T, bin string, extra []string, commands ...string) stri
 	return out
 }
 
-// wantLines checks that out holds each of the lines, whole.
+// logPAC writes, on arm64 only, what a debugger says of the pointer
+// authentication registers and masks it has: the lines of gdb's
+// register table that name them or number 89, and lldb's answers. The
+// helpers strip signatures by these masks, so a run on an arm64 host
+// shows which the tools give rather than taking it from memory (#1952).
+func logPAC(t *testing.T, out string) {
+	t.Helper()
+	if runtime.GOARCH != "arm64" {
+		return
+	}
+	row := regexp.MustCompile(`pauth|ra_sign|code_mask|data_mask|FixAddress|^\s*\S+\s+89\s|^\$[0-9]+ = `)
+	for _, l := range strings.Split(out, "\n") {
+		if row.MatchString(l) {
+			t.Logf("pac: %s", strings.TrimRight(l, " \r"))
+		}
+	}
+}
+
 // pacMark is what gdb writes before "in" in a frame whose return
 // address it took from the stack signed by arm64's pointer
 // authentication, " [PAC]" (#1952), and nothing elsewhere: so a
 // backtrace's pattern matches on either.
 const pacMark = `(?:\[PAC\] )?`
 
+// wantLines checks that out holds each of the lines, whole.
 func wantLines(t *testing.T, out string, lines ...string) {
 	t.Helper()
 	have := map[string]bool{}
@@ -334,6 +352,7 @@ func wantMatches(t *testing.T, out string, patterns ...string) {
 // thread, and a command applied to every task.
 func TestGDBTasks(t *testing.T) {
 	bin, _ := typesProgram(t)
+	logPAC(t, gdbBatch(t, bin, nil, "break dbgtypes.dx:"+stopLine(t, "tasks"), "run", "maint print registers", "print $pauth_cmask"))
 	out := gdbBatch(t, bin, nil,
 		"break dbgtypes.dx:"+stopLine(t, "tasks"), "run",
 		"info tasks",
@@ -671,6 +690,8 @@ func TestLLDBValues(t *testing.T) {
 // and a breakpoint by source name.
 func TestLLDBTasks(t *testing.T) {
 	bin, _ := typesProgram(t)
+	logPAC(t, lldbBatch(t, bin, "breakpoint set -f dbgtypes.dx -l "+stopLine(t, "tasks"), "run",
+		`script print("FixAddress:", hasattr(lldb.SBProcess, "FixAddress"))`, "register read code_mask data_mask"))
 	out := lldbBatch(t, bin,
 		"deox-break main.parse",
 		"breakpoint set -f dbgtypes.dx -l "+stopLine(t, "tasks"), "run", "bt 1",

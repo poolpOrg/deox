@@ -695,16 +695,33 @@ class DeoxTaskUnwinder(gdb.unwinder.Unwinder):
             for name, value in view["regs"].items():
                 info.add_saved_register(name, gdb.Value(value).cast(pending.read_register(name).type))
             if "x30" in view["regs"]:
-                # The saved x30 is stripped of its signature, so the
-                # caller's return address is not signed: else gdb asks
-                # for this register and stops the backtrace (#1952).
-                try:
-                    info.add_saved_register("ra_sign_state", gdb.Value(0).cast(pending.read_register("ra_sign_state").type))
-                except (gdb.error, ValueError):
-                    pass
+                _dx_pauth_regs(pending, info)
             return info
         except gdb.error:
             return None
+
+
+def _dx_pauth_regs(pending, info):
+    """On arm64 with pointer authentication, gdb unwinds a signed return
+    address by the masks the frame below gives, and stops the backtrace
+    ("Register N was not saved") when that frame does not: so the masks,
+    which are the process's and the same in every frame, are passed up
+    as the thread has them. The saved x30 is stripped already, so the
+    caller's return address is said to be unsigned (#1952)."""
+    names = []
+    try:
+        names = [r.name for r in pending.architecture().registers() if r.name.startswith("pauth_")]
+    except (AttributeError, gdb.error):
+        names = ["pauth_dmask", "pauth_cmask"]
+    for name in names:
+        try:
+            info.add_saved_register(name, pending.read_register(name))
+        except (gdb.error, ValueError):
+            pass
+    try:
+        info.add_saved_register("ra_sign_state", gdb.Value(0).cast(pending.read_register("ra_sign_state").type))
+    except (gdb.error, ValueError):
+        pass
 
 
 def _dx_clear_view():
