@@ -395,6 +395,32 @@ on a quiet one, which is why `-ct` is asked for and not run by
 default. Without it, `deox test` calls each `@ct_test` function once
 per class as a plain test, as a `@fuzz` function runs over its corpus.
 
+With `DEOX_CT_CYCLES=1`, the runner also reads, around each call, the
+core's cycles and the instructions it retired, from two perf events
+the test opens for its own thread and reads from user space (`rdpmc`),
+and prints the t of zeros and of the fixed pattern against random
+bytes in each, under the test's line (#1944). It is a diagnostic: the
+ticks stay the verdict, since what an attacker measures is wall time,
+and a difference in wall time with the cycles equal is still a time
+that depends on the value. The combinations read so: ticks that differ
+with cycles equal point to the clock or the power, not the code; ticks
+and cycles that differ point to the code or the core; instructions
+that differ are a different path, a finding by themselves, which the
+runner names ("instructions differ, a different path"). Cycles are cut
+on their own 90th percentile of the first ten thousand calls, never on
+the ticks', and instructions are not cut. The reads are outside the
+ticks' fenced reads, the same work for every class, but they change
+what the processor holds around each call, so a tick reading taken
+with the mode on is not to be pooled with one taken without it. The
+mode is Linux on x86-64 only; elsewhere, where the kernel refuses the
+events (a stricter `perf_event_paranoid`, a seccomp profile, a virtual
+machine without counters), where it does not let user space read them,
+or where another user shares the counters at the start or the end of
+the run, the test's line is followed by `cycles: unavailable:` and the
+reason, and the run goes on with the ticks alone; the runner never
+asks for a setting to be changed. `DEOX_CT_STATS=1` adds each class's
+cycles and instructions as it does the ticks.
+
 A failure against zeros alone is a failure: the code's time depends on
 an operand being zero, which is a time that depends on the value, and
 a secret can be zero. The fixed pattern beside zeros (#1896) says

@@ -8776,6 +8776,115 @@ static int dx_ct_cmp(const void *a, const void *b) {
 	return x < y ? -1 : x > y;
 }
 
+/* DEOX_CT_CYCLES=1 (#1944): beside the ticks, each call's core cycles
+ * and instructions, read from user space from two perf events this
+ * thread opens, as a diagnostic: the ticks stay the verdict. Linux on
+ * x86-64 only; elsewhere, or where the kernel refuses the events, cannot
+ * give them to user space, or shares the counters with another user,
+ * the mode says it is unavailable, and why, and the run goes on with
+ * the ticks alone. */
+#if defined(__linux__) && defined(__x86_64__) && defined(__has_include)
+#if __has_include(<linux/perf_event.h>)
+#define DX_CT_PMC 1
+#include <linux/perf_event.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#endif
+#endif
+
+typedef struct {
+#ifdef DX_CT_PMC
+	struct perf_event_mmap_page *page;
+	int fd;
+#endif
+	int lost; /* a read found no counter: shared, or taken away */
+} dx_ct_pmc;
+
+/* Opens one counter of this thread, user space only; NULL, or the
+ * reason it cannot be read from user space. */
+static const char *dx_ct_pmc_open(dx_ct_pmc *c, uint64_t config) {
+	/* defined(__linux__) spelled out, which DX_CT_PMC implies, for the
+	 * guard that holds every syscall( to a branch for Linux
+	 * (TestRuntimeOpenBSDGuards). */
+#if defined(__linux__) && defined(DX_CT_PMC)
+	struct perf_event_attr a;
+	memset(&a, 0, sizeof a);
+	a.type = PERF_TYPE_HARDWARE;
+	a.size = sizeof a;
+	a.config = config;
+	a.exclude_kernel = 1;
+	a.exclude_hv = 1;
+	c->lost = 0;
+	c->fd = (int)syscall(SYS_perf_event_open, &a, 0, -1, -1, 0);
+	if (c->fd < 0) return strerror(errno);
+	c->page = mmap(NULL, (size_t)sysconf(_SC_PAGESIZE), PROT_READ, MAP_SHARED, c->fd, 0);
+	if (c->page == MAP_FAILED) {
+		c->page = NULL;
+		return "the counter's page cannot be mapped";
+	}
+	if (!c->page->cap_user_rdpmc) return "the kernel does not let user space read the counter (rdpmc)";
+	if (c->page->index == 0) return "the event is not on a counter of its own";
+	return NULL;
+#else
+	(void)c;
+	(void)config;
+	return "not on this target: Linux on x86-64 only";
+#endif
+}
+
+static void dx_ct_pmc_close(dx_ct_pmc *c) {
+#ifdef DX_CT_PMC
+	if (c->page != NULL) munmap(c->page, (size_t)sysconf(_SC_PAGESIZE));
+	if (c->fd >= 0) close(c->fd);
+	c->page = NULL;
+	c->fd = -1;
+#else
+	(void)c;
+#endif
+}
+
+/* Whether the counter ran the whole time it was enabled: another user
+ * of the counters multiplexes them, and a reading is then a part. */
+static int dx_ct_pmc_whole(const dx_ct_pmc *c) {
+#ifdef DX_CT_PMC
+	return c->page != NULL && c->page->time_enabled == c->page->time_running;
+#else
+	(void)c;
+	return 0;
+#endif
+}
+
+/* The counter's value, by the page's sequence lock: the index, the
+ * offset the kernel keeps across a migration, and rdpmc, read again if
+ * the kernel changed the page meanwhile. */
+static inline uint64_t dx_ct_pmc_read(dx_ct_pmc *c) {
+#ifdef DX_CT_PMC
+	struct perf_event_mmap_page *p = c->page;
+	uint32_t seq, idx;
+	uint64_t count;
+	do {
+		seq = p->lock;
+		__asm__ volatile("" ::: "memory");
+		idx = p->index;
+		count = (uint64_t)p->offset;
+		if (idx != 0) {
+			uint32_t lo, hi;
+			__asm__ volatile("rdpmc" : "=a"(lo), "=d"(hi) : "c"(idx - 1));
+			int64_t v = (int64_t)(((uint64_t)hi << 32) | lo);
+			v = (int64_t)((uint64_t)v << (64 - p->pmc_width)) >> (64 - p->pmc_width);
+			count += (uint64_t)v;
+		} else {
+			c->lost = 1;
+		}
+		__asm__ volatile("" ::: "memory");
+	} while (p->lock != seq);
+	return count;
+#else
+	(void)c;
+	return 0;
+#endif
+}
+
 #define DX_CT_FIRST 10000 /* the calls that set the cut-off */
 #define DX_CT_ROUND 1000  /* the most calls between two looks at t */
 #define DX_CT_BYTES (4 << 20) /* the most input made ahead of a round */
@@ -8786,9 +8895,8 @@ static int dx_ct_cmp(const void *a, const void *b) {
  * bytes exceeds DX_CT_LEAK or seconds have passed (only the latter with
  * DEOX_CT_FULL=1). The inputs of a round are all made before the first
  * is timed, so that none is timed just after it was written. The slowest
- * tenth of the first
- * DX_CT_FIRST calls sets a cut-off above which a time is dropped: an
- * interrupt or a migration, not f. Prints NAME, the larger t, the
+ * tenth of the first DX_CT_FIRST calls sets a cut-off above which a time
+ * is dropped: an interrupt or a migration, not f. Prints NAME, the larger t, the
  * number of times kept, and the t of zeros and of the fixed pattern
  * against random bytes, and returns 1 for a leak or an error of f's. */
 int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds) {
@@ -8805,6 +8913,36 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	unsigned char *cls = malloc((size_t)round);
 	uint64_t *took = malloc((size_t)round * sizeof *took);
 	if (first == NULL || first_c == NULL || in == NULL || cls == NULL || took == NULL) dx_panic_cstr("out of memory");
+	/* DEOX_CT_CYCLES: the counters, each call's cycles and instructions,
+	 * the first calls' cycles for a cut-off of their own, and per class
+	 * their statistics; instructions are never cut. */
+	const char *cyc_env = getenv("DEOX_CT_CYCLES");
+	int pmc = 0;
+	const char *pmc_why = NULL;
+	dx_ct_pmc pc, pi;
+	memset(&pc, 0, sizeof pc);
+	memset(&pi, 0, sizeof pi);
+#ifdef DX_CT_PMC
+	pc.fd = pi.fd = -1;
+#endif
+	uint64_t *tcyc = NULL, *tins = NULL, *fcyc = NULL, ccut = UINT64_MAX;
+	dx_ct_class kc[DX_CT_CLASSES] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+	dx_ct_class ki[DX_CT_CLASSES] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+	double ccut_off[DX_CT_CLASSES] = {0, 0, 0};
+	if (cyc_env != NULL && strcmp(cyc_env, "force-unavailable") == 0) {
+		pmc_why = "forced by DEOX_CT_CYCLES=force-unavailable";
+	} else if (cyc_env != NULL && strcmp(cyc_env, "1") == 0) {
+		pmc_why = dx_ct_pmc_open(&pc, 0 /* PERF_COUNT_HW_CPU_CYCLES */);
+		if (pmc_why == NULL) pmc_why = dx_ct_pmc_open(&pi, 1 /* PERF_COUNT_HW_INSTRUCTIONS */);
+		if (pmc_why == NULL && !(dx_ct_pmc_whole(&pc) && dx_ct_pmc_whole(&pi))) pmc_why = "the counters are shared with another user (multiplexed)";
+		if (pmc_why == NULL) {
+			tcyc = malloc((size_t)round * sizeof *tcyc);
+			tins = malloc((size_t)round * sizeof *tins);
+			fcyc = malloc(DX_CT_FIRST * sizeof *fcyc);
+			if (tcyc == NULL || tins == NULL || fcyc == NULL) dx_panic_cstr("out of memory");
+			pmc = 1;
+		}
+	}
 	uint64_t cut = UINT64_MAX;
 	double start = dx_ct_clock(), t = 0, tz = 0, tf = 0, end = start + seconds;
 	uint64_t ticks0 = dx_ct_cycles();
@@ -8821,30 +8959,60 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 			in[i] = dx_ct_input(cls[i], n, &rng);
 		}
 		for (int i = 0; i < round && !failed; i++) {
+			/* The counters are read outside the ticks' fenced reads, the
+			 * same instructions for every class. */
+			uint64_t i0 = 0, c0 = 0, c1 = 0, i1 = 0;
+			if (pmc) {
+				i0 = dx_ct_pmc_read(&pi);
+				c0 = dx_ct_pmc_read(&pc);
+			}
 			uint64_t t0 = dx_ct_cycles();
 			failed = f(in[i]);
 			uint64_t t1 = dx_ct_cycles();
+			if (pmc) {
+				c1 = dx_ct_pmc_read(&pc);
+				i1 = dx_ct_pmc_read(&pi);
+				tcyc[i] = c1 - c0;
+				tins[i] = i1 - i0;
+			}
 			took[i] = t1 - t0;
 		}
 		for (int i = 0; i < round; i++) dx_str_drop(in[i]);
 		for (int i = 0; i < round && !failed; i++, calls++) {
+			if (pmc) dx_ct_add(&ki[cls[i]], (double)tins[i]);
 			if (calls >= DX_CT_FIRST) {
 				if (took[i] <= cut) dx_ct_add(&k[cls[i]], (double)took[i]);
 				else cut_off[cls[i]] += 1;
+				if (pmc) {
+					if (tcyc[i] <= ccut) dx_ct_add(&kc[cls[i]], (double)tcyc[i]);
+					else ccut_off[cls[i]] += 1;
+				}
 				continue;
 			}
 			first[calls] = took[i];
 			first_c[calls] = cls[i];
+			if (pmc) fcyc[calls] = tcyc[i];
 			if (calls < DX_CT_FIRST - 1) continue;
 			uint64_t *sorted = malloc(DX_CT_FIRST * sizeof *sorted);
 			if (sorted == NULL) dx_panic_cstr("out of memory");
 			memcpy(sorted, first, DX_CT_FIRST * sizeof *sorted);
 			qsort(sorted, DX_CT_FIRST, sizeof *sorted, dx_ct_cmp);
 			cut = sorted[DX_CT_FIRST * 9 / 10];
+			if (pmc) {
+				/* Cycles are cut on their own 90th percentile, never on
+				 * the ticks': a cut on ticks biases what moves with them. */
+				memcpy(sorted, fcyc, DX_CT_FIRST * sizeof *sorted);
+				qsort(sorted, DX_CT_FIRST, sizeof *sorted, dx_ct_cmp);
+				ccut = sorted[DX_CT_FIRST * 9 / 10];
+			}
 			free(sorted);
 			for (int j = 0; j < DX_CT_FIRST; j++) {
 				if (first[j] <= cut) dx_ct_add(&k[first_c[j]], (double)first[j]);
 				else cut_off[first_c[j]] += 1;
+				if (pmc) {
+					if (fcyc[j] <= ccut) dx_ct_add(&kc[first_c[j]], (double)fcyc[j]);
+					else ccut_off[first_c[j]] += 1;
+				}
 			}
 		}
 		if (failed || calls < DX_CT_FIRST) continue;
@@ -8858,8 +9026,26 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	free(in);
 	free(cls);
 	free(took);
+	free(tcyc);
+	free(tins);
+	free(fcyc);
+	if (pmc && (pc.lost || pi.lost || !dx_ct_pmc_whole(&pc) || !dx_ct_pmc_whole(&pi))) {
+		pmc = 0;
+		pmc_why = "the counters were shared with another user during the run (multiplexed)";
+	}
+	dx_ct_pmc_close(&pc);
+	dx_ct_pmc_close(&pi);
 	if (failed) return 1;
 	printf("%s %.2f %.0f %.2f %.2f\n", name, t, k[0].n + k[1].n + k[2].n, tz, tf);
+	/* The diagnostic, after the verdict's line: the t of zeros and of the
+	 * fixed pattern against random bytes in core cycles and in
+	 * instructions, or why there are none. */
+	if (pmc) {
+		printf("cycles %.2f %.2f\n", dx_ct_t(&kc[DX_CT_ZEROS], &kc[DX_CT_RANDOM]), dx_ct_t(&kc[DX_CT_FIXED], &kc[DX_CT_RANDOM]));
+		printf("instructions %.2f %.2f\n", dx_ct_t(&ki[DX_CT_ZEROS], &ki[DX_CT_RANDOM]), dx_ct_t(&ki[DX_CT_FIXED], &ki[DX_CT_RANDOM]));
+	} else if (pmc_why != NULL) {
+		printf("cycles unavailable %s\n", pmc_why);
+	}
 	/* With DEOX_CT_STATS=1, the size of an effect beside its t: each
 	 * class's calls kept, mean and standard deviation in the counter's
 	 * ticks, and the counter's ticks per nanosecond over the run, by
@@ -8874,6 +9060,13 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 			double sd = k[c].n > 1 ? dx_ct_sqrt(k[c].m2 / (k[c].n - 1)) : 0;
 			double seen = k[c].n + cut_off[c];
 			printf("class %s %.0f %.3f %.3f %.6f\n", names[c], k[c].n, k[c].mean, sd, seen > 0 ? cut_off[c] / seen : 0);
+		}
+		for (int c = 0; pmc && c < DX_CT_CLASSES; c++) {
+			double csd = kc[c].n > 1 ? dx_ct_sqrt(kc[c].m2 / (kc[c].n - 1)) : 0;
+			double cseen = kc[c].n + ccut_off[c];
+			double isd = ki[c].n > 1 ? dx_ct_sqrt(ki[c].m2 / (ki[c].n - 1)) : 0;
+			printf("cycles_class %s %.0f %.3f %.3f %.6f\n", names[c], kc[c].n, kc[c].mean, csd, cseen > 0 ? ccut_off[c] / cseen : 0);
+			printf("instructions_class %s %.0f %.3f %.3f\n", names[c], ki[c].n, ki[c].mean, isd);
 		}
 		printf("ticks_per_ns %.6f\n", ns > 0 ? (double)ticks / ns : 0);
 	}

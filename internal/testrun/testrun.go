@@ -822,6 +822,9 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 		for _, line := range ctStats(stdout.String()) {
 			fmt.Fprintf(out, "     %s\n", line)
 		}
+		for _, line := range ctCycles(stdout.String()) {
+			fmt.Fprintf(out, "     %s\n", line)
+		}
 		if runErr != nil {
 			for _, line := range strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n") {
 				if line != "" {
@@ -843,19 +846,38 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 // ticks and in percent, each with its nominal 95% interval. Nothing
 // when the binary printed none.
 func ctStats(stdout string) []string {
+	perNs := 0.0
+	for _, line := range strings.Split(stdout, "\n") {
+		fmt.Sscanf(line, "ticks_per_ns %g", &perNs)
+	}
+	return ctClasses(stdout, "class", "", "ticks", perNs)
+}
+
+// ctClasses is ctStats's reading of one quantity's class lines, those
+// that start with key: "class" for the ticks, "cycles_class" and
+// "instructions_class" for DEOX_CT_CYCLES's. Each line is named by
+// prefix, in unit, and in ns where perNs is known; the fraction cut is
+// said where the line has it.
+func ctClasses(stdout, key, prefix, unit string, perNs float64) []string {
 	type class struct {
 		name             string
 		n, mean, sd, cut float64
+		hasCut           bool
 	}
 	var classes []class
-	perNs := 0.0
 	for _, line := range strings.Split(stdout, "\n") {
 		var c class
-		// The fifth field, the fraction cut, is newer than the four.
-		if n, _ := fmt.Sscanf(line, "class %s %g %g %g %g", &c.name, &c.n, &c.mean, &c.sd, &c.cut); n >= 4 {
+		f := strings.Fields(line)
+		if len(f) == 0 || f[0] != key {
+			continue
+		}
+		// The fifth field, the fraction cut, is newer than the four, and
+		// instructions, never cut, have none.
+		n, _ := fmt.Sscanf(line, key+" %s %g %g %g %g", &c.name, &c.n, &c.mean, &c.sd, &c.cut)
+		if n >= 4 {
+			c.hasCut = n == 5 || key == "class"
 			classes = append(classes, c)
 		}
-		fmt.Sscanf(line, "ticks_per_ns %g", &perNs)
 	}
 	random := -1.0
 	var rnd class
@@ -866,7 +888,11 @@ func ctStats(stdout string) []string {
 	}
 	var lines []string
 	for _, c := range classes {
-		line := fmt.Sprintf("%-6s %.0f calls (%.1f%% cut), mean %.1f ticks, sd %.1f", c.name, c.n, c.cut*100, c.mean, c.sd)
+		cut := ""
+		if c.hasCut {
+			cut = fmt.Sprintf(" (%.1f%% cut)", c.cut*100)
+		}
+		line := fmt.Sprintf("%s%-6s %.0f calls%s, mean %.1f %s, sd %.1f", prefix, c.name, c.n, cut, c.mean, unit, c.sd)
 		if perNs > 0 {
 			line += fmt.Sprintf(" (mean %.1f ns, sd %.1f ns)", c.mean/perNs, c.sd/perNs)
 		}
@@ -879,11 +905,50 @@ func ctStats(stdout string) []string {
 			// spread of the difference from run to run.
 			d := c.mean - random
 			hw := 1.96 * math.Sqrt(c.sd*c.sd/c.n+rnd.sd*rnd.sd/rnd.n)
-			line += fmt.Sprintf(", %+.1f ±%.1f ticks (%+.4f%% ±%.4f%%) against random", d, hw, d/random*100, hw/random*100)
+			line += fmt.Sprintf(", %+.1f ±%.1f %s (%+.4f%% ±%.4f%%) against random", d, hw, unit, d/random*100, hw/random*100)
 		}
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+// ctCycles is what a timing test's binary printed with DEOX_CT_CYCLES
+// (#1944), a diagnostic beside the verdict, which stays on the ticks:
+// the t of zeros and of the fixed pattern against random bytes in core
+// cycles and in instructions, and the classes whose instructions differ,
+// a different path; or why there are none. With DEOX_CT_STATS, each
+// class's cycles and instructions as ctStats says its ticks.
+func ctCycles(stdout string) []string {
+	var lines []string
+	var cz, cf, iz, inf float64
+	haveC, haveI := false, false
+	for _, line := range strings.Split(stdout, "\n") {
+		if why, ok := strings.CutPrefix(line, "cycles unavailable "); ok {
+			lines = append(lines, "cycles: unavailable: "+why)
+		}
+		if n, _ := fmt.Sscanf(line, "cycles %g %g", &cz, &cf); n == 2 {
+			haveC = true
+		}
+		if n, _ := fmt.Sscanf(line, "instructions %g %g", &iz, &inf); n == 2 {
+			haveI = true
+		}
+	}
+	if haveC && haveI {
+		line := fmt.Sprintf("cycles: zeros %.1f, fixed %.1f; instructions: zeros %.1f, fixed %.1f (a diagnostic: the ticks are the verdict)", math.Abs(cz), math.Abs(cf), math.Abs(iz), math.Abs(inf))
+		var differ []string
+		if math.Abs(iz) > 10 {
+			differ = append(differ, "zeros")
+		}
+		if math.Abs(inf) > 10 {
+			differ = append(differ, "fixed")
+		}
+		if len(differ) > 0 {
+			line += "; instructions differ, a different path: " + strings.Join(differ, " and ") + " against random"
+		}
+		lines = append(lines, line)
+	}
+	lines = append(lines, ctClasses(stdout, "cycles_class", "cycles ", "cycles", 0)...)
+	return append(lines, ctClasses(stdout, "instructions_class", "instructions ", "instructions", 0)...)
 }
 
 // ctSeparated names the classes whose |t| against random bytes is over
