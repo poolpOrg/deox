@@ -281,6 +281,39 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	// where the barrier is taken away.
 	fn("lanes_control", "x: Simd[Secret[u32], 8], a: Secret[u32], b: Secret[u32], p: Secret[u32], q: Secret[u32]", "Simd[Secret[u32], 8]",
 		"    let m = a < b\n    return Simd[Secret[u32], 8].wrapping_add(x, Simd[Secret[u32], 8].splat((m & p) | (~m & q)))\n")
+	// AES-GCM's tag check on the one-pass path (#1916): its body as
+	// aesgcm.dx has it, over the two words of each tag. Without the
+	// barrier clang tested the words one at a time, with a branch on
+	// the first 8 bytes; the control below holds that the test sees it.
+	gcm, err := os.ReadFile("../../std/crypto/aesgcm/aesgcm.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagCheck := regexp.MustCompile(`(?s)fn tag_matches\(y: \[2\]u64, t: string\) -> bool \{\n(.*?)\n\}`).FindSubmatch(gcm)
+	if tagCheck == nil {
+		t.Fatal("AES-GCM tag check source anchor missing")
+	}
+	// ct.defined is the identity outside Valgrind; the guard's program
+	// does without internal/ct. The tag's two words are read from
+	// memory, as open reads them from the sealed string, but from two
+	// of the package's words, which have no bounds to check.
+	tagBody := regexp.MustCompile(`return ct\.defined\((.*)\)\n?$`).ReplaceAllString(string(tagCheck[1]), "let ok = $1")
+	tagBody = strings.NewReplacer("word(t, 0)", "tag_w0", "word(t, 8)", "tag_w8").Replace(tagBody)
+	if strings.Contains(tagBody, "ct.") || strings.Contains(tagBody, "return") || strings.Contains(tagBody, "word(") || !strings.Contains(tagBody, "let ok = ") {
+		t.Fatalf("AES-GCM tag check: the body changed shape, the guard's renaming missed some of it:\n%s", tagBody)
+	}
+	// Alone, returning the bool, no compiler splits it: clang does
+	// where the verdict decides a branch that does something, as open's
+	// wipes and returns. So the entry branches on it to a call, and the
+	// one conditional branch that leaves is the verdict's, public; a
+	// second is the split (verdictBranchOnly).
+	fmt.Fprintf(&b, "let mut tag_refusals: u64 = 0\n@noinline fn tag_refused() { tag_refusals = tag_refusals + 1 }\n")
+	// The check is in the entry's own body: a function that holds a
+	// secret is called through its scrub's entry, which no compiler
+	// inlines, and it is open's branch on the verdict that clang splits.
+	fmt.Fprintf(&b, "let mut tag_w0: u64 = 0\nlet mut tag_w8: u64 = 0\n")
+	fn("aesgcm_tag", "y0: u64, y1: u64", "u64",
+		"    let y: [2]u64 = [y0, y1]\n"+tagBody+"\n    if !ok {\n        tag_refused()\n        return 1\n    }\n    return 0\n")
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
 }
@@ -331,6 +364,23 @@ func selectLike(mnemonic string) bool {
 		return true
 	}
 	return false
+}
+
+// verdictBranchOnly reports whether ins, what selectsIn found in a
+// function, is at most one conditional branch and no select: the
+// branch on a public verdict, as aesgcm_tag has (#1916). Two are the
+// verdict tested in parts.
+func verdictBranchOnly(ins []string) bool {
+	if len(ins) > 1 {
+		return false
+	}
+	for _, m := range ins {
+		m = strings.ToLower(m)
+		if strings.HasPrefix(m, "cmov") || strings.HasPrefix(m, "cs") || m == "fcsel" {
+			return false
+		}
+	}
+	return true
 }
 
 // funcAsm is the assembly of the function name in asm: from its label to
@@ -568,6 +618,9 @@ func TestSecretNoBranch(t *testing.T) {
 					}
 				}
 				for fn, ins := range found {
+					if strings.Contains(fn, "aesgcm_tag") && verdictBranchOnly(ins) {
+						continue
+					}
 					t.Errorf("%s selects on a secret mask: %s", fn, strings.Join(ins, " "))
 				}
 				control := ""
@@ -593,7 +646,27 @@ func TestSecretNoBranch(t *testing.T) {
 						t.Errorf("%s: without the barrier its select is not reported: the stack-check rule hides it", fn)
 					}
 				}
-				if bare, _ := selectsIn(control, b.funcs); len(bare) == 0 {
+				// The negative check of #1916: without the barrier, clang
+				// splits AES-GCM's tag check into a branch per word, and
+				// the test reports it.
+				// Every build says what it makes of it without the barrier.
+				for _, fn := range b.funcs {
+					if !strings.Contains(fn, "aesgcm_tag") {
+						continue
+					}
+					bare, _ := selectsIn(control, []string{fn})
+					t.Logf("%s without the barrier: %s", fn, strings.Join(bare[fn], " "))
+					if strings.HasPrefix(b.name, "clang") && verdictBranchOnly(bare[fn]) {
+						t.Errorf("%s: without the barrier the tag check is one branch (%s): the test would not see #1916's split\n%s", fn, strings.Join(bare[fn], " "), funcAsm(control, fn))
+					}
+				}
+				var masks []string
+				for _, fn := range b.funcs {
+					if !strings.Contains(fn, "aesgcm_tag") {
+						masks = append(masks, fn)
+					}
+				}
+				if bare, _ := selectsIn(control, masks); len(bare) == 0 {
 					if b.name == "llvm" {
 						t.Errorf("without the barriers too the code has no select or branch: the control does not show that this test can fail")
 						return

@@ -418,6 +418,26 @@ By promise, the timing tests in the table. Beyond them, by kind:
   decrypted, so no append moves it, and the portable path, which
   decrypts only an authentic message, zeroes the string it decrypts
   into once it is appended (`TestAesGcmHeap`, internal/cgen).
+- **AES-GCM's tag check under clang (#1916), closed.** Built on the C
+  backend with clang as the C compiler, `open`'s one-pass path on the
+  CLMUL instructions compared the 16-byte tag as two 64-bit words with
+  a branch on each. That was an early exit on the first 8 bytes, so the
+  time to refuse a forgery depended on whether those bytes were right.
+  gcc and the LLVM backend made one test. Found on 2026-12-21 by the
+  re-read after #1903's sink, at |t| 10.0 under clang. Since the fix,
+  the two words' differences reach the test through `subtle.barrier`
+  (`tag_matches`), and `TestSecretNoBranch` builds that body on every
+  build it makes, with a negative check that clang splits it again
+  without the barrier. Without it, clang splits the check on amd64 and
+  arm64, the portable builds included; gcc and the LLVM backend make
+  one test on both. The sweep that went with it put the same barrier on
+  every other verdict of that shape in std: AES-CBC's padding check,
+  RFC 5649's unwrap check, HPKE's P-256 key check, and ML-DSA's key
+  check and acceptance. `subtle.equal`, which every `hmac.equal`
+  reaches, tests its joined difference in a function no compiler
+  inlines (`none_differ`) instead. A barrier there holds a secret,
+  which makes `equal` scrub its stack on every call, and that cost
+  ChaCha20-Poly1305's open 3 to 4%.
 - **AES-GCM's key material below a call (#1520), closed.**
   Measured from a caller that holds the cipher in a `sync.Frozen`, as
   QUIC does, so that each call is scrubbed, at 64, 255, 511, 1400 and

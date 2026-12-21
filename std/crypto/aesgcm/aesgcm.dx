@@ -146,6 +146,17 @@ fn convert[T](r: Result[T, aes.Error]) -> Result[T, aead.Error] {
 // open (#1248, step 4).
 fn word(s: string, at: int) -> u64 => binary.u64_be(s, at)
 
+// Whether t, the 16 bytes of a sealed message's tag, is the tag y that
+// open computed: both words compared at once, with no branch before the
+// answer, which is public, so that the time does not depend on where
+// the tags differ. The two words' differences are joined through a
+// barrier: without it clang, as the C compiler, tested the words one
+// at a time, with a branch on the first 8 bytes (#1916).
+fn tag_matches(y: [2]u64, t: string) -> bool {
+    let d = subtle.barrier(((y[1] ^ word(t, 0)) | (y[0] ^ word(t, 8))) as Secret[u64])
+    return ct.defined(declassify(d) == 0)
+}
+
 // The multiplication below, bmul, rev and mix, follows BearSSL's
 // ghash_ctmul64 (src/hash/ghash_ctmul64.c), Copyright (c) 2016 Thomas
 // Pornin <pornin@bolet.org>, under the MIT licence whose text is in
@@ -538,11 +549,7 @@ fn (c: Cipher) open_into(out: mut string, nonce: string, sealed: string, aad: st
                 if let Some(p) = c.wide { done += aesgcm_hw.tail(k, p, high, blocks_on(next_block(low), done / 16), &y, ciphertext, done, &out, false) }
             }
             if aesgcm_hw.gcm(k, c.hp, high, low, &y, ciphertext, done, &out, false, aad.len() as u64 << 3, n as u64 << 3) {
-                // Both words compared at once, with no branch before
-                // the answer, which is public: the time does not depend
-                // on where the tags differ.
-                let t = sealed[n..]
-                if !ct.defined(((y[1] ^ word(t, 0)) | (y[0] ^ word(t, 8))) == 0) {
+                if !tag_matches(y, sealed[n..]) {
                     wipe_from(&out, start)
                     return Err(aead.Error.Authentication)
                 }
