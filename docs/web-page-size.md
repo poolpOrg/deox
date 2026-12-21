@@ -325,6 +325,22 @@ module to 85,200 (76,057 and 83,694 in CI when set).
    `app.jspi.wasm`: 1,628 bytes less with either module, all of it the
    host's (CI, 2026-12-21: main's run 50731540044 at aad8198b3 against
    #1932's dispatched run 50734444808).
+6. **std/ui's builders out of line.** *Measured and nothing to save
+   (2026-12-21), so that it is not measured again.* An earlier estimate
+   of about 1 KB gzipped assumed `el` was copied into each element
+   function. On main at 53d4155cf it is not: a module built with
+   `-names` has `el` as one function, which `div`, `td`, `a` and
+   `span`, each a function of its own, call, and `el`'s checks are
+   inlined into it once. The same pages built again (uibench and
+   examples/todo, both module kinds, both backends, the worktree's
+   std, a fresh cache) gave:
+   - `@noinline` on `el`: modules identical to main's, byte for byte;
+   - `el`, `attrs_refused`, `key_error` and `script_with_text`
+     `@noinline`: from 67 bytes smaller to 264 larger, gzipped, as
+     the helpers out of `el` only add calls.
+
+   The breakdowns above dated 2026-12-07, whose page view had std/ui's
+   builders inlined into it, describe the module as it was then.
 
 After items 2 and 4, the uibench page is 119,815 bytes gzipped,
 14.6 times Preact's (bench/RESULTS.md, "one instance per binding").
