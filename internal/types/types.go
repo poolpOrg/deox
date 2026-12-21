@@ -2497,17 +2497,18 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 // boxedNamed records as targets, as mutable as mut, the named types t
 // holds by value, through tuples, arrays and the arguments of a generic
 // type: the nodes an unnamed box stands for in the box graph. A generic
-// named type is looked through to its arguments, since the graph keys a
-// named type by its origin, where they are lost. It enters no box and no
-// named type's fields, so it ends with t's own structure: strongRefTargets
-// finds the boxes.
+// named type is recorded by its origin, as the graph keys every named
+// type, and looked through to its arguments as well, which the origin
+// loses: Option[Third] in a tuple box makes Third a node, and a generic
+// struct that is itself on the cycle, P[T] reaching itself through
+// `shared (P[T], int)`, makes P one (asm's and values' review). An origin
+// whose own fields reach nothing back, Option or List, adds a node and no
+// cycle. It enters no box and no named type's fields, so it ends with t's
+// own structure: strongRefTargets finds the boxes.
 func boxedNamed(t Type, out map[*Named]bool, mut bool) {
 	switch x := t.(type) {
 	case *Named:
-		if len(x.Args) == 0 {
-			out[x.Origin()] = out[x.Origin()] || mut
-			return
-		}
+		out[x.Origin()] = out[x.Origin()] || mut
 		for _, a := range x.Args {
 			boxedNamed(a, out, mut)
 		}

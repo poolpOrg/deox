@@ -489,7 +489,8 @@ The user's decision of 2026-12-14 (scope.md), on what part 9 refuses:
    and leaked until #1978's fix; it now collects it. SPEC §2.3 and
    SYNTAX §10b say it exactly. A cycle whose boxes are all tuples was
    not collected either until #1981's fix. A cycle closed by moving an
-   object's last handle into it is not collected yet (#1992, SPEC
+   object's last handle into it is not collected yet, nor one through a
+   closure's captures (#1992, #1995, SPEC
    §2.4's status line).
 7. **A former weak link keeps its object alive.** The cycle it closes
    is freed by the collector, when its candidates pass the threshold,
