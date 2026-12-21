@@ -36,6 +36,8 @@ on:
     # As ci.yml's: a push that changes nothing these jobs read.
     paths-ignore:
       - 'docs/**/*.md'
+      # A page a test reads as data (scripts/ci-changes.sh).
+      - '!docs/threat-model.md'
       - 'editors/**'
       - 'htdocs/**'
       - 'deploy/**'

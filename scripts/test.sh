@@ -636,16 +636,18 @@ job_cross_targets() {
 # and AES-GCM's frames (internal/testrun's TestAesGcmFrames, about a
 # minute), the frame test of a code generator change; TestCryptoFrames,
 # 4 to 6 minutes, stays in crypto-frames and on main.
-secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernelSecretArgumentRefused|TestKernelNoSecretAsserts)$'
+secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|TestCtKeepScrubbed|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernelSecretArgumentRefused|TestKernelNoSecretAsserts)$'
 # SECRET_PART picks ci.yml's part, the four running side by side where
 # they ran one after another in one job (394 to 494 s at #1883 and
 # #1886): gcc (internal/cgen's under gcc as cc, at least secret_c_min
 # TestSecret* and secret_gcc_tests passing), gcc-frames
 # (TestAesGcmFrames under gcc), clang (internal/cgen's under clang as
 # cc: the TestSecret* C frames and the scrub tests, as secret_c_clang
-# checks them) or clang-frames (TestAesGcmFrames under clang). With
-# none, all four, one after another, as before.
-secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap TestBlake2Heap TestLLVMFrameReuse TestKernelSecretArgumentRefused TestKernelNoSecretAsserts'
+# checks them), clang-frames (TestAesGcmFrames under clang) or ct-1 to
+# ct-3 (TestCtBodies, std's timing tests at -O2 under both, #1896, a
+# third of its packages each: ct_part). With none, all of it, one after
+# another, TestCtBodies whole.
+secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap TestLLVMFrameReuse TestKernelSecretArgumentRefused TestKernelNoSecretAsserts'
 job_secret_scan() {
 	local part=${SECRET_PART:-all} status=0 out n
 	case "$part" in
@@ -667,9 +669,20 @@ job_secret_scan() {
 	all | clang-frames)
 		secret_c_clang TestAesGcmFrames frames || status=1
 		;;&
-	all | gcc | gcc-frames | clang | clang-frames) ;;
+	all)
+		# Every timing test of std built at -O2 with gcc and with clang,
+		# the sink in its body and what it times present (#1896): no
+		# other pull-request job runs it (the shares run -short, which
+		# it skips under).
+		frames_run secret-ct "$skips_cgen" TestCtBodies '' ./internal/cgen -count=1 -timeout 15m -run '^TestCtBodies$' || status=1
+		;;
+	ct-[1-3])
+		# The same, a third of its packages, by ct_weights (ct_part).
+		ct_part "${part#ct-}" 3 || status=1
+		;;
+	gcc | gcc-frames | clang | clang-frames) ;;
 	*)
-		echo "SECRET_PART is gcc, gcc-frames, clang or clang-frames, not $part" >&2
+		echo "SECRET_PART is gcc, gcc-frames, clang, clang-frames or ct-1 to ct-3, not $part" >&2
 		return 2
 		;;
 	esac
@@ -814,6 +827,70 @@ frames_run() {
 			status=1
 		}
 	done
+	return "$status"
+}
+
+# ct_packages: TestCtBodies' packages, one a line, by internal/cgen's
+# ctBodyPackages' rule: std's directories with a test file that has
+# @ct_test( in it. ct_weights: their seconds in secret-scan's ct part
+# at #1913 (run 50697621048), its subtests four at a time on GitHub's
+# runner; a package it does not name counts 30.
+ct_packages() {
+	find std -name '*_test.dx' -exec grep -l '@ct_test(' {} + | sed 's|/[^/]*$||; s|^std/||' | LC_ALL=C sort -u
+}
+ct_weights='crypto/hpke=97 crypto/mldsa=58 crypto/hmac=54 crypto/mlkem=49 crypto/password=48 crypto/ed25519=41 crypto/blake2=38 crypto/slhdsa=34 crypto/x25519=33 crypto/chacha20poly1305=32 crypto/aesgcm=32 prelude=29 crypto/ed448=28 crypto/aes=28 crypto/aesgcmsiv=26 crypto/poly1305=25 crypto/aeskw=24 crypto/x448=24 crypto/bcrypt=23 crypto/curve25519=21 crypto/chacha20=9 crypto/subtle=6 crypto/curve448=5'
+
+# ct_share K N: the K-th of N shares of ct_packages, one a line, dealt
+# by ct_weights, heaviest first, to the least loaded share, and the
+# fixture (which proves the check can fail) in the first: every
+# package is in exactly one share, a new one too, the shares being
+# dealt from ct_packages each time.
+ct_share() {
+	{
+		[ "$1" != 1 ] || echo fixture
+		ct_packages | awk -v w="$ct_weights" '
+			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
+			{ print (($1 in weight) ? weight[$1] : 30), $1 }' |
+			sort -k1,1nr -k2,2 |
+			awk -v n="$2" -v k="$1" '
+				{ best = 1; for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
+				  load[best] += $1; if (best == k) print $2 }'
+	}
+}
+
+# ct_part K N: TestCtBodies on ct_share K N; the test and each package
+# of the share must have passed.
+ct_part() {
+	local mine pattern out status=0 p
+	mine=$(ct_share "$1" "$2")
+	if [ -z "$mine" ]; then
+		echo "ct-$1: no package of TestCtBodies in this share: the shares need looking at" >&2
+		return 1
+	fi
+	# go test -run matches a name level by level, split at /: crypto/hpke
+	# is two levels under TestCtBodies, prelude and the fixture one. The
+	# pattern of each level is the share's names' components at that
+	# level, so a name of another share can match too (crypto/internal/a
+	# here, crypto/b there, crypto/internal/b runs in both): run twice,
+	# never missed. And every share takes gcc and clang at the first
+	# level: TestCtBodies' subtest for a missing compiler, whose skip the
+	# job must refuse (values, #1912), and which does not exist where
+	# both are installed.
+	pattern=$({ printf 'gcc\nclang\n'; cat <<< "$mine"; } | awk -F/ '
+		{ for (i = 1; i <= NF; i++) if (!((i, $i) in seen)) { seen[i, $i] = 1; lv[i] = lv[i] (lv[i] == "" ? "" : "|") $i }
+		  if (NF > n) n = NF }
+		END { p = "^TestCtBodies$"; for (i = 1; i <= n; i++) p = p "/^(" lv[i] ")$"; print p }')
+	echo "ct-$1: $(paste -sd' ' <<< "$mine")" >&2
+	out=$(run_tests "secret-ct-$1" "$skips_cgen" ./internal/cgen -count=1 -timeout 15m \
+		-run "$pattern" 2>&1 | tee /dev/stderr) || status=1
+	frames_run_check "secret-ct-$1" TestCtBodies "$out" || status=1
+	# A subtest's line is indented under its test's.
+	while IFS= read -r p; do
+		grep -q -- "^ *--- PASS: TestCtBodies/$p " <<< "$out" || {
+			echo "secret-ct-$1: TestCtBodies/$p did not pass: it failed, skipped, or did not run" >&2
+			status=1
+		}
+	done <<< "$mine"
 	return "$status"
 }
 
@@ -1078,7 +1155,7 @@ secret_c_min=10
 # #1752: AES-GCM's frames and heap under clang, c/fast; TestCryptoFrames,
 # the other crypto packages', asserting since #1773). internal/cgen's
 # go in scrub_c_tests, internal/testrun's in frames_c_tests.
-scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap TestBlake2Heap'
+scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap'
 frames_c_tests='TestAesGcmFrames TestCryptoFrames TestConnectionTaskFrames TestConnectionLifetimeFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 # secret_c_clang [FRAMES [frames]]: FRAMES, internal/testrun's frame

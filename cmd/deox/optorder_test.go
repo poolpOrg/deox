@@ -24,7 +24,7 @@ func TestOptionOrder(t *testing.T) {
 	// A std of its own whose files are the real ones but for the
 	// prelude's: its directories are made here and its files linked, so
 	// that a package's directory is inside it, which is what makes a
-	// package std's (dirInStd resolves a linked directory).
+	// package std's (underStd resolves a linked directory).
 	swapped := t.TempDir()
 	err = filepath.WalkDir(std, func(path string, d os.DirEntry, err error) error {
 		if err != nil {

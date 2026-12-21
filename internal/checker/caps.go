@@ -155,7 +155,7 @@ type capsPass struct {
 // bodies are checked and its imports' sets are known, and records it in
 // Info.Caps.
 func (c *Checker) checkCaps(p *pkg) {
-	cp := &capsPass{c: c, p: p, std: c.dirInStd(p.Dir), drops: &effectsPass{c: c, p: p, drops: map[types.Type][]*types.Func{}}, seen: map[*FuncCaps]map[*types.Func]bool{}}
+	cp := &capsPass{c: c, p: p, std: c.underStd(p.Dir), drops: &effectsPass{c: c, p: p, drops: map[types.Type][]*types.Func{}}, seen: map[*FuncCaps]map[*types.Func]bool{}}
 	var order []*FuncCaps
 	// p.funcs holds the functions declared for parameters' defaults.
 	for _, fd := range p.funcs {
@@ -247,7 +247,7 @@ func (c *Checker) checkCaps(p *pkg) {
 // or nil. The standard library is trusted already: its own C and
 // unsafe are never charged.
 func (c *Checker) trustOf(p *pkg) *Allow {
-	if c.module == nil || c.dirInStd(p.Dir) {
+	if c.module == nil || c.underStd(p.Dir) {
 		return nil
 	}
 	if a, _ := c.module.GrantOf(p.Path); a.trusted() != 0 {

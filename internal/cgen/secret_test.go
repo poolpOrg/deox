@@ -281,6 +281,76 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	// where the barrier is taken away.
 	fn("lanes_control", "x: Simd[Secret[u32], 8], a: Secret[u32], b: Secret[u32], p: Secret[u32], q: Secret[u32]", "Simd[Secret[u32], 8]",
 		"    let m = a < b\n    return Simd[Secret[u32], 8].wrapping_add(x, Simd[Secret[u32], 8].splat((m & p) | (~m & q)))\n")
+	// AES-GCM's tag check on the one-pass path (#1916): its body as
+	// aesgcm.dx has it, over the two words of each tag. Without the
+	// barrier clang tested the words one at a time, with a branch on
+	// the first 8 bytes; the control below holds that the test sees it.
+	gcm, err := os.ReadFile("../../std/crypto/aesgcm/aesgcm.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagCheck := regexp.MustCompile(`(?s)fn tag_matches\(y: \[2\]u64, t: string\) -> bool \{\n(.*?)\n\}`).FindSubmatch(gcm)
+	if tagCheck == nil {
+		t.Fatal("AES-GCM tag check source anchor missing")
+	}
+	// ct.defined is the identity outside Valgrind; the guard's program
+	// does without internal/ct. The tag's two words are read from
+	// memory, as open reads them from the sealed string, but from two
+	// of the package's words, which have no bounds to check.
+	tagBody := regexp.MustCompile(`return ct\.defined\((.*)\)\n?$`).ReplaceAllString(string(tagCheck[1]), "let ok = $1")
+	tagBody = strings.NewReplacer("word(t, 0)", "tag_w0", "word(t, 8)", "tag_w8").Replace(tagBody)
+	if strings.Contains(tagBody, "ct.") || strings.Contains(tagBody, "return") || strings.Contains(tagBody, "word(") || !strings.Contains(tagBody, "let ok = ") {
+		t.Fatalf("AES-GCM tag check: the body changed shape, the guard's renaming missed some of it:\n%s", tagBody)
+	}
+	// Alone, returning the bool, no compiler splits it: clang does
+	// where the verdict decides a branch that does something, as open's
+	// wipes and returns. So the entry branches on it to a call, and the
+	// one conditional branch that leaves is the verdict's, public; a
+	// second is the split (verdictBranchOnly).
+	fmt.Fprintf(&b, "let mut tag_refusals: u64 = 0\n@noinline fn tag_refused() { tag_refusals = tag_refusals + 1 }\n")
+	// The check is in the entry's own body: a function that holds a
+	// secret is called through its scrub's entry, which no compiler
+	// inlines, and it is open's branch on the verdict that clang splits.
+	fmt.Fprintf(&b, "let mut tag_w0: u64 = 0\nlet mut tag_w8: u64 = 0\n")
+	fn("aesgcm_tag", "y0: u64, y1: u64", "u64",
+		"    let y: [2]u64 = [y0, y1]\n"+tagBody+"\n    if !ok {\n        tag_refused()\n        return 1\n    }\n    return 0\n")
+	// subtle.equal, under every hmac.equal (#1916): its body as
+	// subtle.dx has it, inlined at a known length, 16 and 32 bytes, into
+	// a consumer that branches on the answer to a call, as a tag check
+	// does. Its verdict is the call of none_differ, @noinline, so that
+	// no compiler can test the joined difference in parts. The test
+	// holds that the call is there and that none_differ is one test,
+	// no branch (subtleEqualChecks); the same body with the verdict
+	// written inline, diff == 0, is built beside it, and each build logs
+	// what it makes of that. The strings are made from two of the
+	// package's words that eq_refused writes, which no compiler knows at
+	// the start: made from constants, a compiler knew they differed and
+	// left no comparison at all.
+	sub, err := os.ReadFile("../../std/crypto/subtle/subtle.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eqBody := regexp.MustCompile(`(?s)pub fn equal\(a: string, b: string\) -> bool \{\n(.*?)\n\}`).FindSubmatch(sub)
+	// Whatever its attributes, so that without @noinline it is the
+	// call's check below that fails, not this anchor.
+	eqVerdict := regexp.MustCompile(`(?m)^(?:@\w+ )*fn none_differ\(diff: u8\) -> bool => .*$`).Find(sub)
+	if eqBody == nil || eqVerdict == nil {
+		t.Fatal("subtle.equal or none_differ source anchor missing")
+	}
+	body := strings.Replace(string(eqBody[1]), "return false", "return 2", 1)
+	body = regexp.MustCompile(`return ct\.defined\((.*)\)\n?$`).ReplaceAllString(body, "let ok = $1")
+	if strings.Contains(body, "ct.") || strings.Contains(body, "return true") || !strings.Contains(body, "let ok = none_differ(diff)") {
+		t.Fatalf("subtle.equal: the body changed shape, the guard's renaming missed some of it:\n%s", body)
+	}
+	fmt.Fprintf(&b, "%s\nlet mut eq_refusals: u64 = 0\nlet mut eq_misses: u64 = 0\n@noinline fn eq_refused(k: u64) {\n    eq_refusals = eq_refusals + k\n    eq_misses = eq_misses ^ k\n}\n", eqVerdict)
+	fmt.Fprintf(&b, "@noinline fn eq_bytes(seed: int) -> string {\n    let mut s = \"\"\n    for i in 0..48 as int { s.push_byte(u8.truncate(i + seed)) }\n    return s\n}\nlet eq_x = eq_bytes(eq_refusals as int)\nlet eq_y = eq_bytes(eq_misses as int)\n")
+	for _, n := range []int{16, 32} {
+		for _, form := range []struct{ suffix, verdict string }{{"", "none_differ(diff)"}, {"_inline", "diff == 0"}} {
+			fn(fmt.Sprintf("subtle_equal%d%s", n, form.suffix), "k: u64", "u64",
+				fmt.Sprintf("    let a = eq_x[0..%d]\n    let b = eq_y[0..%d]\n%s\n    if !ok {\n        eq_refused(k)\n        return 1\n    }\n    return 0\n",
+					n, n, strings.Replace(body, "none_differ(diff)", form.verdict, 1)))
+		}
+	}
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
 }
@@ -331,6 +401,74 @@ func selectLike(mnemonic string) bool {
 		return true
 	}
 	return false
+}
+
+// subtleEqualChecks holds subtle.equal's verdict out of line (#1916):
+// in each consumer that inlines equal at 16 and 32 bytes, the answer is
+// a call of none_differ, and none_differ is one test of one value, with
+// no branch or select, so no compiler tests the joined difference in
+// parts. The consumers with the verdict written inline, diff == 0,
+// equal's form before #1916, are logged: what each build makes of
+// them is the record of whether the split was there to stop.
+func subtleEqualChecks(t *testing.T, build, asm string, funcs []string) {
+	t.Helper()
+	verdict := ""
+	for _, fn := range funcs {
+		if strings.Contains(fn, "subtle_equal") {
+			verdict = fn[:strings.Index(fn, "subtle_equal")] + "none_differ"
+			break
+		}
+	}
+	if verdict == "" {
+		t.Errorf("%s: no subtle.equal consumer in the code made", build)
+		return
+	}
+	body := funcAsm(asm, verdict)
+	if body == "" {
+		t.Errorf("%s: %s is not in the code made: the verdict was inlined", build, verdict)
+	} else if sel, _ := selectsIn(asm, []string{verdict}); len(sel) > 0 {
+		t.Errorf("%s: %s branches or selects: %s", build, verdict, strings.Join(sel[verdict], " "))
+	}
+	for _, fn := range funcs {
+		if !strings.Contains(fn, "subtle_equal") {
+			continue
+		}
+		code := funcAsm(asm, fn)
+		calls := false
+		for _, line := range strings.Split(code, "\n") {
+			f := strings.Fields(line)
+			if len(f) > 1 && (f[0] == "call" || f[0] == "callq" || f[0] == "bl" || f[0] == "b" || f[0] == "jmp") && strings.Contains(f[1], "none_differ") {
+				calls = true
+			}
+		}
+		inline := strings.HasSuffix(fn, "_inline") || strings.HasSuffix(fn, "_inline_sb")
+		sel, _ := selectsIn(asm, []string{fn})
+		switch {
+		case inline:
+			t.Logf("%s, the verdict inline (diff == 0): %s", fn, strings.Join(sel[fn], " "))
+		case !calls:
+			t.Errorf("%s: no call of none_differ: the verdict is in the consumer, where a compiler may test the difference in parts\n%s", fn, code)
+		default:
+			t.Logf("%s, the verdict out of line: %s", fn, strings.Join(sel[fn], " "))
+		}
+	}
+}
+
+// verdictBranchOnly reports whether ins, what selectsIn found in a
+// function, is at most one conditional branch and no select: the
+// branch on a public verdict, as aesgcm_tag has (#1916). Two are the
+// verdict tested in parts.
+func verdictBranchOnly(ins []string) bool {
+	if len(ins) > 1 {
+		return false
+	}
+	for _, m := range ins {
+		m = strings.ToLower(m)
+		if strings.HasPrefix(m, "cmov") || strings.HasPrefix(m, "cs") || m == "fcsel" {
+			return false
+		}
+	}
+	return true
 }
 
 // funcAsm is the assembly of the function name in asm: from its label to
@@ -494,6 +632,12 @@ func TestSecretNoBranch(t *testing.T) {
 		}
 		var cFuncs []string
 		for _, n := range cNames {
+			if strings.HasPrefix(n, "subtle_equal") {
+				// subtle.equal's consumers hold no secret: no scrub's
+				// entry, the body is the function.
+				cFuncs = append(cFuncs, "dxe_main_f_"+n)
+				continue
+			}
 			cFuncs = append(cFuncs, "dxe_main_f_"+n+"_sb") // the body behind the scrub's entry (scrub.go), which the exported ct_ wrapper calls
 		}
 		llSrc, llNames := secretSelectSource(t, false)
@@ -567,7 +711,14 @@ func TestSecretNoBranch(t *testing.T) {
 						t.Errorf("%s is not in the code made", fn)
 					}
 				}
+				subtleEqualChecks(t, b.name, compile(b.text), b.funcs)
 				for fn, ins := range found {
+					if strings.Contains(fn, "aesgcm_tag") && verdictBranchOnly(ins) {
+						continue
+					}
+					if strings.Contains(fn, "subtle_equal") {
+						continue // its slices' bounds are checked; subtleEqualChecks holds it
+					}
 					t.Errorf("%s selects on a secret mask: %s", fn, strings.Join(ins, " "))
 				}
 				control := ""
@@ -593,7 +744,27 @@ func TestSecretNoBranch(t *testing.T) {
 						t.Errorf("%s: without the barrier its select is not reported: the stack-check rule hides it", fn)
 					}
 				}
-				if bare, _ := selectsIn(control, b.funcs); len(bare) == 0 {
+				// The negative check of #1916: without the barrier, clang
+				// splits AES-GCM's tag check into a branch per word, and
+				// the test reports it.
+				// Every build says what it makes of it without the barrier.
+				for _, fn := range b.funcs {
+					if !strings.Contains(fn, "aesgcm_tag") {
+						continue
+					}
+					bare, _ := selectsIn(control, []string{fn})
+					t.Logf("%s without the barrier: %s", fn, strings.Join(bare[fn], " "))
+					if strings.HasPrefix(b.name, "clang") && verdictBranchOnly(bare[fn]) {
+						t.Errorf("%s: without the barrier the tag check is one branch (%s): the test would not see #1916's split\n%s", fn, strings.Join(bare[fn], " "), funcAsm(control, fn))
+					}
+				}
+				var masks []string
+				for _, fn := range b.funcs {
+					if !strings.Contains(fn, "aesgcm_tag") && !strings.Contains(fn, "subtle_equal") {
+						masks = append(masks, fn)
+					}
+				}
+				if bare, _ := selectsIn(control, masks); len(bare) == 0 {
 					if b.name == "llvm" {
 						t.Errorf("without the barriers too the code has no select or branch: the control does not show that this test can fail")
 						return

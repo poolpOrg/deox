@@ -869,7 +869,7 @@ fn keygen[K: int, L: int](xi: [32]Secret[u8]) -> Sk[K, L] {
 }
 
 // Whether an expanded key is one key generation makes, made public.
-fn consistent(m: Secret[u32]) -> bool => declassify(m) == 0
+fn consistent(m: Secret[u32]) -> bool => declassify(subtle.barrier(m)) == 0
 
 // The expanded form of §7.2, checked: s1 and s2 in range, and t0 and
 // tr those that ρ, s1 and s2 give.
@@ -956,7 +956,7 @@ fn message_hash(tr: [64]u8, mp: string) -> [64]u8 {
 
 // Whether a candidate signature is kept, made public: FIPS 204 lets
 // the count of attempts be known, since a rejected one is thrown away.
-fn accepted(m: Secret[u32]) -> bool => declassify(m) != 0
+fn accepted(m: Secret[u32]) -> bool => declassify(subtle.barrier(m)) != 0
 
 // The hint, made public with the signature it is part of, packed as
 // HintBitPack (Algorithm 20) appended to sb.

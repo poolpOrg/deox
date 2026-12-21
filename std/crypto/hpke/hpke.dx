@@ -509,18 +509,25 @@ let p256_order = "\xff\xff\xff\xff\x00\x00\x00\x00\xff\xff\xff\xff\xff\xff\xff\x
 // above the order. Every byte is read whatever it holds; that a
 // candidate is rejected is the one thing the RFC lets be known.
 fn below_order(sk: string) -> bool {
-    let mut lt: u32 = 0
-    let mut gt: u32 = 0
-    let mut nonzero: u32 = 0
+    // The bytes are held as secrets, so that the checker holds every
+    // step to arithmetic.
+    let mut lt: Secret[u32] = 0
+    let mut gt: Secret[u32] = 0
+    let mut nonzero: Secret[u32] = 0
     for i in 0..32 as int {
-        let a = sk[i] as u32
+        let a: Secret[u32] = sk[i] as u32
         let b = p256_order[i] as u32
         let undecided = 1 ^ (lt | gt)
         lt = lt | (undecided & ((u32.wrapping_sub(a, b) >> 31) & 1))
         gt = gt | (undecided & ((u32.wrapping_sub(b, a) >> 31) & 1))
         nonzero = nonzero | a
     }
-    return lt == 1 && nonzero != 0
+    // One test of both conditions, through a barrier: not lt == 1 &&
+    // nonzero != 0, two branches that would say which failed (#1916).
+    // nonzero is below 2^8, so nonzero - 1 has its top bit set only
+    // when it is zero.
+    let ok = subtle.barrier(lt & ~(u32.wrapping_sub(nonzero, 1) >> 31))
+    return declassify(ok) == 1
 }
 
 /// The public key of a private key of the KEM.

@@ -27,6 +27,12 @@
 #                 for ci.yml, fast=true, driver=true or cgen=true for the
 #                 jobs whose tools those that skipped for a tool need,
 #                 which unit then runs again (and only those)
+# With QUICK_ARM64=1 (ci.yml's quick-arm64, on an arm64 runner), edited
+# and unit take the edited tests alone, of the packages main's arm64 job
+# runs (scripts/test.sh's fast job: all but cmd/deox, internal/cgen and
+# tools/frontend, less its ct-msan, crypto-frames and CPU-kernel tests),
+# every share at once: a test whose result hangs on the host's
+# architecture fails on its own pull request (#1909), not on main.
 #   heavy         the slow list's pr tests of the Go packages the change
 #                 touches (as unit takes them: any .go file, test files
 #                 included), in QUICK_SHARD's share (heavy in work, they
@@ -76,6 +82,14 @@ go_pkgs() {
 		echo .
 		echo ./internal/lists
 		grep -q '^internal/cgen/runtime/' <<< "$changed" && echo ./internal/cgen
+		# docs/threat-model.md runs ci.yml, not prose.yml (ci-changes.sh's
+		# patterns): the packages prose.yml would have run on it, which
+		# read it (internal/doc's timing-test coverage) or check it as a
+		# page (internal/tutorial).
+		if grep -qx 'docs/threat-model.md' <<< "$changed"; then
+			echo ./internal/doc
+			echo ./internal/tutorial
+		fi
 		grep -E '\.go$' <<< "$changed" | grep -v '/testdata/' | xargs -r -n1 dirname |
 			while read -r d; do
 				[ -d "$d" ] && ls "$d"/*.go > /dev/null 2>&1 && echo "./$d"
@@ -179,6 +193,15 @@ run() {
 eval "$(grep -E '^skips_(fast|sde|driver|cgen)=' scripts/test.sh)"
 # secret-scan's tests, which the heavy part leaves to it.
 eval "$(grep -E '^secret_tests=' scripts/test.sh)"
+# The fast job's tests that main's arm64 job leaves out (job_fast's -skip).
+eval "$(grep -E '^(ct_msan|crypto_frames|cpu_kernels)=' scripts/test.sh)"
+arm64=${QUICK_ARM64:-0}
+
+# arm64_takes PKG: whether main's arm64 job runs PKG's tests (fast's).
+arm64_takes() {
+	[ "$arm64" = 1 ] || return 0
+	[ "$(toolset "$1")" = fast ]
+}
 not_here=': python3 with the [a-z0-9_]+ module is not installed|: jupyter_client and ipykernel are not installed'
 # shellcheck disable=SC2154 # skips_* are set by the eval of test.sh's lists above
 edited_skips() {
@@ -327,6 +350,12 @@ wasm = [st["with"]["packages"].split() for st in jobs.get("wasm-pr", {}).get("st
 if wasm and wasm[0] != want["driver"]:
     print("ci.yml: wasm-pr's apt list 'driver' is not the driver's: copy it from there", file=sys.stderr)
     bad.append("wasm-pr")
+# quick-arm64 installs main's arm64 job's list (linux-arm64's 'fast').
+arm = [st["with"]["packages"].split() for st in jobs.get("quick-arm64", {}).get("steps", [])
+       if "actions/apt" in st.get("uses", "") and st["with"].get("name") == "fast"]
+if arm and arm[0] != apt("linux-arm64", "fast"):
+    print("ci.yml: quick-arm64's apt list 'fast' is not linux-arm64's: copy it from there", file=sys.stderr)
+    bad.append("quick-arm64")
 sys.exit(1 if bad else 0)
 PY
 }
@@ -428,12 +457,16 @@ edited_plan() {
 	for p in $(go_pkgs); do
 		i=$((i + 1))
 		[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
+		arm64_takes "$p" || continue
 		ed=$(edited "$p")
 		[ -n "$ed" ] || continue
 		s=$(skips "$p" "$ed")
 		# The edited tests go test knows (a func that does not build or
-		# is not a test is not named).
+		# is not a test is not named); on arm64, less those main's arm64
+		# job leaves out.
 		names=$(go test -list '.*' "$p" 2> /dev/null | grep -E '^(Test|Example)' | grep -vxE "${s:-^\$}")
+		# shellcheck disable=SC2154 # set by the eval of test.sh's lists above
+		[ "$arm64" = 1 ] && names=$(grep -vE -- "$ct_msan|$crypto_frames|$cpu_kernels" <<< "$names")
 		theirs=$(grep -xF "$ed" <<< "$names" | paste -sd'|')
 		[ -n "$theirs" ] && printf '%s\037\037%s\037\n' "$p" "$theirs"
 	done
@@ -568,7 +601,7 @@ heavy_part() {
 	# secret-scan runs them (its gate: internal/cgen's non-test code or
 	# its runtime changed), and only then.
 	local secret_runs=0 ed
-	if grep -E '^internal/cgen/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$' ||
+	if awk '/^internal\/cgen\/[^\/]+\.go$/ && !/_test\.go$/ { f = 1 } END { exit !f }' <<< "$changed" ||
 		grep -q '^internal/cgen/runtime/' <<< "$changed"; then
 		secret_runs=1
 	fi
@@ -610,6 +643,11 @@ unit() {
 		n=${QUICK_SHARD#*/}
 	fi
 	while IFS=$'\037' read -r p mine theirs s; do
+		if [ "$arm64" = 1 ]; then
+			# The edited tests only, of the packages main's arm64 job runs.
+			mine=
+			arm64_takes "$p" || theirs=
+		fi
 		if [ -n "$mine" ]; then
 			if [ "$mine" = . ]; then
 				go_test "not edited, -short" . "$p" -short -timeout 5m ${s:+-skip "^($s)\$"}
@@ -637,8 +675,9 @@ unit() {
 		echo "an edited test failed in the edited part's run (above, in its step)" >&2
 		status=1
 	fi
-	# This share's std packages: every N-th, from the K-th.
+	# This share's std packages: every N-th, from the K-th (none on arm64).
 	std=$(std_pkgs | awk -v k="$k" -v n="$n" 'NR % n == k % n')
+	[ "$arm64" = 0 ] || std=
 	if [ -n "$std" ]; then
 		run go build -o "${RUNNER_TEMP:-/tmp}/deox-quick" ./cmd/deox
 		for p in $std; do

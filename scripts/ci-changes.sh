@@ -50,7 +50,13 @@ set -uo pipefail
 # server's scripts and configuration under deploy/ are run by no test,
 # nor are the agents' skills under .claude/ (gofmt_test.go and
 # mentions_test.go skip that directory, where agent worktrees live).
+# docs/threat-model.md is a page, but a test reads it as data:
+# internal/cgen's TestCtBodies takes its timing tests' rows from its
+# tables, so an edit there runs ci.yml (and its secret exception), not
+# prose.yml; the ! takes it back from docs/**/*.md, as a workflow's
+# filter does.
 patterns='docs/**/*.md
+!docs/threat-model.md
 editors/**
 htdocs/**
 deploy/**
@@ -113,7 +119,9 @@ job_runs() {
 	# the secret and scrub tests under gcc and clang, and AES-GCM's
 	# frames (#1762's and #1805's misses were in body.go); and a test
 	# file of internal/cgen that defines one of those tests, by what it
-	# holds, not its name (TestSecretByValue is in byvalue_test.go).
+	# holds, not its name (TestSecretByValue is in byvalue_test.go); and
+	# a timing test, std's (a test file with a @ct_test function) or the
+	# harness's (internal/cgen's ct*_test.go): TestCtBodies (#1896).
 	# runtime: the runtime's C and std/runtime (asan-pr). wasm_web: the
 	# web command, the wasm builder and the page host, which the driver's
 	# wasm and browser tests exercise (wasm-web, those tests); wasm_ui:
@@ -137,9 +145,21 @@ job_runs() {
 		[[ $path == internal/cgen/runtime/* ]] && return 0
 		[[ $path =~ ^internal/types/[^/]+\.go$ && $path != *_test.go ]] && return 0
 		[[ $path =~ ^internal/checker/(borrow|secret[a-z_]*|kernel|valuecopy|closurecopy|stmt|expr)\.go$ && $path != *_test.go ]] && return 0
-		[[ $path =~ ^internal/cgen/(secret|scrub)[a-z_]*_test\.go$ ]] && return 0
+		[[ $path =~ ^internal/cgen/(secret|scrub|ct)[a-z_]*_test\.go$ ]] && return 0
+		# A timing test of std (a test file with a @ct_test function):
+		# TestCtBodies holds each to the sink and to what it times
+		# (#1896).
+		# A removed std test file cannot be read: it may have been one; and
+		# with the range at hand, a change whose diff adds or removes a
+		# timing test fires too (its last one taken out, say).
+		[[ $path =~ ^std/.+_test\.dx$ && ! -e $path ]] && return 0
+		[[ $path =~ ^std/.+_test\.dx$ && -f $path ]] && grep -q '@ct_test(' "$path" && return 0
+		[[ $path =~ ^std/.+_test\.dx$ && -n ${before:-} && -n ${after:-} ]] &&
+			grep -q '^[-+].*@ct_test(' <<< "$(git diff "$before" "$after" -- "$path" 2> /dev/null)" && return 0
+		# TestCtBodies reads its rows from the threat model's tables.
+		[[ $path == docs/threat-model.md ]] && return 0
 		[[ $path =~ ^internal/cgen/[^/]+_test\.go$ && -f $path ]] &&
-			grep -qE '^func (TestSecret|TestStackScrub|TestScrubLeanFrames|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernel(SecretArgumentRefused|NoSecretAsserts))' "$path"
+			grep -qE '^func (TestSecret|TestStackScrub|TestScrubLeanFrames|TestCtKeepScrubbed|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernel(SecretArgumentRefused|NoSecretAsserts))' "$path"
 		return
 		;;
 	runtime)
@@ -179,6 +199,15 @@ job_runs() {
 		# and the like) test it, and a driver or host change does not run
 		# them before merging.
 		[[ $path == std/ui/* ]]
+		return
+		;;
+	arm64_edited)
+		# A Go test file of a package main's arm64 job runs (the fast
+		# job's: all but cmd/deox, internal/cgen and tools/frontend): its
+		# edited tests run on an arm64 runner too (ci.yml's quick-arm64,
+		# #1909's red, a test whose result hung on the host). A pull
+		# request that edits no such file pays nothing.
+		[[ $path =~ _test\.go$ && ! $path =~ ^(cmd/deox|internal/cgen|tools/frontend)/ ]]
 		return
 		;;
 	wasi)
@@ -231,7 +260,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi'
+heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi'
 
 frontend=0
 jobs=0
@@ -250,18 +279,25 @@ fi
 
 # matches PATH PATTERNS: whether PATH is one of the workflow patterns.
 matches() {
-	local pattern glob
+	local pattern glob not hit=1
 	while IFS= read -r pattern; do
+		# A pattern after ! takes back what those before it matched, as
+		# in a workflow's filter: the last one that matches decides.
+		not=0
+		if [ "${pattern#!}" != "$pattern" ]; then
+			not=1
+			pattern=${pattern#!}
+		fi
 		# A workflow's ** is any run of directories; a shell pattern's
 		# * already crosses them.
 		glob=${pattern//\*\*\//}
 		glob=${glob//\*\*/*}
 		# shellcheck disable=SC2254 # the pattern is one
 		case "$1" in
-		$glob) return 0 ;;
+		$glob) hit=$not ;;
 		esac
 	done <<< "$2"
-	return 1
+	return "$hit"
 }
 
 light() {
