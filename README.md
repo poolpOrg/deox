@@ -196,8 +196,8 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   AEADs, X25519 and Ed25519, and the post-quantum ML-KEM and ML-DSA, all written
   in deox in constant time (but as of 2026-12-21 four timing tests of curve25519
   and curve448 fail against an all-zeros input, cause not yet known; #1896; and
-  as of 2026-12-21 ML-KEM's compress compiles to a conditional increment on a
-  secret on arm64 under clang and LLVM, not a measured leak; fix under way:
+  until #1940, on 2026-12-21, ML-KEM's compress compiled to a conditional
+  increment on a secret on arm64 under clang and LLVM, not a measured leak;
   #1938). RSA,
   ECDSA, ECDH and X.509 use the system's libcrypto.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
