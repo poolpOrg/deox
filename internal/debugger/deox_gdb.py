@@ -706,8 +706,8 @@ def _dx_pauth_regs(pending, info):
     address by the masks the frame below gives, and stops the backtrace
     ("Register N was not saved") when that frame does not: so the masks,
     which are the process's and the same in every frame, are passed up
-    as the thread has them. The saved x30 is stripped already, so the
-    caller's return address is said to be unsigned (#1952)."""
+    as the thread has them. gdb 15.1 on arm64 Linux numbers
+    pauth_cmask 89, the register its error named (#1952)."""
     names = []
     try:
         names = [r.name for r in pending.architecture().registers() if r.name.startswith("pauth_")]
@@ -718,10 +718,6 @@ def _dx_pauth_regs(pending, info):
             info.add_saved_register(name, pending.read_register(name))
         except (gdb.error, ValueError):
             pass
-    try:
-        info.add_saved_register("ra_sign_state", gdb.Value(0).cast(pending.read_register("ra_sign_state").type))
-    except (gdb.error, ValueError):
-        pass
 
 
 def _dx_clear_view():
