@@ -317,11 +317,14 @@ func TestBench(t *testing.T) {
 }
 
 // TestCtTest checks the @ct_test functions of testdata/timing: run as
-// tests, once on each class of input, both pass; timed with CT, at the
-// release level, a comparison by subtle.equal_secrets passes and a loop
-// that stops at the first difference fails, under both backends. The
-// leak is some fifty times the bound and shows within the first round;
-// the pass takes the two seconds given it.
+// tests, once on each class of input, all four pass; timed with CT, at
+// the release level, under both backends, a comparison by
+// subtle.equal_secrets and a fold that does the same work on every
+// input pass, with both classes' |t| under the bound; a loop that stops
+// at the first non-zero byte fails, naming zeros as the class that
+// separated; and a walk taken only on the fixed pattern fails, naming
+// the fixed class. The leaks are many times the bound and show within
+// the first rounds; a pass takes the two seconds given it.
 func TestCtTest(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
@@ -331,26 +334,54 @@ func TestCtTest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if res.Passed != 2 || res.Failed != 0 || strings.Contains(out.String(), " ct ") {
-		t.Errorf("as tests: want 2 passed and nothing timed; got %d, %d:\n%s", res.Passed, res.Failed, out.String())
+	if res.Passed != 4 || res.Failed != 0 || strings.Contains(out.String(), " ct ") {
+		t.Errorf("as tests: want 4 passed and nothing timed; got %d, %d:\n%s", res.Passed, res.Failed, out.String())
 	}
 	backends := []string{"c"}
 	if _, err := exec.LookPath("clang"); err == nil {
 		backends = append(backends, "llvm")
 	}
+	// Each timed test also says each class's mean and spread.
+	t.Setenv("DEOX_CT_STATS", "1")
 	for _, backend := range backends {
 		out.Reset()
 		res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Backend: backend, CT: true, CTTime: 2 * time.Second}, "testdata/timing", &out)
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", backend, err, out.String())
 		}
-		if res.Passed != 3 || res.Failed != 1 {
-			t.Errorf("%s: want 3 passed, 1 failed; got %d, %d:\n%s", backend, res.Passed, res.Failed, out.String())
+		if res.Passed != 6 || res.Failed != 2 {
+			t.Errorf("%s: want 6 passed, 2 failed; got %d, %d:\n%s", backend, res.Passed, res.Failed, out.String())
 		}
-		for _, want := range []string{"ok   ct compares_in_constant_time (|t| = ", "FAIL ct stops_at_the_first_difference (|t| = "} {
-			if !strings.Contains(out.String(), want) {
-				t.Errorf("%s: output lacks %q:\n%s", backend, want, out.String())
+		// Each line, by its start, and what it must say of the classes.
+		for _, want := range [][2]string{
+			{"ok   ct compares_in_constant_time (|t| = ", "; zeros "},
+			{"ok   ct does_the_same_work_whatever_the_input (|t| = ", "; zeros "},
+			{"FAIL ct stops_at_the_first_difference (|t| = ", ": zeros against random)"},
+			{"FAIL ct walks_only_the_fixed_pattern (|t| = ", ": fixed against random)"},
+		} {
+			line := ""
+			for _, l := range strings.Split(out.String(), "\n") {
+				if strings.HasPrefix(l, want[0]) {
+					line = l
+				}
 			}
+			if line == "" || !strings.Contains(line, want[1]) {
+				t.Errorf("%s: no line %q…%q:\n%s", backend, want[0], want[1], out.String())
+				continue
+			}
+			// Which backend ran each case, for a CI log's count of them;
+			// a test's figures, not a reading.
+			t.Logf("%s: %s", backend, line)
+		}
+		// DEOX_CT_STATS: three lines under each of the four, zeros and
+		// the fixed pattern each against random bytes.
+		for _, class := range []string{"zeros ", "fixed ", "random"} {
+			if n := strings.Count(out.String(), "\n     "+class+" "); n != 4 {
+				t.Errorf("%s: %d lines of the class %s under DEOX_CT_STATS, want 4:\n%s", backend, n, strings.TrimSpace(class), out.String())
+			}
+		}
+		if n := strings.Count(out.String(), "%) against random"); n != 8 {
+			t.Errorf("%s: %d classes measured against random bytes, want 8:\n%s", backend, n, out.String())
 		}
 	}
 }

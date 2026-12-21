@@ -37,8 +37,9 @@ code needs it; std/crypto is written with it.
 - **Wiping**: a local array or struct that holds a secret is overwritten
   with zeros at the end of its scope, and a `List[Secret[T]]` when it
   is dropped or grows. A `string` cannot hold a secret.
-- `deox test -ct` times a `@ct_test` function on two classes of input
-  and fails it when its time depends on which.
+- `deox test -ct` times a `@ct_test` function on zeros, a fixed
+  pattern and random bytes, and fails it when its time on zeros or on
+  the pattern differs from its time on random bytes, naming which.
 
 ## An example
 

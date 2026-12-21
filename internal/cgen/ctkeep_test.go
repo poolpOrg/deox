@@ -2,7 +2,9 @@ package cgen
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -288,5 +290,51 @@ func TestCtKeepScrubbed(t *testing.T) {
 			}
 			check(t, compileLLVMAt(t, level, secretScanFlags(), secretMoveProbe(t, c), ll), level == "-O2")
 		})
+	}
+}
+
+// TestCtKeepPlaces holds the LLVM backend's sink to a discarded local:
+// a timing test discarding a local int, bool, secret, array, struct and
+// its own input gives each to the sink, and the IR compiles at -O0 and
+// at -O2. A scalar local's value is a register, not a pointer, and was
+// once passed where the sink takes one, which clang refused (#1896).
+func TestCtKeepPlaces(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang is not installed")
+	}
+	info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Test: true}, "testdata/ctkeepplaces")
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	if len(info.CtTests) != 6 {
+		t.Fatalf("%d timing tests, want 6", len(info.CtTests))
+	}
+	_, ll, err := GenerateLLVMTests(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep := `call void asm sideeffect "", "r,~{memory}"(ptr `
+	for _, ct := range info.CtTests {
+		// The body is NAME_sb behind a scrubbing entry, else NAME.
+		kept := false
+		for _, def := range llFuncDefs(ll) {
+			name := ct.Func.Name()
+			if (strings.Contains(def, "_"+name+"(") || strings.Contains(def, "_"+name+"_sb(")) && strings.Contains(def, keep) {
+				kept = true
+			}
+		}
+		if !kept {
+			t.Errorf("%s: its body keeps nothing in the IR", ct.Func.Name())
+		}
+	}
+	tmp := t.TempDir()
+	src := filepath.Join(tmp, "prog.ll")
+	if err := os.WriteFile(src, []byte(ll), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, opt := range []string{"-O0", "-O2"} {
+		if out, err := exec.Command("clang", opt, "-c", "-Wno-override-module", "-o", filepath.Join(tmp, "prog.o"), src).CombinedOutput(); err != nil {
+			t.Errorf("clang %s: the IR does not compile: %v\n%s", opt, err, out)
+		}
 	}
 }

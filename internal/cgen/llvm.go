@@ -1594,7 +1594,9 @@ func (l *llGen) ctDiscard(e ast.Expr) {
 		return
 	}
 	ptr := v.v
-	if l.isScalar(v.t) && !v.place {
+	// A scalar's v is its value, a place's too (llVal): kept through a
+	// slot it is stored in.
+	if l.isScalar(v.t) {
 		_, a := l.scalarLayout(v.t)
 		ptr = l.alloca(l.mem(v.t), a, "ct.keep")
 		l.store(v.t, ptr, v.v)
