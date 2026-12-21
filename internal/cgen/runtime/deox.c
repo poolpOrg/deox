@@ -10587,11 +10587,21 @@ static int dx_prof_cmp_addr(const void *a, const void *b) {
 typedef struct dx_prof_fn {
 	uintptr_t lo, hi;
 	const char *name;
+	bool weak;
 } dx_prof_fn;
 
+/* By address, and at one address a weak symbol before the others: the
+ * lookup takes the last function that starts at or below an address,
+ * so the name it finds is the function's own, not the weak alias a
+ * debug build gives it under its name in the source, which clang's
+ * assembler types as a function of the same size (gcc's leaves it
+ * untyped, and out of the table). Picked by qsort's whim instead, the
+ * alias did not demangle, and a task dump left the frame out (#1967),
+ * as dx_bt_symbol avoids for a panic's trace. */
 static int dx_prof_cmp_fn(const void *a, const void *b) {
 	const dx_prof_fn *x = a, *y = b;
-	return x->lo < y->lo ? -1 : x->lo > y->lo ? 1 : 0;
+	if (x->lo != y->lo) return x->lo < y->lo ? -1 : 1;
+	return (int)y->weak - (int)x->weak;
 }
 
 /* The shared object an address outside the executable belongs to. */
@@ -10645,6 +10655,7 @@ static void dx_prof_symbolize(const uintptr_t *addrs, size_t n, dx_prof_loc *loc
 			fns[nfns].lo = s->st_value;
 			fns[nfns].hi = s->st_value + (s->st_size ? s->st_size : 1);
 			fns[nfns].name = im.str + s->st_name;
+			fns[nfns].weak = ELF64_ST_BIND(s->st_info) == STB_WEAK;
 			nfns++;
 		}
 		if (fns != NULL) qsort(fns, nfns, sizeof *fns, dx_prof_cmp_fn);
