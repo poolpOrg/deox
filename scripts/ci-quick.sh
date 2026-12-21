@@ -657,11 +657,12 @@ checker_trees() {
 		rc=0
 		out=$("$deox" check "./$tree/..." 2>&1) || rc=$?
 		n=$(grep -cE '^(ok|skip|FAIL) ' <<< "$out")
-		# The count deox check's last line gives ("ok: N packages …, M
-		# not built" or "FAIL: K of N packages failed …, M not built"):
-		# every package it lists must have its line, or the check stopped
-		# part way.
-		listed=$(tail -n 1 <<< "$out" | sed -nE 's/^ok: ([0-9]+) packages? .*, ([0-9]+) not built$/\1 \2/p; s/^FAIL: [0-9]+ of ([0-9]+) packages? .*, ([0-9]+) not built$/\1 \2/p' | awk '{ print $1 + $2 }')
+		# The count deox check's last line gives (cmd/deox/checkall.go
+		# always writes it: "ok: N packages …, M not built", N built and
+		# M skipped, or "FAIL: K of N packages failed …, M not built", N
+		# every package, skipped ones among them): every package it lists
+		# must have its line, or the check stopped part way.
+		listed=$(tail -n 1 <<< "$out" | sed -nE 's/^ok: ([0-9]+) packages? .*, ([0-9]+) not built$/\1 \2/p; s/^FAIL: [0-9]+ of ([0-9]+) packages? .*, [0-9]+ not built$/\1 0/p' | awk '{ print $1 + $2 }')
 		echo "deox check ./$tree/...: $n of ${listed:-?} packages reported (exit $rc)" >&2
 		files=$(grep -oE '^[^ :]+\.dx:[0-9]+:[0-9]+:' <<< "$out" | sed -E 's|:[0-9]+:[0-9]+:$||; s|^.*/('"$tree"'/)|\1|' | sort -u)
 		# A tree whose check stopped before its packages (a parse error
