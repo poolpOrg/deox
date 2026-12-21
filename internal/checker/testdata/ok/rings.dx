@@ -5,19 +5,19 @@ import "math/bigint"
 import "math/rational"
 import "os"
 
-fn horner[T: ring](coeffs: []T, x: T) -> T {
+fn horner[T](coeffs: []T, x: T) -> T {
     let mut acc = T.zero()
     for c in coeffs { acc = acc * x + c }
     return acc
 }
 
 /// a x + b y = e and c x + d y = f, by Cramer's rule.
-fn solve2[T: field](a: T, b: T, c: T, d: T, e: T, f: T) -> (T, T) {
+fn solve2[T](a: T, b: T, c: T, d: T, e: T, f: T) -> (T, T) {
     let det = a * d - b * c
     return ((e * d - b * f) / det, (a * f - e * c) / det)
 }
 
-fn sum_neg[T: ring](xs: []T) -> T {
+fn sum_neg[T](xs: []T) -> T {
     let mut s = T.zero()
     for x in xs { s -= x }
     s += T.one() + T.one()
@@ -25,7 +25,7 @@ fn sum_neg[T: ring](xs: []T) -> T {
 }
 
 // A numeric parameter passed on to a ring one.
-fn twice[T: numeric](xs: []T) -> T => sum_neg(xs) + horner(xs, 2)
+fn twice[T](xs: []T) -> T => sum_neg(xs) + horner(xs, 2)
 
 fn main() {
     let ints = [1, 2, 3]

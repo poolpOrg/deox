@@ -16,7 +16,7 @@ struct Row {
 let a: [2]Option[int] = [Some(1), None]
 let b: (Option[int], Option[int]) = (Some(1), None)
 
-fn or_else[T: copyable](o: Option[T], d: T) -> T {
+fn or_else[T](o: Option[T], d: T) -> T {
     return match o {
         Some(v) => v
         None    => d

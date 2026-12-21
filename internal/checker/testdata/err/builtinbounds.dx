@@ -20,11 +20,11 @@ fn (k: Key) equals(o: Key) -> bool {
     return k.id == o.id
 }
 
-fn all_keys[K: hashable + equatable, V](m: Map[K, V]) -> List[K] {
+fn all_keys[K, V](m: Map[K, V]) -> List[K] {
     return m.keys()  // ERROR "keys() copies the keys, and K cannot be copied; bound it [K: copyable], or walk the map with for (k, v) in m"
 }
 
-fn all_values[K: hashable + equatable, V](m: Map[K, V]) -> List[V] {
+fn all_values[K, V](m: Map[K, V]) -> List[V] {
     return m.values()  // ERROR "values() copies the values, and V cannot be copied"
 }
 
@@ -36,7 +36,7 @@ fn where_is[T](xs: List[T], x: T) -> Option[int] {
     return xs.index_of(x)  // ERROR "index_of() compares the elements with ==, and T cannot be compared; bound it: [T: equatable]"
 }
 
-fn members[T: hashable + equatable](s: Set[T]) -> List[T] {
+fn members[T](s: Set[T]) -> List[T] {
     return s.items()  // ERROR "items() copies the members, and T cannot be copied; bound it [T: copyable], or walk the set with for x in s"
 }
 

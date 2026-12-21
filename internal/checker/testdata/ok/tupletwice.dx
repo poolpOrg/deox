@@ -26,7 +26,7 @@ fn with_name(c: Conn) -> (Conn, int) {
     return (c, n)
 }
 
-fn both[T: copyable](x: T) -> (T, T) => (x, x)
+fn both[T](x: T) -> (T, T) => (x, x)
 
 fn main() {
     let n = 3

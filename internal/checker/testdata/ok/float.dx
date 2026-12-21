@@ -16,7 +16,7 @@ enum Shape {
     Rect(float, float)
 }
 
-fn sum3[T: floating](x: T) -> T => x + x + x
+fn sum3[T](x: T) -> T => x + x + x
 
 fn total(xs: []float) -> float {
     let mut t: float = 0.0
