@@ -1,0 +1,219 @@
+// ? on a borrowed Option or Result (#2021). The payload of a borrowed
+// operand is lent: a ? whose value is taken copies it, and the operand
+// keeps its own. The C backend dropped the payload it had copied, still
+// the owner's; both backends returned a borrowed Result's error by its
+// bits, which the caller and the owner then each dropped. Each shape
+// changes or reads the owner after the ?, prints, and the program runs
+// clean under AddressSanitizer on both backends.
+
+struct T {
+    name: string
+    o: Option[string]
+    r: Result[string, string]
+    items: List[string]
+}
+
+fn (t: own T) drop() => println(f"drop {t.name}")
+
+fn mk(name: string, ok: bool) -> shared T {
+    let r: Result[string, string] = if ok { Ok(f"{name} ok, a heap string long enough") } else { Err(f"{name} err, a heap string long enough") }
+    return shared T{
+        name: name,
+        o: Some(f"{name} opt, a heap string long enough"),
+        r: r,
+        items: [
+            f"{name} first, a heap string long enough",
+            f"{name} second, a heap string long enough",
+        ],
+    }
+}
+
+// Through a shared handle, the owner changed after the ?.
+fn opt_handle(t: shared T) -> Option[string] {
+    let x = t.o?
+    t.o = None
+    return Some(x)
+}
+
+fn res_handle(t: shared T) -> Result[string, string] {
+    let x = t.r?
+    t.r = Err("replaced")
+    return Ok(x)
+}
+
+// A call's result as the operand (gpu's review): List.get, a lent
+// Option and a lent Result from a function of the program's own, the
+// owner changed or read after the ?.
+fn opt_of(xs: List[string]) -> Option[string] => xs.get(1)
+
+struct R {
+    r: Result[string, string]
+}
+
+fn res_of(h: R) -> Result[string, string] => h.r
+
+fn call_get(t: shared T) -> Option[string] {
+    let x = t.items.get(0)?
+    t.items.clear()
+    return Some(x)
+}
+
+fn call_opt(t: shared T) -> Option[string] {
+    let x = opt_of(t.items)?
+    t.items.clear()
+    return Some(x)
+}
+
+fn call_res(h: R) -> Result[string, string] {
+    let x = res_of(h)?
+    return Ok(x)
+}
+
+// A borrowed parameter, read again by the caller.
+fn opt_param(o: Option[string]) -> Option[int] {
+    let x = o?
+    return Some(x.len())
+}
+
+fn res_param(r: Result[string, string]) -> Result[int, string] {
+    let x = r?
+    return Ok(x.len())
+}
+
+// A mut parameter, changed after the ?.
+fn opt_mut(o: mut Option[string]) -> Option[string] {
+    let x = o?
+    o = None
+    return Some(x)
+}
+
+// The error lifted into a variant, and boxed into Error.
+enum E {
+    Text(string)
+    Other
+}
+
+fn res_lift(r: Result[string, string]) -> Result[int, E] {
+    let x = r?
+    return Ok(x.len())
+}
+
+struct Failed {
+    why: string
+}
+
+fn (f: Failed) message() -> string => f.why
+
+fn res_box(r: Result[string, Failed]) -> Result[int, Error] {
+    let x = r?
+    return Ok(x.len())
+}
+
+// An error with nothing to drop, a code and a plain struct: nothing is
+// copied for it, and it propagates by its bits, as before.
+struct Code {
+    n: int
+    line: int
+}
+
+fn res_code(r: Result[string, int]) -> Result[int, int] {
+    let x = r?
+    return Ok(x.len())
+}
+
+fn res_plain(r: Result[string, Code]) -> Result[int, Code] {
+    let x = r?
+    return Ok(x.len())
+}
+
+// Read only: the payload is lent and nothing takes it.
+fn opt_len(t: shared T) -> Option[int] => Some(t.o?.len())
+
+fn show(r: Result[string, string]) -> string {
+    match r {
+        Ok(v)  => { return f"ok {v}" }
+        Err(e) => { return f"err {e}" }
+    }
+}
+
+fn main() {
+    let a = mk("a", true)
+    if let Some(x) = opt_handle(a) {
+        println(f"opt_handle {x}")
+    }
+    println(f"res_handle {show(res_handle(a))}")
+    let b = mk("b", false)
+    println(f"res_handle {show(res_handle(b))}")
+    println(f"after {show(b.r)}")
+
+    let tc = mk("c", true)
+    if let Some(x) = call_get(tc) {
+        println(f"call_get {x}")
+    }
+    let td = mk("d", true)
+    if let Some(x) = call_opt(td) {
+        println(f"call_opt {x}")
+    }
+    let re = R{ r: Ok(f"e ok, a heap string long enough") }
+    println(f"call_res {show(call_res(re))}")
+    println(f"after {show(re.r)}")
+    let rg = R{ r: Err(f"g err, a heap string long enough") }
+    println(f"call_res {show(call_res(rg))}")
+    println(f"after {show(rg.r)}")
+
+    let o = Some(f"param opt, a heap string long enough")
+    println(f"opt_param {opt_param(o) or 0}")
+    let ok: Result[string, string] = Ok(f"param ok, a heap string long enough")
+    let bad: Result[string, string] = Err(f"param err, a heap string long enough")
+    match res_param(ok) {
+        Ok(n)  => println(f"res_param ok {n}")
+        Err(e) => println(f"res_param err {e}")
+    }
+    match res_param(bad) {
+        Ok(n)  => println(f"res_param ok {n}")
+        Err(e) => println(f"res_param err {e}")
+    }
+    println(f"still {show(ok)} {show(bad)}")
+    if let Some(s) = o {
+        println(f"still {s}")
+    }
+
+    let mut m = Some(f"mut opt, a heap string long enough")
+    if let Some(x) = opt_mut(&m) {
+        println(f"opt_mut {x}")
+    }
+
+    match res_lift(bad) {
+        Ok(n)          => println(f"res_lift ok {n}")
+        Err(E.Text(s)) => println(f"res_lift text {s}")
+        Err(E.Other)   => println("res_lift other")
+    }
+    let fb: Result[string, Failed] = Err(Failed{ why: f"failed, a heap string long enough" })
+    match res_box(fb) {
+        Ok(n)  => println(f"res_box ok {n}")
+        Err(e) => println(f"res_box err {e.message()}")
+    }
+    match fb {
+        Ok(v)  => println(f"still ok {v}")
+        Err(f) => println(f"still err {f.why}")
+    }
+    let rc: Result[string, int] = Err(42)
+    match res_code(rc) {
+        Ok(n)  => println(f"res_code ok {n}")
+        Err(c) => println(f"res_code err {c}")
+    }
+    let rp: Result[string, Code] = Err(Code{ n: 7, line: 3 })
+    match res_plain(rp) {
+        Ok(n)  => println(f"res_plain ok {n}")
+        Err(c) => println(f"res_plain err {c.n} {c.line}")
+    }
+    let rk: Result[string, Code] = Ok(f"plain ok, a heap string long enough")
+    match res_plain(rk) {
+        Ok(n)  => println(f"res_plain ok {n}")
+        Err(c) => println(f"res_plain err {c.n} {c.line}")
+    }
+    let kept = rk or "none"
+    println(f"still {kept}")
+    println(f"opt_len {opt_len(b) or 0}")
+    println("end")
+}

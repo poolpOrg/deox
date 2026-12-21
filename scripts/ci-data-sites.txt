@@ -294,7 +294,7 @@ data internal/doc/doc_test.go TestDocLies
 data internal/doc/doc_test.go TestDocUses
 data internal/doc/doc_test.go var stdDir
 left internal/format/format_test.go TestRoundTrip
-left internal/format/format_test.go treeRoots
+data internal/format/format_test.go treeRoots
 library internal/gpugen/gpugen_test.go kernels
 library internal/gpugen/secret_test.go TestGenerateRefusesSecretParameter
 library internal/gpugen/secret_test.go TestGenerateRefusesSecretValue
