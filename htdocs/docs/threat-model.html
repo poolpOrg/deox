@@ -100,7 +100,8 @@ promise about the machine.</p>
 <p>Each function below says in its doc comment that its time does not
 depend on its secrets. Each is called by the timing tests named, which
 <code>deox test -ct</code> times (docs/secrets.md, step 5): Welch's t of the
-times of two classes of input, which fails at |t| above 10.
+times of zeros and of a fixed pattern, each against random bytes,
+which fails when either |t| is above 10.
 <code>TestCtCoverage</code> (internal/doc) reads this table: a promise in a doc
 comment that is not here, a row whose function no longer promises,
 and a test that does not exist or does not call the function each
