@@ -360,6 +360,19 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	fmt.Fprintf(&b, "let mut planted_calls: u64 = 0\n@noinline fn planted_side(x: u64) { planted_calls = planted_calls + x }\n")
 	fn("planted_branch", "a: u64, b: u64", "u64", "    if a < b {\n        planted_side(a)\n        return 1\n    }\n    return 0\n")
 	fn("planted_select", "a: u64, b: u64, x: u64, y: u64", "u64", "    return if a < b { x } else { y }\n")
+	// A jump table: a match of sixteen arms on a public value, each a
+	// call of a function of its own, which compilers make an indirect
+	// jump through a table, and isaChecks must report as one (#1939,
+	// asm's review). Eight arms were a chain of compares under clang on
+	// arm64, which makes a table only for more cases.
+	for i := 0; i < 16; i++ {
+		fmt.Fprintf(&b, "@noinline fn planted_arm%d(x: u64) { planted_calls = planted_calls ^ (x + %d) }\n", i, 2*i+1)
+	}
+	var arms strings.Builder
+	for i := 0; i < 16; i++ {
+		fmt.Fprintf(&arms, "        %d => planted_arm%d(k)\n", i, i)
+	}
+	fn("planted_switch", "k: u64", "u64", "    match k {\n"+arms.String()+"        _ => planted_side(k)\n    }\n    return k\n")
 	// A conditional negate, which arm64 compilers write as cneg, the
 	// alias selectLike must know too (#1935).
 	fn("planted_negate", "a: u64, b: u64, x: u64", "u64", "    return if a < b { u64.wrapping_sub(0, x) } else { x }\n")
@@ -466,14 +479,17 @@ func plantedChecks(t *testing.T, build, asm string, funcs []string) {
 			t.Errorf("%s: the planted conditional branch is not reported (%v): this build's spelling of a branch is one selectLike does not know\n%s", build, found[fn], funcAsm(asm, fn))
 		case strings.Contains(fn, "planted_select") && len(found[fn]) == 0:
 			t.Errorf("%s: the planted select is not reported: this build's spelling of a select or a branch is one selectLike does not know\n%s", build, funcAsm(asm, fn))
+		case strings.Contains(fn, "planted_switch"):
+			// isaChecks holds it: its jump table is an indirect jump.
+			t.Logf("%s: %s branches: %s", build, fn, strings.Join(found[fn], " "))
 		case strings.Contains(fn, "planted_negate") && len(found[fn]) == 0:
 			t.Errorf("%s: the planted conditional negate is not reported: this build's spelling of it is one selectLike does not know\n%s", build, funcAsm(asm, fn))
 		default:
 			t.Logf("%s: %s reported: %s", build, fn, strings.Join(found[fn], " "))
 		}
 	}
-	if n != 3 {
-		t.Errorf("%s: %d planted controls in the code made, want 3", build, n)
+	if n != 4 {
+		t.Errorf("%s: %d planted controls in the code made, want 4", build, n)
 	}
 }
 
@@ -796,6 +812,7 @@ func TestSecretNoBranch(t *testing.T) {
 						t.Errorf("%s is not in the code made", fn)
 					}
 				}
+				isaChecks(t, arch, b.name, compile(b.text), b.funcs)
 				subtleEqualChecks(t, b.name, compile(b.text), b.funcs)
 				plantedChecks(t, b.name, compile(b.text), b.funcs)
 				for fn, ins := range found {
