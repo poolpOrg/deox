@@ -251,7 +251,7 @@ testdata_pkgs() {
 # (testdata/dropdone's tasksize_test.dx: #2016 grew the task past it,
 # and no pull-request job ran it). In the unit shares only, -short and
 # less the slow list: its slow-list tests (TestStdPackages and the like)
-# stay main's, but for the runtime's readers, which runtime_edited
+# stay main's, but for the runtime's readers, which guard_tests
 # names.
 runtime_pkgs() {
 	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
@@ -408,7 +408,7 @@ frontend_changed() {
 edited() {
 	local p=${1#./} f lines
 	{
-	runtime_edited "$p"
+	guard_edited "$p"
 	grep -E "^$p/[^/]+_test\.go\$" <<< "$changed" | while read -r f; do
 		[ -f "$f" ] || continue
 		if [ -z "$diff_base" ]; then
@@ -437,47 +437,65 @@ edited() {
 	} | sort -u
 }
 
-# runtime_edited PKG: the tests of PKG a change to the runtime's C
-# (internal/cgen/runtime/) runs as if it edited them, whole, not
-# -short, with their job's tools (edited_first's retry): the runtime
-# layout readers the unit shares' -short run leaves out (and
-# cmd/deox's, edited_only_pkgs').
-# TestConnectionLifetimeFrames counts each connection's stacks,
-# references and pieces against the runtime's frames (testdata
-# connection_lifetimes); it is on the slow list (121 s) and skips
-# under -short, and crypto-frames, which runs it on main, does not run
-# for a runtime change. The other runtime readers (TestDropCompletes,
-# TestDropOrder, TestDropsInDrops) run in the unit shares with the
-# package (runtime_pkgs).
-runtime_edited() {
-	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
-	case "$1" in
-	internal/testrun)
-		# And the slow-listed drop tests, deep chains and panicking drops
-		# (22 s and 11 s).
-		printf '%s\n' TestConnectionLifetimeFrames TestDeepDrops TestDropPanics
-		;;
-	cmd/deox)
-		# The collector's drop phases (TestCycleDropPhases, 16 s); tasks
-		# under ThreadSanitizer (102 s); each allocation failing in turn
-		# (33 s); the debugger scripts, which read the task table through
-		# dx_debug_layout (TestGDBTasks, TestGDBLLVM, TestLLDBTasks); and
-		# the task dump's frames and symbols (TestTaskDump,
-		# TestTaskDumpClangAliases): seconds each, driver_weights' times.
-		printf '%s\n' TestAllocFailure TestCycleDropPhases TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks
-		;;
-	esac
+# guard_tests: PATTERN PACKAGE TESTS a line, TESTS |-separated: the
+# tests a change whose paths PATTERN matches (grep -E) runs as if it
+# edited them, whole, not -short, with their job's tools (edited_first's
+# retry), their PASS expected. For guards the unit shares' -short run
+# would leave out: slow-listed (main's report lists a test over 3 s of
+# its own time, which no pull request then runs: heavy takes pr tests
+# only), skipping under -short, or in a package the change does not
+# otherwise test (edited_only_pkgs).
+#   The runtime's C (internal/cgen/runtime/), its layout readers:
+#   internal/testrun's TestConnectionLifetimeFrames (each connection's
+#   stacks, references and pieces, 121 s; crypto-frames runs it on main
+#   and not for a runtime change) and the slow-listed drop tests, deep
+#   chains and panicking drops (22 s, 11 s); cmd/deox's collector drop
+#   phases (TestCycleDropPhases, 16 s), tasks under ThreadSanitizer
+#   (102 s), each allocation failing in turn (33 s), the debugger
+#   scripts that read the task table through dx_debug_layout
+#   (TestGDBTasks, TestGDBLLVM, TestLLDBTasks) and the task dump's
+#   frames and symbols (TestTaskDump, TestTaskDumpClangAliases).
+#   The other runtime readers (TestDropCompletes, TestDropOrder,
+#   TestDropsInDrops) run with the package (runtime_pkgs).
+#   The code generator and the front end the checker runs, and std, its
+#   input: internal/cgen's TestOwnershipAgrees, which compares each
+#   backend's ownership decision per node over internal/cgen's and the
+#   checker's ok programs and std's packages and tests (#2034; the class
+#   of #2019, #2026 and #2028); its programs are under those paths.
+guard_tests='^internal/cgen/runtime/ internal/testrun TestConnectionLifetimeFrames|TestDeepDrops|TestDropPanics
+^internal/cgen/runtime/ cmd/deox TestAllocFailure|TestCycleDropPhases|TestGDBLLVM|TestGDBTasks|TestLLDBTasks|TestTaskDump|TestTaskDumpClangAliases|TestThreadSanitizerSeesTasks
+^(internal/cgen/|internal/(lexer|token|parser|ast|expand|bind|types|checker)/|std/.+\.dx$) internal/cgen TestOwnershipAgrees'
+
+# guard_edited PKG: the tests guard_tests gives PKG for this change, one
+# a line.
+guard_edited() {
+	local p=${1#./} re pkg tests
+	while read -r re pkg tests; do
+		[ "$pkg" = "$p" ] || continue
+		grep -qE -- "$re" <<< "$changed" && tr '|' '\n' <<< "$tests"
+	done <<< "$guard_tests"
 	return 0
 }
 
-# edited_only_pkgs: the packages whose runtime_edited tests a change
-# runs, alone, the package not otherwise tested in the unit shares:
-# cmd/deox, whose runtime readers main's driver shards run and a
-# runtime change starts no driver shard for (two of them slow-listed
-# and skipping under -short).
+# guard_pkgs: the packages guard_tests gives a test for this change.
+guard_pkgs() {
+	local re pkg tests
+	while read -r re pkg tests; do
+		grep -qE -- "$re" <<< "$changed" && echo "./$pkg"
+	done <<< "$guard_tests" | sort -u
+	return 0
+}
+
+# edited_only_pkgs: guard_pkgs' packages the unit shares do not
+# otherwise test, whose guard tests a change runs alone, with no -short
+# run of the rest: cmd/deox for a runtime change (main's driver shards
+# run its readers, and a runtime change starts none), internal/cgen for
+# a front-end or std change.
 edited_only_pkgs() {
-	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
-	unit_pkgs | grep -qxF ./cmd/deox || echo ./cmd/deox
+	local own
+	own=$(unit_pkgs)
+	guard_pkgs | grep -vxF -f <(printf '%s\n' "$own")
+	return 0
 }
 
 # skips PKG EDITED: the -skip pattern of PKG's slow tests less EDITED,
@@ -867,11 +885,11 @@ plan() {
 # edited_plan: plan's lines for the packages whose edited tests this
 # share holds, and none other: no go test -list of a package the share
 # has no edited test of (plan's, for every package, is the unit step's),
-# nothing at all when the change touches no _test.go and not the
-# runtime (runtime_edited), the common case.
+# nothing at all when the change touches no _test.go and no guard
+# (guard_tests) matches.
 edited_plan() {
 	local p s ed names theirs k=1 n=1 i=0
-	grep -qE '_test\.go$|^internal/cgen/runtime/' <<< "$changed" || return 0
+	grep -qE '_test\.go$' <<< "$changed" || [ -n "$(guard_pkgs)" ] || return 0
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}

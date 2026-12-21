@@ -198,7 +198,7 @@ td_check() {
 	local want=$1 fn=$2 got
 	shift 2
 	# shellcheck disable=SC2034,SC2317 # changed is read by the functions eval'd from ci-quick.sh; the stub is called through $fn
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^runtime_edited()/,/^}/p; /^edited_only_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; runtime_edited_testrun() { runtime_edited internal/testrun; }; runtime_edited_cmd() { runtime_edited cmd/deox; }; "$fn") | paste -sd' ')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p; /^guard_pkgs()/,/^}/p; /^edited_only_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; guard_testrun() { guard_edited internal/testrun; }; guard_cmd() { guard_edited cmd/deox; }; guard_cgen() { guard_edited internal/cgen; }; "$fn") | paste -sd' ')
 	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
 }
 td_check './internal/cgen' testdata_pkgs internal/cgen/testdata/acvp.dx
@@ -209,28 +209,42 @@ td_check '. ./internal/cgen ./internal/lists' unit_pkgs internal/cgen/testdata/a
 # A change to the runtime's C tests internal/testrun too (#2016's task
 # size), in the unit shares, beside internal/cgen.
 td_check '. ./internal/cgen ./internal/lists ./internal/repl ./internal/testrun' unit_pkgs internal/cgen/runtime/deox_tasks.c
-# And runs TestConnectionLifetimeFrames, slow-listed and skipped under
-# -short, whole as an edited test (runtime_edited): the runtime layout
-# reader the -short run leaves out; a test file's change does not.
-td_check 'TestConnectionLifetimeFrames TestDeepDrops TestDropPanics' runtime_edited_testrun internal/cgen/runtime/deox_tasks.c
-td_check '' runtime_edited_testrun internal/testrun/x_test.go
+# And runs its layout readers, slow-listed or skipped under -short,
+# whole as edited tests (guard_tests); a test file's change does not.
+td_check 'TestConnectionLifetimeFrames TestDeepDrops TestDropPanics' guard_testrun internal/cgen/runtime/deox_tasks.c
+td_check '' guard_testrun internal/testrun/x_test.go
 # And cmd/deox's runtime readers (the collector's drop phases, TSan,
-# allocation failure, the debuggers' task table, the task dump), alone: cmd/deox is not otherwise tested, unless the change
-# touches its Go too.
-td_check 'TestAllocFailure TestCycleDropPhases TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' runtime_edited_cmd internal/cgen/runtime/deox_cycle.c
+# allocation failure, the debuggers' task table, the task dump), alone:
+# cmd/deox is not otherwise tested, unless the change touches its Go.
+td_check 'TestAllocFailure TestCycleDropPhases TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' guard_cmd internal/cgen/runtime/deox_cycle.c
 td_check ./cmd/deox edited_only_pkgs internal/cgen/runtime/deox_cycle.c
 td_check '' edited_only_pkgs internal/cgen/runtime/deox_cycle.c cmd/deox/main.go
 td_check '' edited_only_pkgs cmd/deox/main.go
-# Each name runtime_edited gives is a test of its package: a rename
-# would drop it from the plan without a word (edited_plan keeps only
-# what go test -list knows).
-for pkg in internal/testrun cmd/deox; do
-	# shellcheck disable=SC2034 # changed is read by the function eval'd from ci-quick.sh
-	names=$(changed=internal/cgen/runtime/deox.c; eval "$(sed -n '/^runtime_edited()/,/^}/p' scripts/ci-quick.sh)"; runtime_edited "$pkg")
-	for t in $names; do
-		grep -qE "^func $t\(" "$pkg"/*_test.go || { echo "FAIL: runtime_edited names $t, no test of $pkg" >&2; status=1; }
+# TestOwnershipAgrees (#2034) runs whole for a change to the code
+# generator (its Go, its runtime, its programs), the front end, or a
+# std .dx; alone for one internal/cgen is not otherwise tested by.
+td_check TestOwnershipAgrees guard_cgen internal/cgen/own.go
+td_check TestOwnershipAgrees guard_cgen internal/cgen/testdata/x.dx
+td_check TestOwnershipAgrees guard_cgen internal/checker/testdata/ok/x.dx
+td_check TestOwnershipAgrees guard_cgen internal/types/types.go
+td_check TestOwnershipAgrees guard_cgen std/strings/strings.dx
+td_check TestOwnershipAgrees guard_cgen std/strings/strings_test.dx
+td_check '' guard_cgen std/strings/README.md
+td_check '' guard_cgen internal/format/format.go
+td_check '' guard_cgen docs/x.md
+td_check ./internal/cgen edited_only_pkgs std/strings/strings.dx
+td_check ./internal/cgen edited_only_pkgs internal/parser/parser.go
+td_check '' edited_only_pkgs internal/cgen/own.go
+td_check ./cmd/deox edited_only_pkgs std/strings/strings.dx internal/cgen/runtime/deox.c
+# Each name guard_tests gives is a test of its package: a rename would
+# drop it without a word (edited_plan keeps only what go test -list
+# knows, and the unit step runs again only what the edited part kept).
+eval "$(sed -n '/^guard_tests=/,/^$/p' scripts/ci-quick.sh)"
+while read -r _ pkg tests; do
+	for t in ${tests//|/ }; do
+		grep -qE "^func $t\(" "$pkg"/*_test.go || { echo "FAIL: guard_tests names $t, no test of $pkg" >&2; status=1; }
 	done
-done
+done <<< "$guard_tests"
 # A testdata file's readers by name: a slow-list reader of by_file as
 # the file's subtest (refcycles.dx: TestPrograms and TestLLVMBackend,
 # 975 s and 402 s whole), another slow-list reader whole (acvp.dx's
