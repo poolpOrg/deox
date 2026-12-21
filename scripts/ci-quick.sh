@@ -875,8 +875,9 @@ unit() {
 # link_skip: the system libraries a std package may link (its `link "X"`
 # lines) whose development files a hosted quick runner may lack, a line
 # each: LIBRARY WHERE, WHERE the job that tests the package with them.
-# A package that links one of these, on a runner that cannot link it,
-# is skipped with a line saying so (link_skipped); a library not listed
+# A package that links one of these, itself or through a std package it
+# imports, on a runner that cannot link it, is skipped with a line
+# saying so (link_skipped); a library not listed
 # here that does not link fails deox test as before, so a runner image
 # that loses libssl or sqlite3 turns the step red rather than skipping
 # std/crypto or std/database/sql. #1979 met vulkan: GitHub's
@@ -884,19 +885,37 @@ unit() {
 # libvulkan-dev and lavapipe (mesa-vulkan-drivers).
 link_skip="vulkan main's fast job (internal/testrun's TestStdPackages, shard 1/4, with libvulkan-dev and lavapipe)"
 
-# link_skipped P: P's skip line, and true, when P links a library of
-# link_skip that this runner cannot link (a probe with $CC, else cc);
-# false otherwise.
+# link_skipped P: P's skip line, and true, when P, or a std package it
+# imports, directly or not, links a library of link_skip that this
+# runner cannot link (a probe with $CC, else cc): its test binary links
+# what its imports link (#1979: std/tensor/device imports gpu); false
+# otherwise.
 link_skipped() {
-	local p=$1 lib where
-	while read -r lib where; do
-		[ -n "$lib" ] || continue
-		grep -qsE "^link \"$lib\"" "$p"/*.dx || continue
-		if ! "${CC:-cc}" -o /dev/null -x c - "-l$lib" <<< 'int main(void) { return 0; }' > /dev/null 2>&1; then
-			echo "$p links $lib, which this runner cannot link: not tested here; $where tests it"
-			return 0
-		fi
-	done <<< "$link_skip"
+	local p=$1 lib where q imp via root
+	local -A seen=()
+	root=${p%%std/*}std
+	local queue=("$p")
+	while [ "${#queue[@]}" -gt 0 ]; do
+		q=${queue[0]}
+		queue=("${queue[@]:1}")
+		[ -z "${seen[$q]:-}" ] || continue
+		seen[$q]=1
+		while read -r lib where; do
+			[ -n "$lib" ] || continue
+			grep -qsE "^link \"$lib\"" "$q"/*.dx || continue
+			if ! "${CC:-cc}" -o /dev/null -x c - "-l$lib" <<< 'int main(void) { return 0; }' > /dev/null 2>&1; then
+				via=
+				[ "$q" = "$p" ] || via=" through $q"
+				echo "$p links $lib$via, which this runner cannot link: not tested here; $where tests it"
+				return 0
+			fi
+		done <<< "$link_skip"
+		# Its std imports, import "x" or import name "x": std/x where
+		# that is a directory, under P's own std root.
+		while read -r imp; do
+			[ -d "$root/$imp" ] && queue+=("$root/$imp")
+		done < <(sed -nE 's/^import +([A-Za-z_][A-Za-z0-9_]* +)?"([^"]+)".*/\2/p' "$q"/*.dx 2> /dev/null | sort -u)
+	done
 	return 1
 }
 

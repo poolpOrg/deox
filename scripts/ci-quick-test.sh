@@ -152,21 +152,33 @@ if ! grep -qF 'xvfb-run -a scripts/test.sh ci-job "cgen-' .github/workflows/ci.y
 fi
 
 # The std step's link skip (#1979): a package that links a library of
-# link_skip that the runner cannot link is skipped with a line naming
-# where it is tested; one that links a library not on the list is not
-# skipped, so its deox test fails on the link as before. cc is a stub
+# link_skip that the runner cannot link, itself or through a std
+# package it imports, is skipped with a line naming where it is
+# tested; one that links a library not on the list is not skipped, so
+# its deox test fails on the link as before. cc is a stub
 # that links nothing.
 mkdir -p "$tmp/cc" "$tmp/std/gpu" "$tmp/std/sql"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/cc/cc"
 chmod +x "$tmp/cc/cc"
 printf 'package gpu\n\nlink "vulkan"\n' > "$tmp/std/gpu/vk.dx"
 printf 'package sql\n\nlink "sqlite3"\n' > "$tmp/std/sql/sql.dx"
+mkdir -p "$tmp/std/tensor/device"
+printf 'package device\n\nimport "gpu"\n' > "$tmp/std/tensor/device/device.dx"
 eval "$(sed -n '/^link_skip=/,/^}/p' scripts/ci-quick.sh)"
 if ! why=$(CC="$tmp/cc/cc" link_skipped "$tmp/std/gpu"); then
 	echo "FAIL: a package linking vulkan, which does not link here, was not skipped" >&2
 	status=1
 elif ! grep -q "links vulkan, which this runner cannot link: not tested here; main's fast job" <<< "$why"; then
 	echo "FAIL: the link skip does not say where the package is tested: $why" >&2
+	status=1
+fi
+# A package that imports one that links vulkan links it too (#1979:
+# std/tensor/device imports gpu).
+if ! why=$(CC="$tmp/cc/cc" link_skipped "$tmp/std/tensor/device"); then
+	echo "FAIL: a package importing gpu, which links vulkan, was not skipped" >&2
+	status=1
+elif ! grep -q "links vulkan through $tmp/std/gpu" <<< "$why"; then
+	echo "FAIL: the link skip of an importer does not name the package it links through: $why" >&2
 	status=1
 fi
 if why=$(CC="$tmp/cc/cc" link_skipped "$tmp/std/sql"); then
