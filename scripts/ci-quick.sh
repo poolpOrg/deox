@@ -862,9 +862,42 @@ unit() {
 	if [ -n "$std" ]; then
 		run go build -o "${RUNNER_TEMP:-/tmp}/deox-quick" ./cmd/deox
 		for p in $std; do
+			if why=$(link_skipped "$p"); then
+				echo "$why" >&2
+				[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n\n' "$why" >> "$GITHUB_STEP_SUMMARY"
+				continue
+			fi
 			run "${RUNNER_TEMP:-/tmp}/deox-quick" test "$p"
 		done
 	fi
+}
+
+# link_skip: the system libraries a std package may link (its `link "X"`
+# lines) whose development files a hosted quick runner may lack, a line
+# each: LIBRARY WHERE, WHERE the job that tests the package with them.
+# A package that links one of these, on a runner that cannot link it,
+# is skipped with a line saying so (link_skipped); a library not listed
+# here that does not link fails deox test as before, so a runner image
+# that loses libssl or sqlite3 turns the step red rather than skipping
+# std/crypto or std/database/sql. #1979 met vulkan: GitHub's
+# ubuntu-24.04 image has no libvulkan.so, and main's fast job installs
+# libvulkan-dev and lavapipe (mesa-vulkan-drivers).
+link_skip="vulkan main's fast job (internal/testrun's TestStdPackages, shard 1/4, with libvulkan-dev and lavapipe)"
+
+# link_skipped P: P's skip line, and true, when P links a library of
+# link_skip that this runner cannot link (a probe with $CC, else cc);
+# false otherwise.
+link_skipped() {
+	local p=$1 lib where
+	while read -r lib where; do
+		[ -n "$lib" ] || continue
+		grep -qsE "^link \"$lib\"" "$p"/*.dx || continue
+		if ! "${CC:-cc}" -o /dev/null -x c - "-l$lib" <<< 'int main(void) { return 0; }' > /dev/null 2>&1; then
+			echo "$p links $lib, which this runner cannot link: not tested here; $where tests it"
+			return 0
+		fi
+	done <<< "$link_skip"
+	return 1
 }
 
 fixtures() {
