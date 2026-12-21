@@ -420,7 +420,10 @@ jobs:
   # shares do it: the edited tests first, as they are, then again with
   # the fast job's tools for those that skipped for one, none skipping
   # but for a reason that job allows. Only for a pull request that edits
-  # such a test file (ci-changes.sh's arm64_edited).
+  # such a test file (ci-changes.sh's arm64_edited). A change to a
+  # fixture alone (testdata a table test reads, an amd64-only asm block
+  # in internal/checker/testdata, #1909's shape) edits no test file and
+  # does not run it: main's arm64 job finds that after the merge.
   quick-arm64:
     name: quick (edited tests, arm64)
     needs: changes
