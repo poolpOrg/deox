@@ -283,9 +283,6 @@ fn f(fmt: *u8, s: Secret[u64]) -> Secret[u64] {
         "mov rax, rdi"
         "ret"
     }
-    arm64 {
-        "ret"
-    }
 }`, []string{
 			"k's parameter x is Secret[u64], and " + rule + ", into assembly too, which the checker does not read: declare it u64, and pass declassify(...) where k is called",
 			"k returns Secret[u64], and " + rule + ", into assembly too, which the checker does not read: declare it -> u64, and make it a secret where it is received, k(...) as Secret[u64]",
