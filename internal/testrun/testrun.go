@@ -819,6 +819,9 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 			res.Passed++
 			fmt.Fprintf(out, "ok   ct %s (|t| = %.1f over %d calls, %s%s)\n", name, math.Abs(t), kept, elapsed, classes)
 		}
+		for _, line := range ctStats(stdout.String()) {
+			fmt.Fprintf(out, "     %s\n", line)
+		}
 		if runErr != nil {
 			for _, line := range strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n") {
 				if line != "" {
@@ -831,6 +834,45 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 		}
 	}
 	return nil
+}
+
+// ctStats is what a timing test's binary printed with DEOX_CT_STATS=1,
+// one line per class: its calls kept, its mean and standard deviation
+// in the cycle counter's ticks and in nanoseconds, and, for zeros and
+// the fixed pattern, how far its mean is from the random bytes', in
+// percent. Nothing when the binary printed none.
+func ctStats(stdout string) []string {
+	type class struct {
+		name        string
+		n, mean, sd float64
+	}
+	var classes []class
+	perNs := 0.0
+	for _, line := range strings.Split(stdout, "\n") {
+		var c class
+		if n, _ := fmt.Sscanf(line, "class %s %g %g %g", &c.name, &c.n, &c.mean, &c.sd); n == 4 {
+			classes = append(classes, c)
+		}
+		fmt.Sscanf(line, "ticks_per_ns %g", &perNs)
+	}
+	random := -1.0
+	for _, c := range classes {
+		if c.name == "random" {
+			random = c.mean
+		}
+	}
+	var lines []string
+	for _, c := range classes {
+		line := fmt.Sprintf("%-6s %.0f calls, mean %.1f ticks, sd %.1f", c.name, c.n, c.mean, c.sd)
+		if perNs > 0 {
+			line += fmt.Sprintf(" (mean %.1f ns, sd %.1f ns)", c.mean/perNs, c.sd/perNs)
+		}
+		if c.name != "random" && random > 0 {
+			line += fmt.Sprintf(", %+.2f%% against random", (c.mean-random)/random*100)
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 // ctSeparated names the classes whose |t| against random bytes is over

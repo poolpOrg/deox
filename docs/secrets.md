@@ -339,7 +339,13 @@ runs out with both below that. Each class gets a third of the calls
 where each of two once got half, so at the same budget a given
 difference between zeros and random bytes reads about 0.82 (√(2/3)) of
 the |t| it read with two classes; a reading that is to match one taken
-with two classes takes 1.5 times the budget. A pass is evidence on this
+with two classes takes 1.5 times the budget. With `DEOX_CT_STATS=1`
+in its environment, the runner also prints, under each test's line,
+each class's calls kept and the mean and standard deviation of its
+times, in the cycle counter's ticks and in nanoseconds (the counter's
+rate taken over the run by the monotonic clock), and how far the mean
+of zeros and of the fixed pattern is from the random bytes', in
+percent: the size of an effect, beside its |t|. A pass is evidence on this
 machine, not a proof, and a noisy machine fails tests that would pass
 on a quiet one, which is why `-ct` is asked for and not run by
 default. Without it, `deox test` calls each `@ct_test` function once

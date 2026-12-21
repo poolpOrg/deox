@@ -8802,7 +8802,8 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	uint64_t *took = malloc((size_t)round * sizeof *took);
 	if (first == NULL || first_c == NULL || in == NULL || cls == NULL || took == NULL) dx_panic_cstr("out of memory");
 	uint64_t cut = UINT64_MAX;
-	double t = 0, tz = 0, tf = 0, end = dx_ct_clock() + seconds;
+	double start = dx_ct_clock(), t = 0, tz = 0, tf = 0, end = start + seconds;
+	uint64_t ticks0 = dx_ct_cycles();
 	long long calls = 0;
 	int failed = 0;
 	while (!failed) {
@@ -8848,6 +8849,21 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	free(took);
 	if (failed) return 1;
 	printf("%s %.2f %.0f %.2f %.2f\n", name, t, k[0].n + k[1].n + k[2].n, tz, tf);
+	/* With DEOX_CT_STATS=1, the size of an effect beside its t: each
+	 * class's calls kept, mean and standard deviation in the counter's
+	 * ticks, and the counter's ticks per nanosecond over the run, by
+	 * the monotonic clock. */
+	const char *stats = getenv("DEOX_CT_STATS");
+	if (stats != NULL && strcmp(stats, "1") == 0) {
+		double ns = (dx_ct_clock() - start) * 1e9;
+		uint64_t ticks = dx_ct_cycles() - ticks0;
+		static const char *const names[DX_CT_CLASSES] = {"zeros", "fixed", "random"};
+		for (int c = 0; c < DX_CT_CLASSES; c++) {
+			double sd = k[c].n > 1 ? dx_ct_sqrt(k[c].m2 / (k[c].n - 1)) : 0;
+			printf("class %s %.0f %.3f %.3f\n", names[c], k[c].n, k[c].mean, sd);
+		}
+		printf("ticks_per_ns %.6f\n", ns > 0 ? (double)ticks / ns : 0);
+	}
 	return fabs(t) > DX_CT_LEAK;
 }
 

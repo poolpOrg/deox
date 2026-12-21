@@ -341,6 +341,8 @@ func TestCtTest(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err == nil {
 		backends = append(backends, "llvm")
 	}
+	// Each timed test also says each class's mean and spread.
+	t.Setenv("DEOX_CT_STATS", "1")
 	for _, backend := range backends {
 		out.Reset()
 		res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Backend: backend, CT: true, CTTime: 2 * time.Second}, "testdata/timing", &out)
@@ -370,6 +372,16 @@ func TestCtTest(t *testing.T) {
 			// Which backend ran each case, for a CI log's count of them;
 			// a test's figures, not a reading.
 			t.Logf("%s: %s", backend, line)
+		}
+		// DEOX_CT_STATS: three lines under each of the four, zeros and
+		// the fixed pattern each against random bytes.
+		for _, class := range []string{"zeros ", "fixed ", "random"} {
+			if n := strings.Count(out.String(), "\n     "+class+" "); n != 4 {
+				t.Errorf("%s: %d lines of the class %s under DEOX_CT_STATS, want 4:\n%s", backend, n, strings.TrimSpace(class), out.String())
+			}
+		}
+		if n := strings.Count(out.String(), "% against random"); n != 8 {
+			t.Errorf("%s: %d classes measured against random bytes, want 8:\n%s", backend, n, out.String())
 		}
 	}
 }
