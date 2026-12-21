@@ -583,10 +583,11 @@ Each step is one pull request, and stands alone with its own tests.
    *ML-KEM's reduction (#1862).* ML-KEM reduced with the same
    top-bit multiply, and `TestSecretNoBranch` found Clang, on amd64
    and arm64 and both backends, folding it into a select on the
-   secret (`cmov`, `csel`); GCC did not (corrected on #1862), although its timing tests, three of them
-   added by #1872 to vary the key, the seed and the message, read
-   clean on 2026-12-20. Its scalar `reduce_once` now takes the barrier
-   as ML-DSA's does. That alone stopped the compilers vectorizing the
+   secret (`cmov`, `csel`); GCC did not (corrected on #1862),
+   although its timing tests, three of them added by #1872 to vary
+   the key, the seed and the message, read clean on 2026-12-20. Its
+   scalar `reduce_once` now takes the barrier as ML-DSA's does.
+   That alone stopped the compilers vectorizing the
    per-coefficient loops it sat in and cost up to 16% of encapsulation's
    instructions under LLVM, so those loops, sampling's, `add_to`, and
    encryption's and decryption's sums, reduce on `lanes.dx`'s eight
