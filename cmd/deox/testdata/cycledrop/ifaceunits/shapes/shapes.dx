@@ -1,0 +1,27 @@
+// The holder and its interface, in a unit of their own (#2010): the
+// conversions into Named of a type that can cycle are in main's unit,
+// but for keep_any's instance, whose T main binds. Every unit reads the
+// whole program's map, so this one lays out Named's table with the
+// trace and release slots main's boxes fill.
+pub interface Named {
+    fn name() -> string
+}
+
+pub struct Holder {
+    pub name: string
+    pub item: Option[Named]
+}
+
+fn (h: own Holder) drop() => println(f"drop holder {h.name}")
+
+pub fn holder(name: string) -> shared Holder => shared Holder{ name: name, item: None }
+
+// Stored here, in this unit: the value comes from the other one.
+pub fn keep(h: shared Holder, n: Named) => h.item = Some(n)
+
+// A generic store: the conversion of T into Named is made in this unit,
+// for a T only main's unit names.
+pub fn keep_any[T: Named](h: shared Holder, v: T) => h.item = Some(v)
+
+// The value dropped in this unit, its box made in the other.
+pub fn drop_it(n: Named) => drop(n)

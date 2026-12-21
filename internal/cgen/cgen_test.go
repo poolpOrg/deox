@@ -1202,6 +1202,17 @@ func TestPrograms(t *testing.T) {
 			dir:     "testdata",
 			wantOut: "drop a two\ntwo interfaces: 0 left\ndrop b list\noption of list: 0 left\nplain 45\nplain: 0 left\ndrop eh error\nerror: 0 left\nwrapped: context: bad\ndrop eh wrapped\nwrapped: 0 left\nforwarded, not collected (#2042): 1 left\nend, ballast 16\n",
 		},
+		{
+			// Every kind of site that gives up a copy of an interface
+			// value's box, the last outside handle to its cycle (#2010,
+			// values' review): a local, a List's element, a struct's field,
+			// the unique helper of a mut call, a conversion back through
+			// another interface, and wrap's cause, whose plain decrement
+			// left the box out of the root buffer (1 left before).
+			file:    "ifacereleases.dx",
+			dir:     "testdata",
+			wantOut: "drop holder local\nlocal: 0 left\ndrop holder element\nelement: 0 left\ndrop holder field\nfield: 0 left\nbumped unique\ndrop holder unique\nunique: 0 left\ndrop holder converted\nconverted: 0 left\nwrapped: context: wrapped\ndrop holder wrapped\nwrapped: 0 left\nend, ballast 16\n",
+		},
 
 		{
 			// Cycles closed by a variable's last use moving a handle
@@ -2738,6 +2749,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/cellmodes.dx", must: true},
 		{file: "testdata/ifacecycles.dx", must: true},
 		{file: "testdata/ifacechains.dx", must: true},
+		{file: "testdata/ifacereleases.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},

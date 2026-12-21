@@ -73,6 +73,11 @@ func TestCycleDropPhases(t *testing.T) {
 		// once (#2010): the interface boxes are candidates of the task
 		// that made them.
 		{file: "ifacetasks.dx", out: "tasks: 0 left\nballast 8\n"},
+		// A module whose holder and interface are in one package and the
+		// type that closes the cycle in main, each package a unit of its
+		// own (#2010, values' review): every unit reads the whole
+		// program's interface map, so the table's slots agree.
+		{file: "ifaceunits", out: "drop holder across\nacross units: 0 left\ndrop holder dropped there\ndropped in the other unit: 0 left\ndrop holder generic there\nconverted in the other unit: 0 left\n"},
 		// A collection's lists are the collecting thread's, used up to
 		// its members' drops (#2017, kept within a task's size): a
 		// drop that collects again on the same thread, and drops that
