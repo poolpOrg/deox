@@ -1713,10 +1713,19 @@ func (g *Gen) traceFn(t types.Type) string {
 func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 	switch x := t.(type) {
 	case *cellT:
-		// Through the cell, when there is one (a zero value has none),
-		// and out of line: the value inside may hold this type again.
-		if types.CanCycle(x.elem) {
-			fmt.Fprintf(sb, "\tif (%s != NULL) %s(&(%s)->val, visit, ctx);\n", path, g.traceFn(x.elem), path)
+		// The cell itself, a node of the graph with a count of its own,
+		// when there is one (a zero value has none) and it is not the
+		// immortal None: its descriptor traces what it holds (#2036).
+		// Traced through, a cell a copy shares between a member of a
+		// garbage cycle and a live value counted the edge to what it
+		// holds as the member's alone.
+		if g.cellCounted(x.elem) {
+			// The descriptor made now, in the ordinary mode whatever
+			// asked for this trace (boxDesc keeps no guard of its own).
+			restore := g.ordinary()
+			g.boxDesc(x.elem)
+			restore()
+			fmt.Fprintf(sb, "\tif (%s != NULL && !((%s)->hdr.flags & DX_IMMORTAL)) visit(&(%s)->hdr, ctx);\n", path, path, path)
 		}
 	case *types.Ref:
 		if types.CanCycle(x.Elem) {
@@ -1969,14 +1978,13 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	}
 	switch x := t.(type) {
 	case *cellT:
-		which := "release"
-		if g.shallow && types.CanCycle(x.elem) {
-			// The collector's shallow drop leaves the candidate handles
-			// the cell's value holds to the collection: the cell's own
-			// shallow release (#2022, values' review).
-			which = "release_shallow"
+		if g.shallow && g.cellCounted(x.elem) {
+			// A node of the collector's graph, as a handle is: the
+			// collector's shallow drop leaves it to the collection,
+			// which counted the edge out already (#2036).
+			return
 		}
-		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, which), path)
+		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, "release"), path)
 	case *types.Basic:
 		fmt.Fprintf(sb, "\tdx_str_drop(%s);\n", path)
 	case *types.Tuple:
