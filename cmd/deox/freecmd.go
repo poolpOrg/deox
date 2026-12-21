@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -104,7 +105,7 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		}
 		args = append(args, "-c", filepath.Join(tmp, unit+".c"), "-o", obj)
 		if o, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
-			fmt.Fprintf(os.Stderr, "compiling %s for %s failed:\n%s", unit, tgt, o)
+			fmt.Fprintf(os.Stderr, "compiling %s for %s failed:\n%s%s", unit, tgt, o, freestandingCCHint(o))
 			os.Exit(1)
 		}
 		objs = append(objs, obj)
@@ -178,7 +179,7 @@ func linkFirmware(obj, out, tmp, level string) {
 	args := append(append(append([]string{}, cc[1:]...), "-std=gnu11", level, "-ffunction-sections", "-fdata-sections"), target.FreestandingFlags(tgt)...)
 	args = append(args, "-c", hostC, "-o", hostO)
 	if o, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "compiling the board host of %s failed:\n%s", chip.Name, o)
+		fmt.Fprintf(os.Stderr, "compiling the board host of %s failed:\n%s%s", chip.Name, o, freestandingCCHint(o))
 		os.Exit(1)
 	}
 	link := []string{"ld.lld", "-static", "--gc-sections", "-T", script, "-o", out, hostO, obj}
@@ -254,6 +255,18 @@ func freestandingIR(ll, tmp, level string, debug bool) string {
 		os.Exit(1)
 	}
 	return obj
+}
+
+// freestandingCCHint is what a freestanding build adds when the C
+// compiler refused a flag of target.FreestandingFlags it is too old to
+// know: -mno-outline-atomics, an arm64 build's, which gcc has taken since
+// 10 and clang since 12 (#1930). Such a compiler stops with an error, not
+// a build with the helpers in it, and this says why.
+func freestandingCCHint(out []byte) string {
+	if bytes.Contains(out, []byte("outline-atomics")) {
+		return "deox builds arm64 freestanding code with -mno-outline-atomics, which gcc 10 and clang 12 were the first to take: use a newer compiler, through $CC or $DEOX_CLANG (docs/freestanding.md)\n"
+	}
+	return ""
 }
 
 // freestandingCC is the compiler of a freestanding build: $CC when it is

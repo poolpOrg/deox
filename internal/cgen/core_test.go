@@ -31,7 +31,14 @@ var coreUndefined = map[string]bool{
 // what the object leaves undefined must be the core's hooks and what
 // the compiler itself calls. Each compiler builds it once more with
 // DX_NO_INT128 and __int128 made a name nothing declares, as a 32-bit
-// target's compiler would (docs/targets.md, step 5).
+// target's compiler would (docs/targets.md, step 5). Every build has the
+// machine flags a none target of its architecture gets
+// (target.FreestandingFlags): on arm64, -mno-outline-atomics, without
+// which gcc and clang on an arm64 Linux machine call libgcc's outline
+// atomics (#1930). clang for arm64 Linux with -moutline-atomics, as
+// such a machine's compilers default to, shows the flag wins wherever
+// the test runs; the same build without it must call the helpers, or
+// the case no longer tests anything.
 func TestCoreIsFreestanding(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"deox_core.h", "deox_core.c"} {
@@ -46,15 +53,18 @@ func TestCoreIsFreestanding(t *testing.T) {
 	type build struct {
 		cc, target string
 		no128      bool
+		// outline: -moutline-atomics before the none target's flags.
+		outline bool
 	}
 	var builds []build
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err == nil {
-			builds = append(builds, build{cc, "", false}, build{cc, "", true})
+			builds = append(builds, build{cc, "", false, false}, build{cc, "", true, false})
 		}
 	}
 	if _, err := exec.LookPath("clang"); err == nil {
-		builds = append(builds, build{"clang", "aarch64-unknown-none", false}, build{"clang", "x86_64-unknown-none", false})
+		builds = append(builds, build{"clang", "aarch64-unknown-none", false, false}, build{"clang", "x86_64-unknown-none", false, false},
+			build{"clang", "aarch64-linux-gnu", false, true})
 	}
 	if len(builds) == 0 {
 		t.Skip("no C compiler")
@@ -66,6 +76,16 @@ func TestCoreIsFreestanding(t *testing.T) {
 		}
 		if b.no128 {
 			name += "/no-int128"
+		}
+		if b.outline {
+			name += "/outline-atomics"
+		}
+		arch := runtime.GOARCH
+		switch {
+		case strings.HasPrefix(b.target, "aarch64-"):
+			arch = "arm64"
+		case strings.HasPrefix(b.target, "x86_64-"):
+			arch = "amd64"
 		}
 		t.Run(name, func(t *testing.T) {
 			var args []string
@@ -85,10 +105,18 @@ func TestCoreIsFreestanding(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s has no include directory of its own: %v", b.cc, err)
 			}
+			if b.outline {
+				args = append(args, "-moutline-atomics")
+			}
+			// Without the none target's machine flags, which come after,
+			// as they do in a build.
+			bare := append([]string{}, args...)
+			args = append(args, target.Target{OS: "none", Arch: arch}.ArchFlags()...)
 			obj := filepath.Join(dir, strings.NewReplacer("/", "_").Replace(name)+".o")
-			args = append(args, "-std=gnu11", "-O1", "-ffreestanding", "-fno-stack-protector", "-nostdinc",
+			common := []string{"-std=gnu11", "-O1", "-ffreestanding", "-fno-stack-protector", "-nostdinc",
 				"-isystem", strings.TrimSpace(string(inc)), "-Wall", "-Wno-unused-function", "-Werror",
-				"-c", "-x", "c", "-include", filepath.Join(dir, "deox_core.h"), filepath.Join(dir, "deox_core.c"), "-o", obj)
+				"-c", "-x", "c", "-include", filepath.Join(dir, "deox_core.h"), filepath.Join(dir, "deox_core.c")}
+			args = append(append(args, common...), "-o", obj)
 			if out, err := exec.Command(b.cc, args...).CombinedOutput(); err != nil {
 				t.Fatalf("the core does not compile freestanding: %v\n%s", err, out)
 			}
@@ -96,6 +124,19 @@ func TestCoreIsFreestanding(t *testing.T) {
 			if b.cc == "clang" {
 				if p, err := exec.LookPath("llvm-nm"); err == nil {
 					nm = p
+				}
+			}
+			if b.outline {
+				control := obj + ".bare.o"
+				if out, err := exec.Command(b.cc, append(append(bare, common...), "-o", control)...).CombinedOutput(); err != nil {
+					t.Fatalf("the core does not compile with -moutline-atomics alone: %v\n%s", err, out)
+				}
+				out, err := exec.Command(nm, "-u", control).Output()
+				if err != nil {
+					t.Skipf("no nm to read the object with: %v", err)
+				}
+				if !strings.Contains(string(out), "__aarch64_") {
+					t.Errorf("with -moutline-atomics and without the none target's flags, the core calls no __aarch64_ helper: this case no longer shows that the flags keep them out\n%s", out)
 				}
 			}
 			out, err := exec.Command(nm, "-u", obj).Output()

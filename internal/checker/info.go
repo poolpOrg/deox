@@ -132,7 +132,8 @@ type Info struct {
 	Benches []*types.Func
 	// CtTests are its @ct_test functions, timing tests (docs/secrets.md):
 	// each runs as a test once per class of input, and deox test -ct
-	// times it on both classes and compares them.
+	// times it on the three classes and compares zeros and the fixed
+	// pattern each with random bytes.
 	CtTests []CtTest
 	// TestSeeds holds the seeds of each test written @test(seeds: N),
 	// which deox test runs under the simulator with the seeds 1 to N

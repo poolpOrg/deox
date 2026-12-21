@@ -8681,7 +8681,8 @@ static double dx_ct_clock(void) {
 }
 
 /* xorshift64*: the class of each call and the bytes of the random
- * class, seeded from the system's random source. */
+ * class, seeded from the system's random source, and the bytes of the
+ * fixed class, from DX_CT_FIXED_SEED. */
 static uint64_t dx_ct_next(uint64_t *s) {
 	*s ^= *s >> 12;
 	*s ^= *s << 25;
@@ -8689,17 +8690,36 @@ static uint64_t dx_ct_next(uint64_t *s) {
 	return *s * 0x2545F4914F6CDD1DULL;
 }
 
-/* An input of n bytes of class c: zeros for 0, random for 1. */
+/* The classes of a timing test's input (docs/secrets.md): zeros; a
+ * fixed pattern, the same bytes for every call and every run, from
+ * xorshift64* seeded with DX_CT_FIXED_SEED, which has no structure a
+ * zero or a repeated byte has; and random bytes. Zeros and the fixed
+ * pattern are each compared with random bytes. */
+#define DX_CT_ZEROS 0
+#define DX_CT_FIXED 1
+#define DX_CT_RANDOM 2
+#define DX_CT_CLASSES 3
+#define DX_CT_FIXED_SEED 0x9E3779B97F4A7C15ULL
+
+/* An input of n bytes of class c. */
 static dx_string dx_ct_input(int c, dx_size n, uint64_t *rng) {
 	dx_strbuf *b = dx_strbuf_alloc(n);
 	unsigned char *p = (unsigned char *)b->data;
-	/* The same work for both classes. */
-	uint64_t keep = (uint64_t)0 - (uint64_t)c;
+	/* The same work for every class: both streams are drawn and masked,
+	 * with no branch on the class. */
+	uint64_t m_random = (uint64_t)0 - (uint64_t)(c == DX_CT_RANDOM);
+	uint64_t m_fixed = (uint64_t)0 - (uint64_t)(c == DX_CT_FIXED);
+	uint64_t fs = DX_CT_FIXED_SEED;
 	for (dx_size i = 0; i < n; i += 8) {
-		uint64_t r = dx_ct_next(rng) & keep;
+		uint64_t r = (dx_ct_next(rng) & m_random) | (dx_ct_next(&fs) & m_fixed);
 		for (dx_size j = 0; j < 8 && i + j < n; j++) p[i + j] = (unsigned char)(r >> (8 * j));
 	}
 	return (dx_string){b, 0, n};
+}
+
+/* A class drawn uniformly. */
+static int dx_ct_class_of(uint64_t *rng) {
+	return (int)(((dx_ct_next(rng) >> 32) * DX_CT_CLASSES) >> 32);
 }
 
 static uint64_t dx_ct_seed(void) {
@@ -8713,7 +8733,7 @@ static uint64_t dx_ct_seed(void) {
 int dx_ct_plain(int (*f)(dx_string), dx_size n) {
 	uint64_t rng = dx_ct_seed();
 	int failed = 0;
-	for (int c = 0; c < 2; c++) {
+	for (int c = 0; c < DX_CT_CLASSES; c++) {
 		dx_string s = dx_ct_input(c, n, &rng);
 		failed |= f(s);
 		dx_str_drop(s);
@@ -8762,15 +8782,17 @@ static int dx_ct_cmp(const void *a, const void *b) {
 #define DX_CT_LEAK 10.0   /* |t| above this is a leak, as dudect takes it */
 
 /* Times f on inputs of n bytes, of a class chosen at random for each
- * call, until |t| exceeds DX_CT_LEAK or seconds have passed. The inputs
+ * call, until the |t| of zeros or of the fixed pattern against random
+ * bytes exceeds DX_CT_LEAK or seconds have passed. The inputs
  * of a round are all made before the first is timed, so that none is
  * timed just after it was written. The slowest tenth of the first
  * DX_CT_FIRST calls sets a cut-off above which a time is dropped: an
- * interrupt or a migration, not f. Prints NAME, t and the number of
- * times kept, and returns 1 for a leak or an error of f's. */
+ * interrupt or a migration, not f. Prints NAME, the larger t, the
+ * number of times kept, and the t of zeros and of the fixed pattern
+ * against random bytes, and returns 1 for a leak or an error of f's. */
 int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds) {
 	uint64_t rng = dx_ct_seed();
-	dx_ct_class k[2] = {{0, 0, 0}, {0, 0, 0}};
+	dx_ct_class k[DX_CT_CLASSES] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
 	int round = n >= DX_CT_BYTES / DX_CT_ROUND ? (int)(DX_CT_BYTES / n) : DX_CT_ROUND;
 	if (round < 1) round = 1;
 	uint64_t *first = dx_xmalloc(DX_CT_FIRST * sizeof *first);
@@ -8780,12 +8802,13 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	uint64_t *took = malloc((size_t)round * sizeof *took);
 	if (first == NULL || first_c == NULL || in == NULL || cls == NULL || took == NULL) dx_panic_cstr("out of memory");
 	uint64_t cut = UINT64_MAX;
-	double t = 0, end = dx_ct_clock() + seconds;
+	double start = dx_ct_clock(), t = 0, tz = 0, tf = 0, end = start + seconds;
+	uint64_t ticks0 = dx_ct_cycles();
 	long long calls = 0;
 	int failed = 0;
 	while (!failed) {
 		for (int i = 0; i < round; i++) {
-			cls[i] = (unsigned char)(dx_ct_next(&rng) >> 63);
+			cls[i] = (unsigned char)dx_ct_class_of(&rng);
 			in[i] = dx_ct_input(cls[i], n, &rng);
 		}
 		for (int i = 0; i < round && !failed; i++) {
@@ -8814,7 +8837,9 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 			}
 		}
 		if (failed || calls < DX_CT_FIRST) continue;
-		t = dx_ct_t(&k[0], &k[1]);
+		tz = dx_ct_t(&k[DX_CT_ZEROS], &k[DX_CT_RANDOM]);
+		tf = dx_ct_t(&k[DX_CT_FIXED], &k[DX_CT_RANDOM]);
+		t = fabs(tz) >= fabs(tf) ? tz : tf;
 		if (fabs(t) > DX_CT_LEAK || dx_ct_clock() >= end) break;
 	}
 	free(first);
@@ -8823,7 +8848,22 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	free(cls);
 	free(took);
 	if (failed) return 1;
-	printf("%s %.2f %.0f\n", name, t, k[0].n + k[1].n);
+	printf("%s %.2f %.0f %.2f %.2f\n", name, t, k[0].n + k[1].n + k[2].n, tz, tf);
+	/* With DEOX_CT_STATS=1, the size of an effect beside its t: each
+	 * class's calls kept, mean and standard deviation in the counter's
+	 * ticks, and the counter's ticks per nanosecond over the run, by
+	 * the monotonic clock. */
+	const char *stats = getenv("DEOX_CT_STATS");
+	if (stats != NULL && strcmp(stats, "1") == 0) {
+		double ns = (dx_ct_clock() - start) * 1e9;
+		uint64_t ticks = dx_ct_cycles() - ticks0;
+		static const char *const names[DX_CT_CLASSES] = {"zeros", "fixed", "random"};
+		for (int c = 0; c < DX_CT_CLASSES; c++) {
+			double sd = k[c].n > 1 ? dx_ct_sqrt(k[c].m2 / (k[c].n - 1)) : 0;
+			printf("class %s %.0f %.3f %.3f\n", names[c], k[c].n, k[c].mean, sd);
+		}
+		printf("ticks_per_ns %.6f\n", ns > 0 ? (double)ticks / ns : 0);
+	}
 	return fabs(t) > DX_CT_LEAK;
 }
 
