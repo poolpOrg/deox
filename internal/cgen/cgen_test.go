@@ -214,7 +214,7 @@ func TestPrograms(t *testing.T) {
 			// given a shared handle changes the object behind it
 			// (#2012).
 			file:    "boundmuthandle.dx",
-			wantOut: "1001 1001\n1000 0\n",
+			wantOut: "1001 1001\n1000 0\n7\n",
 		},
 		{
 			// The same through a borrow that lives: the change panics
