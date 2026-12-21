@@ -582,8 +582,8 @@ Each step is one pull request, and stands alone with its own tests.
 
    *ML-KEM's reduction (#1862).* ML-KEM reduced with the same
    top-bit multiply, and `TestSecretNoBranch` found Clang, on amd64
-   and arm64 and both backends, and GCC on amd64 folding it into a
-   select on the secret (`cmov`, `csel`), although its timing tests, three of them
+   and arm64 and both backends, folding it into a select on the
+   secret (`cmov`, `csel`); GCC did not (corrected on #1862), although its timing tests, three of them
    added by #1872 to vary the key, the seed and the message, read
    clean on 2026-12-20. Its scalar `reduce_once` now takes the barrier
    as ML-DSA's does. That alone stopped the compilers vectorizing the
@@ -592,7 +592,12 @@ Each step is one pull request, and stands alone with its own tests.
    encryption's and decryption's sums, reduce on `lanes.dx`'s eight
    lanes instead, as the NTT does. The guard reads the lanes'
    reduction too and holds it with vectors and as scalars
-   (`DX_SIMD_PORTABLE`).
+   (`DX_SIMD_PORTABLE`). `compress` had the same kind of select,
+   which the guard did not see until it knew `cinc`, the name arm64's
+   conditional increment is printed under: Clang and the LLVM backend
+   made its two rounding fix-ups a compare and a `cinc` on the secret
+   remainder on arm64 (#1938), and each bit now takes the barrier
+   too, at no measurable cost.
 6. **SLH-DSA (optional).** FIPS 205 over `sha3` and `sha256`, the
    twelve parameter sets or the few a protocol names. It is hashes
    alone and needs little of `Secret[T]` beyond step 1; it waits for
