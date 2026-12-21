@@ -390,7 +390,10 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		// alone: the C backend reads the tag without a subject.
 		what := "subject"
 		if l.tagTest {
+			// Read and cleared: a subject nested in the tag test's
+			// operand is a subject of its own (gpu's review).
 			what = "test-subject"
+			l.tagTest = false
 		}
 		defer func() { l.noteOwn(e, what, ownedOrLent(owned), l.typeOf(e)) }()
 	}
