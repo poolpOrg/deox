@@ -261,6 +261,15 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "exclusivity violation",
 		},
 		{
+			// A shared handle boxed into an interface that can cycle,
+			// read and changed through it, and taken out of a candidate
+			// box by the lends path: each cycle collected (#2044 with
+			// #2041).
+			file:    "ifacehandlecycles.dx",
+			dir:     "testdata",
+			wantOut: "named read\ndrop holder read\nread: 0 left\nrenamed after after\ndrop holder mut\nmut: 0 left\ntook taken\ndrop holder taken\ntaken: 0 left\nballast 32\n",
+		},
+		{
 			file:    "guards.dx",
 			wantOut: "zero\nnegative\ndigit 7\nround 20\neven\nodd\nempty\n!bang-with-a-long-tail\ntext plain\ndrop second\ndrop first\nfirst\ndrop one\ndrop a-long-name\nlong a-long-name\ndrop y\ndrop x\nx+y\nbig\nnum 5\nstop\n42 99 4 0\nnone\ndrop made-1\ngot made-1\ndrop made-2\nanother\nmade-7\n6\nend\ndrop made-7\n",
 		},
@@ -2748,6 +2757,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/ifacefromhandlexl.dx", must: true},
 		{file: "testdata/ifacelookxl.dx", must: true},
 		{file: "testdata/ifacewalkxl.dx", must: true},
+		{file: "testdata/ifacehandlecycles.dx", must: true},
 		{file: "../checker/testdata/ok/boundmuthandle.dx", must: true},
 		{file: "../checker/testdata/ok/cowlists.dx", must: true},
 		{file: "../checker/testdata/ok/liesresult.dx", must: true},
