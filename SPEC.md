@@ -257,8 +257,8 @@ those roots and only through cycle-capable objects, so its cost is
 bounded by the candidate subgraph, never the heap. The threshold adapts: it doubles
 after a collection that freed little and shrinks after one that freed a
 lot. `runtime.collect_cycles()` collects at a known quiet point, and the
-collector runs when a task ends (not yet on wasm, at a task's or
-main's end, nor freestanding at main's end, as of 2026-12-21: #2047):
+collector runs when a task ends, main's included, in a hosted, a
+freestanding and a WebAssembly build alike:
 again until no cycle is left, since the destructors it runs may close
 cycles of their own, and the task's group or scope counts it out only
 after, so that a `wait` that returns has seen every destructor of the
@@ -292,8 +292,7 @@ nothing more.
 There are no weak handles. A back-pointer is an ordinary `shared T`,
 and the collector reclaims the cycle it makes: when its candidates
 pass the collector's threshold, at `runtime.collect_cycles()`, or when
-the task ends (where the collector runs then: #2047). The `drop` of an
-object in the cycle runs then, not when
+the task ends. The `drop` of an object in the cycle runs then, not when
 its last handle from outside the cycle goes. Where a `drop` lets go of
 something at a time that matters, a file or a lock, the program breaks
 the cycle itself (a back link set to `None`) or calls

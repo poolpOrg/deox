@@ -299,8 +299,7 @@ There is no garbage collector and no lifetime annotation:
   through it directly. There is no weak handle: a back link is a
   `shared T`, and the cycle it closes is collected, at the collector's
   threshold, at `runtime.collect_cycles()` or when the task ends, its
-  drops running then (not yet at a task's or main's end on wasm, nor
-  at main's end freestanding, as of 2026-12-21: #2047).
+  drops running then.
 - **Destructors** are `fn (x: own T) drop()`, run when the owner's scope
   ends, in reverse order.
 
