@@ -463,9 +463,14 @@ edited() {
 #   ownership decision per node over internal/cgen's and the checker's
 #   ok programs and std's packages and tests (#2034; the class of
 #   #2019, #2026 and #2028); its programs are under those paths.
+#   The checker, the packages it imports (go list -deps), and std:
+#   internal/checker's TestLentAgrees, which asserts its Info.Lent fact
+#   against the Borrowed reading over the checker's ok programs and
+#   std's packages and tests (#2038).
 guard_tests='^internal/cgen/runtime/ internal/testrun TestConnectionLifetimeFrames|TestDeepDrops|TestDropPanics
 ^internal/cgen/runtime/ cmd/deox TestAllocFailure|TestCycleDropPhases|TestGDBLLVM|TestGDBTasks|TestLLDBTasks|TestTaskDump|TestTaskDumpClangAliases|TestThreadSanitizerSeesTasks
-^(internal/cgen/|internal/(lexer|token|parser|ast|bind|types|checker|target|gpugen)/|std/.+\.dx$) internal/cgen TestOwnershipAgrees'
+^(internal/cgen/|internal/(lexer|token|parser|ast|bind|types|checker|target|gpugen)/|std/.+\.dx$) internal/cgen TestOwnershipAgrees
+^(internal/(lexer|token|parser|ast|bind|types|checker|target)/|std/.+\.dx$) internal/checker TestLentAgrees'
 
 # guard_edited PKG: the tests guard_tests gives PKG for this change, one
 # a line.
