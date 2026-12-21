@@ -44,13 +44,16 @@ func (t Target) CFlags() []string {
 		// they are the ARMv8.0 exclusives, every arm64 core's; what is
 		// given up is the helpers' choice of LSE at run time on a core
 		// that has it. The runtime's atomics are mostly loads and stores,
-		// the same instructions either way; its read-modify-writes (a
-		// shared handle's count, a mutex's state, the scheduler's
-		// runnext, a select's fired flag) become an exclusives loop
-		// where LSE takes one instruction: about the same uncontended,
-		// slower when many cores take the same count at once. A program
-		// that wants LSE says -march=armv8.1-a through $DEOX_CFLAGS.
-		// glibc's linux/arm64 keeps the outline helpers.
+		// the same instructions either way; its read-modify-writes and
+		// compare-and-swaps (a shared handle's count, a mutex's state,
+		// the scheduler's runnext, a select's fired flag) become
+		// exclusives loops where LSE takes one instruction: about the
+		// same uncontended, slower when many cores take the same count
+		// at once. A program that wants LSE says -march=armv8.1-a through
+		// $DEOX_CFLAGS, which makes them LSE unconditionally: that binary
+		// dies of an illegal instruction on an ARMv8.0 core (a
+		// Cortex-A53 or A72, a Raspberry Pi 3 or 4). glibc's linux/arm64
+		// keeps the outline helpers.
 		flags = append(flags, "-mno-outline-atomics")
 	}
 	if r := t.Resolve(); r.OS == "linux" && r.Arch == "arm" {
