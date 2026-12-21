@@ -661,6 +661,56 @@ func TestTaskDump(t *testing.T) {
 	}
 }
 
+// TestTaskDumpClangAliases builds prof.dx for a debugger (-g) with
+// clang as $CC and dumps the hung program's tasks: every frame of a
+// parked task is shown. clang's assembler makes the weak alias a debug
+// build gives each function, its name in the source, a function symbol
+// of the same address and size, and the dump's lookup took the alias
+// for some, which does not demangle, and left those frames out:
+// main.deadlock and main.right (#1967).
+func TestTaskDumpClangAliases(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the dump reads the executable's ELF symbols on Linux")
+	}
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("no clang")
+	}
+	drv, cache := driver(t), t.TempDir()
+	src, _ := filepath.Abs("testdata/prof.dx")
+	std, _ := filepath.Abs("../../std")
+	bin := filepath.Join(t.TempDir(), "prof")
+	build := exec.Command(drv, "build", "-g", "-o", bin, src)
+	build.Env = append(os.Environ(), "CC="+clang, "DEOX_CACHE="+cache, "DEOX_STD="+std)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("deox build -g with CC=%s: %v\n%s", clang, err, out)
+	}
+	cmd := exec.Command(bin, "deadlock")
+	cmd.Env = profEnv()
+	errs := &stderrOf{}
+	cmd.Stderr = errs
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Wait()
+	defer cmd.Process.Kill()
+	errs.waitFor(t, "sign that the program is waiting", func(s string) bool { return strings.Contains(s, "waiting\n") })
+	time.Sleep(100 * time.Millisecond)
+	if err := cmd.Process.Signal(syscall.SIGQUIT); err != nil {
+		t.Fatal(err)
+	}
+	dump := errs.waitFor(t, "task dump", func(s string) bool {
+		return strings.Contains(s, "task dump:") && strings.Contains(s, "\ntask 5 ") && strings.HasSuffix(s, "\n")
+	})
+	time.Sleep(50 * time.Millisecond)
+	dump = errs.String()
+	for _, fn := range []string{"main.deadlock", "main.left", "main.right", "main.sleeper", "main.locker"} {
+		if !strings.Contains(dump, "  at "+fn+" ") && !strings.Contains(dump, "  at "+fn+"\n") {
+			t.Errorf("the dump of a clang -g build has no frame in %s:\n%s", fn, dump)
+		}
+	}
+}
+
 // TestTaskDumpCall checks runtime.dump_tasks: the same dump, with the
 // calling task shown running.
 func TestTaskDumpCall(t *testing.T) {
