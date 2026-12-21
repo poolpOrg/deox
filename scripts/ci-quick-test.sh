@@ -197,6 +197,7 @@ fi
 td_check() {
 	local want=$1 fn=$2 got
 	shift 2
+	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
 	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; "$fn") | paste -sd' ')
 	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
 }
@@ -205,10 +206,26 @@ td_check './internal/checker' testdata_pkgs internal/checker/testdata/ok/sub/f.d
 td_check '' testdata_pkgs std/encoding/yaml/testdata/a/b.yaml
 td_check 'std/encoding/yaml' std_pkgs std/encoding/yaml/testdata/a/b.yaml
 td_check '. ./internal/cgen ./internal/lists' unit_pkgs internal/cgen/testdata/acvp.dx
+# A testdata file's readers by name: a slow-list reader of by_file as
+# the file's subtest (refcycles.dx: TestPrograms and TestLLVMBackend,
+# 975 s and 402 s whole), another slow-list reader whole (acvp.dx's
+# TestACVP, through its "acvp" driver name), and a checker fixture's
+# reader in internal/cgen, a package a fixture change does not test.
+td_readers() {
+	local want=$1 got
+	shift
+	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	grep -qF -- "$want" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got', no '$want'" >&2; status=1; }
+}
+td_readers './internal/cgen TestPrograms refcycles.dx' internal/cgen/testdata/refcycles.dx
+td_readers './internal/cgen TestLLVMBackend refcycles.dx' internal/cgen/testdata/refcycles.dx
+td_readers './internal/cgen TestACVP' internal/cgen/testdata/acvp.dx
+td_readers './internal/cgen TestPrograms adapterfn.dx' internal/checker/testdata/ok/adapterfn.dx
 # A std testdata change whose package links a library the runner lacks
 # (std/gpu, vulkan) asks for that library's apt list through the edited
 # step, as a change to the package's .dx does (#1990's fast=true).
-if ! printf 'std/gpu/testdata/kernel.spv\n' | CC="$tmp/cc/cc" QUICK_SHARD=1/1 RUNNER_TEMP="$tmp" GITHUB_STEP_SUMMARY= \
+if ! printf 'std/gpu/testdata/kernel.spv\n' | CC="$tmp/cc/cc" QUICK_SHARD=1/1 RUNNER_TEMP="$tmp" GITHUB_STEP_SUMMARY='' \
 	scripts/ci-quick.sh edited - 2> /dev/null | grep -qx fast=true; then
 	echo "FAIL: a change under std/gpu/testdata did not ask for the fast apt list" >&2
 	status=1
