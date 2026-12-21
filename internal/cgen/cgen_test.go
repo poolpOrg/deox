@@ -1183,9 +1183,12 @@ func TestPrograms(t *testing.T) {
 			// through the method table, in a field closed by a store and
 			// by a move, in a List, a Map and a tuple, a generic
 			// implementation, a copy kept and dropped last, through as?,
-			// a copy in an escaping closure's environment, and a box
-			// offered, taken back and ended by a method that takes its
-			// receiver. Before, no
+			// a copy in an escaping closure's environment, a box offered,
+			// taken back and ended by a method that takes its receiver, a
+			// boxed field's cell holding such a value shared by a copy
+			// with a cycle's member (#2036's fault through an interface),
+			// and a cycle through such a cell, which leaks if the cell is
+			// counted without the program's map. Before, no
 			// edge crossed the interface and every shape stayed. The 32
 			// boxes held to the end show an interface value's box, never
 			// counted in, counted out at its end; the last shape, a
@@ -1193,7 +1196,7 @@ func TestPrograms(t *testing.T) {
 			// forwarding box took the candidate layout.
 			file:    "ifacecycles.dx",
 			dir:     "testdata",
-			wantOut: "drop holder store\nstore: 0 left\ndrop holder move\nmove: 0 left\ndrop holder list\nlist: 0 left\ndrop holder map\nmap: 0 left\ndrop holder tuple\ntuple: 0 left\ndrop holder generic\ngeneric: 0 left\ncopy kept, held: 1 left\ndrop holder copy kept\ncopy kept, dropped: 0 left\nas? downcast\ndrop holder downcast\ndowncast: 0 left\nlent forwarded\nas? through forwarded\ndrop holder forwarded\nforwarded: 0 left\ncalled captured\ndrop holder captured\ncaptured: 0 left\ntook taken\ndrop holder taken\ntaken: 0 left\nend, ballast 32\n",
+			wantOut: "drop holder store\nstore: 0 left\ndrop holder move\nmove: 0 left\ndrop holder list\nlist: 0 left\ndrop holder map\nmap: 0 left\ndrop holder tuple\ntuple: 0 left\ndrop holder generic\ngeneric: 0 left\ncopy kept, held: 1 left\ndrop holder copy kept\ncopy kept, dropped: 0 left\nas? downcast\ndrop holder downcast\ndowncast: 0 left\nlent forwarded\nas? through forwarded\ndrop holder forwarded\nforwarded: 0 left\ncalled captured\ndrop holder captured\ncaptured: 0 left\ntook taken\ndrop holder taken\ntaken: 0 left\ndrop ring\ncell kept in the cell\ncell shared: 0 left\ndrop ring\ncell cycle: 0 left\nend, ballast 32\n",
 		},
 		{
 			// Cycles through interface values in turn (asm's review of

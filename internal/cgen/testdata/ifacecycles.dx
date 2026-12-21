@@ -10,7 +10,9 @@
 // interface value kept elsewhere and dropped last, whose box's own
 // release offers it; a value read through as?; a copy in an escaping
 // closure's environment; a box offered by its store, taken back and
-// ended by a method that takes its receiver; and, with no cycle, a value
+// ended by a method that takes its receiver; a boxed field's cell holding
+// such a value, shared by a copy with a garbage cycle's member (#2036's
+// fault, reached through an interface); and, with no cycle, a value
 // of one such interface given where another is wanted, whose forwarding
 // box keeps its layout (#1345). An interface value's box is not among
 // runtime.live_boxes, and its end must not count it out. Both backends
@@ -128,6 +130,59 @@ fn taken() {
     println(f"took {consume(t2)}")
 }
 
+// A boxed field's cell whose value holds an interface value, whose box
+// is a candidate only through the program's interface map: the cell is
+// a node of the collector's graph then (#2036's rule, by g.canCycle). A
+// copy of the field shares the cell between a garbage cycle's member and
+// a value that stays; the collection must leave what the copy reaches.
+struct Link {
+    item: Option[Named]
+    next: Option[Link]
+}
+
+struct Ring {
+    link: Link
+    back: Option[shared Ring]
+}
+
+fn ring_name(l: Link) -> string {
+    match l.next {
+        Some(nx) => {
+            if let Some(n) = nx.item {
+                return n.name()
+            }
+        }
+        None     => { }
+    }
+    return "none"
+}
+
+fn cell_shared() {
+    let r = shared Ring{ link: Link{ item: None, next: Some(Link{ item: Some(Back{ label: "in the cell", owner: None }), next: None }) }, back: None }
+    r.back = Some(r.copy())
+    let keep = r.link.copy()
+    drop(r)
+    runtime.collect_cycles()
+    println(f"cell kept {ring_name(keep)}")
+}
+
+// The cycle itself through the cell and the interface value: the
+// Ring's cell holds a Back whose handle is the Ring. Only a cell counted
+// by the program's map is traced; by the narrower rule it leaks.
+struct RingBack {
+    owner: Option[shared Ring]
+}
+
+fn (b: RingBack) name() -> string => "ring back"
+
+fn (r: own Ring) drop() => println("drop ring")
+
+fn cell_cycle() {
+    let r = shared Ring{ link: Link{ item: None, next: None }, back: None }
+    let n: Named = RingBack{ owner: Some(r.copy()) }
+    r.link = Link{ item: None, next: Some(Link{ item: Some(n), next: None }) }
+}
+
 fn later(f: fn() -> string) -> fn() -> string => f
 
 // A copy of the value in a closure's environment, which escapes: the
@@ -209,5 +264,9 @@ fn main() {
     check("captured", before)
     taken()
     check("taken", before)
+    cell_shared()
+    check("cell shared", before)
+    cell_cycle()
+    check("cell cycle", before)
     println(f"end, ballast {ballast.len()}")
 }
