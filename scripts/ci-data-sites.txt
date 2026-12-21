@@ -284,6 +284,7 @@ data internal/checker/checker_test.go TestOK
 library internal/checker/checker_test.go var stdRoot
 left internal/checker/concurrent_test.go TestConcurrent
 library internal/checker/freshhint_test.go TestFreshHintOnlyWhereFresh
+library internal/checker/lent_test.go TestLentAgrees
 library internal/checker/littypes_test.go TestLiteralTypes
 library internal/doc/doc_test.go TestCommand
 data internal/doc/doc_test.go TestDocAsks

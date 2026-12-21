@@ -1036,6 +1036,10 @@ func (c *Checker) expr(e ast.Expr, want types.Type) *operand {
 		c.info.Types[e] = op.typ
 		if op.borrowed {
 			c.info.Borrowed[e] = true
+			c.info.Lent[e] = LentYes
+			if op.mixed {
+				c.info.Lent[e] = LentMaybe
+			}
 		}
 	} else if op.mode == novalue {
 		c.info.Types[e] = types.Unit
@@ -6164,6 +6168,7 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 			}
 			view := &operand{mode: value, typ: tt, pos: e.At, borrowed: true, roots: roots}
 			c.info.TupleViews[e] = true
+			c.info.Lent[e] = LentYes
 			for _, op := range ops {
 				// Every element is read: what binds the tuple holds
 				// the boxes each was read through.
