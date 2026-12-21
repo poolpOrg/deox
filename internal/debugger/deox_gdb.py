@@ -459,8 +459,11 @@ def _dx_read_word(addr):
 def _dx_code(addr):
     """A code address as arm64 keeps it, without the pointer
     authentication code that a signed return address carries in its top
-    bits (#1952): gdb's mask of those bits where the target says, else
-    the 48 bits of a user address. Elsewhere it is the address."""
+    bits (#1952), by gdb's own mask of those bits ($pauth_cmask).
+    Elsewhere it is the address. Where gdb gives no mask, an address
+    with bits above the 48th set is refused rather than masked: that it
+    is signed and not a user address of a 52-bit address space is an
+    assumption this script will not make."""
     if _dx_arch() != "aarch64":
         return addr
     try:
@@ -469,7 +472,9 @@ def _dx_code(addr):
         mask = 0
     if mask:
         return addr & ~mask & 0xFFFFFFFFFFFFFFFF
-    return addr & 0x0000FFFFFFFFFFFF
+    if addr >> 48:
+        raise gdb.GdbError("return address 0x%x has bits above the 48th set and gdb gives no pointer authentication mask ($pauth_cmask) to strip them by" % addr)
+    return addr
 
 
 class _AjTask(object):
