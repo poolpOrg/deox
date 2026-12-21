@@ -524,8 +524,11 @@ T</code> whose <code>T</code> holds no <code>shared</code> handle. One whose <co
 be on a cycle closed by that handle (<code>shared Node</code> a, <code>ref Holder{
 node: a }</code> h, <code>a.back = Some(h)</code>), which the collector did not see
 and leaked until #1978's fix; it now collects it. SPEC §2.3 and
-SYNTAX §10b say it exactly. A cycle whose boxes are all tuples is
-still not collected (#1981, SPEC §2.4's status line).</p>
+SYNTAX §10b say it exactly. A cycle whose boxes are all tuples was
+not collected either until #1981's fix. A cycle closed by moving an
+object's last handle into it is not collected yet, nor one through a
+closure's captures (#1992, #1995, SPEC
+§2.4's status line).</p>
 </li>
 <li><strong>A former weak link keeps its object alive.</strong> The cycle it closes
 is freed by the collector, when its candidates pass the threshold,

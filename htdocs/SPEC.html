@@ -235,9 +235,12 @@ per type, whether a shared object can reach its own type through
 handles. Only those types carry a cycle bit in their header and are
 candidates for the collector. A string, a list of strings, a struct of
 numbers: none of these are ever traced. (Implementation status,
-2026-12-21: a cycle whose boxes are all of unnamed types, a <code>shared</code>
-tuple whose struct points back at the tuple, is not collected yet,
-#1981.)</p>
+2026-12-21: a cycle closed by moving an object's last handle into it,
+<code>a.next = Some(a)</code> as <code>a</code>'s last use, is not collected yet: no count
+drops, so the object is never offered to the collector, #1992; and a
+cycle through a closure's captures, <code>h.f = Some(fn() { ... h ... })</code>,
+is not either, since the compiler does not look through a function
+value for the handles it holds, #1995.)</p>
 <p><strong>Trigger.</strong> The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible
 cycle root and enters a root buffer if not already there. Collection

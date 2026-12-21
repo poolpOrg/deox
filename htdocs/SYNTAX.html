@@ -859,8 +859,7 @@ through a <code>shared T</code>; an assignment or a <code>mut</code> method thro
 refused. Since its object never changes, it keeps no exclusivity
 count. A <code>ref T</code> whose <code>T</code> holds no <code>shared</code> handle cannot be part of a
 cycle; one whose <code>T</code> holds one can, by that handle, and the collector
-frees it as any other (SPEC §2.4; a cycle of tuple boxes alone is not
-collected yet, #1981, 2026-12-21). A
+frees it as any other (SPEC §2.4). A
 <code>ref T</code> is not copied where it is
 taken: it moves, and <code>.copy()</code> makes a second handle. It may cross to
 another task when its <code>T</code> is shareable (SPEC §6.3).</p>
