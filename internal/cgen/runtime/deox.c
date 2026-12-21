@@ -8814,6 +8814,9 @@ static const char *dx_ct_pmc_open(dx_ct_pmc *c, uint64_t config) {
 	a.config = config;
 	a.exclude_kernel = 1;
 	a.exclude_hv = 1;
+	/* read() then gives the times the event was enabled and running,
+	 * as of the read: the whole-run check (dx_ct_pmc_whole). */
+	a.read_format = PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING;
 	c->lost = 0;
 	c->fd = (int)syscall(SYS_perf_event_open, &a, 0, -1, -1, 0);
 	if (c->fd < 0) return strerror(errno);
@@ -8824,6 +8827,7 @@ static const char *dx_ct_pmc_open(dx_ct_pmc *c, uint64_t config) {
 	}
 	if (!c->page->cap_user_rdpmc) return "the kernel does not let user space read the counter (rdpmc)";
 	if (c->page->index == 0) return "the event is not on a counter of its own";
+	if (c->page->pmc_width == 0 || c->page->pmc_width > 64) return "the kernel gives the counter no width";
 	return NULL;
 #else
 	(void)c;
@@ -8844,10 +8848,14 @@ static void dx_ct_pmc_close(dx_ct_pmc *c) {
 }
 
 /* Whether the counter ran the whole time it was enabled: another user
- * of the counters multiplexes them, and a reading is then a part. */
+ * of the counters multiplexes them, and a reading is then a part. By a
+ * read() of the event, outside the timed calls, whose times are the
+ * kernel's as of the read; the page's are only as of its last update. */
 static int dx_ct_pmc_whole(const dx_ct_pmc *c) {
 #ifdef DX_CT_PMC
-	return c->page != NULL && c->page->time_enabled == c->page->time_running;
+	uint64_t v[3];
+	if (c->fd < 0 || read(c->fd, v, sizeof v) != (ssize_t)sizeof v) return 0;
+	return v[1] == v[2];
 #else
 	(void)c;
 	return 0;
@@ -8931,6 +8939,11 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	double ccut_off[DX_CT_CLASSES] = {0, 0, 0};
 	if (cyc_env != NULL && strcmp(cyc_env, "force-unavailable") == 0) {
 		pmc_why = "forced by DEOX_CT_CYCLES=force-unavailable";
+	} else if (cyc_env != NULL && cyc_env[0] != 0 && strcmp(cyc_env, "1") != 0) {
+		/* Only 1 turns it on: any other value is said, not ignored. */
+		static char why[160];
+		snprintf(why, sizeof why, "DEOX_CT_CYCLES=%.64s is neither 1 nor force-unavailable", cyc_env);
+		pmc_why = why;
 	} else if (cyc_env != NULL && strcmp(cyc_env, "1") == 0) {
 		pmc_why = dx_ct_pmc_open(&pc, 0 /* PERF_COUNT_HW_CPU_CYCLES */);
 		if (pmc_why == NULL) pmc_why = dx_ct_pmc_open(&pi, 1 /* PERF_COUNT_HW_INSTRUCTIONS */);
@@ -9029,7 +9042,13 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	free(tcyc);
 	free(tins);
 	free(fcyc);
-	if (pmc && (pc.lost || pi.lost || !dx_ct_pmc_whole(&pc) || !dx_ct_pmc_whole(&pi))) {
+	if (pmc && (pc.lost || pi.lost)) {
+		/* A read found no counter: another user took it, or, on a CPU
+		 * with two kinds of core, the thread ran on a kind whose PMU
+		 * does not have the event. */
+		pmc = 0;
+		pmc_why = "a read found no counter: the counters were shared with another user, or the thread ran on a core type without this event (hybrid CPUs)";
+	} else if (pmc && !(dx_ct_pmc_whole(&pc) && dx_ct_pmc_whole(&pi))) {
 		pmc = 0;
 		pmc_why = "the counters were shared with another user during the run (multiplexed)";
 	}

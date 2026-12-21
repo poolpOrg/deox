@@ -449,8 +449,8 @@ func ctBlocks(out string) map[string]string {
 }
 
 // TestCtCycles runs testdata/timing's timing tests with DEOX_CT_CYCLES
-// (#1944). Forced unavailable, each test says so under its line and the
-// verdicts are those without it. Where the counters can be read, each
+// (#1944). Forced unavailable, or set to a value other than 1, each test
+// says so under its line and the verdicts are those without it. Where the counters can be read, each
 // test has its cycles and instructions under its line: the fold that
 // does the same work on every input runs the same instructions for
 // every class, and each walk, a path taken by one class alone, has its
@@ -473,13 +473,18 @@ func TestCtCycles(t *testing.T) {
 		}
 		return out.String()
 	}
-	out := run("force-unavailable")
-	for name, block := range ctBlocks(out) {
-		if !strings.Contains(block, "     cycles: unavailable: forced by DEOX_CT_CYCLES=force-unavailable\n") {
-			t.Errorf("forced unavailable: %s does not say so:\n%s", name, block)
+	for mode, want := range map[string]string{
+		"force-unavailable": "forced by DEOX_CT_CYCLES=force-unavailable",
+		// Only 1 turns the mode on, and any other value is said.
+		"yes": "DEOX_CT_CYCLES=yes is neither 1 nor force-unavailable",
+	} {
+		for name, block := range ctBlocks(run(mode)) {
+			if !strings.Contains(block, "     cycles: unavailable: "+want+"\n") {
+				t.Errorf("%s: %s does not say %q:\n%s", mode, name, want, block)
+			}
 		}
 	}
-	out = run("1")
+	out := run("1")
 	if i := strings.Index(out, "cycles: unavailable: "); i >= 0 {
 		why, _, _ := strings.Cut(out[i:], "\n")
 		t.Skipf("the counters cannot be read here, which the mode says: %s", why)
