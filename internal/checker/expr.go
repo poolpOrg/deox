@@ -5410,7 +5410,10 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 		// callee can change the object through it, as through a
 		// shared T parameter (#2012). The operand was converted to
 		// the parameter's type and carries no place of its own; a
-		// variable passed as it is lends its own.
+		// variable passed as it is lends its own. Only a bare variable
+		// is seen here: a handle read from a field (s.h) is not, and the
+		// runtime's exclusivity count traps a change made through it
+		// while a borrow lives (boundmutxl.dx).
 		throughBound := false
 		if ps == nil && op.mode == value && isMutHandle(op.typ) && callee.fn != nil && callee.fn.Sig != nil && i < len(callee.fn.Sig.Params) {
 			if tp, ok := callee.fn.Sig.Params[i].Type.(*types.TypeParam); ok && boundHasMutMethod(tp) {

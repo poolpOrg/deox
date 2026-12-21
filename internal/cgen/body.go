@@ -4768,8 +4768,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		// instance's receiver is the handle; the method takes the
 		// object behind it (#2012).
 		derefs := ci.Derefs
-		if r, ok := recvT.(*types.Ref); ok && derefs == 0 {
-			if _, recvIsRef := recvParam.Type.(*types.Ref); !recvIsRef && !types.Identical(r, recvParam.Type) {
+		if _, ok := recvT.(*types.Ref); ok && derefs == 0 {
+			if _, recvIsRef := recvParam.Type.(*types.Ref); !recvIsRef {
 				derefs = 1
 			}
 		}
