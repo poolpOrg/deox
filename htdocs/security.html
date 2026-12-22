@@ -77,7 +77,7 @@ fn sum(xs: []u64) -&gt; u64? {
     return Some(t)
 }</pre><p class="src">Source: <a href="SPEC.html#26-runtime-checks-that-cannot-be-disabled">SPEC §2.6</a> · <a href="SPEC.html#43-arithmetic">§4.3</a></p></li>
 <li class="claim"><h4>A check is left out only where the source proves it.</h4><p>A constant index into a fixed array, an index masked below its length, the variable of <code>for i in 0..xs.len()</code>, an index under <code>if i &lt; xs.len()</code>: these cannot fail, and cost nothing. An index the source proves out of range is a compile error instead of a trap.</p><p class="src">Source: <a href="SPEC.html#26-runtime-checks-that-cannot-be-disabled">SPEC §2.6</a></p></li>
-<li class="claim"><h4>A panic stops the process.</h4><p>A panic runs the destructors on its way out, then aborts the process. It cannot be caught as control flow, and it never unwinds into a C frame: the runtime aborts at the boundary of a callback instead.</p><p class="src">Source: <a href="SPEC.html#76-panics">SPEC §7.6</a></p></li>
+<li class="claim"><h4>A panic stops the process.</h4><p>A panic runs the destructors on its way out, then aborts the process. On a <code>deox web</code> page, as of 2026-12-22, a panic raised while a task is parked runs that task's destructors too, though it still owns what they drop; nothing resumes it after the panic (<a href="https://github.com/poolpOrg/deox/issues/2062">#2062</a>). It cannot be caught as control flow, and it never unwinds into a C frame: the runtime aborts at the boundary of a callback instead.</p><p class="src">Source: <a href="SPEC.html#76-panics">SPEC §7.6</a></p></li>
   </ul>
 </section>
 
