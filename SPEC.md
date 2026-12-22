@@ -2342,7 +2342,11 @@ secrets cross into foreign code by pointers to them. `chacha20`'s
 rounds on four blocks, `aes`'s round keys and `sha3`'s state on
 arm64's SHA-3 instructions are secret lanes, `Simd[Secret[T], N]`,
 which the instructions marked `@ct` take (docs/secrets.md, steps 9
-and 10).
+and 10). A gap, found on 2026-12-22 (#2062): on a page built with
+`deox web -jspi`, a closure that holds a secret, called by the page
+while a task is parked inside a function that holds one, returns to
+JavaScript without its scrub, taking the parked task's mark for an
+entry above it; a probe of it found no secret left.
 
 ## 5. Strings
 
@@ -3372,7 +3376,12 @@ costs, over the same wipe written before the return, 24 instructions
 and under a cycle a call inline in C, 22 and about two cycles inline in
 the LLVM backend, against 42 instructions and 16 cycles as calls.
 Temporaries of the statement that
-panicked are not released; the process is about to end.
+panicked are not released; the process is about to end. On a `deox
+web` page, as of 2026-12-22, a panic raised on the module's own stack
+while a task is parked, a page call-in's or a deadlock's, walks that
+parked task's handler stack instead and runs its cleanups, though the
+task still owns what they drop, on both backends; nothing resumes it
+after the panic (#2062).
 
 After the message, which stays the first line, a panic prints the stack
 of the panicking task to standard error, innermost frame first, before
@@ -7067,7 +7076,10 @@ function, a deox function passed as an `extern "c" fn`), since a
 thread of C's own may call it at any time, and the program never asked
 for a signal (`os.notify`), which may come at any time too. Where any of those may still
 wake a task the program waits, as it was told to; it is never reported
-by guess. The task dump of `runtime.dump_tasks()` is printed first.
+by guess. (On a `deox web` page, as of 2026-12-22, that panic's unwind
+runs the parked main task's cleanups on the module's stack, under that
+task's stack limit, so the page may report "stack overflow" in place
+of the deadlock: #2062.) The task dump of `runtime.dump_tasks()` is printed first.
 
 Two consequences, plainly. A program with one unit that gives C a way
 in, through an export or a trampoline, gets no deadlock report at all,
