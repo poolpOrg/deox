@@ -122,9 +122,12 @@ fn on_low_stack(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
         let base = ffi.address[ffi.c_void](mem)
         let a = ffi.ptr_at[u64](ffi.address[u64](&attr[0]))
         if pthread_attr_init(a) != 0 { panic("pthread_attr_init") }
-        // 160 KiB, its top at 256 + 60 KiB from the block's start.
-        if pthread_attr_setstack(a, ffi.ptr_at[ffi.c_void](base + 156 * 1024), (160 * 1024) as ffi.c_size_t) != 0 { panic("pthread_attr_setstack") }
-        if pthread_create(&th, ffi.ptr_at[ffi.c_void](ffi.address[u64](a)), f, nil) != 0 { panic("pthread_create") }
+        // 160 KiB, its top at 256 + 60 KiB from the block's start. A
+        // system that will not take it there (a page larger than 4 KiB)
+        // gives the thread a stack of its own choosing instead.
+        let mut attrs = ffi.ptr_at[ffi.c_void](ffi.address[u64](a))
+        if pthread_attr_setstack(a, ffi.ptr_at[ffi.c_void](base + 156 * 1024), (160 * 1024) as ffi.c_size_t) != 0 { attrs = nil }
+        if pthread_create(&th, attrs, f, nil) != 0 { panic("pthread_create") }
         let mut r: *mut ffi.c_void = nil
         discard pthread_join(th, &r)
     }
