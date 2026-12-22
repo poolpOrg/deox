@@ -604,6 +604,7 @@ typedef struct dx_cells {
 	dx_size njobs, capjobs;
 } dx_cells;
 void dx_cells_unwound(void);
+void dx_cells_abandoned(void);
 /* A task's or a context's end: collections until no cycle is left, a
  * trap past DX_END_COLLECTIONS (#2045, #2047). */
 void dx_collect_rounds(dx_roots *r);

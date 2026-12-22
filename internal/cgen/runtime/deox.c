@@ -2328,6 +2328,10 @@ static void dx_unwind(void) {
 	 * closure's entry scrubs for itself (DX_SCRUB_HELD). */
 	dx_scrub_low = 0;
 	dx_drop_unwound();
+	/* A release the panic left: its queued cells dropped, its list let go
+	 * and the task's slot cleared, so that the frames' cleanups below
+	 * release their values (#2101). */
+	dx_cells_unwound();
 	dx_worker *w = dx_worker_now();
 	if (w == NULL || w->current == NULL) return;
 	/* The running task's head is the thread's; each pad comes off it
@@ -9589,13 +9593,17 @@ dx_wg *dx_wg_new(void) {
 	return w;
 }
 
+/* An add that would take the count below zero is refused before it
+ * changes anything (#2102): the group is left as it was, so another
+ * task's add while the refusal's panic unwinds counts from where the
+ * count was, and a wait does not return before the work it counts. */
 void dx_wg_add(dx_wg *w, dx_int n) {
 	pthread_mutex_lock(&w->mu);
-	w->count += n;
-	if (w->count < 0) {
+	if (w->count + n < 0) {
 		pthread_mutex_unlock(&w->mu);
 		dx_panic_cstr("wait group count went negative");
 	}
+	w->count += n;
 	if (w->count == 0) {
 		dx_waiter *x;
 		while ((x = dx_wq_claim(&w->head, &w->tail)) != NULL) dx_ready(x->task);

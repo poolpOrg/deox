@@ -1,0 +1,63 @@
+// A drop that panics in the middle of a recursive chain's release
+// leaves that release's list behind (#2101). main holds keep, a chain
+// of 100, whose items count their drops; a second chain's item drop
+// panics mid-release. The unwind runs main's cleanups, keep's release
+// among them, "whose drops complete as any drop does" (SPEC §11.14):
+// all of keep's 100 items. The task's release slot still named the
+// panicked release's list, so keep's cells were queued there instead,
+// and nothing drained it: 1 of 100. The panicking chain's own items
+// past the panic are its node's fields not yet reached (Node's item
+// before its next), not dropped: of its 50, items 49 to 26 are dropped,
+// 25 panics, and 24 to 0 stay with their 25 cells, 52 boxes live with
+// item 25 and its node's. A report, declared first and so dropped
+// last, prints the counts and the boxes left live.
+import "runtime"
+
+let mut counts: [2]int = [2]int{}
+let mut base = 0
+
+struct Item {
+    owner: int
+    bad: bool
+}
+
+fn (i: own Item) drop() {
+    if i.bad { panic("an item's drop panics") }
+    unsafe { counts[i.owner] += 1 }
+}
+
+struct Node {
+    item: ref Item
+    next: Option[Node]
+}
+
+fn chain(owner: int, n: int, bad_at: int) -> Option[Node] {
+    let mut head: Option[Node] = None
+    for i in 0..n {
+        head = Some(Node{ item: ref Item{ owner: owner, bad: i == bad_at }, next: head })
+    }
+    return head
+}
+
+struct Report { }
+
+fn (r: own Report) drop() {
+    let mut c: [2]int = [2]int{}
+    let mut b = 0
+    unsafe { c = counts; b = base }
+    println(f"keep {c[1]} of 100; the panicking chain {c[0]} of 50; live boxes {runtime.live_boxes() - b}")
+}
+
+fn release() {
+    let c = chain(0, 50, 25)
+    discard c
+}
+
+fn main() {
+    unsafe { base = runtime.live_boxes() }
+    let report = Report{}
+    let keep = chain(1, 100, -1)
+    release()
+    discard keep
+    println("not reached")
+}

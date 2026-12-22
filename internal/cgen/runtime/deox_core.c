@@ -646,10 +646,46 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 	dx_free(mine.jobs);
 }
 
-/* A panic that leaves a release's frame (a freestanding host that goes
- * on after it): the slot no longer points into it. Its waiting cells
- * are left, as every frame the panic left leaves its values. */
-void dx_cells_unwound(void) { *DX_CELLS_SLOT() = NULL; }
+/* A panic's cleanup, after the drops that wait (dx_drop_unwound) and
+ * before the frames' cleanups: a drop that panicked in a release left
+ * the release's list, with the cells it had queued, and the slot
+ * naming it. The frame is still there, the cleanups running above it.
+ * What waits was reached: it is dropped now, as the drops that wait
+ * are (SPEC §11.14, #1377), the slot naming the list meanwhile so that
+ * the cells those drops release queue there too. Then the slot is
+ * cleared and the list let go, so that the frames' cleanups release as
+ * any release does, which they did not when the slot was left set: a
+ * release queued its cells on the dead list and returned, its values
+ * never dropped and never wiped (#2101). A drop here that panics
+ * comes back through the panic's cleanup, which drains the rest. */
+void dx_cells_unwound(void) {
+	dx_cells **slot = DX_CELLS_SLOT();
+	dx_cells *c = *slot;
+	if (c == NULL) return;
+	while (c->njobs > 0) {
+		dx_cell_job j = c->jobs[--c->njobs];
+		j.free_cell(j.h);
+	}
+	*slot = NULL;
+	dx_free(c->jobs);
+	c->jobs = NULL;
+	c->capjobs = 0;
+}
+
+/* A panic whose cleanups do not run (-DDX_PANIC_NO_CLEANUP, deox_free.c):
+ * the release's frame, and the cells on its list, are left as the panic
+ * left every frame; the slot no longer points into it, for a host that
+ * goes on, and the block the list grew to is freed. */
+void dx_cells_abandoned(void) {
+	dx_cells **slot = DX_CELLS_SLOT();
+	dx_cells *c = *slot;
+	if (c == NULL) return;
+	*slot = NULL;
+	dx_free(c->jobs);
+	c->jobs = NULL;
+	c->njobs = 0;
+	c->capjobs = 0;
+}
 #endif
 
 /* How often a list of deferred drops grew past the jobs the drop that
@@ -2119,17 +2155,20 @@ static void dx_ffi_take_lock(void) { dx_ffi_lock = 1; }
 static void dx_ffi_give_lock(void) { dx_ffi_lock = 0; }
 #endif
 
-static uint64_t dx_ffi_home(uint64_t id) {
+static uint64_t dx_ffi_home(uint64_t id, uint64_t cap) {
 	id *= UINT64_C(0x9e3779b97f4a7c15);
-	return (id ^ (id >> 29)) & (dx_ffi_cap - 1);
+	return (id ^ (id >> 29)) & (cap - 1);
 }
 
-/* The slot of id, or the empty one where it would go. */
-static uint64_t dx_ffi_find(uint64_t id) {
-	uint64_t i = dx_ffi_home(id);
-	while (dx_ffi_tab[i].id != 0 && dx_ffi_tab[i].id != id) i = (i + 1) & (dx_ffi_cap - 1);
+/* The slot of id in tab, of cap slots, or the empty one where it would
+ * go. */
+static uint64_t dx_ffi_find_in(const dx_ffi_slot *tab, uint64_t cap, uint64_t id) {
+	uint64_t i = dx_ffi_home(id, cap);
+	while (tab[i].id != 0 && tab[i].id != id) i = (i + 1) & (cap - 1);
 	return i;
 }
+
+static uint64_t dx_ffi_find(uint64_t id) { return dx_ffi_find_in(dx_ffi_tab, dx_ffi_cap, id); }
 
 /* A number no earlier call gave in this process, never 0: std's
  * identities, a handle's or a tape's (std/internal/ids, #2075). The
@@ -2157,18 +2196,22 @@ uint64_t dx_next_id(void) {
 void dx_ffi_handle_put(uint64_t id, uint64_t key, dx_size raw) {
 	dx_ffi_take_lock();
 	if ((dx_ffi_len + 1) * 4 > dx_ffi_cap * 3) {
-		dx_ffi_slot *old = dx_ffi_tab;
-		uint64_t n = dx_ffi_cap;
-		dx_ffi_cap = n == 0 ? 16 : n * 2;
-		dx_ffi_tab = calloc(dx_ffi_cap, sizeof *dx_ffi_tab);
-		if (dx_ffi_tab == NULL) {
+		/* The larger table is made and filled first, and only then
+		 * takes the old one's place: a calloc that fails is refused
+		 * with the table as it was, every live handle still found
+		 * (#2102's audit, gpu's out-of-memory list). */
+		uint64_t cap = dx_ffi_cap == 0 ? 16 : dx_ffi_cap * 2;
+		dx_ffi_slot *tab = calloc(cap, sizeof *tab);
+		if (tab == NULL) {
 			dx_ffi_give_lock();
 			dx_panic_cstr("out of memory");
 		}
-		for (uint64_t i = 0; i < n; i++) {
-			if (old[i].id != 0) dx_ffi_tab[dx_ffi_find(old[i].id)] = old[i];
+		for (uint64_t i = 0; i < dx_ffi_cap; i++) {
+			if (dx_ffi_tab[i].id != 0) tab[dx_ffi_find_in(tab, cap, dx_ffi_tab[i].id)] = dx_ffi_tab[i];
 		}
-		free(old);
+		free(dx_ffi_tab);
+		dx_ffi_tab = tab;
+		dx_ffi_cap = cap;
 	}
 	uint64_t i = dx_ffi_find(id);
 	if (dx_ffi_tab[i].id == 0) dx_ffi_len++;
@@ -2197,7 +2240,7 @@ static bool dx_ffi_lookup(uint64_t id, uint64_t *key, dx_size *raw, bool take) {
 		for (;;) {
 			j = (j + 1) & (dx_ffi_cap - 1);
 			if (dx_ffi_tab[j].id == 0) break;
-			uint64_t h = dx_ffi_home(dx_ffi_tab[j].id);
+			uint64_t h = dx_ffi_home(dx_ffi_tab[j].id, dx_ffi_cap);
 			if (((j - h) & (dx_ffi_cap - 1)) >= ((j - hole) & (dx_ffi_cap - 1))) {
 				dx_ffi_tab[hole] = dx_ffi_tab[j];
 				hole = j;
