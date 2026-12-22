@@ -1,6 +1,7 @@
 // The prelude is imported into every package without a name. Everything
 // exported here is reachable unqualified: Option and Result, printing
 // and panicking, the collections, and the iterator adapters.
+// (probe of the CI guard row for std/prelude, never to merge)
 //
 //   let mut xs = [int][]
 //   xs.push(3)
