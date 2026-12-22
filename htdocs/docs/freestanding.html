@@ -230,6 +230,12 @@ the panic was (the panic records it), less the scrub's slack, and the
 registers, with cleanups run or not. A cleanup that holds a secret
 scrubs its own frames as it returns, so the depth the panic recorded is
 enough.</p>
+<p>On <code>none/arm</code> and <code>none/riscv32</code> the panic masked interrupts and does
+not unmask them (see "Masked: a cycle collection and a panic" below):
+such a host comes back with them masked. The mask they had before the
+panic is not kept, so a host that goes on unmasks them itself, once it
+is back on a sound state: PRIMASK on a Cortex-M, mstatus.MIE on a
+RISC-V core.</p>
 <p>It knows the stack by its limit: <code>dx_stack_limit</code> must be set and be the
 one the panic began on, so a context switch first makes it refuse. It
 returns 1 when it zeroed, 0 when no panic was pending, and -1, having
