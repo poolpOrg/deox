@@ -71,6 +71,11 @@ func TestWebJSPI(t *testing.T) {
 		// a group counts its task out only after (#2047): in a page,
 		// with Asyncify and with -jspi.
 		{"../wasmend/taskend.dx", wasmTaskEndOut + "code 0 jspi "},
+		// The same at the end of a task js.run starts, no closure task
+		// of a group or a scope (dx_spawn), and at main's end in a
+		// program with no task (#2047, the leader's rows).
+		{"jsrun.dx", "drop js.run's task 1\ndrop js.run's task 2\ndrop js.run's task 3\nresolved 1\nmain waited\ncode 0 jspi "},
+		{"../freestanding/endchains.dx", endChainsWant + "code 0 jspi "},
 	} {
 		for _, backend := range wasmBackends {
 			for _, jspi := range []bool{false, true} {
