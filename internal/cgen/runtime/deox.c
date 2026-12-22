@@ -10119,8 +10119,14 @@ void dx_cov_flush(void) {
 		pthread_mutex_unlock(&dx_cov_mu);
 		return;
 	}
+	/* Named by the system's clock, not the program's: under simulation
+	 * dx_unix_ns is the simulated clock, whose read may panic (a task
+	 * past its reads, a thread of C's own), and that panic's flush would
+	 * wait on dx_cov_mu, held here, for ever (#2113). */
+	struct timespec now;
+	clock_gettime(CLOCK_REALTIME, &now);
 	static char path[4096];
-	int len = snprintf(path, sizeof path, "%s/cov.%ld.%lld.txt", dir, (long)getpid(), (long long)dx_unix_ns());
+	int len = snprintf(path, sizeof path, "%s/cov.%ld.%lld.txt", dir, (long)getpid(), (long long)now.tv_sec * 1000000000LL + now.tv_nsec);
 	FILE *f = len > 0 && (size_t)len < sizeof path ? fopen(path, "w") : NULL;
 	if (f == NULL) {
 		fprintf(stderr, "warning: cannot write the coverage profile in %s: %s\n", dir, strerror(errno));

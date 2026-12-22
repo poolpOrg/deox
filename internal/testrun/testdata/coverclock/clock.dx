@@ -1,0 +1,8 @@
+// What TestSimCoverClock's test covers: a loop that reads the clock.
+import "time"
+
+pub fn read_often(n: int) -> int {
+    let mut last = 0
+    for _ in 0..n { last = time.now() }
+    return last
+}
