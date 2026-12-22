@@ -312,7 +312,8 @@ __attribute__((noreturn)) static inline void *dx_asite_xrefused(void) {
 #define strdup(s) (DX_ASITE_REFUSED() ? NULL : strdup(s))
 #define strndup(s, n) (DX_ASITE_REFUSED() ? NULL : strndup(s, n))
 /* The C library's own allocator, called as (calloc)(...) where
- * dx_malloc's count or check must not run: still a site. */
+ * dx_malloc's count or check must not run, or the system's map of a
+ * task stack (dx_os_stack_map): still a site. */
 #define DX_LIBC_SITE(call) (DX_ASITE_REFUSED() ? NULL : (call))
 #else
 #define DX_LIBC_SITE(call) (call)

@@ -150,7 +150,7 @@ func TestAllocKnobIsTests(t *testing.T) {
 
 // allocEscape is a call of the C library's allocator past the runtime's
 // macros, (malloc)(...), or of one the macros do not cover.
-var allocEscape = regexp.MustCompile(`\((malloc|calloc|realloc)\)\s*\(|\b(aligned_alloc|posix_memalign|memalign|valloc|pvalloc|reallocarray|asprintf|vasprintf|getline|getdelim|open_memstream|wcsdup)\s*\(|\brealpath\s*\([^)]*NULL\)`)
+var allocEscape = regexp.MustCompile(`\((malloc|calloc|realloc)\)\s*\(|(?:^|[^*\w])dx_os_stack_map\s*\(|\b(aligned_alloc|posix_memalign|memalign|valloc|pvalloc|reallocarray|asprintf|vasprintf|getline|getdelim|open_memstream|wcsdup)\s*\(|\brealpath\s*\([^)]*NULL\)`)
 
 // TestAllocSitesNamed: every allocation of the hosted runtime is a site
 // of the test build's refusal (#2103, deox_core.h, DX_ASITES). The
@@ -160,8 +160,8 @@ var allocEscape = regexp.MustCompile(`\((malloc|calloc|realloc)\)\s*\(|\b(aligne
 // macros do not cover is refused here, so that no new call escapes the
 // sweep (cmd/deox, TestAllocSites). What a library call allocates inside
 // (fopen, opendir, dlopen, getaddrinfo) is no site: it comes back as the
-// call's error, not a refusal. A task stack is mapped, not allocated
-// (dx_os_stack_map): no site yet, which #2103's second change adds.
+// call's error, not a refusal. A task stack is mapped, not allocated:
+// its map, dx_os_stack_map, is a site in DX_LIBC_SITE too (#2103).
 func TestAllocSitesNamed(t *testing.T) {
 	checked := 0
 	for _, f := range []string{"runtime/deox.h", "runtime/deox_core.h", "runtime/deox.c", "runtime/deox_core.c", "runtime/deox_os_posix.c", "runtime/deox_parse.c", "runtime/deox_float.c", "runtime/deox_repl.c", "runtime/deox_fuzz.c"} {
