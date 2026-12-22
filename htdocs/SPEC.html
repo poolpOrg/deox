@@ -3116,7 +3116,8 @@ downcast, of one box (<code>as?</code>) or through the chain (<code>errors.find<
 <p>Panics are for bugs: a failed bounds check, an overflow, a forced unwrap of
 nothing, an explicit assertion. A panic unwinds the stack running
 destructors, and an uncaught panic in any task aborts the process. There is
-no catching a panic as control flow.</p>
+no catching a panic as control flow. A value whose drop panics is never
+dropped again; what of it the unwind still drops is §11.14's.</p>
 <p>A panic <strong>never unwinds into a foreign frame</strong>. If one reaches the boundary
 of a callback invoked from C, the runtime aborts there rather than unwinding
 through stack frames it does not understand.</p>
@@ -6589,7 +6590,10 @@ order in which the closure's body first names each capture, whatever
 the order they were declared in. So <code>fn() =&gt; use(c) + use(a)</code> drops
 <code>c</code>, then <code>a</code>.</li>
 <li>An assignment drops the value it replaces when the assignment
-happens, after the right side is evaluated.</li>
+happens, after the right side is evaluated. The new value is in place
+when the replaced one's drop runs: a drop that panics leaves the
+place holding the new value, which is then dropped as its owner's is
+(#2080).</li>
 <li><code>let _ = e</code> and a <code>_</code> in a destructuring pattern drop what they match
 at once.</li>
 <li>A temporary is dropped at the end of its statement (§2.9).</li>
@@ -6617,7 +6621,14 @@ fan-out less one drops of 32 bytes each, on the heap, and so a deep
 tree's drop may allocate; one that cannot panics for out of memory.
 A panic in a drop leaves the drops that wait: the panic's cleanup
 drops them first, then runs the frames' cleanups, whose drops
-complete as any drop does (#1377).</li>
+complete as any drop does (#1377).
+When a value's own drop body panics, the unwind still drops the
+value's fields, once; it never runs that drop body again. When the
+drop of one of a value's fields panics, the unwind drops nothing more
+of that value: its fields not yet reached are not dropped. What a
+drop does not reach is not wiped: its heap-held secrets stay in
+memory until the process ends, as a secret held inline in a frame
+does after any panic (docs/secrets.md, #2080).</li>
 </ul>
 <p>An <code>onexit</code> or <code>onerror</code> statement is run as it is written when the
 scope exits: its operands are read then, not when the <code>onexit</code> is
