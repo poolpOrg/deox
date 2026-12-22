@@ -7,12 +7,15 @@
 // into the program's roots, not T's: T's end collects its own roots
 // only, so no "drop made by a call-in" may come before "waited". The
 // chain's cycles stay in the program's roots, which nothing ends. Its
-// later steps, made while every task is parked, panic "stack overflow"
-// against the last task's stack limit, on main before #2047 too: a
-// fault of its own (#2062), which TestWebJSPI leaves out of what it
-// holds.
+// later steps run while every task is parked: main waits for the last
+// one with a sleeper, which the runtime counts (#2062). Waiting on the
+// channel alone, which only a call-in feeds, the page finds every task
+// waiting and reports a deadlock, which a parked task's cleanups and
+// stack bound, the page's until #2062, reported as "stack overflow";
+// whether a live js.Func should count is #2064's question.
 import "js"
 import "task"
+import "time"
 
 struct C {
     name: string
@@ -31,7 +34,8 @@ fn main() {
     let mut funcs: List[js.Func] = []
     let mut next = js.undefined()
     // The last step says the chain is done: main waits for it before its
-    // end drops the functions (a buffered send, which a call-in may make).
+    // end drops the functions (a buffered send, which a call-in may make),
+    // looking every millisecond, so that a sleeper is always there.
     let done = chan int(1)
     for i in 0..40 {
         let k = 39 - i
@@ -63,6 +67,12 @@ fn main() {
     })
     g.wait()
     println("waited")
-    discard <-done
+    let mut ended = false
+    while !ended {
+        select {
+            <-done => ended = true
+            _      => time.sleep(time.millisecond)
+        }
+    }
     println(f"chain {funcs.len()}")
 }

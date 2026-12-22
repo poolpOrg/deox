@@ -125,9 +125,7 @@ in step 3 it is an eighth.
   with or without JSPI: nothing preempts a task. A program that
   computes for long in a page wants a Worker, which is the open question
   below.
-- A deadlock is still a panic. (As of 2026-12-22 its unwind runs the
-  parked task's cleanups, whose stack check can fail, so the page may
-  report "stack overflow" in its place: #2062.) In a page the scheduler returns to wait
+- A deadlock is still a panic. In a page the scheduler returns to wait
   for the page only when a fetch is in flight; when every task waits on
   another and there is neither a sleeper nor a fetch, nothing can wake
   one, as now.

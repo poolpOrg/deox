@@ -1,0 +1,29 @@
+// A call of the page's into the program that panics while a task is
+// parked (#2062): a js.Func a microtask calls, queued by the task just
+// before it parks. The panic runs the call's own cleanups, never the
+// parked task's, which still owns its local; and it ends the page, as a
+// task's panic does, so nothing of the program runs after it.
+import "js"
+import "task"
+import "time"
+
+struct Guard {
+    name: string
+}
+
+fn (g: own Guard) drop() => println(f"drop {g.name}")
+
+fn main() {
+    let g = task.group()
+    g.start(fn() {
+        let held = Guard{ name: "the parked task's local" }
+        let cb = js.func(fn(args: js.Value) -> js.Value {
+            println("callback runs")
+            panic("the callback panics")
+        })
+        discard js.global().call("queueMicrotask", [cb.value()])
+        time.sleep(time.millisecond * 20)
+        println(f"resumed after the panic: {held.name}")
+    })
+    g.wait()
+}

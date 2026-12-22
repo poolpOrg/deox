@@ -422,11 +422,7 @@ By promise, the timing tests in the table. Beyond them, by kind:
   function is (#1699): until it, on 2026-12-14, the scrub covered
   declared functions only, and a callback through a function value, a
   sort's comparator or a task's body left what it spilled when it
-  returned to code that holds none. Not yet on a page built with
-  `deox web -jspi` (#2062, found on 2026-12-22): a closure the page
-  calls while a task is parked inside a function that holds a secret
-  takes that task's mark for an entry above it and returns to
-  JavaScript without its scrub; a probe found no secret left.
+  returned to code that holds none.
   Until #1723, on 2026-12-14 (#1659), a task that parked inside a
   function that holds a secret, at a channel receive, a sleep or any
   wait, lost that function's scrub mark, one slot per thread, and at
