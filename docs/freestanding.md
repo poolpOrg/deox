@@ -208,7 +208,8 @@ question. They may take locks, or touch the state that has just been
 found broken. They run by default: §2.8 says cleanup is deterministic
 and a panic is a scope exit. A host for which that is wrong builds with
 `DEOX_CFLAGS=-DDX_PANIC_NO_CLEANUP`, and `dx_host_panic` is then called
-at once, every frame left as the panic found it. It is the host's
+at once, every frame left as the panic found it, the other members of a
+cycle collection whose member's drop panicked included (#2121). It is the host's
 choice, made once for the build like `-mgeneral-regs-only`, and not
 the program's: the same code runs either way.
 

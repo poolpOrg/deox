@@ -398,13 +398,21 @@ func TestFreestanding(t *testing.T) {
 					// them, 975 of the 1000 (#2112). Before, none ran: 0 dropped.
 					out, err := build(collectAgain, c.name+"-collectagain", hooks)
 					m := regexp.MustCompile(`after the panic: (\d+) dropped\n`).FindStringSubmatch(out)
+					// With cleanups the panic's drops the collection's other
+					// members, the 64 cycles it found with the one whose drop
+					// panicked (#2121); without, the frames are left as they
+					// are, the members with them.
+					by := "by the panic: 65 dropped\n"
+					if c.name == "no-cleanup" {
+						by = "by the panic: 1 dropped\n"
+					}
 					switch {
 					case strings.Contains(out, "host: this compiler cannot go on after a panic"):
 						t.Logf("collectagain.dx: %s", strings.TrimSpace(out))
-					case err != nil || !strings.Contains(out, "host: panic: the drop of cycle ") || m == nil || m[1] != "975" || strings.Contains(out, "not reached"):
+					case err != nil || !strings.Contains(out, "host: panic: the drop of cycle ") || m == nil || m[1] != "975" || !strings.Contains(out, by) || strings.Contains(out, "not reached"):
 						t.Errorf("collectagain.dx ended with %v and printed:\n%s\nwant the panic, then cycles dropped after it", err, out)
 					default:
-						t.Logf("collectagain.dx: %s dropped after the panic", m[1])
+						t.Logf("collectagain.dx: %s", strings.TrimSpace(out))
 					}
 				}
 				if c.name == "no-cleanup" {

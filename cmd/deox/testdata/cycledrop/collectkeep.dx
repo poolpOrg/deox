@@ -1,0 +1,53 @@
+// A member's drop that keeps another member, run by the panic's cleanup
+// (#2121): b's drop panics; the cleanup drops a, whose drop keeps b,
+// its next, in a sink the report holds. b is then alive again with what
+// it reaches, a included, as after resurrect.dx's collection: neither
+// drop runs twice, and the report, dropped last, reads both through
+// the sink, under ASan with nothing freed.
+import "runtime"
+
+struct Sink {
+    held: List[shared Node]
+}
+
+struct Node {
+    id: string
+    next: Option[shared Node]
+    sink: shared Sink
+}
+
+fn (n: own Node) drop() {
+    println(f"drop {n.id}")
+    if n.id == "b" { panic("drop b") }
+    if let Some(x) = n.next {
+        n.sink.held.push(x)
+    }
+}
+
+struct Report {
+    sink: shared Sink
+}
+
+fn (r: own Report) drop() {
+    println(f"kept {r.sink.held.len()}")
+    for k in r.sink.held {
+        let after = match k.next {
+            Some(x) => x.id
+            None    => "-"
+        }
+        println(f"kept id {k.id}, next {after}")
+    }
+}
+
+fn main() {
+    let sink = shared Sink{ held: [] }
+    let report = Report{ sink: sink.copy() }
+    {
+        let a = shared Node{ id: "a", next: None, sink: sink }
+        let b = shared Node{ id: "b", next: None, sink: sink }
+        a.next = Some(b)
+        b.next = Some(a)
+    }
+    runtime.collect_cycles()
+    println("not reached")
+}

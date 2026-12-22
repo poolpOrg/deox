@@ -1,0 +1,51 @@
+// Two members' drops that panic in one collection (#2121): b's panics,
+// the panic's cleanup drops the rest, and a's panics in turn there; the
+// cleanup after it drops what is left. Each member's drop runs once and
+// each tag, a field the members own on the heap, is dropped once, the
+// panicking members' too: none is lost and none freed twice (ASan).
+// Then main's report collects a second cycle.
+import "runtime"
+
+struct Tag {
+    text: string
+}
+
+fn (t: own Tag) drop() => println(f"tag {t.text}")
+
+struct Node {
+    id: string
+    tag: Tag
+    next: Option[shared Node]
+}
+
+fn (n: own Node) drop() {
+    println(f"drop {n.id}")
+    if n.id == "b" || n.id == "a" { panic(f"drop {n.id}") }
+}
+
+struct Report {
+    base: int
+}
+
+fn (r: own Report) drop() {
+    {
+        let c = shared Node{ id: "c", tag: Tag{ text: "c" }, next: None }
+        let d = shared Node{ id: "d", tag: Tag{ text: "d" }, next: None }
+        c.next = Some(d)
+        d.next = Some(c)
+    }
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - r.base}")
+}
+
+fn main() {
+    let report = Report{ base: runtime.live_boxes() }
+    {
+        let a = shared Node{ id: "a", tag: Tag{ text: f"of {1}a, on the heap long enough" }, next: None }
+        let b = shared Node{ id: "b", tag: Tag{ text: f"of {1}b, on the heap long enough" }, next: None }
+        a.next = Some(b)
+        b.next = Some(a)
+    }
+    runtime.collect_cycles()
+    println("after")
+}
