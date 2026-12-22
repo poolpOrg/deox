@@ -55,6 +55,31 @@ if [ -n "$archives" ]; then
 fi
 export DEBIAN_FRONTEND=noninteractive
 
+# One deadline on the whole of it, every step's bound cut to what is left
+# of it: the steps' own bounds (an eight-minute download, three
+# four-minute updates, an eight-minute install and its retry) added up to
+# 40 minutes when each stalled in turn, past a job's 30 (main's review of
+# #2077). Past it the next step gets a second, fails, and says so. Twelve
+# minutes ends before the shortest job that installs with it times out
+# (20, the frontend's and five others'; prose.yml's 15), a minute or more
+# of setup before it; the lint job's ShellCheck install, in a 10-minute
+# job, sets its own five.
+deadline=$(($(date +%s) + ${CI_APT_MINUTES:-12} * 60))
+# bound SECONDS: SECONDS, or what is left of the deadline when less, a
+# second at least.
+bound() {
+	local left=$((deadline - $(date +%s)))
+	if [ "$left" -lt "$1" ]; then
+		[ "$left" -gt 1 ] || {
+			echo "ci-apt: past its ${CI_APT_MINUTES:-12}-minute deadline" >&2
+			left=1
+		}
+		echo "$left"
+	else
+		echo "$1"
+	fi
+}
+
 # A self-hosted runner keeps its system between jobs, and a job
 # cancelled while apt was unpacking leaves dpkg half-configured: every
 # apt-get after it fails with "dpkg was interrupted" until someone runs
@@ -65,8 +90,45 @@ if [ -n "$($sudo dpkg --audit 2>/dev/null)" ]; then
 	$sudo apt-get "${opts[@]}" install -f -y -q
 fi
 
+# leave_mirror: from here on, fetch from the archive's own server, not
+# the runner's mirror. The sources' archive URLs are rewritten, and so is
+# the mirror list GitHub's images read them through (mirror+file:
+# /etc/apt/apt-mirrors.txt), which the rewrite alone missed: web-4's
+# install at #2072 left the mirror and went on at the same one, a file a
+# few seconds, until the job's 30 minutes. The archive's own server is
+# ports.ubuntu.com for an architecture archive.ubuntu.com does not carry.
+leave_mirror() {
+	local own=http://archive.ubuntu.com/ubuntu/
+	case "$(dpkg --print-architecture)" in
+	amd64 | i386) ;;
+	*) own=http://ports.ubuntu.com/ubuntu-ports/ ;;
+	esac
+	$sudo sed -i -E 's#https?://[^ /]*archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' \
+		/etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2> /dev/null || true
+	# The list keeps its official servers (archive, security, ports
+	# .ubuntu.com), in their order and priorities, and loses the cloud's
+	# mirror (us-east-1.ec2.archive.ubuntu.com, azure.archive.ubuntu.com
+	# on #2072's runner); none left, the archive's own server.
+	if [ -f /etc/apt/apt-mirrors.txt ]; then
+		local kept
+		kept=$(grep -E '^https?://(archive|security|ports)\.ubuntu\.com/' /etc/apt/apt-mirrors.txt || true)
+		# security.ubuntu.com alone serves the -security pocket only: the
+		# archive's own server goes after it (main's review of #2077).
+		grep -qE '^https?://(archive|ports)\.ubuntu\.com/' <<< "$kept" || kept=$(printf '%s\n%s' "$kept" "$own" | sed '/^$/d')
+		printf '%s\n' "$kept" | $sudo tee /etc/apt/apt-mirrors.txt > /dev/null
+	fi
+}
+
+# install, with a bound on the whole of it as download has: past eight
+# minutes it stops (124), and the half-unpacked packages are configured.
 install() {
-	$sudo apt-get "${opts[@]}" install -y -q "$@"
+	local rc=0
+	$sudo timeout "$(bound 480)" apt-get "${opts[@]}" install -y -q "$@" || rc=$?
+	if [ "$rc" -eq 124 ]; then
+		echo "apt-get install took over eight minutes" >&2
+		$sudo dpkg --configure -a || true
+	fi
+	return "$rc"
 }
 
 # A download with a bound on the whole of it: apt's own timeout and
@@ -76,11 +138,10 @@ install() {
 # server, and the lists are fetched again from it below.
 download() {
 	local rc=0
-	$sudo timeout 480 apt-get "${opts[@]}" install -y -q "$@" || rc=$?
+	$sudo timeout "$(bound 480)" apt-get "${opts[@]}" install -y -q "$@" || rc=$?
 	if [ "$rc" -eq 124 ]; then
-		echo "the download took over eight minutes; leaving the mirror for archive.ubuntu.com" >&2
-		$sudo sed -i -E 's#https?://[^ /]*archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' \
-			/etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2> /dev/null || true
+		echo "the download took over eight minutes; leaving the mirror for the archive's own server" >&2
+		leave_mirror
 		# Stopped while unpacking, dpkg is left half-configured.
 		$sudo dpkg --configure -a || true
 	fi
@@ -106,7 +167,7 @@ if [ -z "$how" ]; then
 	how="after apt-get update"
 	updated=0
 	for attempt in 1 2 3; do
-		if $sudo timeout 240 apt-get "${opts[@]}" update -q; then
+		if $sudo timeout "$(bound 240)" apt-get "${opts[@]}" update -q; then
 			updated=1
 			break
 		fi
@@ -116,7 +177,9 @@ if [ -z "$how" ]; then
 		echo "apt-get update failed three times; installing with the lists there are" >&2
 	fi
 	install "$@" || {
-		echo "apt-get install failed; once more" >&2
+		echo "apt-get install failed or took over eight minutes; once more, from the archive's own server" >&2
+		leave_mirror
+		$sudo timeout "$(bound 240)" apt-get "${opts[@]}" update -q || echo "apt-get update from the archive's own server failed; installing with the lists there are" >&2
 		install "$@"
 	}
 	if [ -n "$marker" ]; then

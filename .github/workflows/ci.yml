@@ -276,6 +276,9 @@ jobs:
         with:
           name: lint
       - name: shellcheck, if the runner has none
+        # A 10-minute job: ci-apt.sh's deadline cut to five.
+        env:
+          CI_APT_MINUTES: 5
         run: command -v shellcheck || scripts/ci-apt.sh shellcheck
       - run: scripts/test.sh ci-job lint
       # A pull request's title and commit messages (a squash merge's
