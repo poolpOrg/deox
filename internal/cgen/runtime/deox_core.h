@@ -606,9 +606,10 @@ typedef struct dx_raw_ref {
 	dx_roots *task;
 } dx_raw_ref;
 
+/* A number no earlier call gave in this process (std/internal/ids). */
+uint64_t dx_next_id(void);
 /* ffi.Handle's table, the runtime's (deox_core.c, #2074): a number,
  * then the type key and into_raw's record under it. */
-uint64_t dx_ffi_handle_next(void);
 void dx_ffi_handle_put(uint64_t id, uint64_t key, dx_size raw);
 bool dx_ffi_handle_get(uint64_t id, uint64_t *key, dx_size *raw);
 bool dx_ffi_handle_take(uint64_t id, uint64_t *key, dx_size *raw);
