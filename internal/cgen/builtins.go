@@ -843,6 +843,15 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// The handle's count moves into the record, with the task whose
 		// count it is: a ref mut's count is not atomic (SPEC §6.3).
 		body = "dx_raw_ref *r = malloc(sizeof *r);\n\tif (r == NULL) dx_panic_cstr(\"out of memory\");\n\tr->box = (void *)p_h;\n\tr->task = dx_current_roots();\n\treturn (dx_size)(uintptr_t)r;"
+	case "ffi..handle_next":
+		// ffi.Handle's table is the runtime's (deox_core.c, #2074).
+		body = "return dx_ffi_handle_next();"
+	case "ffi..handle_put":
+		body = "dx_ffi_handle_put(p_id, p_key, p_raw);"
+	case "ffi..handle_get", "ffi..handle_take":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("uint64_t k; dx_size raw;\n\tif (!dx_ffi_%s(p_id, &k, &raw)) return (%s){ .tag = DX_OPT_NONE };\n\treturn (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = (%s){ ._0 = k, ._1 = raw } } };",
+			fn.Name(), rt, rt, g.cType(sig.Result.(*types.Named).Args[0]))
 	case "ffi..from_raw":
 		body = fmt.Sprintf("dx_raw_ref *r = (dx_raw_ref *)(uintptr_t)p_addr;\n\tif (r->task != dx_current_roots()) dx_panic_cstr(\"ffi.from_raw: the value belongs to the task that made it, and a shared handle never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread\");\n\t%s h = (%s)r->box;\n\tfree(r);\n\treturn h;", g.cType(sig.Result), g.cType(sig.Result))
 	case "gpu..size_of":

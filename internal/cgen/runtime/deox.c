@@ -1277,7 +1277,12 @@ static void dx_asan_call_on_stack(void *sp, void (*fn)(void *), void *arg, const
  * points to, starting from the threads' stacks and the globals. A task
  * parked then, a timer not yet due, a reader nobody closed, holds what
  * it owns on a stack the checker does not know: the stacks are named
- * as places to start from. */
+ * as places to start from. What that costs a test: a stale copy of a
+ * pointer anywhere in a task's stack keeps its block reachable, so one
+ * lost block may go unreported (one lost, none reported; 1000 lost,
+ * 998). And a panic ends the process through abort(), a signal ends it
+ * too, and the check runs at neither: a leak shows only in a run that
+ * exits, and a test meant to show one loses many blocks. */
 void __lsan_register_root_region(const void *p, size_t size);
 void __lsan_unregister_root_region(const void *p, size_t size);
 #define dx_lsan_stacks(p, size) __lsan_register_root_region(p, size)

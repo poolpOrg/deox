@@ -2,6 +2,7 @@
 @build(os != "none" && os != "wasi")
 
 import "runtime"
+import "task"
 
 struct Counter {
     n: int
@@ -52,4 +53,43 @@ fn call_back(cb: extern "c" fn(*c_void), data: *c_void) {
     assert(type_key[int]() != type_key[string](), "two types, two keys")
     assert(type_key[List[int]]() != type_key[List[string]](), "the arguments count")
     assert(type_key[Counter]() != type_key[int](), "a struct is not int")
+}
+
+// The table is the runtime's (#2074): it grows past its first size, and
+// a handle released from the middle of a run of collided numbers
+// leaves the others found.
+@test fn many_handles() {
+    let before = runtime.live_boxes()
+    let mut hs = [Handle[Counter]][]
+    for i in 0..1000 {
+        hs.push(Handle[Counter].new(shared Counter{ n: i, name: "" }))
+    }
+    for i in 0..1000 {
+        if i % 3 == 1 { hs[i].release() }
+    }
+    for i in 0..1000 {
+        if i % 3 != 1 {
+            assert(Handle[Counter].get(hs[i].ptr()).n == i, "a handle still held finds its value")
+        }
+    }
+    for i in 0..1000 {
+        if i % 3 != 1 { hs[i].release() }
+    }
+    assert(runtime.live_boxes() == before, "every value let go")
+}
+
+// Tasks make, read and release handles of their own at once: the
+// table's lock is the only thing they share.
+@test fn handles_in_tasks() {
+    let g = task.group()
+    for t in 0..8 {
+        g.start(fn() {
+            for i in 0..200 {
+                let h = Handle[Counter].new(shared Counter{ n: t * 1000 + i, name: "" })
+                assert(Handle[Counter].get(h.ptr()).n == t * 1000 + i, "each task reads its own")
+                h.release()
+            }
+        })
+    }
+    g.wait()
 }

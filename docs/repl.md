@@ -424,6 +424,8 @@ In order, each step shipping on its own:
    package's initialisers run once in each unit that has them, over a
    copy of the package's values. So a package-level `let mut` is each
    input's own: `log.set_level` in one input is not seen by the next.
+   ffi.Handle's table is the runtime's, not std/ffi's, so a handle made
+   in one input is found in the next (#2074).
    The sketch's shared object per imported package, loaded once, is
    what would fix it, and is left for when a session needs it. A redefined
    function is therefore reached by every later input, and by the
