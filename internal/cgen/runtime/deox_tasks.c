@@ -107,7 +107,11 @@ static dx_task *dx_wasm_cur, *dx_wasm_main;
  * handle it drops is not taken for its own. A task, not NULL, with no
  * scope and no stop, so that what reads the running task finds the
  * program's, and a call that would wait, a sleep, a lock or a
- * channel's, is refused where it parks (dx_wasm_park) as before. */
+ * channel's, is refused where it parks (dx_wasm_park) as before. Before
+ * the first run it stays NULL, on purpose: that is "not in a task",
+ * package initialization, which the simulator's yield points
+ * (dx_sim_yield_point) skip; none from the start would park init as a
+ * task. */
 static dx_task dx_wasm_none;
 
 #ifdef DX_WASM_JSPI
@@ -229,9 +233,9 @@ static __attribute__((noinline)) void dx_wasm_park(void) {
 	dx_jspi_give_back();
 	dx_wasm_set_sp(dx_jspi_sp);
 	dx_jspi_park_import((int32_t)(uintptr_t)t);
-	/* Resumed: dx_jspi_pick made it the running task again; its stack
-	 * pointer, its cleanups, its mark, its bound, its roots and its drop
-	 * list are its own once more. */
+	/* Resumed, the page having picked it (dx_jspi_pick): its stack
+	 * pointer, then, by dx_jspi_take, the running task, its cleanups,
+	 * mark, bound, roots, drops and cells are its own once more. */
 	dx_wasm_set_sp(t->sp);
 	dx_jspi_take(t);
 #else
@@ -1123,9 +1127,10 @@ static __attribute__((noreturn)) void dx_wasm_deadlock(void) {
 #error "-jspi is for a page, which the simulator does not run"
 #endif
 /* The scheduler of a -jspi build, which the page drives (deox_host.js):
- * dx_jspi_pick makes the next ready task the running one and gives it,
+ * dx_jspi_pick takes the next ready task off the run queue and gives it,
  * or 0 when none is ready; the page then resumes its park, or starts it
- * with dx_jspi_run, and waits until it parks again or ends. With none
+ * with dx_jspi_run, either of which makes it the running task
+ * (dx_jspi_take), and waits until it parks again or ends. With none
  * ready, dx_jspi_wait says how long to wait: as dx_web_resume does, the
  * nanoseconds until the first sleeper's deadline, or -1 when tasks wait
  * on the page alone. When the main task ends, dx_jspi_run says so, and
