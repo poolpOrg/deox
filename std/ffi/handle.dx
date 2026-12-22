@@ -10,8 +10,6 @@
 //   }
 @build(os != "none")
 
-import "sync"
-
 /// A number for the type T, the same in every package of a program
 /// and from one build to the next: a hash of the type's full name.
 @builtin pub fn type_key[T]() -> u64
@@ -25,6 +23,15 @@ import "sync"
 /// of a shared T is not atomic (SPEC §6.3).
 @builtin pub fn from_raw[T](addr: int) -> shared T
 
+// ffi.Handle's table, the runtime's (#2074): one for the process, so
+// that every unit of a REPL session reaches the same handles, where a
+// package's own value would be each input's copy (docs/repl.md). A
+// number, then the type key and into_raw's record under it.
+@builtin fn handle_next() -> u64
+@builtin fn handle_put(id: u64, key: u64, raw: int)
+@builtin fn handle_get(id: u64) -> (u64, int)?
+@builtin fn handle_take(id: u64) -> (u64, int)?
+
 /// A shared T kept for C, which holds the number of h.ptr() as a void
 /// pointer and gives it back to a callback. Handle[T].get finds the
 /// value again; release lets it go, and a get after that panics. A
@@ -34,16 +41,10 @@ pub struct Handle[T] {
     id: u64
 }
 
-// What a handle names: the type key and the record of into_raw. Numbers
-// alone, so the table is shareable.
-let handles = sync.mutex([u64, (u64, int)]{})
-let next = sync.atomic(0)
-
 /// Keeps v for C and returns the handle that names it.
 pub fn Handle[T].new(v: shared T) -> Handle[T] {
-    let id = next.add(1) as u64
-    let entry = (type_key[T](), into_raw[T](v))
-    handles.lock(fn(t) { t.insert(id, entry) })
+    let id = handle_next()
+    handle_put(id, type_key[T](), into_raw[T](v))
     return Handle[T]{ id: id }
 }
 
@@ -60,12 +61,7 @@ pub fn (h: Handle[T]) ptr() -> *c_void {
 pub fn Handle[T].get(p: *c_void) -> shared T {
     let id = address[c_void](p) as u64
     let key = type_key[T]()
-    let found = handles.get(fn(t) -> (u64, int)? {
-        match t.get(id) {
-            Some(e) => { return Some(e) }
-            None    => { return None }
-        }
-    })
+    let found = handle_get(id)
     let (k, raw) = match found {
         Some(e) => e
         None    => panic(f"ffi.Handle.get: no handle {id}; it was released, or the pointer is not one that Handle.ptr gave")
@@ -78,7 +74,7 @@ pub fn Handle[T].get(p: *c_void) -> shared T {
         let v = from_raw[T](raw)
         let out = v
         let again = into_raw[T](v)
-        handles.lock(fn(t) { t.insert(id, (k, again)) })
+        handle_put(id, k, again)
         return out
     }
 }
@@ -91,12 +87,12 @@ pub fn Handle[T].from_ptr(p: *c_void) -> Handle[T] => Handle[T]{ id: address[c_v
 /// this. A binding releases it in the toolkit's destroy notify.
 pub fn (h: Handle[T]) release() {
     let id = h.id
-    let found = handles.get(fn(t) -> (u64, int)? { return t.remove(id) })
+    let found = handle_take(id)
     match found {
         Some(e) => {
             let (k, raw) = e
             if k != type_key[T]() {
-                handles.lock(fn(t) { t.insert(id, e) })
+                handle_put(id, k, raw)
                 panic(f"ffi.Handle.release: handle {id} was made for another type than the one asked for")
             }
             unsafe { discard from_raw[T](raw) }

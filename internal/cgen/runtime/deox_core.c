@@ -2077,3 +2077,117 @@ __attribute__((noreturn, cold)) void dx_panic_key_uint(unsigned long long k) {
 	*p = 0;
 	dx_panic_cstr(dx_check_msg);
 }
+
+/* ------------------------------------------------------------------ */
+/* ffi.Handle's table (std/ffi/handle.dx, #2074)                       */
+/*                                                                     */
+/* A handle's number to its type key and the record ffi.into_raw made. */
+/* The runtime's, so one for the process, as C's user_data is: every   */
+/* unit of a REPL session reaches the same table, where a package's    */
+/* own value would be each input's copy. Linear probing on the number, */
+/* deleted by shifting back; a lock of its own, held for a probe and   */
+/* never across a call out. Only a program that uses ffi.Handle refers */
+/* to these, and a build that drops unused sections keeps none.        */
+
+typedef struct dx_ffi_slot {
+	uint64_t id; /* 0: empty */
+	uint64_t key;
+	dx_size raw;
+} dx_ffi_slot;
+
+static dx_ffi_slot *dx_ffi_tab;
+static uint64_t dx_ffi_cap, dx_ffi_len, dx_ffi_last;
+static int dx_ffi_lock;
+
+/* Where an int is not lock-free (Cortex-M0) there are no tasks. */
+#if __GCC_ATOMIC_INT_LOCK_FREE == 2
+static void dx_ffi_take_lock(void) {
+	while (__atomic_exchange_n(&dx_ffi_lock, 1, __ATOMIC_ACQUIRE) != 0) {
+		while (__atomic_load_n(&dx_ffi_lock, __ATOMIC_RELAXED) != 0) {
+		}
+	}
+}
+static void dx_ffi_give_lock(void) { __atomic_store_n(&dx_ffi_lock, 0, __ATOMIC_RELEASE); }
+#else
+static void dx_ffi_take_lock(void) { dx_ffi_lock = 1; }
+static void dx_ffi_give_lock(void) { dx_ffi_lock = 0; }
+#endif
+
+static uint64_t dx_ffi_home(uint64_t id) {
+	id *= UINT64_C(0x9e3779b97f4a7c15);
+	return (id ^ (id >> 29)) & (dx_ffi_cap - 1);
+}
+
+/* The slot of id, or the empty one where it would go. */
+static uint64_t dx_ffi_find(uint64_t id) {
+	uint64_t i = dx_ffi_home(id);
+	while (dx_ffi_tab[i].id != 0 && dx_ffi_tab[i].id != id) i = (i + 1) & (dx_ffi_cap - 1);
+	return i;
+}
+
+/* A handle's number: never 0, never one given before. */
+uint64_t dx_ffi_handle_next(void) {
+	dx_ffi_take_lock();
+	uint64_t id = ++dx_ffi_last;
+	dx_ffi_give_lock();
+	return id;
+}
+
+void dx_ffi_handle_put(uint64_t id, uint64_t key, dx_size raw) {
+	dx_ffi_take_lock();
+	if ((dx_ffi_len + 1) * 4 > dx_ffi_cap * 3) {
+		dx_ffi_slot *old = dx_ffi_tab;
+		uint64_t n = dx_ffi_cap;
+		dx_ffi_cap = n == 0 ? 16 : n * 2;
+		dx_ffi_tab = calloc(dx_ffi_cap, sizeof *dx_ffi_tab);
+		if (dx_ffi_tab == NULL) {
+			dx_ffi_give_lock();
+			dx_panic_cstr("out of memory");
+		}
+		for (uint64_t i = 0; i < n; i++) {
+			if (old[i].id != 0) dx_ffi_tab[dx_ffi_find(old[i].id)] = old[i];
+		}
+		free(old);
+	}
+	uint64_t i = dx_ffi_find(id);
+	if (dx_ffi_tab[i].id == 0) dx_ffi_len++;
+	dx_ffi_tab[i] = (dx_ffi_slot){ id, key, raw };
+	dx_ffi_give_lock();
+}
+
+/* The entry of id, removed when take: false when there is none. */
+static bool dx_ffi_lookup(uint64_t id, uint64_t *key, dx_size *raw, bool take) {
+	dx_ffi_take_lock();
+	if (dx_ffi_cap == 0 || id == 0) {
+		dx_ffi_give_lock();
+		return false;
+	}
+	uint64_t i = dx_ffi_find(id);
+	if (dx_ffi_tab[i].id == 0) {
+		dx_ffi_give_lock();
+		return false;
+	}
+	*key = dx_ffi_tab[i].key;
+	*raw = dx_ffi_tab[i].raw;
+	if (take) {
+		/* Back-shift: each later entry of the run moves into the hole
+		 * unless its home lies cyclically in (hole, its slot]. */
+		uint64_t hole = i, j = i;
+		for (;;) {
+			j = (j + 1) & (dx_ffi_cap - 1);
+			if (dx_ffi_tab[j].id == 0) break;
+			uint64_t h = dx_ffi_home(dx_ffi_tab[j].id);
+			if (((j - h) & (dx_ffi_cap - 1)) >= ((j - hole) & (dx_ffi_cap - 1))) {
+				dx_ffi_tab[hole] = dx_ffi_tab[j];
+				hole = j;
+			}
+		}
+		dx_ffi_tab[hole].id = 0;
+		dx_ffi_len--;
+	}
+	dx_ffi_give_lock();
+	return true;
+}
+
+bool dx_ffi_handle_get(uint64_t id, uint64_t *key, dx_size *raw) { return dx_ffi_lookup(id, key, raw, false); }
+bool dx_ffi_handle_take(uint64_t id, uint64_t *key, dx_size *raw) { return dx_ffi_lookup(id, key, raw, true); }

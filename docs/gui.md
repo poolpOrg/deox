@@ -291,8 +291,9 @@ opaque pointer that names it, a number, never the value's address, so C
 holding it longer than the program does finds nothing rather than freed
 memory. `get` checks the number against a table and the type against
 `T`, and panics on a handle that was dropped or made for another type.
-It is deox over a `Map` and a lock, in `std/ffi`; the toolkit's
-destroy notify (`GClosureNotify`) is where a binding drops it.
+It is deox in `std/ffi` over a table that is the runtime's, a map
+under a lock, one for the process (#2074); the toolkit's destroy notify
+(`GClosureNotify`) is where a binding drops it.
 
 Settled on #85 when step 4 was built: a `shared T` cannot sit in a
 table that every task reaches (SPEC §6.3), and neither can a closure or
@@ -444,6 +445,9 @@ Each step stands alone, with its own test:
 
    *Done.* `std/ffi/handle.dx` is the handle and its table,
    `sync.Mutex[Map[u64, (u64, size)]]`, as the amendment above says.
+   Since #2074 the table is the runtime's (`dx_ffi_handle_*`,
+   `deox_core.c`), through four builtins, so that every unit of a
+   REPL session reaches one table rather than a copy each.
    `ffi.type_key`, `into_raw` and `from_raw` are cgen builtins:
    `type_key` is FNV-1a of `types.KeyString` at compile time;
    `into_raw` writes a `dx_raw_ref` (the box, and the task's roots as
