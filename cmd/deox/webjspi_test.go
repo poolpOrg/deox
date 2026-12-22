@@ -113,6 +113,10 @@ func TestWebJSPI(t *testing.T) {
 		// (TestWasmEndCollect); the page ends with the panic.
 		{"../wasmend/cellunwind.dx", "keep 100 of 100; the panicking chain 24 of 50\n"},
 		{"../wasmend/cellqueued.dx", "keep 100 of 100; the panicking chain 48 of 50\n"},
+		// A task's end collects a cycle and a member's drop panics: the
+		// panic's cleanup drops the other member too, through the
+		// collection's pad (#2121; gpu's row). Before, "drop b" alone.
+		{"collectpanic.dx", "drop b\ndrop a\n"},
 		// A call from the page runs in no task between two runs (#2079):
 		// a group it opens is no child of the task that ran last, so
 		// cancelling that task's group leaves it alone; and a group whose
