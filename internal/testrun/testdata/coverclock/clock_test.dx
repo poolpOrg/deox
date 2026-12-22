@@ -3,6 +3,4 @@
 // coverage flush names its profile while it holds its lock: by the
 // simulated clock, it read the clock again, and the panic that read
 // raised waited on that lock for ever (#2113).
-@test fn reads_the_clock() {
-    println(f"read {read_often(20000) > 0}")
-}
+@test fn reads_the_clock() => println(f"read {read_often(20000) > 0}")
