@@ -1,0 +1,49 @@
+// A thread of C's own calls into a test run under the simulator (#2092).
+// Under -sched such a call runs outside the simulation, with no task:
+// what it buffers for the cycle collector is its own thread's and is
+// collected before the call returns, and a wait in it is refused as a
+// callback's, rather than reaching a task that is not there.
+import "ffi"
+
+extern "c" fn pthread_create(t: *mut u64, attr: *ffi.c_void, f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void, arg: *mut ffi.c_void) -> ffi.c_int
+extern "c" fn pthread_join(t: u64, ret: *mut *mut ffi.c_void) -> ffi.c_int
+
+struct C {
+    name: string
+    me: Option[shared C]
+}
+
+fn (c: own C) drop() => println(f"drop {c.name}")
+
+fn cycle(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    let c = shared C{ name: "a cycle made on C's thread", me: None }
+    c.me = Some(c.copy())
+    println("C's thread made a cycle")
+    return arg
+}
+
+fn waits(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    let ch = chan int(0)
+    let v = <-ch or 0
+    println(f"C's thread got {v}")
+    return arg
+}
+
+fn on_thread(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
+    let mut th: u64 = 0
+    unsafe {
+        if pthread_create(&th, nil, f, nil) != 0 { panic("pthread_create") }
+        let mut r: *mut ffi.c_void = nil
+        discard pthread_join(th, &r)
+    }
+}
+
+@test fn cycle_on_c_thread() {
+    on_thread(cycle)
+    println("joined")
+}
+
+@test fn wait_on_c_thread() {
+    on_thread(waits)
+    println("joined")
+}

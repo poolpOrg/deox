@@ -249,6 +249,42 @@ func TestSimForeign(t *testing.T) {
 	}
 }
 
+// TestSimForeignThread holds a call into a simulated test from a thread
+// of C's own (#2092). Under -sched such a call runs outside the
+// simulation, with no task: the cycle it leaves is collected before the
+// call returns, and a wait in it is refused as a callback's, as without
+// -sched, where the call runs as a guest. Before, the cycle's release
+// read the running task and the process died without a word.
+func TestSimForeignThread(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	t.Setenv("DEOX_SCHED_SAVE", "0")
+	for _, opts := range []Options{{}, {Sched: seedRange(2)}} {
+		var out strings.Builder
+		opts.StdRoot, opts.Timeout = "../../std", 30*time.Second
+		opts.Verbose = true
+		res, err := Run(opts, "testdata/foreignthread", &out)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+		got := out.String()
+		for _, w := range []string{
+			"ok   cycle_on_c_thread (",
+			"     C's thread made a cycle\n     drop a cycle made on C's thread\n     joined\n",
+			"FAIL wait_on_c_thread (",
+			"     panic: a callback from C cannot wait: no channel, timer or socket operation inside it\n",
+		} {
+			if !strings.Contains(got, w) {
+				t.Errorf("sched %v: the output lacks %q:\n%s", opts.Sched, w, got)
+			}
+		}
+		if res.Passed != 1 || res.Failed != 1 {
+			t.Errorf("sched %v: want 1 passed, 1 failed; got %d, %d:\n%s", opts.Sched, res.Passed, res.Failed, got)
+		}
+	}
+}
+
 // TestSimAtomicRace is docs/simulation.md's test of step 8: two tasks
 // that increment an AtomicInt by a load and a store, with no park
 // between them, pass on one worker of the hosted scheduler and lose an
