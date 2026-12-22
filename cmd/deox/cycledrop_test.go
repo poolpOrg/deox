@@ -24,6 +24,9 @@ const (
 	taskEndOut        = "drop group 1\ndrop group 2\ndrop group 3\ngroup waited\ndrop scope 1\ndrop scope 2\ndrop scope 3\nscope waited\ntask holds capture\ndrop capture 1\ndrop capture 2\ndrop capture 3\ncapture waited\nlive 0\nballast 2\nmain returns\ndrop main 1\ndrop main 2\ndrop main 3\n"
 	taskStartOut      = "drop first\ndrop starter\nstarted by a drop\nwaited\n"
 	taskEndSuspendOut = "drop fails 1\ndrop fails 2\ndrop fails 3\nfailing waited: boom\nafter failing: live 0\ndrop sends 1\ndrop sends 2\ndrop sends 3\nsends waited\ndrop sleeps 1\ndrop sleeps 2\ndrop sleeps 3\nsleeps waited\nsent 3\nlive 0\nballast 2\n"
+	cellEndOut        = "waited: 2000 2000 2000 2000 of 2000 each; live boxes 0\n"
+	cellNestedOut     = "outer release returned: 1000 of 1000, inner 500 of 500\nwaited: 1000 of 1000, 500 of 500, 1000 of 1000; live boxes 0\n"
+	cellThreadsOut    = "tasks with a short release: 0 of 16\ntotal 80000 of 80000; live boxes 0\nend\n"
 	dropWaitsOut      = "drop waiter: starts a task and waits\ndrop inner 1\ndrop inner 2\ndrop inner 3\ndrop waiter: waited\nlive 0\ndrop waiter: starts a task and waits\ndrop inner 1\ndrop inner 2\ndrop inner 3\ndrop waiter: waited\ntask with a waiting drop waited\nlive 0\nballast 2\n"
 )
 
@@ -124,6 +127,18 @@ func TestCycleDropPhases(t *testing.T) {
 		// end; and a guest task's exit, a deox function a C thread
 		// calls.
 		{file: "dropwaits.dx", out: dropWaitsOut},
+		// A recursive value's cells are freed from the running task's
+		// list (#2078): a release that follows a parked one ends its own
+		// chain, and a release resumed on another thread drains its own.
+		{file: "cellpark.dx", out: "B's release returned: B 3000 of 3000 dropped\nafter A resumed: A 3000, B 3000; live boxes 0\nend\n"},
+		{file: "cellthreads.dx", out: cellThreadsOut},
+		// A task that ends right after a parked release; a scope
+		// cancelled while its task releases; a release nested in the
+		// same task's, both parking: each chain whole when its outermost
+		// release returns (#2078).
+		{file: "cellend.dx", out: cellEndOut},
+		{file: "cellcancel.dx", out: "scope waited: boom\ndropped 2000 of 2000; live boxes 0\n"},
+		{file: "cellnested.dx", out: cellNestedOut},
 		{file: "guestend.dx", out: "drop guest 1\ndrop guest 2\ndrop guest 3\njoined\n", posix: true},
 	}
 	backends := []string{"c"}

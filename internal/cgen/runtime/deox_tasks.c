@@ -73,6 +73,10 @@ struct dx_task {
 	/* Its drops in progress and those deferred (deox_core.h, #1377),
 	 * made the running ones while it runs: a drop may park. */
 	dx_drops drops;
+	/* The list of its release of a recursive value's cells, on that
+	 * release's stack, NULL otherwise; the running slot while it runs
+	 * (dx_cells_slot): a release may park in a drop (#2078). */
+	dx_cells *cells;
 	/* Its cycle roots, the running ones while it runs (dx_roots_cur):
 	 * the collector is per task, as in a hosted build (SPEC §2.4,
 	 * #2047), and a task's end collects its own. */
@@ -97,26 +101,29 @@ static dx_task *dx_wasm_cur, *dx_wasm_main;
 
 #ifdef DX_WASM_JSPI
 /* What a task's run makes its own, and the program's between two runs
- * (#2062, #2047, #2068): the cleanups a panic would run (dx_pads), the
- * stack scrub's mark, the bound of the stack, the cycle roots and the
- * running drop list. The page calls in between two runs, a js.Func from
- * a microtask, an export, dx_jspi_wait's deadlock, on the module's own
+ * (#2062, #2047, #2068, #2078): the cleanups a panic would run
+ * (dx_pads), the stack scrub's mark, the bound of the stack, the
+ * cycle roots, the running drop list and the cells waiting to be
+ * freed. The page calls in between two runs, a js.Func from a
+ * microtask, an export, dx_jspi_wait's deadlock, on the module's own
  * stack: with the parked task's, a panic there ran that task's
- * cleanups, a closure there took that task's mark for an entry above it
- * and skipped its scrub, code there was checked against that task's
- * stack, a cycle it left was buffered into that task's roots, and a
- * deep release there, the parked task inside a drop, was put on that
- * task's list and ran later on its stack, after the release had
- * returned. They are the task's from where it resumes, or starts, to
- * where it parks or ends, not from dx_jspi_pick on: the page may call
- * in from a microtask queued before the resume. The Asyncify scheduler
- * switches the same around each run. */
+ * cleanups, a closure there took that task's mark for an entry above
+ * it and skipped its scrub, code there was checked against that
+ * task's stack, a cycle it left was buffered into that task's roots,
+ * and a deep release there, the parked task inside a drop, was put on
+ * that task's list, or a recursive value's cell on its cell list, and
+ * ran later on its stack, after the release had returned. They are
+ * the task's from where it resumes, or starts, to where it parks or
+ * ends, not from dx_jspi_pick on: the page may call in from a
+ * microtask queued before the resume. The Asyncify scheduler switches
+ * the same around each run. */
 static void dx_jspi_give_back(void) {
 	dx_pads = NULL;
 	dx_scrub_low = 0;
 	dx_stack_limit = (uintptr_t)&__stack_low;
 	dx_roots_cur = dx_host_roots();
 	dx_drops_cur = dx_host_drops();
+	dx_cells_slot = dx_host_cells();
 }
 
 static void dx_jspi_take(dx_task *t) {
@@ -125,6 +132,7 @@ static void dx_jspi_take(dx_task *t) {
 	dx_stack_limit = (uintptr_t)t->stack;
 	dx_roots_cur = &t->roots;
 	dx_drops_cur = &t->drops;
+	dx_cells_slot = &t->cells;
 }
 #endif
 
@@ -1239,6 +1247,8 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		dx_scrub_low = t->scrub;
 		dx_drops *drops_before = dx_drops_cur;
 		dx_drops_cur = &t->drops;
+		dx_cells **cells_before = dx_cells_slot;
+		dx_cells_slot = &t->cells;
 		dx_roots *roots_before = dx_roots_cur;
 		dx_roots_cur = &t->roots;
 		dx_stack_limit = (uintptr_t)t->stack;
@@ -1253,6 +1263,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		dx_wasm_enter(t);
 		dx_wasm_set_sp(sp);
 		dx_drops_cur = drops_before;
+		dx_cells_slot = cells_before;
 		dx_stack_limit = limit_before;
 		dx_roots_cur = roots_before;
 		if (dx_wasm_unwinding) {

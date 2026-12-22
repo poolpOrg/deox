@@ -592,6 +592,18 @@ typedef struct dx_roots {
 	bool pending;
 } dx_roots;
 dx_roots *dx_current_roots(void);
+
+/* The cells of recursive values whose last count went while another
+ * cell was being freed: freed by the outermost release, one after
+ * another (deox_core.c, dx_cell_release). The list is on the stack of
+ * that release; the running task, or a freestanding context, holds a
+ * pointer to it while the release runs, NULL otherwise (#2078). */
+typedef struct { dx_hdr *h; void (*free_cell)(dx_hdr *); } dx_cell_job;
+typedef struct dx_cells {
+	dx_cell_job *jobs;
+	dx_size njobs, capjobs;
+} dx_cells;
+void dx_cells_unwound(void);
 /* A task's or a context's end: collections until no cycle is left, a
  * trap past DX_END_COLLECTIONS (#2045, #2047). */
 void dx_collect_rounds(dx_roots *r);

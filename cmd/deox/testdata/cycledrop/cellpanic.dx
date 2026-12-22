@@ -1,0 +1,53 @@
+// A drop that panics in the middle of a recursive chain's release
+// (#2078), while another task's release is parked mid-chain: the
+// program ends with the panic, after the items before it were dropped,
+// with no race between the two releases' lists (ThreadSanitizer, four
+// workers, TestThreadSanitizerSeesTasks). Not under AddressSanitizer
+// yet: the panic's unwinding drops the chain a second time, a use after
+// free of its own that predates #2078 (#2080).
+import "task"
+import "time"
+
+let mut dropped: [2]int = [2]int{}
+
+struct Item {
+    owner: int
+    park: bool
+    boom: bool
+}
+
+fn (i: own Item) drop() {
+    if i.park {
+        time.sleep(time.milliseconds(5))
+    }
+    if i.boom {
+        let mut d = 0
+        unsafe { d = dropped[1] }
+        println(f"dropped before the panic: {d}")
+        panic("an item's drop panics")
+    }
+    unsafe { dropped[i.owner] += 1 }
+}
+
+struct Node {
+    item: ref Item
+    next: Option[Node]
+}
+
+fn release(owner: int, n: int, parks: bool, boom: int) {
+    let mut head: Option[Node] = None
+    for i in 0..n {
+        head = Some(Node{ item: ref Item{ owner: owner, park: parks && i == 500, boom: i == boom }, next: head })
+    }
+}
+
+fn main() {
+    let g = task.group()
+    g.start(fn() { release(0, 1000, true, -1) })
+    g.start(fn() {
+        time.sleep(time.milliseconds(1))
+        release(1, 1000, false, 400)
+    })
+    g.wait()
+    println("not reached")
+}

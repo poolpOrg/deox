@@ -103,6 +103,9 @@ func TestWebJSPI(t *testing.T) {
 		// The running drop list (#2068): while A is parked inside a drop
 		// of its chain, B's release and a call-in's are each done when
 		// they return, the call-in's drops on its own stack.
+		// A recursive value's cells, freed from the running task's
+		// list (#2078): each release ends its own chain.
+		{"cells.dx", "B released its chain: 3000 of 3000 dropped\nC, a call-in, released its chain: 1000 of 1000 dropped\nA released its chain: 3000 of 3000 dropped\nat the end: A 3000, B 3000, C 1000\ncode 0 jspi "},
 		{"droplist.dx", "B released its chain: 9000 of 9000 dropped\nC, a call-in, released its chain: 3000 of 3000 dropped, 0 on another stack\nA released its chain: 9000 of 9000 dropped\nat the end: A 9000, B 9000, C 3000, 0 of C's on another stack\ncode 0 jspi "},
 	} {
 		for _, backend := range wasmBackends {

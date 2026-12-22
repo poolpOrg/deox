@@ -1,0 +1,65 @@
+// A release nested in another of the same task (#2078): an item's drop,
+// run while the task releases its chain, releases a chain of its own.
+// The inner release's cells go on the outer release's list, on the
+// outer release's stack, and are freed before the outer release
+// returns, on whatever thread it resumed on: an item of each chain
+// parks. Every item of both is dropped when the outer one returns.
+import "runtime"
+import "task"
+import "time"
+
+let mut dropped: [3]int = [3]int{}
+
+struct Item {
+    owner: int
+    park: bool
+    inner: bool
+}
+
+fn (i: own Item) drop() {
+    if i.park {
+        time.sleep(time.milliseconds(1))
+    }
+    if i.inner {
+        release(1, 500, true, false)
+    }
+    unsafe { dropped[i.owner] += 1 }
+}
+
+struct Node {
+    item: ref Item
+    next: Option[Node]
+}
+
+fn release(owner: int, n: int, parks: bool, inner: bool) {
+    let mut head: Option[Node] = None
+    for i in 0..n {
+        head = Some(Node{ item: ref Item{ owner: owner, park: parks && i % 250 == 125, inner: inner && i == 300 }, next: head })
+    }
+}
+
+fn count(owner: int) -> int {
+    let mut d = 0
+    unsafe { d = dropped[owner] }
+    return d
+}
+
+fn main() {
+    let base = runtime.live_boxes()
+    let g = task.group()
+    g.start(fn() {
+        release(0, 1000, true, true)
+        println(f"outer release returned: {count(0)} of 1000, inner {count(1)} of 500")
+    })
+    g.start(fn() {
+        // Through release, not a chain built in the closure: built there,
+        // gcc's variable tracking took a minute over the closure under
+        // -fsanitize=address -g (a compile, not a run).
+        for _ in 0..20 {
+            release(2, 50, false, false)
+            time.sleep(time.microseconds(100))
+        }
+    })
+    g.wait()
+    println(f"waited: {count(0)} of 1000, {count(1)} of 500, {count(2)} of 1000; live boxes {runtime.live_boxes() - base}")
+}
