@@ -311,8 +311,7 @@ a mutable one; a second handle is a copy of it, fields are reached
 through it directly. There is no weak handle: a back link is a
 <code>shared T</code>, and the cycle it closes is collected, at the collector's
 threshold, at <code>runtime.collect_cycles()</code> or when the task ends, its
-drops running then (not yet at a task's or main's end on wasm, nor
-at main's end freestanding, as of 2026-12-21: #2047).</li>
+drops running then.</li>
 <li><strong>Destructors</strong> are <code>fn (x: own T) drop()</code>, run when the owner's scope
 ends, in reverse order.</li>
 </ul>
