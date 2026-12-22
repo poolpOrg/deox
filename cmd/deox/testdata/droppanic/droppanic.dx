@@ -165,6 +165,50 @@ fn (w: own WatchP) drop() {
     eprintln(f"watcher len {w.h.m.len()} finds {found}")
 }
 
+// rename's probes of #2091: a destructor the unwind runs reads a map,
+// cleared, through contains and len, when the first value's drop
+// panics. Every value's does, so that whichever the map's order drops
+// first, seven are left behind it: a map with holes, or one emptied.
+struct V {
+    n: int
+}
+
+fn (v: own V) drop() {
+    if v.n >= 0 { panic("a value's drop panics") }
+}
+
+struct HM {
+    m: Map[int, V]
+}
+
+struct WatchM {
+    h: shared HM
+}
+
+fn (w: own WatchM) drop() {
+    let mut found = 0
+    for i in 0..8 {
+        if w.h.m.contains(i) { found += 1 }
+    }
+    eprintln(f"watcher len {w.h.m.len()} finds {found}")
+}
+
+struct HO {
+    m: OrderedMap[int, V]
+}
+
+struct WatchO {
+    h: shared HO
+}
+
+fn (w: own WatchO) drop() {
+    let mut found = 0
+    for i in 0..8 {
+        if w.h.m.contains(i) { found += 1 }
+    }
+    eprintln(f"watcher len {w.h.m.len()} finds {found}")
+}
+
 struct Holder {
     p: P
 }
@@ -340,6 +384,18 @@ fn main() {
             m.insert("x", mk(true))
             m.insert("y", mk(false))
             m.clear()
+        }
+        "clearread"    => {
+            let h = shared HM{ m: [int, V]{} }
+            for i in 0..8 { h.m.insert(i, V{ n: i }) }
+            let w = WatchM{ h: h.copy() }
+            h.m.clear()
+        }
+        "omapclear"    => {
+            let h = shared HO{ m: ordered_map[int, V]() }
+            for i in 0..8 { h.m.insert(i, V{ n: i }) }
+            let w = WatchO{ h: h.copy() }
+            h.m.clear()
         }
         _              => eprintln("which?")
     }

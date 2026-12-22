@@ -75,6 +75,12 @@ func TestDropPanicOnce(t *testing.T) {
 		// map it cannot read, the clear's hold still live.
 		"removelookup": {"drop K true", "panic: a key's drop panics", "drop K false", "watcher len 1 finds true", "drop K false"},
 		"clearlookup":  {"drop P true", "panic: a drop panics", "panic: exclusivity violation: the object is modified through a shared handle while a borrow through another handle is live"},
+		// rename's probes: a destructor the unwind runs reads a cleared
+		// map through contains and len, and finds it empty, where a
+		// Map's clear left holes and an OrderedMap's a root naming a
+		// node it had lost ("ordered map: index").
+		"clearread": {"panic: a value's drop panics", "watcher len 0 finds 0"},
+		"omapclear": {"panic: a value's drop panics", "watcher len 0 finds 0"},
 		// An OrderedMap's clear empties the tree before its nodes drop.
 		"orderedclear": {"drop P true", "panic: a drop panics"},
 		// The value's own drop body panics: its fields drop, once.
