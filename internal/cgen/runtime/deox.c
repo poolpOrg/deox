@@ -2353,6 +2353,25 @@ static inline void dx_collect_at_end(dx_task *t) {
 	if (t->gc.nroots > 0) dx_collect_rounds(&t->gc);
 }
 
+/* A call from a thread of C's own, run on its task's stack, and the
+ * collection its end owes, there too: a cycle's drop is generated code,
+ * whose prologue check is right only on a task's stack. On the thread's
+ * own, the task still current, a stack whose top lay in the lowest 64
+ * KiB of a 256 KiB stride read as the task's end: "stack overflow", on
+ * a runner that maps a thread's stack there (dx_guest_call, and the
+ * simulator's call in dx_callback_enter). */
+typedef struct {
+	void (*fn)(void *);
+	void *arg;
+	dx_task *t;
+} dx_call_collect;
+
+static void dx_call_then_collect(void *p) {
+	dx_call_collect *c = p;
+	c->fn(c->arg);
+	dx_collect_at_end(c->t);
+}
+
 static void dx_task_entry(void) {
 	dx_task *t = dx_current();
 	dx_san_in_task(t);
@@ -2907,8 +2926,8 @@ static void dx_guest_call(void (*fn)(void *), void *arg) {
 	dx_cur_worker = dx_guest;
 	void *top = (void *)(((uintptr_t)t->stack + t->stack_size - 16) & ~(uintptr_t)15);
 	dx_vg_enter_stack(top);
-	DX_CALL_ON_STACK(top, fn, arg, t->stack, t->stack_size);
-	dx_collect_at_end(t);
+	dx_call_collect c = { fn, arg, t };
+	DX_CALL_ON_STACK(top, dx_call_then_collect, &c, t->stack, t->stack_size);
 	dx_cur_worker = NULL;
 	t->sys_sp = saved_sp;
 }
@@ -2979,9 +2998,9 @@ static void dx_callback_enter(void (*fn)(void *), void *arg, bool noblock) {
 		 * (dx_foreign_call runs it there, t->sys_sp), as a guest's. */
 		off_task.sys_sp = DX_SP_HERE();
 		dx_vg_enter_stack((char *)stack + dx_sched.stack_size - 16);
-		DX_CALL_ON_STACK((char *)stack + dx_sched.stack_size - 16, fn, arg, stack, dx_sched.stack_size);
+		dx_call_collect c = { fn, arg, &off_task };
+		DX_CALL_ON_STACK((char *)stack + dx_sched.stack_size - 16, dx_call_then_collect, &c, stack, dx_sched.stack_size);
 		off_task.sys_sp = 0;
-		dx_collect_at_end(&off_task);
 		/* The list let go when empty, as a guest's goes with its thread,
 		 * so that no thread of C's keeps one past its calls. */
 		if (off_task.gc.nroots == 0 && off_task.gc.roots != NULL) {
