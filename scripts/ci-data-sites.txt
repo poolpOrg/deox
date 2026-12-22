@@ -95,6 +95,7 @@ library cmd/deox/ui_browser_test.go TestWebPageLoadsItsJS
 library cmd/deox/valgrind_test.go TestValgrindClean
 library cmd/deox/wasmlibc_test.go TestWebPageBudget
 left cmd/deox/webjspi_test.go TestWebJSPIBrowser
+library cmd/deox/wgrefusal_test.go TestWaitGroupRefusal
 left cmd/deox/windows_test.go TestWindowsExamples
 left cmd/deox/windows_test.go TestWindowsExecutableIsRead
 left cmd/deox/windows_test.go TestWindowsStdTests
