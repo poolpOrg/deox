@@ -1,0 +1,89 @@
+// The stack scrub's mark in the page's calls into the program while a
+// task is parked inside a function that holds a key (#2062). T parks
+// there on a channel; U arms a chain of queued microtasks, each a call
+// in, and then readies T, so that a step of the chain runs between T's
+// pick and its resume. Each step, which holds no key itself, reads the
+// mark, then calls a closure that holds one and reads the mark again. A
+// call-in runs under no mark, the program's, never T's: so the closure
+// finds no entry above it, scrubs its own frame at its return, and
+// leaves no mark set; and T finds its own mark, untouched, when it
+// resumes.
+import "js"
+import "task"
+import "time"
+
+extern "c" fn dx_scrub_slot() -> *u32
+
+fn mark() -> u32 {
+    let mut m: u32 = 0
+    unsafe { m = *dx_scrub_slot() }
+    return m
+}
+
+fn keys(b: u64) -> [16]Secret[u64] {
+    let mut a: [16]Secret[u64] = [16]Secret[u64]{}
+    for i in 0..16 { a[i] = (b | (i as u64)) as Secret[u64] }
+    return a
+}
+
+@noinline fn hold_and_wait(c: chan int) -> bool {
+    let k = keys(0x1111111100000000)
+    let before = mark()
+    discard <-c
+    let after = mark()
+    return before == after && after != 0 && (declassify(k[3]) & 1) == 1
+}
+
+// A closure that holds a key, made here so that no function of the
+// chain holds one: called from a step, its own entry decides whether it
+// scrubs (DX_SCRUB_HELD).
+fn make_held() -> fn() -> u64 {
+    return fn() -> u64 {
+        let k = keys(0x13579bdf2468ac00)
+        return declassify(k[5]) & 1
+    }
+}
+
+struct Counts {
+    before: int
+    after: int
+    steps: int
+}
+
+fn main() {
+    let n = shared Counts{ before: 0, after: 0, steps: 0 }
+    let mut funcs: List[js.Func] = []
+    let mut next = js.undefined()
+    for i in 0..40 {
+        let after = next.copy()
+        let counts = n.copy()
+        let call = make_held()
+        let f = js.func(fn(v: js.Value) -> js.Value {
+            if after.kind() == "function" {
+                discard js.global().call("queueMicrotask", [after.copy()])
+            }
+            if mark() != 0 { counts.before += 1 }
+            discard call()
+            if mark() != 0 { counts.after += 1 }
+            counts.steps += 1
+            return js.undefined()
+        })
+        next = f.value()
+        funcs.push(f)
+    }
+    let c = chan int(0)
+    let kept = chan bool(1)
+    let g = task.group()
+    g.start(fn() { kept <- hold_and_wait(c) })
+    let first = next.copy()
+    g.start(fn() {
+        discard js.global().call("queueMicrotask", [first.copy()])
+        c <- 1
+    })
+    g.wait()
+    // The chain's last steps run after the tasks: a sleeper keeps the
+    // runtime from finding every task waiting while they do.
+    while n.steps < 40 { time.sleep(time.millisecond) }
+    println(f"T kept its mark: {<-kept or false}")
+    println(f"call-ins under a mark: {n.before} before the closure, {n.after} after, of {n.steps}")
+}
