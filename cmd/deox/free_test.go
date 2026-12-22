@@ -131,6 +131,7 @@ func TestFreestanding(t *testing.T) {
 	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
 	fnValues, _ := filepath.Abs("testdata/freestanding/fnvalues.dx")
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
+	collectAgain, _ := filepath.Abs("testdata/freestanding/collectagain.dx")
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
 	lentShapes, _ := filepath.Abs("testdata/freestanding/lentshapes.dx")
 	ifaceCycles, _ := filepath.Abs("testdata/freestanding/ifacecycles.dx")
@@ -388,6 +389,22 @@ func TestFreestanding(t *testing.T) {
 						if ctlDeep < keyDeep {
 							t.Errorf("panicscan.dx: the control lies %d bytes down, above the key's deepest word at %d:\n%s", ctlDeep, keyDeep, out)
 						}
+					}
+				}
+				if c.name == "no-cleanup" || c.name == runtime.GOARCH {
+					// A member's drop that panics in a collection, on a
+					// host that goes on, with cleanups and without: the
+					// collections after_panic's cycles start run and drop
+					// them, 975 of the 1000 (#2112). Before, none ran: 0 dropped.
+					out, err := build(collectAgain, c.name+"-collectagain", hooks)
+					m := regexp.MustCompile(`after the panic: (\d+) dropped\n`).FindStringSubmatch(out)
+					switch {
+					case strings.Contains(out, "host: this compiler cannot go on after a panic"):
+						t.Logf("collectagain.dx: %s", strings.TrimSpace(out))
+					case err != nil || !strings.Contains(out, "host: panic: the drop of cycle ") || m == nil || m[1] != "975" || strings.Contains(out, "not reached"):
+						t.Errorf("collectagain.dx ended with %v and printed:\n%s\nwant the panic, then cycles dropped after it", err, out)
+					default:
+						t.Logf("collectagain.dx: %s dropped after the panic", m[1])
 					}
 				}
 				if c.name == "no-cleanup" {

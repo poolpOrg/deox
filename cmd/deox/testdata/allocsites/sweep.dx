@@ -1,7 +1,8 @@
 // The runtime's allocations refused one site at a time (#2103,
 // TestAllocSites): tasks on stacks of their own with channels between
 // them and a select, timers, a cycle collection that grows its lists,
-// ffi.Handle's table past its first size, strings and a map. Every run
+// one that keeps a held cycle (dx_scan's held list, heldmember.dx's
+// shape), ffi.Handle's table past its first size, strings and a map. Every run
 // with a site refused ends as the program does or panics "out of
 // memory"; none hangs, faults or trips a sanitizer.
 
@@ -17,6 +18,19 @@ struct Node {
 
 struct Counter {
     n: int
+}
+
+struct Tree {
+    name: string
+    index: Map[string, shared Tree]
+}
+
+fn churn(n: int) -> int {
+    for _ in 0..n {
+        let p = shared Node{ id: 0, next: None }
+        let q = p.copy()
+    }
+    return 0
 }
 
 fn square(jobs: chan int, out: chan int) {
@@ -72,6 +86,20 @@ fn main() {
     }
     runtime.collect_cycles()
     println(f"live {runtime.live_boxes()}")
+
+    // A held cycle: t -> u -> t and t -> t, closed by the upsert that
+    // holds t while its function's decrements start a collection.
+    {
+        let t = shared Tree{ name: "t", index: [string, shared Tree]{} }
+        let u = shared Tree{ name: "u", index: [string, shared Tree]{} }
+        u.index["t"] = t.copy()
+        t.index["u"] = u
+        t.index.upsert("self", t, fn(v) {
+            let k = churn(200)
+        })
+    }
+    runtime.collect_cycles()
+    println(f"held, live {runtime.live_boxes()}")
 
     // ffi.Handle's table, grown past its first sixteen.
     let mut hs: List[ffi.Handle[Counter]] = []

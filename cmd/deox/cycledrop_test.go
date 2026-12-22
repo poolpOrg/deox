@@ -150,6 +150,11 @@ func TestCycleDropPhases(t *testing.T) {
 		// (#2101). What the panic did not reach stays, counted.
 		{file: "cellunwind.dx", out: "keep 100 of 100; the panicking chain 24 of 50; live boxes 52\n", panic: "panic: an item's drop panics"},
 		{file: "cellqueued.dx", out: "keep 100 of 100; the panicking chain 48 of 50; live boxes 3\n", panic: "panic: an item's drop panics"},
+		// A member's drop that panics leaves its collection over: the
+		// report's, in the panic's cleanup, drops a second cycle (#2112).
+		// Before, the first stayed marked as running and the second
+		// collection returned at once: live 4.
+		{file: "collectagain.dx", out: "drop b\ndrop d\ndrop c\nlive 2\n", panic: "panic: drop b"},
 		{file: "guestend.dx", out: "drop guest 1\ndrop guest 2\ndrop guest 3\njoined\n", posix: true},
 	}
 	backends := []string{"c"}
