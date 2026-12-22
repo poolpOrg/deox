@@ -13,7 +13,7 @@ fn (k: own Key) drop() { }
 fn (a: Key) equals(b: Key) -> bool { return a.n == b.n }
 fn (a: Key) compare(b: Key) -> int { return a.n - b.n }
 
-fn same[T: equatable](a: T, b: T) -> bool { return a == b }
+pub fn same[T: equatable](a: T, b: T) -> bool { return a == b }
 
 fn main() {
     let a = Fd{ n: 1 }

@@ -27,7 +27,7 @@ fn sum[T](xs: []T) -> T {
     return acc
 }
 
-fn twice[T: numeric](x: T) -> (T, T) {
+pub fn twice[T: numeric](x: T) -> (T, T) {
     let y = x
     return (x, y)
 }

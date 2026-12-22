@@ -1,0 +1,39 @@
+// What a function that is not pub may still write (SPEC §3.1, #608
+// step 14b): an interface bound, a marker bound on a pub function, and
+// numeric on a function that divides a T (each instance divides as its
+// own type does, where `/` alone would ask field).
+
+interface Shape {
+    fn area() -> int
+}
+
+struct Sq {
+    side: int
+}
+
+fn (s: Sq) area() -> int => s.side * s.side
+
+fn areas[T: Shape](xs: []T) -> int {
+    let mut n = 0
+    for x in xs { n += x.area() }
+    return n
+}
+
+pub fn largest[T: ordered + copyable](xs: []T) -> T? {
+    if xs.len() == 0 { return None }
+    let mut m = xs[0]
+    for x in xs {
+        if x > m { m = x }
+    }
+    return Some(m)
+}
+
+fn half[T: numeric](x: T, two: T) -> T => x / two
+
+// Bare, with what the body asks read from it.
+fn twice[T](x: T) -> (T, T) => (x, x)
+
+fn main() {
+    let sq = [Sq{ side: 2 }, Sq{ side: 3 }]
+    println(f"{areas(sq[..])} {largest([3, 9, 4]) or 0} {half(7, 2)} {half(7.0, 2.0)} {twice(1).1}")
+}

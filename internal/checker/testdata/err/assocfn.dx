@@ -37,7 +37,7 @@ fn Meters.max() -> Meters { return 5 }              // ERROR "Meters.max is buil
 
 fn string.shout(s: string) -> string { return s }   // ERROR "string is not a type declared in this package; a function is declared on a type"
 
-fn Pair[A, B].same(a: A, b: A) -> bool where A: equatable {
+pub fn Pair[A, B].same(a: A, b: A) -> bool where A: equatable {
     return a == b
 }
 

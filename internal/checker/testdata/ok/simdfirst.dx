@@ -4,7 +4,7 @@
 // i + n are left as they were, prefix(n).bits() is n ones. It prints
 // how many cases agreed.
 
-fn lanes[T: numeric, N: int](xs: []T, ys: mut []T, mark: T) -> int {
+pub fn lanes[T: numeric, N: int](xs: []T, ys: mut []T, mark: T) -> int {
     let zero = xs[0] - xs[0]
     let mut cases = 0
     for i in 0..=xs.len() {

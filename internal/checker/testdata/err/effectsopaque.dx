@@ -73,7 +73,7 @@ fn named(n: int) -> Named => Sleeper{ n: n }
 
 // A type argument whose drop is not known, for a bound that asks one
 // that keeps the effect.
-fn run[T: noblock](x: T) -> int {
+pub fn run[T: noblock](x: T) -> int {
     drop(x)
     return 1
 }
