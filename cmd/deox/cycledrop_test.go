@@ -39,10 +39,11 @@ func TestCycleDropPhases(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		file  string
-		out   string
-		panic string // the panic's message, when the program ends in one
-		posix bool   // calls pthread_create
+		file    string
+		out     string
+		panic   string // the panic's message, when the program ends in one
+		posix   bool   // calls pthread_create
+		workers string // DEOX_WORKERS, when the program asks for more than one
 	}{
 		// Each drop reads the other member's name.
 		{file: "neighbours.dx", out: "drop b -> a\ndrop a -> b\nlive 0\n"},
@@ -139,6 +140,10 @@ func TestCycleDropPhases(t *testing.T) {
 		{file: "cellend.dx", out: cellEndOut},
 		{file: "cellcancel.dx", out: "scope waited: boom\ndropped 2000 of 2000; live boxes 0\n"},
 		{file: "cellnested.dx", out: cellNestedOut},
+		// A drop that panics mid-release while another task's release
+		// is parked, four workers: the panic ends the program, and its
+		// unwinding drops nothing of the chain again (#2078, #2080).
+		{file: "cellpanic.dx", out: "dropped before the panic: 599\n", panic: "panic: an item's drop panics", workers: "4"},
 		{file: "guestend.dx", out: "drop guest 1\ndrop guest 2\ndrop guest 3\njoined\n", posix: true},
 	}
 	backends := []string{"c"}
@@ -169,6 +174,9 @@ func TestCycleDropPhases(t *testing.T) {
 						t.Fatalf("build: %v\n%s", err, out)
 					}
 					cmd := exec.Command(bin)
+					if tc.workers != "" {
+						cmd.Env = append(os.Environ(), "DEOX_WORKERS="+tc.workers)
+					}
 					var stdout, stderr strings.Builder
 					cmd.Stdout, cmd.Stderr = &stdout, &stderr
 					err = cmd.Run()
