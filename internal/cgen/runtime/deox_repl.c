@@ -192,7 +192,9 @@ void dx_repl_unhold(void) {
 }
 
 /* An input took the value at p by own: its owner no longer drops it. A
- * value passed on unchanged has the one address its owner gave it. */
+ * value passed on unchanged has the one address its owner gave it. No
+ * owner still holding it would be a value dropped twice, by the input
+ * and by whoever does hold it: the host stops (values' review). */
 void dx_repl_take(void *p) {
 	for (int i = dx_repl_nheld - 1; i >= 0; i--) {
 		struct dx_repl_held *h = &dx_repl_held[i];
@@ -203,6 +205,9 @@ void dx_repl_take(void *p) {
 			}
 		}
 	}
+	fflush(stdout);
+	fprintf(stderr, "deox repl: an input took a value that no earlier input holds; the session stops rather than drop it twice\n");
+	abort();
 }
 
 /* A command, read on the thread's system stack: the read blocks. */
