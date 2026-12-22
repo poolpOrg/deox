@@ -122,7 +122,8 @@ type simRun struct {
 // depend on which run ended first. A passing test whose runs called
 // foreign code says so, from the run of its last seed. runOne, when it
 // is not nil, runs one seed instead of bin itself, as under wasmtime,
-// and the failure is not shrunk: only a native run keeps a trace.
+// and the failure is not shrunk: only a native run keeps a trace. Nor
+// is a panic on a thread of C's own, which no schedule decides.
 func runSimulated(bin, dir, name string, seeds []uint64, strict bool, env []string, timeout time.Duration, verbose bool, runOne func(seed uint64) simRun, res *Result, out io.Writer) {
 	start := time.Now()
 	var (
@@ -197,7 +198,11 @@ func runSimulated(bin, dir, name string, seeds []uint64, strict bool, env []stri
 			mode = ",strict"
 		}
 		fmt.Fprintf(out, "     rerun: deox test -sched=seed:%d%s %s\n", first.seed, mode, dir)
-		if !first.timedOut && runOne == nil {
+		if strings.Contains(first.output, cThreadLine) {
+			// What C's thread did is outside the simulation: no trace of
+			// its decisions explains it, and each replay is a whole run.
+			fmt.Fprintf(out, "     %s\n", notShrunkLine)
+		} else if !first.timedOut && runOne == nil {
 			if file, sw, faults := shrink(bin, dir, name, first.seed, strict, env, timeout); file != "" {
 				rel, err := filepath.Rel(dir, file)
 				if err != nil {
@@ -215,6 +220,14 @@ func plural(n int, suffix string) string {
 	}
 	return suffix
 }
+
+// cThreadLine is in what a simulated run prints when it panicked on a
+// thread of C's own (deox.c, dx_sim_report), and notShrunkLine what
+// runSimulated says of such a failure instead of shrinking it.
+const (
+	cThreadLine   = "the panic on a thread of C's own, outside the simulation"
+	notShrunkLine = "not shrunk: the panic was on a thread of C's own, which no schedule decides"
+)
 
 // foreignLine begins what a simulated run prints when it called foreign
 // code (docs/simulation.md, step 6).
