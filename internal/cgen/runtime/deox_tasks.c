@@ -217,14 +217,21 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg) {
 	return t;
 }
 
+/* JavaScript called in, through an export or a js.Func, and its frames
+ * are below: no unwind can save them, and nothing parks (docs/js.md).
+ * Refused by dx_wasm_park, and by what parks before it queues anything
+ * for its wake: dx_web_park, whose waiter, left on dx_web_waits and
+ * counted on the page, a later settle would find (#2113). */
+static void dx_wasm_refuse_js_park(void) {
+	if (dx_js_depth > 0) dx_panic_cstr("a function JavaScript called would park, which it cannot: JavaScript is below it on the stack; start a task, with js.promise, for what waits");
+}
+
 /* Gives up the thread until something readies the task: the frames go
  * into the task's buffer and the scheduler runs another. Under
  * Asyncify, the code before the import does not run again on the
  * rewind: what is after it does. */
 static __attribute__((noinline)) void dx_wasm_park(void) {
-	/* JavaScript called in, through an export or a js.Func, and its
-	 * frames are below: no unwind can save them (docs/js.md). */
-	if (dx_js_depth > 0) dx_panic_cstr("a function JavaScript called would park, which it cannot: JavaScript is below it on the stack; start a task, with js.promise, for what waits");
+	dx_wasm_refuse_js_park();
 	dx_task *t = dx_wasm_cur;
 	t->sp = dx_wasm_get_sp();
 #ifdef DX_WASM_JSPI
