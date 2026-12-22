@@ -693,6 +693,8 @@ typedef struct dx_pad {
 	struct dx_pad *prev;
 } dx_pad;
 
+/* Hooks: the core pushes a pad of its own around a collection's member
+ * drops (deox_core.c, dx_collect_pad, #2121). */
 void dx_pad_push(dx_pad *p);
 void dx_pad_pop(void);
 /* What the code made pushes and pops a frame's pad with: inline where

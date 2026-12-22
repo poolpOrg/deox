@@ -159,6 +159,10 @@ func TestCycleDropPhases(t *testing.T) {
 		{file: "collectagain.dx", out: "drop b\ndrop a\ndrop d\ndrop c\nlive 0\n", panic: "panic: drop b"},
 		// Two members' drops that panic in one collection: each drop
 		// runs once, each field is dropped once (#2121).
+		// A member's drop in the drain keeps another member: both are
+		// alive again, neither drop runs twice, and the report reads
+		// them (#2121).
+		{file: "collectkeep.dx", out: "drop b\ndrop a\nkept 1\nkept id b, next a\n", panic: "panic: drop b"},
 		{file: "collecttwice.dx", out: "drop b\ndrop a\ntag of 1b, on the heap long enough\ntag of 1a, on the heap long enough\ndrop d\ndrop c\ntag d\ntag c\nlive 0\n", panic: "panic: drop a"},
 		{file: "guestend.dx", out: "drop guest 1\ndrop guest 2\ndrop guest 3\njoined\n", posix: true},
 	}
