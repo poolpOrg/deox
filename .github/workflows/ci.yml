@@ -2315,7 +2315,9 @@ jobs:
           # parse that matched nothing must not read as green); the awk
           # only names the failed jobs for the message.
           echo "$RESULTS"
-          ok=true
+          # No results at all is no verdict: it fails too.
+          ok=false
+          [ -z "$RESULTS" ] || ok=true
           for r in $RESULTS; do
             case "$r" in success|skipped) ;; *) ok=false ;; esac
           done
@@ -2324,8 +2326,11 @@ jobs:
           # spaces, its "result" at four. awk, not jq: the verdict runner's
           # image is not known to have jq.
           failed=$(awk '/^  "[^"]+": \{/ { k = $1; gsub(/[":]/, "", k) } /^    "result": / { r = $2; gsub(/[",]/, "", r); if (r != "success" && r != "skipped") print k " (" r ")" }' <<< "$NEEDS" | paste -sd' ')
-          echo "::error title=all checks::failed: ${failed:-$RESULTS}"
-          echo "failed: ${failed:-$RESULTS}" >> "$GITHUB_STEP_SUMMARY"
+          msg="failed: $failed"
+          # asm's review: when the jobs cannot be named, say so.
+          [ -n "$failed" ] || msg="failed, and the jobs could not be named from toJSON(needs); the results: ${RESULTS:-none}"
+          echo "::error title=all checks::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
   # The full tier's report, after "all checks" of a run on main, a merge
