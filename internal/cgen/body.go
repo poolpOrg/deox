@@ -365,7 +365,11 @@ func (g *Gen) emitCleanup(c cleanup) {
 	if c.v.made != "" {
 		drop = fmt.Sprintf("%s(&%s, %s);", g.dropMadeFn(c.v.typ.(*types.Named)), c.v.name, c.v.made)
 	}
-	g.w("if (%s) { %s %s = 0; }", c.v.live, drop, c.v.live)
+	// The flag first: a drop that panics leaves the value to the
+	// unwind, which must not drop it again (#2080, SPEC §11.14). What
+	// it does of the value is the drop's own: a drop method's receiver
+	// is a local of that method's frame, whose unwind drops its fields.
+	g.w("if (%s) { %s = 0; %s }", c.v.live, c.v.live, drop)
 }
 
 // mutHandleOf returns the ref mut handle an expression reads through: the
@@ -1174,14 +1178,30 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			return
 		}
 		rhs := g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), cv.typ)
+		// The old value is taken out, the new one stored, and then the
+		// old one dropped: a drop that panics leaves the variable, or
+		// the place, holding the new value, which the unwind drops
+		// once, and never the old one again (#2080, SPEC §11.14).
 		if cv.owned {
-			g.w("if (%s) { %s }", cv.live, g.dropStmt(cv.typ, cv.name))
+			if d := g.dropStmt(cv.typ, "o_"); d != "" {
+				g.w("{ %s o_ = %s; bool h_ = %s; %s = %s; %s = 1; if (h_) { %s } }", g.cType(cv.typ), cv.name, cv.live, target, rhs, cv.live, d)
+				return
+			}
 			g.w("%s = %s;", target, rhs)
 			g.w("%s = 1;", cv.live)
 			return
 		}
 		if cv.ptr && !isTrivial(cv.typ) {
-			g.w("%s", g.dropStmt(cv.typ, target))
+			if d := g.dropStmt(cv.typ, "o_"); d != "" {
+				// Nothing runs between the copy and the drop: the old
+				// value needs no pad entry. The offer, which may collect
+				// and so run drops, comes after.
+				g.w("{ %s o_ = %s; %s = %s; %s }", g.cType(cv.typ), target, target, rhs, d)
+				if place && g.moved != moved {
+					g.offerStored(cv.typ, target)
+				}
+				return
+			}
 		}
 		g.w("%s = %s;", target, rhs)
 		if place && g.moved != moved {
@@ -1229,8 +1249,18 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 	rhs := g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), t)
 	g.w("%s %s = %s;", g.cType(t), r, rhs)
 	g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
-	if d := g.dropStmt(t, "(*"+p+")"); d != "" {
-		g.w("%s", d)
+	// The old value out, the new one in, then the old one dropped: a
+	// drop that panics leaves the place holding the new value, which
+	// its owner's unwind drops once (#2080, SPEC §11.14).
+	if d := g.dropStmt(t, "o_"); d != "" {
+		// Nothing runs between the copy and the drop, so the old value
+		// needs no pad entry; the offer, which may collect and so run
+		// drops, comes after it.
+		g.w("{ %s o_ = *%s; *%s = %s; %s }", g.cType(t), p, p, r, d)
+		if g.moved != moved {
+			g.offerStored(t, "(*"+p+")")
+		}
+		return
 	}
 	g.w("*%s = %s;", p, r)
 	if g.moved != moved {

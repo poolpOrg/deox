@@ -1,0 +1,290 @@
+// A value whose drop panics is dropped once (#2080). Each shape is one
+// run, named by its argument, since a panic ends the program. The
+// shapes are every place either backend drops a value: a scope's end,
+// return, ?, break and continue, an assignment over a local, a field,
+// an element, a map slot or a place through mut or a box, a list's and
+// a map's clear, a map's remove, a temporary on one path, a loop
+// variable, a match binding, a closure's environment, an own argument,
+// and a channel's buffer. A P's drop
+// says so and panics when boom; its heap name is freed after the drop
+// body, so a second drop would read freed memory (AddressSanitizer) and
+// say so twice. stage1 and stage2 are SPEC §11.14's two cases: a value
+// whose own drop body panics still has its fields dropped, once; a value
+// one of whose fields' drop panics is touched no more, and its fields
+// not yet reached are not dropped. TestDropPanicOnce runs each.
+import "os"
+
+fn heap(s: string) -> string => f"{s}, a heap string long enough to leave the inline form"
+
+struct P {
+    name: string
+    boom: bool
+}
+
+fn (p: own P) drop() {
+    eprintln(f"drop P {p.boom}")
+    if p.boom { panic("a drop panics") }
+}
+
+fn mk(boom: bool) -> P => P{ name: heap("p"), boom: boom }
+
+struct Outer {
+    a: P
+    b: P
+}
+
+struct Item {
+    boom: bool
+}
+
+fn (i: own Item) drop() {
+    eprintln(f"drop Item {i.boom}")
+    if i.boom { panic("an item's drop panics") }
+}
+
+struct Node {
+    item: ref Item
+    next: Option[Node]
+}
+
+fn plain() {
+    let p = mk(true)
+    eprintln("plain ends")
+}
+
+fn field() {
+    let o = Outer{ a: mk(true), b: mk(false) }
+    eprintln("field ends")
+}
+
+fn loop_local() {
+    for i in 0..3 {
+        let p = mk(i == 1)
+        eprintln(f"loop {i}")
+    }
+}
+
+fn moved() {
+    let a = mk(true)
+    let b = a
+    eprintln("moved ends")
+}
+
+fn early(c: bool) -> int {
+    let p = mk(true)
+    if c { return 1 }
+    return 2
+}
+
+struct E { }
+
+fn (e: E) message() -> string => "e"
+
+fn fails() -> ()! => Err(E{})
+
+fn question() -> ()! {
+    let p = mk(true)
+    fails()?
+    return Ok(())
+}
+
+fn chain() {
+    let mut head: Option[Node] = None
+    for i in 0..10 {
+        head = Some(Node{ item: ref Item{ boom: i == 4 }, next: head })
+    }
+}
+
+struct K {
+    name: string
+    boom: bool
+}
+
+fn (k: own K) drop() {
+    eprintln(f"drop K {k.boom}")
+    if k.boom { panic("a key's drop panics") }
+}
+
+fn (a: K) equals(b: K) -> bool => a.name == b.name
+
+fn (k: K) hash() -> u64 => k.name.len() as u64
+
+// The order of an assignment (SPEC §11.14): the replaced value's drop
+// reads the place it was in, through a shared handle of its own, and
+// sees the new value there.
+struct W {
+    tag: string
+    back: Option[shared Cell]
+}
+
+fn (w: own W) drop() {
+    match w.back {
+        Some(c) => eprintln(f"drop W {w.tag} sees {c.w.tag}")
+        None    => eprintln(f"drop W {w.tag}")
+    }
+}
+
+struct Cell {
+    w: W
+}
+
+struct Holder {
+    p: P
+}
+
+fn set(x: mut P) => x = mk(false)
+
+fn take(p: P) => eprintln("take ends")
+
+fn cond() -> bool => os.args().len() > 0
+
+struct G {
+    name: string
+}
+
+fn (g: own G) drop() => eprintln(f"drop G {g.name}")
+
+struct S1 {
+    g1: G
+    boom: bool
+    g2: G
+}
+
+fn (s: own S1) drop() {
+    eprintln("drop S1")
+    if s.boom { panic("S1's drop panics") }
+}
+
+struct Boom {
+    x: int
+}
+
+fn (b: own Boom) drop() {
+    eprintln("drop Boom")
+    panic("a field's drop panics")
+}
+
+struct S2 {
+    before: G
+    bad: Boom
+    after: G
+}
+
+fn stage1() {
+    let s = S1{ g1: G{ name: "g1" }, boom: true, g2: G{ name: "g2" } }
+    eprintln("stage1 ends")
+}
+
+fn stage2() {
+    let s = S2{ before: G{ name: "before" }, bad: Boom{ x: 1 }, after: G{ name: "after" } }
+    eprintln("stage2 ends")
+}
+
+fn main() {
+    match os.args().get(1) or "" {
+        "plain"       => plain()
+        "field"       => field()
+        "loop"        => loop_local()
+        "moved"       => moved()
+        "early"       => eprintln(f"early {early(true)}")
+        "question"    => {
+            match question() {
+                Ok(_)  => eprintln("question ok")
+                Err(e) => eprintln(f"question err {e.message()}")
+            }
+        }
+        "chain"       => chain()
+        "stage1"      => stage1()
+        "stage2"      => stage2()
+        "break"       => {
+            for i in 0..3 {
+                let p = mk(true)
+                if i == 0 { break }
+            }
+        }
+        "continue"    => {
+            for i in 0..3 {
+                let p = mk(i == 0)
+                if i == 0 { continue }
+            }
+        }
+        "reassign"    => {
+            let mut x = mk(true)
+            x = mk(false)
+        }
+        "option"      => {
+            let mut e: Option[P] = Some(mk(true))
+            e = None
+        }
+        "assignfield" => {
+            let mut o = Outer{ a: mk(true), b: mk(false) }
+            o.a = mk(false)
+        }
+        "element"     => {
+            let mut xs = [P][mk(true)]
+            xs[0] = mk(false)
+        }
+        "mapslot"     => {
+            let mut m = [string, P]{}
+            m.insert("k", mk(true))
+            m.insert("k", mk(false))
+        }
+        "mutparam"    => {
+            let mut p = mk(true)
+            set(&p)
+        }
+        "boxfield"    => {
+            let h = shared Holder{ p: mk(true) }
+            h.p = mk(false)
+        }
+        "clear"       => {
+            let mut xs = [P][mk(true)]
+            xs.clear()
+        }
+        "mapclear"    => {
+            let mut m = [string, P]{}
+            m.insert("k", mk(true))
+            m.clear()
+        }
+        "mapremove"   => {
+            let mut m = [K, int]{}
+            m.insert(K{ name: heap("k"), boom: true }, 1)
+            discard m.remove(K{ name: heap("k"), boom: false })
+        }
+        "condtemp"    => {
+            let n = cond() && mk(true).name.len() > 0
+        }
+        "iftemp"      => {
+            let n = if cond() { mk(true).name.len() } else { 0 }
+        }
+        "loopvar"     => {
+            for p in [P][mk(false), mk(true)] {
+                eprintln("loop body")
+            }
+        }
+        "match"       => {
+            let o: Option[P] = Some(mk(true))
+            match o {
+                Some(p) => eprintln("arm ends")
+                None    => eprintln("none")
+            }
+        }
+        "closure"     => {
+            let p = mk(true)
+            let f = fn() { eprintln(f"closure ends {p.name.len() > 0}") }
+            f()
+        }
+        "ownarg"      => take(mk(true))
+        "chan"        => {
+            let ch = chan P(2)
+            ch <- mk(true)
+        }
+        "order"       => {
+            let c = shared Cell{ w: W{ tag: "first", back: None } }
+            c.w = W{ tag: "old", back: Some(c.copy()) }
+            c.w = W{ tag: "new", back: None }
+            eprintln("order ends")
+        }
+        _             => eprintln("which?")
+    }
+}

@@ -39,6 +39,7 @@ library cmd/deox/dbgniche_test.go TestGDBNiche
 library cmd/deox/deadlockdump_test.go TestDeadlockDumpASan
 library cmd/deox/debugger_test.go typesProgram
 library cmd/deox/debugger_test.go typesProgramLLVM
+library cmd/deox/droppanic_test.go TestDropPanicOnce
 library cmd/deox/errno_test.go buildFile
 library cmd/deox/fast_test.go TestFastTCC
 library cmd/deox/fmtfloat_test.go TestFloatTextInBounds
