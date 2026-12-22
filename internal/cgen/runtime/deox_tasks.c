@@ -97,25 +97,26 @@ static dx_task *dx_wasm_cur, *dx_wasm_main;
 
 #ifdef DX_WASM_JSPI
 /* What a task's run makes its own, and the program's between two runs
- * (#2062, #2047): the cleanups a panic would run (dx_pads), the stack
- * scrub's mark, the bound of the stack and the cycle roots. The page
- * calls in between two runs, a js.Func from a microtask, an export,
- * dx_jspi_wait's deadlock, on the module's own stack: with the parked
- * task's, a panic there ran that task's cleanups, a closure there took
- * that task's mark for an entry above it and skipped its scrub, code
- * there was checked against that task's stack, and a cycle it left was
- * buffered into that task's roots. They are the task's from where it
- * resumes, or starts, to where it parks or ends, not from dx_jspi_pick
- * on: the page may call in from a microtask queued before the resume.
- * Not yet the running drop list, dx_drops_cur, which the Asyncify
- * scheduler switches per run and JSPI does not: a task parked while
- * draining it keeps it, and another task's or a call-in's deep drops
- * wait there and run later on its stack (#2068). */
+ * (#2062, #2047, #2068): the cleanups a panic would run (dx_pads), the
+ * stack scrub's mark, the bound of the stack, the cycle roots and the
+ * running drop list. The page calls in between two runs, a js.Func from
+ * a microtask, an export, dx_jspi_wait's deadlock, on the module's own
+ * stack: with the parked task's, a panic there ran that task's
+ * cleanups, a closure there took that task's mark for an entry above it
+ * and skipped its scrub, code there was checked against that task's
+ * stack, a cycle it left was buffered into that task's roots, and a
+ * deep release there, the parked task inside a drop, was put on that
+ * task's list and ran later on its stack, after the release had
+ * returned. They are the task's from where it resumes, or starts, to
+ * where it parks or ends, not from dx_jspi_pick on: the page may call
+ * in from a microtask queued before the resume. The Asyncify scheduler
+ * switches the same around each run. */
 static void dx_jspi_give_back(void) {
 	dx_pads = NULL;
 	dx_scrub_low = 0;
 	dx_stack_limit = (uintptr_t)&__stack_low;
 	dx_roots_cur = dx_host_roots();
+	dx_drops_cur = dx_host_drops();
 }
 
 static void dx_jspi_take(dx_task *t) {
@@ -123,6 +124,7 @@ static void dx_jspi_take(dx_task *t) {
 	dx_scrub_low = t->scrub;
 	dx_stack_limit = (uintptr_t)t->stack;
 	dx_roots_cur = &t->roots;
+	dx_drops_cur = &t->drops;
 }
 #endif
 
@@ -205,8 +207,8 @@ static __attribute__((noinline)) void dx_wasm_park(void) {
 	dx_wasm_set_sp(dx_jspi_sp);
 	dx_jspi_park_import((int32_t)(uintptr_t)t);
 	/* Resumed: dx_jspi_pick made it the running task again; its stack
-	 * pointer, its cleanups, its mark, its bound and its roots are its
-	 * own once more. */
+	 * pointer, its cleanups, its mark, its bound, its roots and its drop
+	 * list are its own once more. */
 	dx_wasm_set_sp(t->sp);
 	dx_jspi_take(t);
 #else
@@ -1124,9 +1126,9 @@ int32_t dx_jspi_pick(void) {
 	dx_wasm_runq = t->next;
 	if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
 	dx_wasm_cur = t;
-	/* Not its cleanups, mark, bound or roots yet (dx_jspi_take, where
-	 * it resumes or starts): the program's until then, for the page may
-	 * call in from a microtask queued before the resume. */
+	/* Not its cleanups, mark, bound, roots or drops yet (dx_jspi_take,
+	 * where it resumes or starts): the program's until then, for the
+	 * page may call in from a microtask queued before the resume. */
 	return (int32_t)(uintptr_t)t;
 }
 
