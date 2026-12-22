@@ -90,6 +90,30 @@ struct dx_task {
 };
 
 static dx_task *dx_wasm_cur, *dx_wasm_main;
+
+#ifdef DX_WASM_JSPI
+/* What a task's run makes its own, and the program's between two runs
+ * (#2062): the cleanups a panic would run (dx_pads), the stack scrub's
+ * mark and the bound of the stack. The page calls in between two runs,
+ * a js.Func from a microtask, an export, dx_jspi_wait's deadlock, on the
+ * module's own stack: with the parked task's, a panic there ran that
+ * task's cleanups, a closure there took that task's mark for an entry
+ * above it and skipped its scrub, and code there was checked against
+ * that task's stack. They are the task's from where it resumes, or
+ * starts, to where it parks or ends, not from dx_jspi_pick on: the page
+ * may call in from a microtask queued before the resume. */
+static void dx_jspi_give_back(void) {
+	dx_pads = NULL;
+	dx_scrub_low = 0;
+	dx_stack_limit = (uintptr_t)&__stack_low;
+}
+
+static void dx_jspi_take(dx_task *t) {
+	dx_pads = t->pads;
+	dx_scrub_low = t->scrub;
+	dx_stack_limit = (uintptr_t)t->stack;
+}
+#endif
 static dx_task *dx_wasm_runq, *dx_wasm_runq_tail, *dx_wasm_sleepers;
 static volatile int dx_wasm_unwinding, dx_wasm_rewinding;
 static uint32_t dx_rand_state = 2463534242u;
@@ -157,11 +181,14 @@ static __attribute__((noinline)) void dx_wasm_park(void) {
 #ifdef DX_WASM_JSPI
 	t->pads = dx_pads;
 	t->scrub = dx_scrub_low;
+	dx_jspi_give_back();
 	dx_wasm_set_sp(dx_jspi_sp);
 	dx_jspi_park_import((int32_t)(uintptr_t)t);
 	/* Resumed: dx_jspi_pick made it the running task again; its stack
-	 * pointer is its own once more. */
+	 * pointer, its cleanups, its mark and its bound are its own once
+	 * more. */
 	dx_wasm_set_sp(t->sp);
+	dx_jspi_take(t);
 #else
 	dx_wasm_unwinding = 1;
 	dx_wasm_park_import(t->frames);
@@ -1066,9 +1093,8 @@ int32_t dx_jspi_pick(void) {
 	dx_wasm_runq = t->next;
 	if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
 	dx_wasm_cur = t;
-	dx_pads = t->pads;
-	dx_scrub_low = t->scrub;
-	dx_stack_limit = (uintptr_t)t->stack;
+	/* Not its cleanups, mark or bound yet (dx_jspi_take, where it
+	 * resumes or starts): the program's until then. */
 	return (int32_t)(uintptr_t)t;
 }
 
@@ -1091,10 +1117,12 @@ int32_t dx_jspi_run(int32_t task) {
 	dx_task *t = (dx_task *)(uintptr_t)task;
 	t->started = true;
 	dx_wasm_set_sp(((uintptr_t)t->stack + DX_WASM_STACK) & ~(uintptr_t)15);
+	dx_jspi_take(t);
 	dx_wasm_enter(t);
 	/* The module's own, not what was current when this run began: that
 	 * may be another task's, since ended. */
 	dx_wasm_set_sp(dx_jspi_sp);
+	dx_jspi_give_back();
 	t->done = true;
 	if (t == dx_wasm_main) return 1;
 	free(t->stack);
@@ -1163,6 +1191,11 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 			if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
 		}
 		dx_wasm_cur = t;
+		/* The task's cleanups and bound for its run, and the caller's
+		 * again after it, parked or ended (#2062): the page calls in
+		 * between two runs on the module's own stack. */
+		dx_pad *pads_before = dx_pads;
+		uintptr_t limit_before = dx_stack_limit;
 		dx_pads = t->pads;
 		dx_scrub_low = t->scrub;
 		dx_drops *drops_before = dx_drops_cur;
@@ -1179,14 +1212,17 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		dx_wasm_enter(t);
 		dx_wasm_set_sp(sp);
 		dx_drops_cur = drops_before;
+		dx_stack_limit = limit_before;
 		if (dx_wasm_unwinding) {
 			dx_asyncify_stop_unwind();
 			dx_wasm_unwinding = 0;
 			t->pads = dx_pads;
 			t->scrub = dx_scrub_low;
+			dx_pads = pads_before;
 			dx_scrub_low = 0;
 			continue;
 		}
+		dx_pads = pads_before;
 		dx_scrub_low = 0;
 		/* Ended. The main task's end is the program's. */
 		t->done = true;
