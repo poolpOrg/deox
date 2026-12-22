@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -246,6 +247,96 @@ func TestSimForeign(t *testing.T) {
 	}
 	if res.Passed != 1 || res.Failed != 1 {
 		t.Errorf("under strict: want 1 passed, 1 failed; got %d, %d", res.Passed, res.Failed)
+	}
+}
+
+// TestSimForeignThread holds a call into a simulated test from a thread
+// of C's own (#2092). Under -sched such a call runs outside the
+// simulation, with no task: the cycle it leaves is collected before the
+// call returns, a wait in it is refused as a callback's, as without
+// -sched, where the call runs as a guest, and a foreign call it makes
+// runs; a task it would wake is refused under -sched, the simulator's
+// queue being its thread's alone, and woken by a guest without. Before,
+// the cycle's release read the running task and the process died
+// without a word.
+func TestSimForeignThread(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	t.Setenv("DEOX_SCHED_SAVE", "0")
+	legs := []struct {
+		name string
+		opts Options
+	}{
+		{"plain", Options{}},
+		{"sched", Options{Sched: seedRange(2)}},
+	}
+	if runtime.GOOS == "linux" {
+		// A C thread's calls and its panic run beside the simulator's
+		// thread: neither may touch the simulator's state (its log of
+		// foreign calls), which ThreadSanitizer would report.
+		legs = append(legs, struct {
+			name string
+			opts Options
+		}{"sched under tsan", Options{Sched: seedRange(2), CFlags: []string{"-fsanitize=thread", "-g"}}})
+	}
+	for _, leg := range legs {
+		var out strings.Builder
+		opts := leg.opts
+		opts.StdRoot, opts.Timeout = "../../std", 2*time.Minute
+		opts.Verbose = true
+		res, err := Run(opts, "testdata/foreignthread", &out)
+		if err != nil {
+			if opts.CFlags != nil && (strings.Contains(err.Error(), "fsanitize") || strings.Contains(err.Error(), "libtsan")) {
+				t.Logf("%s: no ThreadSanitizer runtime here: %v", leg.name, err)
+				continue
+			}
+			t.Fatalf("%s: %v\n%s", leg.name, err, out.String())
+		}
+		got := out.String()
+		want := []string{
+			"ok   cycle_on_c_thread (",
+			"     C's thread made a cycle\n     drop a cycle made on C's thread\n     joined\n",
+			"FAIL wait_on_c_thread (",
+			"     panic: a callback from C cannot wait: no channel, timer or socket operation inside it\n",
+			"FAIL offered_to_c_thread (",
+			"ok   foreign_call_on_c_thread (",
+			"     C's thread called C: 42\n     joined\n",
+		}
+		passed, failed := 2, 2
+		if opts.Sched == nil {
+			// A guest wakes a task as any thread may, and reads the clock.
+			want = append(want,
+				"ok   wake_from_c_thread (", "     the parked task got 7\n",
+				"ok   busy_c_thread (", "     C's thread: 1999 from C, a case of true\n     the parked task got 9\n",
+				"ok   clock_on_c_thread (", "     C's thread read the clock: true\n     joined\n")
+			passed += 3
+		} else {
+			// The simulator's queue and clock are its thread's alone.
+			want = append(want,
+				"FAIL wake_from_c_thread (", "     panic: a callback from a thread that is not the program's cannot wake a task under simulation\n",
+				"FAIL busy_c_thread (", "     C's thread: 1999 from C, a case of true\n     panic: a callback from a thread that is not the program's cannot wake a task under simulation\n",
+				"FAIL clock_on_c_thread (", "     panic: a callback from a thread that is not the program's cannot read the simulated clock under simulation\n")
+			failed += 3
+		}
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: the output lacks %q:\n%s", leg.name, w, got)
+			}
+		}
+		// The refused wait's waiter was never queued.
+		if strings.Contains(got, "a task handed the call a value") || strings.Contains(got, "C's thread got") {
+			t.Errorf("%s: a task handed a refused wait a value:\n%s", leg.name, got)
+		}
+		if strings.Count(got, "panic: a callback from C cannot wait") != 2 {
+			t.Errorf("%s: want the callback's wait refused twice:\n%s", leg.name, got)
+		}
+		if strings.Contains(got, "ThreadSanitizer") {
+			t.Errorf("%s: ThreadSanitizer reports:\n%s", leg.name, got)
+		}
+		if res.Passed != passed || res.Failed != failed {
+			t.Errorf("%s: want %d passed, %d failed; got %d, %d:\n%s", leg.name, passed, failed, res.Passed, res.Failed, got)
+		}
 	}
 }
 

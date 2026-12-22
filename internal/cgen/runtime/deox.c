@@ -583,7 +583,29 @@ __attribute__((format(printf, 1, 2))) static void dx_sim_log_fault(const char *f
  * every run. A child process is foreign code too, by its command. Under
  * DEOX_SCHED_STRICT the first of either ends the run. */
 #define DX_SIM_FFI_SHOWN 10
+
+/* A thread of C's own that called into the program (dx_callback_enter,
+ * #2092). It runs beside the simulator's thread, so it touches none of
+ * the simulator's state: its foreign calls are not counted (the thread
+ * itself is foreign code, counted where the program called what started
+ * it), and its panic reports only the seed (dx_sim_report). */
+static __thread bool dx_sim_c_thread;
+
+/* What such a thread cannot do under simulation, refused where it
+ * begins: what it would read, draw or change is the simulator thread's,
+ * which runs on beside it. */
+__attribute__((noreturn)) static void dx_sim_c_thread_refuse(const char *what) {
+	static __thread char msg[200];
+	snprintf(msg, sizeof msg, "a callback from a thread that is not the program's cannot %s under simulation", what);
+	dx_panic_cstr(msg);
+}
+#define DX_SIM_OFF(what) \
+	do { \
+		if (dx_sim_c_thread) dx_sim_c_thread_refuse(what); \
+	} while (0)
+
 static void dx_sim_foreign_at(const void *fp, const char *what) {
+	if (dx_sim_c_thread) return;
 	for (int i = 0; i < dx_sim.nffi; i++) {
 		if (fp != NULL ? dx_sim.ffi[i].fp == fp : dx_sim.ffi[i].fp == NULL && strcmp(dx_sim.ffi[i].name, what) == 0) {
 			dx_sim.ffi[i].n++;
@@ -623,7 +645,7 @@ static void dx_sim_foreign(const void *arg) { dx_sim_foreign_at(*(void *const *)
 
 /* The line that says a run called foreign code, and what. */
 static void dx_sim_foreign_report(void) {
-	if (dx_sim.nffi == 0) return;
+	if (dx_sim_c_thread || dx_sim.nffi == 0) return;
 	fprintf(stderr, "simulation: this run called foreign code (");
 	for (int i = 0; i < dx_sim.nffi && i < DX_SIM_FFI_SHOWN; i++)
 		fprintf(stderr, "%s%s %llu time%s", i > 0 ? ", " : "", dx_sim.ffi[i].name, (unsigned long long)dx_sim.ffi[i].n, dx_sim.ffi[i].n == 1 ? "" : "s");
@@ -636,6 +658,14 @@ static void dx_sim_foreign_report(void) {
  * how many switches it made, the virtual time, and the faults injected. */
 static void dx_sim_report(void) {
 	dx_sim_trace_flush();
+	if (dx_sim_c_thread) {
+		/* The switches, the clock, the faults and the foreign calls are
+		 * the simulator thread's, which runs on. The seed was set before
+		 * any thread of C's began. */
+		fprintf(stderr, "simulation: DEOX_SCHED=%llu, the panic on a thread of C's own, outside the simulation\n", (unsigned long long)dx_sim.seed);
+		fflush(stderr);
+		return;
+	}
 	int64_t t = dx_sim.now - DX_SIM_EPOCH_NS;
 	fprintf(stderr, "simulation: DEOX_SCHED=%llu, %llu switch%s, %d fault%s, %lld.%03lld s virtual\n", (unsigned long long)dx_sim.seed,
 		(unsigned long long)dx_sim.switches, dx_sim.switches == 1 ? "" : "es", dx_sim.nfaults, dx_sim.nfaults == 1 ? "" : "s", (long long)(t / 1000000000), (long long)(t % 1000000000 / 1000000));
@@ -659,6 +689,8 @@ static bool dx_sim_is_file(int fd) {
 /* The error to fail op with, or 0: EIO, or for a write ENOSPC as
  * often, at sim.disk's rate of errors, or of failed syncs for a sync. */
 static int dx_sim_disk_fault(int op, int fd) {
+	/* A thread of C's own: no fault, and no draw from the faults' stream. */
+	if (dx_sim_c_thread) return 0;
 	double p = op == DX_DISK_SYNC ? dx_sim.disk_fsync : dx_sim.disk_error;
 	if (p <= 0 || (fd >= 0 && !dx_sim_is_file(fd))) return 0;
 	if (!dx_sim_fault(p)) return 0;
@@ -671,20 +703,21 @@ static int dx_sim_disk_fault(int op, int fd) {
 /* How much of a write of n bytes to fd is made before it fails with
  * ENOSPC, at sim.disk's rate of short writes; n when it is not cut. */
 static dx_size dx_sim_short_write(int fd, dx_size n) {
-	if (n < 2 || dx_sim.disk_short <= 0 || !dx_sim_is_file(fd) || !dx_sim_fault(dx_sim.disk_short)) return n;
+	if (dx_sim_c_thread || n < 2 || dx_sim.disk_short <= 0 || !dx_sim_is_file(fd) || !dx_sim_fault(dx_sim.disk_short)) return n;
 	dx_size k = 1 + (dx_size)dx_sim_fault_arg((uint64_t)(n - 1));
 	dx_sim_log_fault("a write of %zu bytes stopped after %zu, with ENOSPC", (size_t)n, (size_t)k);
 	return k;
 }
 
 void dx_rt_sim_disk(double error, double short_write, double fsync) {
+	DX_SIM_OFF("change the simulation");
 	dx_sim.disk_error = error;
 	dx_sim.disk_short = short_write;
 	dx_sim.disk_fsync = fsync;
 }
 
 bool dx_rt_sim_buggify(void) {
-	if (!dx_sim_fault(dx_sim.buggify)) return false;
+	if (dx_sim_c_thread || !dx_sim_fault(dx_sim.buggify)) return false;
 	dx_sim_log_fault("buggify");
 	return true;
 }
@@ -1750,7 +1783,10 @@ static dx_task *dx_steal(dx_proc *p, dx_proc *victim) {
  * callback from a thread of C's own has no place in a run that must
  * repeat, and the queue is nobody else's to touch. */
 static void dx_sim_push(dx_task *t) {
-	if (dx_cur_worker == NULL) dx_panic_cstr("a callback from a thread that is not the program's cannot wake a task under simulation");
+	/* No worker, or the worker a thread of C's own calls in under
+	 * (id -1: dx_callback_enter's off_worker, #2092): not the
+	 * simulator's thread, whose queue this is. */
+	if (dx_cur_worker == NULL || dx_cur_worker->id == -1) dx_panic_cstr("a callback from a thread that is not the program's cannot wake a task under simulation");
 	if (dx_sim.n == dx_sim.cap) {
 		dx_sim.cap = dx_sim.cap ? dx_sim.cap * 2 : 64;
 		dx_task **grown = realloc(dx_sim.runq, sizeof *grown * (dx_size)dx_sim.cap);
@@ -2298,6 +2334,10 @@ static void dx_task_entry(void) {
 }
 
 static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
+#ifdef DX_SIM
+	/* It would be readied on the simulator's queue (dx_sim_push). */
+	DX_SIM_OFF("start a task");
+#endif
 	dx_task *t = calloc(1, sizeof *t);
 	if (t == NULL) dx_panic_cstr("out of memory");
 	t->gc.threshold = 64;
@@ -2324,7 +2364,7 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
  * parallel run can interleave at any of them, and so here. Not in C's
  * frames (a foreign call, a callback), where a task cannot switch. */
 void dx_sim_yield_point(void) {
-	if (dx_sim.yield <= 0) return;
+	if (dx_sim_c_thread || dx_sim.yield <= 0) return;
 	dx_worker *w = dx_cur_worker;
 	dx_task *t = w == NULL ? NULL : w->current;
 	if (t == NULL || t->callback > 0 || t->foreign > 0) return;
@@ -2831,17 +2871,58 @@ static void dx_callback_enter(void (*fn)(void *), void *arg, bool noblock) {
 #ifdef DX_SIM
 		/* A thread of C's own, outside any task. Generated code needs an
 		 * aligned task-sized stack for its prologue checks, so the thread
-		 * borrows one, kept for its next callback. */
+		 * borrows one, kept for its next callback.
+		 *
+		 * The call runs as a task of the thread's own, as a guest's does
+		 * outside the simulator (dx_guest_call), but one the runtime
+		 * neither numbers nor readies (#2092): a callback (callback is
+		 * 1), so that a wait is refused where it parks and a yield point
+		 * passes it by; a wake of a task, refused as before (dx_sim_push:
+		 * the simulator's queue is its thread's alone); with its own
+		 * cycle roots, collected before the
+		 * call returns, and its own drops and cells. With no task the
+		 * call's first release of a cycle, or its first wait, read the
+		 * running task and the process died without a word. Not a guest:
+		 * dx_task_new and the global queue are the simulated tasks', and
+		 * this task touches nothing they share, so the schedule a seed
+		 * draws stays the same whatever the call does. */
 		static __thread void *stack;
 		static __thread int depth;
+		static __thread dx_worker off_worker;
+		static __thread dx_task off_task;
 		if (depth > 0) {
 			fn(arg);
 			return;
 		}
-		if (stack == NULL) stack = dx_stack_alloc(dx_sched.stack_size);
+		if (stack == NULL) {
+			stack = dx_stack_alloc(dx_sched.stack_size);
+			off_task.stack = stack;
+			off_task.stack_size = dx_sched.stack_size;
+			off_task.callback = 1;
+			off_task.state = DX_RUNNING;
+			off_task.gc.threshold = 64;
+			*DX_STACK_OWNER(stack, dx_sched.stack_size) = &off_task;
+			off_worker.id = -1;
+			off_worker.current = &off_task;
+			dx_sim_c_thread = true;
+		}
 		depth++;
+		dx_cur_worker = &off_worker;
+		/* Where C's frames are, for a foreign call the callback makes
+		 * (dx_foreign_call runs it there, t->sys_sp), as a guest's. */
+		off_task.sys_sp = DX_SP_HERE();
 		dx_vg_enter_stack((char *)stack + dx_sched.stack_size - 16);
 		DX_CALL_ON_STACK((char *)stack + dx_sched.stack_size - 16, fn, arg, stack, dx_sched.stack_size);
+		off_task.sys_sp = 0;
+		dx_collect_at_end(&off_task);
+		/* The list let go when empty, as a guest's goes with its thread,
+		 * so that no thread of C's keeps one past its calls. */
+		if (off_task.gc.nroots == 0 && off_task.gc.roots != NULL) {
+			free(off_task.gc.roots);
+			off_task.gc.roots = NULL;
+			off_task.gc.croots = 0;
+		}
+		dx_cur_worker = NULL;
 		depth--;
 #else
 		dx_guest_call(fn, arg);
@@ -2889,6 +2970,19 @@ static void dx_unlock_after(pthread_mutex_t **m, int n) {
 }
 #endif
 
+/* A callback from C cannot wait: the frames of C lie on its stack
+ * (dx_yield). Each wait asks before it queues its waiter, holding the
+ * locks it would park with, which are released first: a waiter left
+ * queued by a refused wait could be woken while the callback unwinds,
+ * readying a task that never parked, and under simulation from the
+ * simulator's thread (#2093). */
+static void dx_callback_no_wait(dx_task *t, pthread_mutex_t **unlock, int n) {
+	if (t->callback == 0) return;
+	for (int i = 0; i < n; i++)
+		if (unlock[i] != NULL) pthread_mutex_unlock(unlock[i]);
+	dx_panic_cstr("a callback from C cannot wait: no channel, timer or socket operation inside it");
+}
+
 /* dx_park switches to the worker; the worker releases the given mutexes
  * once the task is off its stack. Returns when another task readies it. */
 static void dx_park(int why, void *on, pthread_mutex_t **unlock, int n) {
@@ -2896,10 +2990,7 @@ static void dx_park(int why, void *on, pthread_mutex_t **unlock, int n) {
 	dx_task *t = dx_current();
 	t->wait = why;
 	t->wait_on = on;
-	if (t->callback > 0) {
-		for (int i = 0; i < n; i++) pthread_mutex_unlock(unlock[i]);
-		dx_panic_cstr("a callback from C cannot wait: no channel, timer or socket operation inside it");
-	}
+	dx_callback_no_wait(t, unlock, n);
 	t->state = DX_PARKED;
 	t->unlock_after = unlock;
 	t->unlock_count = n;
@@ -4665,9 +4756,10 @@ void dx_chan_send(dx_chan *c, const void *elem) {
 		if (dx_select_in(&sc, 1, false, t->stop) == 1 && c->drop_elem) c->drop_elem((void *)elem);
 		return;
 	}
+	pthread_mutex_t *mu = &c->mu;
+	dx_callback_no_wait(t, &mu, 1);
 	dx_waiter w = { t, (void *)elem, NULL, 0, false, NULL };
 	dx_wq_push(&c->sendq, &c->sendq_tail, &w);
-	pthread_mutex_t *mu = &c->mu;
 	dx_park(DX_WAIT_CHAN_SEND, c, &mu, 1);
 	if (!w.ok) dx_panic_cstr("send on closed channel");
 }
@@ -4686,9 +4778,10 @@ bool dx_chan_recv(dx_chan *c, void *out) {
 		dx_sel_case sc = { c, 0, out, false };
 		return dx_select_in(&sc, 1, false, t->stop) == 0 && sc.ok;
 	}
+	pthread_mutex_t *mu = &c->mu;
+	dx_callback_no_wait(t, &mu, 1);
 	dx_waiter w = { t, out, NULL, 0, false, NULL };
 	dx_wq_push(&c->recvq, &c->recvq_tail, &w);
-	pthread_mutex_t *mu = &c->mu;
 	dx_park(DX_WAIT_CHAN_RECV, c, &mu, 1);
 	return w.ok;
 }
@@ -4797,7 +4890,9 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	for (int i = 0; i < nl; i++) pthread_mutex_lock(&locks[i]->mu);
 
 #ifdef DX_SIM
-	int start = n > 1 ? (int)dx_sim_decide('c', (uint64_t)n, dx_rand()) : 0;
+	/* A thread of C's own starts at the first case: the stream and the
+	 * draws are the simulator thread's. */
+	int start = n > 1 && !dx_sim_c_thread ? (int)dx_sim_decide('c', (uint64_t)n, dx_rand()) : 0;
 #else
 	int start = n > 1 ? (int)(dx_rand() % (uint32_t)n) : 0;
 #endif
@@ -4837,10 +4932,13 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		return r != 0 ? n : -1;
 	}
 	/* Nothing ready: wait on all of them. */
+	pthread_mutex_t **mus = small ? mbuf : dx_xmalloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
+	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
+	dx_task *t = dx_current();
+	dx_callback_no_wait(t, mus, nl);
 	dx_sel sel = { 0, -1 };
 	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
 	if (small) memset(wbuf, 0, sizeof wbuf);
-	dx_task *t = dx_current();
 	for (int i = 0; i < nc; i++) {
 		dx_chan *c = i < n ? cases[i].c : stop;
 		ws[i].task = t;
@@ -4850,8 +4948,6 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		if (i < n && cases[i].dir == 1) dx_wq_push(&c->sendq, &c->sendq_tail, &ws[i]);
 		else dx_wq_push(&c->recvq, &c->recvq_tail, &ws[i]);
 	}
-	pthread_mutex_t **mus = small ? mbuf : dx_xmalloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
-	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
 	/* A send or a receive in a task of a scope or a group waits on its
 	 * channel and on the task's stop: it is shown as the send or the
 	 * receive it is, not as a select the program did not write. */
@@ -5275,6 +5371,7 @@ int dx_wait_fd(int fd, int events) {
 	dx_sim_no_wait();
 #endif
 	dx_pollwait w = { dx_current(), 0, false, NULL, NULL };
+	dx_callback_no_wait(w.task, NULL, 0);
 	pthread_mutex_lock(&dx_poll_mu);
 	int e = dx_poll_register(fd, events, &w);
 	if (e) {
@@ -5309,6 +5406,8 @@ int dx_wait_fd_or(int fd, int events, dx_chan *stop) {
 	}
 	dx_sel sel = { 0, -1 };
 	dx_pollwait w = { dx_current(), 0, false, &sel, NULL };
+	pthread_mutex_t *held = &stop->mu;
+	dx_callback_no_wait(w.task, &held, 1);
 	pthread_mutex_lock(&dx_poll_mu);
 	int e = dx_poll_register(fd, events, &w);
 	if (e) {
@@ -6625,6 +6724,7 @@ static int dx_ss_wait(dx_simsock *s, dx_chan *stop) {
 }
 
 static int dx_sim_listen(dx_string addr, int *fd_out) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simaddr a;
 	int e = dx_sim_parse(addr, &a);
 	if (e) return e;
@@ -6639,6 +6739,7 @@ static int dx_sim_listen(dx_string addr, int *fd_out) {
 }
 
 static int dx_sim_accept(int lfd, int *fd_out, dx_chan *stop) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simsock *l = dx_ss_get(lfd);
 	if (l == NULL || l->kind != DX_SS_LISTEN) return EBADF;
 	l->refs++;
@@ -6682,6 +6783,7 @@ static void dx_ss_refuse(dx_simsock *c) {
  * and not an address has no bytes to give, and is left out. ENOENT when
  * none is left, as dial has it for a name nobody bound. */
 static int dx_sim_lookup(dx_string addr, dx_string *out) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simaddr a;
 	int e = dx_sim_parse(addr, &a);
 	if (e) return e;
@@ -6706,6 +6808,7 @@ static int dx_sim_lookup(dx_string addr, dx_string *out) {
 }
 
 static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simaddr a;
 	int e = dx_sim_parse(addr, &a);
 	if (e) return e;
@@ -6764,6 +6867,7 @@ static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop) {
 }
 
 static int dx_sim_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simsock *s = dx_ss_get(fd);
 	if (s == NULL || s->kind != DX_SS_CONN) return EBADF;
 	if (max == 0) {
@@ -6809,6 +6913,7 @@ static int dx_sim_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
 }
 
 static int dx_sim_write(int fd, dx_string data, dx_chan *stop) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simsock *s = dx_ss_get(fd);
 	if (s == NULL || s->kind != DX_SS_CONN) return EBADF;
 	const char *p = dx_str_data(data);
@@ -6866,6 +6971,7 @@ static void dx_ss_send_eof(dx_simsock *s) {
 }
 
 static void dx_sim_close_write(int fd) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simsock *s = dx_ss_get(fd);
 	if (s == NULL || s->kind != DX_SS_CONN) return;
 	dx_ss_send_eof(s);
@@ -6897,6 +7003,7 @@ static void dx_ss_close(dx_simsock *s) {
 }
 
 static void dx_sim_close(int fd) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simsock *s = dx_ss_get(fd);
 	if (s == NULL) return;
 	dx_simnet.tab[fd - DX_SIM_FD0] = NULL;
@@ -6904,12 +7011,14 @@ static void dx_sim_close(int fd) {
 }
 
 static dx_string dx_sim_local_addr(int fd) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simsock *s = dx_ss_get(fd);
 	if (s == NULL) return dx_str_from("", 0);
 	return dx_sim_format(s->host, s->v6, s->port);
 }
 
 static int dx_sim_bind_udp(dx_string addr, int *fd_out) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simaddr a;
 	int e = dx_sim_parse(addr, &a);
 	if (e) return e;
@@ -6927,6 +7036,7 @@ static int dx_sim_bind_udp(dx_string addr, int *fd_out) {
  * its own, so two may arrive in either order; one that nobody is bound
  * to receive is lost, as on a host. */
 static int dx_sim_send_to(int fd, dx_string data, dx_string addr) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simsock *s = dx_ss_get(fd);
 	if (s == NULL || s->kind != DX_SS_UDP) return EBADF;
 	dx_simaddr a;
@@ -6963,6 +7073,7 @@ static int dx_sim_send_to(int fd, dx_string data, dx_string addr) {
 }
 
 static int dx_sim_recv_from(int fd, dx_size max, dx_string *out, dx_string *from, dx_chan *stop) {
+	DX_SIM_OFF("use the simulated network");
 	dx_simsock *s = dx_ss_get(fd);
 	if (s == NULL || s->kind != DX_SS_UDP) return EBADF;
 	if (max == 0) max = 1;
@@ -7006,6 +7117,7 @@ static void dx_sim_host_arg(dx_string name, char out[256], const char *what) {
 
 /* The runtime's side of runtime/sim. */
 void dx_rt_sim_latency(int64_t lo, int64_t hi) {
+	DX_SIM_OFF("change the simulation");
 	if (lo < 0) lo = 0;
 	if (hi < lo) hi = lo;
 	dx_sim.lat_min = lo;
@@ -7013,23 +7125,29 @@ void dx_rt_sim_latency(int64_t lo, int64_t hi) {
 }
 
 void dx_rt_sim_net_faults(double reset, double partial_read, double loss) {
+	DX_SIM_OFF("change the simulation");
 	dx_simnet.reset = reset;
 	dx_simnet.partial_read = partial_read;
 	dx_simnet.loss = loss;
 }
 
 void dx_rt_sim_partition(dx_string a, dx_string b) {
+	DX_SIM_OFF("change the simulation");
 	char x[256], y[256];
 	dx_sim_host_arg(a, x, "sim.Network.partition");
 	dx_sim_host_arg(b, y, "sim.Network.partition");
 	dx_sim_partition(x, y);
 }
 
-void dx_rt_sim_heal(void) { dx_sim_heal(); }
+void dx_rt_sim_heal(void) {
+	DX_SIM_OFF("change the simulation");
+	dx_sim_heal();
+}
 
 /* sim.host: the running task is host name from here on, and what it
  * spawns too; the host it was is returned, for sim_host_leave. */
 dx_int dx_rt_sim_host_enter(dx_string name) {
+	DX_SIM_OFF("change the simulation");
 	char h[256];
 	dx_sim_host_arg(name, h, "sim.host");
 	if (strspn(h, "0123456789.") != strlen(h)) dx_sim_register(h);
@@ -7155,11 +7273,13 @@ static void dx_sim_clock_read(void) {
 }
 
 int64_t dx_now_ns(void) {
+	DX_SIM_OFF("read the simulated clock");
 	dx_sim_clock_read();
 	return dx_sim.now;
 }
 
 int64_t dx_unix_ns(void) {
+	DX_SIM_OFF("read the simulated clock");
 	dx_sim_clock_read();
 	return dx_sim.now;
 }
@@ -7563,6 +7683,7 @@ void dx_sleep_ns(int64_t ns) {
 		(void)dx_sleep_on(ns, self->stop, NULL);
 		return;
 	}
+	dx_callback_no_wait(self, NULL, 0);
 	dx_timer t = { DX_TIMER_NOW() + ns, self, -1, NULL };
 	pthread_mutex_lock(&dx_timer_mu);
 	/* The timer thread sleeps until the first deadline: only a new
@@ -7606,8 +7727,11 @@ static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
 			if (buf[i] != tmp[i]) free(buf[i]);
 		return fired < 0;
 	}
+	pthread_mutex_t *held[2] = { &lo->mu, hi != NULL ? &hi->mu : NULL };
+	dx_task *self = dx_current();
+	dx_callback_no_wait(self, held, 2);
 	dx_sel sel = { 0, -1 };
-	dx_timer t = { DX_TIMER_NOW() + ns, dx_current(), -1, &sel };
+	dx_timer t = { DX_TIMER_NOW() + ns, self, -1, &sel };
 	dx_waiter cw[2];
 	memset(cw, 0, sizeof cw);
 	for (int i = 0; i < nc; i++) {
@@ -7648,6 +7772,10 @@ static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
  * given back by dx_timer_chan_stop; without, the timer frees itself
  * once it has fired, and must not repeat. */
 void *dx_timer_chan_start(int64_t ns, int64_t period, dx_chan *ch, bool owned) {
+#ifdef DX_SIM
+	/* Its deadline is on the simulated clock (DX_TIMER_NOW). */
+	DX_SIM_OFF("start a timer");
+#endif
 	dx_timer *t = calloc(1, sizeof *t);
 	if (t == NULL) dx_panic_cstr("out of memory");
 	/* The timer thread sends on ch: its count moves atomically. */
@@ -7720,7 +7848,7 @@ void dx_timer_chan_stop(void *p, bool release) {
  * the virtual clock. Readies, in deadline order, every sleeper whose
  * time has come. */
 static void dx_sim_fire_timers(void) {
-	if (dx_ntimers == 0) return;
+	/* Under its lock: a thread of C's own may stop a timer (dx_timer_chan_stop). */
 	pthread_mutex_lock(&dx_timer_mu);
 	int64_t now = dx_sim.now;
 	while (dx_ntimers > 0 && dx_timers[0]->deadline <= now) {
@@ -7738,10 +7866,12 @@ static void dx_sim_fire_timers(void) {
 static bool dx_sim_wait_timer(void) {
 	int64_t at = 0;
 	bool any = dx_sim_net_next(&at);
+	pthread_mutex_lock(&dx_timer_mu);
 	if (dx_ntimers > 0 && (!any || dx_timers[0]->deadline < at)) {
 		at = dx_timers[0]->deadline;
 		any = true;
 	}
+	pthread_mutex_unlock(&dx_timer_mu);
 	if (!any) return false;
 	if (at > dx_sim.now) dx_sim.now = at;
 	return true;
@@ -8582,12 +8712,18 @@ static void dx_random_urandom(unsigned char *buf, size_t n) {
 static void dx_random_fill(unsigned char *buf, size_t n) {
 #if defined(DX_SIM)
 	/* Under simulation every random byte is the seed's: a simulated
-	 * test is a test build, and nothing in it is a secret. */
-	for (size_t i = 0; i < n; i += 8) {
-		uint64_t w = dx_rt_splitmix(&dx_sim.entropy);
-		memcpy(buf + i, &w, n - i < 8 ? n - i : 8);
+	 * test is a test build, and nothing in it is a secret. A thread of
+	 * C's own is outside the simulation, and the stream is the
+	 * simulator thread's: it gets the system's bytes, as without it. */
+	if (!dx_sim_c_thread) {
+		for (size_t i = 0; i < n; i += 8) {
+			uint64_t w = dx_rt_splitmix(&dx_sim.entropy);
+			memcpy(buf + i, &w, n - i < 8 ? n - i : 8);
+		}
+		return;
 	}
-#elif defined(__linux__)
+#endif
+#if defined(__linux__)
 	size_t done = 0;
 	while (done < n) {
 		/* No flags: block until the pool is initialised, once per boot,
@@ -9204,27 +9340,43 @@ void dx_mutex_init(dx_mutex *m) {
  * between threads, of which there are none here, and its starvation
  * bound is a millisecond of real time, which a run that must repeat
  * cannot read. */
+/* Its fields are under m->mu, which nothing on the simulator's thread
+ * contends: a thread of C's own that calls in may take the lock too
+ * (#2093), and must wait for it, or wake its waiter, no more than any
+ * callback may. */
 void dx_mutex_lock(dx_mutex *m) {
 	dx_sim_yield_point();
+	pthread_mutex_lock(&m->mu);
 	if (m->state == 0) {
 		m->state = DX_MU_LOCKED;
+		pthread_mutex_unlock(&m->mu);
 		return;
 	}
-	dx_waiter w = { dx_current(), NULL, NULL, 0, false, NULL };
+	pthread_mutex_t *mu = &m->mu;
+	dx_task *self = dx_current();
+	dx_callback_no_wait(self, &mu, 1);
+	dx_waiter w = { self, NULL, NULL, 0, false, NULL };
 	dx_wq_push(&m->head, &m->tail, &w);
-	dx_park(DX_WAIT_MUTEX, m, NULL, 0);
+	dx_park(DX_WAIT_MUTEX, m, &mu, 1);
 	/* Handed over by the unlock: the lock is this task's. */
 }
 
 void dx_mutex_unlock(dx_mutex *m) {
+	pthread_mutex_lock(&m->mu);
 	dx_waiter *w = m->head;
 	if (w == NULL) {
 		m->state = 0;
 	} else {
+		/* Refused before the lock is handed over (dx_sim_push). */
+		if (dx_sim_c_thread) {
+			pthread_mutex_unlock(&m->mu);
+			dx_sim_c_thread_refuse("wake a task");
+		}
 		m->head = w->next;
 		if (m->tail == w) m->tail = NULL;
-		dx_ready(w->task);
 	}
+	pthread_mutex_unlock(&m->mu);
+	if (w != NULL) dx_ready(w->task);
 	dx_sim_yield_point();
 }
 #else
@@ -9241,7 +9393,10 @@ static void dx_mutex_sleep(dx_mutex *m, bool first) {
 		pthread_mutex_unlock(&m->mu);
 		return;
 	}
-	dx_waiter w = { dx_current(), NULL, NULL, 0, false, NULL };
+	pthread_mutex_t *mu = &m->mu;
+	dx_task *self = dx_current();
+	dx_callback_no_wait(self, &mu, 1);
+	dx_waiter w = { self, NULL, NULL, 0, false, NULL };
 	if (first) {
 		w.next = m->head;
 		m->head = &w;
@@ -9249,7 +9404,6 @@ static void dx_mutex_sleep(dx_mutex *m, bool first) {
 	} else {
 		dx_wq_push(&m->head, &m->tail, &w);
 	}
-	pthread_mutex_t *mu = &m->mu;
 	dx_park(DX_WAIT_MUTEX, m, &mu, 1);
 }
 
@@ -9396,9 +9550,11 @@ void dx_wg_wait(dx_wg *w) {
 		pthread_mutex_unlock(&w->mu);
 		return;
 	}
-	dx_waiter x = { dx_current(), NULL, NULL, 0, false, NULL };
-	dx_wq_push(&w->head, &w->tail, &x);
 	pthread_mutex_t *mu = &w->mu;
+	dx_task *self = dx_current();
+	dx_callback_no_wait(self, &mu, 1);
+	dx_waiter x = { self, NULL, NULL, 0, false, NULL };
+	dx_wq_push(&w->head, &w->tail, &x);
 	dx_park(DX_WAIT_WG, w, &mu, 1);
 }
 
@@ -9487,9 +9643,11 @@ void dx_gpu_barrier(void) {
 		pthread_mutex_unlock(&g->mu);
 		return;
 	}
-	dx_waiter x = { dx_current(), NULL, NULL, 0, false, NULL };
-	dx_wq_push(&g->head, &g->tail, &x);
 	pthread_mutex_t *mu = &g->mu;
+	dx_task *self = dx_current();
+	dx_callback_no_wait(self, &mu, 1);
+	dx_waiter x = { self, NULL, NULL, 0, false, NULL };
+	dx_wq_push(&g->head, &g->tail, &x);
 	dx_park(DX_WAIT_WG, g, &mu, 1);
 }
 
@@ -11749,6 +11907,7 @@ static void dx_dump_signal(int signo) {
  * Under simulation the scheduler takes it, at the yield. */
 void dx_dump_tasks(void) {
 #ifdef DX_SIM
+	DX_SIM_OFF("dump the tasks");
 	dx_sim.dump = true;
 	dx_yield();
 	return;
