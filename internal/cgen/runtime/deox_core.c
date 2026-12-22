@@ -1414,8 +1414,9 @@ static void dx_collect_white(dx_hdr *h, dx_roots *t) {
  * reaches), and the roots stay buffered for the next collection. Before
  * #2103 a growth panicked in the middle of the scan, with the roots it
  * had not reached still decremented: a release on the panic's way out
- * then dropped a member that was alive. What a hold kept is not
- * buffered again, which out of memory may leak; nothing is dropped. */
+ * then dropped a member that was alive. What a hold kept is reached
+ * from the roots, which stay buffered, so the next collection finds it
+ * again (values' run on #2117); nothing is dropped. */
 __attribute__((noreturn)) static void dx_collect_abandon(dx_roots *t) {
 	for (dx_size i = 0; i < dx_nwhite; i++) dx_white[i]->flags |= DX_WHITE;
 	for (dx_size i = 0; i < t->nroots; i++) {
@@ -1429,21 +1430,6 @@ __attribute__((noreturn)) static void dx_collect_abandon(dx_roots *t) {
 	dx_held = NULL, dx_nheld = 0, dx_cheld = 0;
 	dx_collect_oom = false;
 	dx_panic_cstr("out of memory");
-}
-
-/* A panic in a member's drop leaves its collection, which will not
- * return: over, so that a later one on the task or context runs (a
- * destructor in the panic's cleanup that collects, or a freestanding
- * host that goes on after it). Before #2112 it stayed marked as running
- * and every later collection there returned at once. The members not
- * dropped yet stay, as every value the panic left does, marked members
- * still, which only keeps them from being freed; their list, which the
- * collection's frame held, is lost with it. Kept nowhere else: a task's
- * size is pinned (dx_task_size), and the task may have moved to another
- * thread since the collection began. */
-void dx_collect_unwound(void) {
-	dx_roots *t = dx_current_roots();
-	if (t != NULL) t->collecting = false;
 }
 
 static void dx_count_child(dx_hdr *c, void *ctx) {
@@ -1463,6 +1449,99 @@ static void dx_keep(dx_hdr *h) {
 	if (!(h->flags & DX_MEMBER)) return;
 	h->flags &= ~DX_MEMBER;
 	dx_desc(h)->trace(h, dx_keep_child, NULL);
+}
+
+/* A collection's members while their drops run (dx_collect_cycles): its
+ * record, on the collection's own frame, and its pad, which the panic's
+ * cleanup runs if a member's drop panics (#2121). */
+typedef struct dx_collect_run {
+	dx_roots *t;
+	dx_hdr **w;
+	dx_size n, freed;
+	dx_pad pad;
+} dx_collect_run;
+
+/* The members' phases, from where they stand: each member's drop is
+ * run once (DX_DROPPED) and its fields released once (DX_RELEASED, set
+ * before), so a run the panic's cleanup takes up after a drop panicked
+ * goes on from there, and one a second panic interrupts the same. */
+static void dx_collect_members_run(dx_collect_run *r) {
+	dx_hdr **w = r->w;
+	dx_size n = r->n;
+	/* Phase 1: every member's own drop, the whole cycle intact (SPEC
+	 * 2.4), once; a drop that takes its receiver apart runs after the
+	 * others, since it releases its fields as it goes. */
+	for (int pass = 0; pass < 2; pass++) {
+		for (dx_size i = 0; i < n; i++) {
+			dx_hdr *h = w[i];
+			const dx_box_desc *d = dx_desc(h);
+			if ((h->flags & DX_DROPPED) || d->consumes != (pass == 1)) continue;
+			if (d->consumes) {
+				/* Its drop releases every field, its handles to the
+				 * other members too, which trial deletion has
+				 * counted out already: counted back first. */
+				h->flags |= DX_DROPPED | DX_RELEASED;
+				d->trace(h, dx_count_child, NULL);
+				d->drop_shallow(h);
+			} else if (d->user_drop != NULL) {
+				h->flags |= DX_DROPPED;
+				d->user_drop(h);
+			}
+		}
+	}
+	/* Phase 2: a destructor may have kept a handle to a member, which
+	 * is then alive with what it reaches. Its drop has run: it is not
+	 * dropped again (DX_DROPPED). */
+	for (dx_size i = 0; i < n; i++) {
+		if (w[i]->count > 0) dx_keep(w[i]);
+	}
+	/* Phase 3: what the rest own but one another; phase 4: free. */
+	for (dx_size i = 0; i < n; i++) {
+		dx_hdr *h = w[i];
+		if ((h->flags & DX_MEMBER) && !(h->flags & DX_RELEASED)) {
+			h->flags |= DX_RELEASED;
+			dx_desc(h)->fields_shallow(h);
+		}
+	}
+	for (dx_size i = 0; i < n; i++) {
+		dx_hdr *h = w[i];
+		if (!(h->flags & DX_MEMBER)) continue;
+		h->flags &= ~DX_MEMBER;
+		h->count = 0;
+		dx_cbox_dead(h);
+		r->freed++;
+	}
+}
+
+/* The collection's pad: a member's drop panicked, and the panic's
+ * cleanup drops the rest, as it drops what waits on the runtime's lists
+ * (dx_drop_unwound, #1377; dx_cells_unwound, #2106). The collection
+ * still runs meanwhile, so that a member's release only counts; the pad
+ * is pushed again first, so that a second drop that panics leaves the
+ * rest to the next cleanup in turn. Then the collection is over and its
+ * list let go, which its frame, not returning, would have done. */
+static void dx_collect_pad(void *frame) {
+	dx_collect_run *r = frame;
+	dx_pad_push(&r->pad);
+	r->t->collecting = true;
+	dx_collect_members_run(r);
+	dx_pad_pop();
+	r->t->collecting = false;
+	free(r->w);
+	r->w = NULL;
+}
+
+/* A panic's cleanup that runs no pad (no cleanups: the frames are left
+ * as they are, deox_free.c), or none of the collection's: the collection
+ * a member's drop panicked in is over, so that a later one runs (#2112).
+ * Its members not dropped stay, as every value the panic left does. With
+ * the collection's pad on the list (pads, its head), the pad ends it. */
+void dx_collect_unwound(dx_pad *pads) {
+	for (dx_pad *p = pads; p != NULL; p = p->prev) {
+		if (p->fn == dx_collect_pad) return;
+	}
+	dx_roots *t = dx_current_roots();
+	if (t != NULL) t->collecting = false;
 }
 
 /* A freestanding runtime whose stacks an interrupt may switch runs a
@@ -1548,47 +1627,13 @@ DX_COLLECT_FN {
 	/* The members, marked; each count is now the handles from outside
 	 * the cycle, none. */
 	for (dx_size i = 0; i < n; i++) w[i]->flags |= DX_MEMBER;
-	/* Phase 1: every member's own drop, the whole cycle intact (SPEC
-	 * 2.4), once; a drop that takes its receiver apart runs after the
-	 * others, since it releases its fields as it goes. */
-	for (int pass = 0; pass < 2; pass++) {
-		for (dx_size i = 0; i < n; i++) {
-			dx_hdr *h = w[i];
-			const dx_box_desc *d = dx_desc(h);
-			if ((h->flags & DX_DROPPED) || d->consumes != (pass == 1)) continue;
-			if (d->consumes) {
-				/* Its drop releases every field, its handles to the
-				 * other members too, which trial deletion has
-				 * counted out already: counted back first. */
-				h->flags |= DX_DROPPED | DX_RELEASED;
-				d->trace(h, dx_count_child, NULL);
-				d->drop_shallow(h);
-			} else if (d->user_drop != NULL) {
-				h->flags |= DX_DROPPED;
-				d->user_drop(h);
-			}
-		}
-	}
-	/* Phase 2: a destructor may have kept a handle to a member, which
-	 * is then alive with what it reaches. Its drop has run: it is not
-	 * dropped again (DX_DROPPED). */
-	for (dx_size i = 0; i < n; i++) {
-		if (w[i]->count > 0) dx_keep(w[i]);
-	}
-	/* Phase 3: what the rest own but one another; phase 4: free. */
-	dx_size freed = 0;
-	for (dx_size i = 0; i < n; i++) {
-		dx_hdr *h = w[i];
-		if ((h->flags & DX_MEMBER) && !(h->flags & DX_RELEASED)) dx_desc(h)->fields_shallow(h);
-	}
-	for (dx_size i = 0; i < n; i++) {
-		dx_hdr *h = w[i];
-		if (!(h->flags & DX_MEMBER)) continue;
-		h->flags &= ~DX_MEMBER;
-		h->count = 0;
-		dx_cbox_dead(h);
-		freed++;
-	}
+	/* Their drops run under the collection's pad: one that panics leaves
+	 * the rest to the panic's cleanup, which drops them (#2121). */
+	dx_collect_run run = { t, w, n, 0, { dx_collect_pad, &run, NULL } };
+	dx_pad_push(&run.pad);
+	dx_collect_members_run(&run);
+	dx_pad_pop();
+	dx_size freed = run.freed;
 	t->collecting = false;
 	/* Set last, on the thread that returns: a member's drop may have
 	 * suspended the task and resumed it on another worker. */

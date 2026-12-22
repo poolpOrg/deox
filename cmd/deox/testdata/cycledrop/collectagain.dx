@@ -1,10 +1,10 @@
-// A member's drop that panics in a collection (#2112): the panic's
-// cleanup runs main's report, whose drop makes a second cycle and
-// collects. That collection runs and drops the second cycle: before,
-// the first collection was left marked as running, and every later one
-// on the task returned at once, so the second cycle was never dropped.
-// What the first collection had not dropped when the panic came stays,
-// as every value the panic left does: a and its box, counted.
+// A member's drop that panics in a collection (#2112, #2121): the
+// panic's cleanup drops the collection's other members (a), as it drops
+// what waits on the runtime's lists, then runs main's report, whose
+// drop makes a second cycle and collects. That collection runs and
+// drops the second cycle. Before #2112 the first collection was left
+// marked as running and the second returned at once (live 4); before
+// #2121 a was never dropped (live 2).
 import "runtime"
 
 struct Node {

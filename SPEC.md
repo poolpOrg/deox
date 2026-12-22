@@ -6968,7 +6968,11 @@ waits for its tasks. Written before it, it runs after that wait.
   tree's drop may allocate; one that cannot panics for out of memory.
   A panic in a drop leaves the drops that wait: the panic's cleanup
   drops them first, then runs the frames' cleanups, whose drops
-  complete as any drop does (#1377).
+  complete as any drop does (#1377). So with a cycle collection's
+  members: a panic in one member's drop leaves the others, and the
+  panic's cleanup drops each of them once, then the fields of all,
+  the panicking member's among them, before the frames' cleanups
+  (#2121).
   When a value's own drop body panics, the unwind still drops the
   value's fields, once; it never runs that drop body again. When the
   drop of one of a value's fields panics, the unwind drops nothing more
