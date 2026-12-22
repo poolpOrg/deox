@@ -99,10 +99,26 @@ struct dx_task {
 
 static dx_task *dx_wasm_cur, *dx_wasm_main;
 
+/* The running task between two runs (#2079): none. The page calls in
+ * then, a js.Func from a microtask or an event, an export, and such a
+ * call runs in no task: the last task run, or the one just picked, is
+ * not its own. A scope or a group it opens is no child of that task's,
+ * task.cancelled() is that task's no more, and a group whose last
+ * handle it drops is not taken for its own. A task, not NULL, with no
+ * scope and no stop, so that what reads the running task finds the
+ * program's, and a call that would wait, a sleep, a lock or a
+ * channel's, is refused where it parks (dx_wasm_park) as before. Before
+ * the first run it stays NULL, on purpose: that is "not in a task",
+ * package initialization, which the simulator's yield points
+ * (dx_sim_yield_point) skip; none from the start would park init as a
+ * task. */
+static dx_task dx_wasm_none;
+
 #ifdef DX_WASM_JSPI
 /* What a task's run makes its own, and the program's between two runs
- * (#2062, #2047, #2068, #2078): the cleanups a panic would run
- * (dx_pads), the stack scrub's mark, the bound of the stack, the
+ * (#2062, #2047, #2068, #2078, #2079): the running task itself
+ * (dx_wasm_cur, dx_wasm_none between runs), the cleanups a panic would
+ * run (dx_pads), the stack scrub's mark, the bound of the stack, the
  * cycle roots, the running drop list and the cells waiting to be
  * freed. The page calls in between two runs, a js.Func from a
  * microtask, an export, dx_jspi_wait's deadlock, on the module's own
@@ -110,14 +126,16 @@ static dx_task *dx_wasm_cur, *dx_wasm_main;
  * cleanups, a closure there took that task's mark for an entry above
  * it and skipped its scrub, code there was checked against that
  * task's stack, a cycle it left was buffered into that task's roots,
- * and a deep release there, the parked task inside a drop, was put on
+ * a deep release there, the parked task inside a drop, was put on
  * that task's list, or a recursive value's cell on its cell list, and
- * ran later on its stack, after the release had returned. They are
+ * ran later on its stack, after the release had returned, and a group
+ * opened there was a child of that task's scope. They are
  * the task's from where it resumes, or starts, to where it parks or
  * ends, not from dx_jspi_pick on: the page may call in from a
  * microtask queued before the resume. The Asyncify scheduler switches
  * the same around each run. */
 static void dx_jspi_give_back(void) {
+	dx_wasm_cur = &dx_wasm_none;
 	dx_pads = NULL;
 	dx_scrub_low = 0;
 	dx_stack_limit = (uintptr_t)&__stack_low;
@@ -127,6 +145,7 @@ static void dx_jspi_give_back(void) {
 }
 
 static void dx_jspi_take(dx_task *t) {
+	dx_wasm_cur = t;
 	dx_pads = t->pads;
 	dx_scrub_low = t->scrub;
 	dx_stack_limit = (uintptr_t)t->stack;
@@ -214,9 +233,9 @@ static __attribute__((noinline)) void dx_wasm_park(void) {
 	dx_jspi_give_back();
 	dx_wasm_set_sp(dx_jspi_sp);
 	dx_jspi_park_import((int32_t)(uintptr_t)t);
-	/* Resumed: dx_jspi_pick made it the running task again; its stack
-	 * pointer, its cleanups, its mark, its bound, its roots and its drop
-	 * list are its own once more. */
+	/* Resumed, the page having picked it (dx_jspi_pick): its stack
+	 * pointer, then, by dx_jspi_take, the running task, its cleanups,
+	 * mark, bound, roots, drops and cells are its own once more. */
 	dx_wasm_set_sp(t->sp);
 	dx_jspi_take(t);
 #else
@@ -1108,9 +1127,10 @@ static __attribute__((noreturn)) void dx_wasm_deadlock(void) {
 #error "-jspi is for a page, which the simulator does not run"
 #endif
 /* The scheduler of a -jspi build, which the page drives (deox_host.js):
- * dx_jspi_pick makes the next ready task the running one and gives it,
+ * dx_jspi_pick takes the next ready task off the run queue and gives it,
  * or 0 when none is ready; the page then resumes its park, or starts it
- * with dx_jspi_run, and waits until it parks again or ends. With none
+ * with dx_jspi_run, either of which makes it the running task
+ * (dx_jspi_take), and waits until it parks again or ends. With none
  * ready, dx_jspi_wait says how long to wait: as dx_web_resume does, the
  * nanoseconds until the first sleeper's deadline, or -1 when tasks wait
  * on the page alone. When the main task ends, dx_jspi_run says so, and
@@ -1133,10 +1153,10 @@ int32_t dx_jspi_pick(void) {
 	if (t == NULL) return 0;
 	dx_wasm_runq = t->next;
 	if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
-	dx_wasm_cur = t;
-	/* Not its cleanups, mark, bound, roots or drops yet (dx_jspi_take,
-	 * where it resumes or starts): the program's until then, for the
-	 * page may call in from a microtask queued before the resume. */
+	/* Not the running task yet, nor its cleanups, mark, bound, roots,
+	 * drops or cells (dx_jspi_take, where it resumes or starts): the
+	 * program's until then, for the page may call in from a microtask
+	 * queued before the resume. */
 	return (int32_t)(uintptr_t)t;
 }
 
@@ -1264,6 +1284,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		dx_wasm_set_sp(sp);
 		dx_drops_cur = drops_before;
 		dx_cells_slot = cells_before;
+		dx_wasm_cur = &dx_wasm_none;
 		dx_stack_limit = limit_before;
 		dx_roots_cur = roots_before;
 		if (dx_wasm_unwinding) {
