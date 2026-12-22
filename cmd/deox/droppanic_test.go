@@ -70,13 +70,20 @@ func TestDropPanicOnce(t *testing.T) {
 		// (SPEC §11.14): read through a shared handle, the place holds
 		// it. No panic.
 		"order": {"drop W first", "drop W old sees new", "order ends", "drop W new"},
+		// A map's structure is whole before any drop: a destructor the
+		// unwind runs finds the key past a removed one's slot; a clear's
+		// map it cannot read, the clear's hold still live.
+		"removelookup": {"drop K true", "panic: a key's drop panics", "drop K false", "watcher len 1 finds true", "drop K false"},
+		"clearlookup":  {"drop P true", "panic: a drop panics", "panic: exclusivity violation: the object is modified through a shared handle while a borrow through another handle is live"},
+		// An OrderedMap's clear empties the tree before its nodes drop.
+		"orderedclear": {"drop P true", "panic: a drop panics"},
 		// The value's own drop body panics: its fields drop, once.
 		"stage1": {"stage1 ends", "drop S1", "panic: S1's drop panics", "drop G g1", "drop G g2"},
 		// A field's drop panics: the value is touched no more, and the
 		// field after it is not dropped.
 		"stage2": {"stage2 ends", "drop G before", "drop Boom", "panic: a field's drop panics"},
 	}
-	keep := regexp.MustCompile(`^(drop |panic: |loop |closure |[a-z0-9]+ ends$)`)
+	keep := regexp.MustCompile(`^(drop |panic: |loop |closure |watcher |[a-z0-9]+ ends$)`)
 	dir := t.TempDir()
 	for _, backend := range []string{"c", "llvm"} {
 		t.Run(backend, func(t *testing.T) {

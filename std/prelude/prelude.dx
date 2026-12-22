@@ -734,8 +734,10 @@ pub fn (m: OrderedMap[K, V]) len() -> int => m.nodes.len()
 
 /// Removes every key.
 pub fn (m: mut OrderedMap[K, V]) clear() {
-    m.nodes.clear()
+    // The tree is emptied before its nodes are dropped: a drop that
+    // panics leaves a map whose root names no node it has lost (#2087).
     m.root = tree_nil
+    m.nodes.clear()
 }
 
 fn (m: OrderedMap[K, V]) find(k: K) -> int {

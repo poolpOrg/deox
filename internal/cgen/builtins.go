@@ -151,10 +151,17 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.Map.clear":
 		// The table keeps its capacity.
 		mapT := sig.Recv.Type.(*types.Named)
-		// Each entry leaves the map before it is dropped: a drop that
-		// panics leaves the map without it, and its owner's unwind drops
-		// it no second time (#2080).
-		body = fmt.Sprintf("for (dx_size i = 0; i < self->cap; i++) {\n\t\tif (!self->used[i]) continue;\n\t\tself->used[i] = 0;\n\t\tself->len--;\n\t\t%s %s\n\t}\n\tself->len = 0;%s", g.dropStmt(mapT.Args[0], "self->ents[i].key"), g.dropStmt(mapT.Args[1], "self->ents[i].val"), g.mapWipeEnts(mapT, "self->ents", "self->cap"))
+		// The table is taken out and the map left empty before any entry
+		// is dropped (#2080): a drop that panics leaves an empty map, which
+		// its owner's unwind drops nothing of again and a destructor the
+		// unwind runs reads as empty, never as a table with holes among
+		// entries not yet dropped. The table comes back once dropped, as
+		// it was, unless something gave the map another meanwhile. Each
+		// used slot's entry is dropped where it lies: nothing else holds
+		// the taken table.
+		ent := g.cType(mapT) + "_ent"
+		body = fmt.Sprintf("%s *e_ = self->ents; uint8_t *u_ = self->used; dx_size c_ = self->cap;\n\tself->ents = NULL; self->used = NULL; self->cap = 0; self->len = 0;\n\tfor (dx_size i = 0; i < c_; i++) {\n\t\tif (!u_[i]) continue;\n\t\tu_[i] = 0;\n\t\t%s %s\n\t}\n\t%sif (self->cap == 0) { self->ents = e_; self->used = u_; self->cap = c_; }\n\telse { if (e_ != NULL) dx_list_free(e_); free(u_); }",
+			ent, g.dropStmt(mapT.Args[0], "e_[i].key"), g.dropStmt(mapT.Args[1], "e_[i].val"), g.mapWipeEnts(mapT, "e_", "c_"))
 	case "prelude.Map.update":
 		// One probe; f gets the address of the stored value.
 		mapT := sig.Recv.Type.(*types.Named)
@@ -1248,15 +1255,13 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 	kt := mapT.Args[0]
 	ent := g.cType(mapT) + "_ent"
 	// Remove by rehashing the cluster after the hole, so probing stays valid.
-	// The key is dropped once the entry has left the map, before the
-	// cluster is rehashed (whose hashing could panic and would leave the
-	// key held by nothing): a drop that panics leaves the map without
-	// it, never with a dropped key its owner's unwind drops again
-	// (#2080). The cluster's hole is then unmended. A destructor the
-	// unwind runs may still read a map it shares: a lookup past the hole
-	// misses, and an insert may add a key that is already there. That is
-	// wrong answers, not memory: every used slot holds a whole entry, and
-	// the map's own drop goes over the used slots only.
+	// The key is taken out, the slot emptied and the cluster after it
+	// rehashed, and only then is the key dropped (#2080): a drop that
+	// panics leaves a whole map, without the key, which its owner's
+	// unwind drops nothing of again and a destructor the unwind runs
+	// reads as it should, every entry found. A hash that panics in the
+	// rehash leaves the removed key held by nothing: a leak, not wiped,
+	// as anything a panic leaves (SPEC §11.14).
 	return fmt.Sprintf(`if (self->cap == 0) return %s;
 	%s
 	if (!self->used[i_]) return %s;
@@ -1264,7 +1269,6 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 	%s ko_ = self->ents[i_].key; (void)ko_;%s
 	self->used[i_] = 0;
 	self->len--;
-	%s
 	dx_size j_ = (i_ + 1) & (self->cap - 1);
 	while (self->used[j_]) {
 		%s e_ = self->ents[j_];%s
@@ -1274,8 +1278,9 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 		self->ents[k_] = e_; self->used[k_] = 1;
 		j_ = (j_ + 1) & (self->cap - 1);
 	}
+	%s
 	return %s;`,
-		g.optNone(inst.sig.Result), strings.Replace(g.mapProbe(mapT, "(*self)", "p_k"), "self.", "self->", -1), g.optNone(inst.sig.Result), g.cType(mapT.Args[1]), g.cType(kt), g.mapWipeSlot(mapT, "i_"), g.dropStmt(kt, "ko_"), ent, g.mapWipeSlot(mapT, "j_"), g.hashFn(kt), g.optSome(inst.sig.Result, "v"))
+		g.optNone(inst.sig.Result), strings.Replace(g.mapProbe(mapT, "(*self)", "p_k"), "self.", "self->", -1), g.optNone(inst.sig.Result), g.cType(mapT.Args[1]), g.cType(kt), g.mapWipeSlot(mapT, "i_"), ent, g.mapWipeSlot(mapT, "j_"), g.hashFn(kt), g.dropStmt(kt, "ko_"), g.optSome(inst.sig.Result, "v"))
 }
 
 func (g *Gen) mapGetBody(inst *fnInst) string {

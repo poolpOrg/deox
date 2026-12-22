@@ -128,6 +128,43 @@ struct Cell {
     w: W
 }
 
+// A map shared with a destructor the unwind runs (SPEC §11.14): a
+// remove's key whose drop panics leaves a whole map, read as it should
+// be from that destructor. A clear's entry whose drop panics leaves the
+// clear's hold on the map live, and the destructor's read is refused.
+struct MK {
+    m: Map[K, int]
+}
+
+struct WatchK {
+    h: shared MK
+    probe: string
+}
+
+fn (w: own WatchK) drop() {
+    let found = match w.h.m.get(K{ name: w.probe, boom: false }) {
+        Some(_) => true
+        None    => false
+    }
+    eprintln(f"watcher len {w.h.m.len()} finds {found}")
+}
+
+struct MP {
+    m: Map[string, P]
+}
+
+struct WatchP {
+    h: shared MP
+}
+
+fn (w: own WatchP) drop() {
+    let found = match w.h.m.get("y") {
+        Some(_) => true
+        None    => false
+    }
+    eprintln(f"watcher len {w.h.m.len()} finds {found}")
+}
+
 struct Holder {
     p: P
 }
@@ -182,109 +219,128 @@ fn stage2() {
 
 fn main() {
     match os.args().get(1) or "" {
-        "plain"       => plain()
-        "field"       => field()
-        "loop"        => loop_local()
-        "moved"       => moved()
-        "early"       => eprintln(f"early {early(true)}")
-        "question"    => {
+        "plain"        => plain()
+        "field"        => field()
+        "loop"         => loop_local()
+        "moved"        => moved()
+        "early"        => eprintln(f"early {early(true)}")
+        "question"     => {
             match question() {
                 Ok(_)  => eprintln("question ok")
                 Err(e) => eprintln(f"question err {e.message()}")
             }
         }
-        "chain"       => chain()
-        "stage1"      => stage1()
-        "stage2"      => stage2()
-        "break"       => {
+        "chain"        => chain()
+        "stage1"       => stage1()
+        "stage2"       => stage2()
+        "break"        => {
             for i in 0..3 {
                 let p = mk(true)
                 if i == 0 { break }
             }
         }
-        "continue"    => {
+        "continue"     => {
             for i in 0..3 {
                 let p = mk(i == 0)
                 if i == 0 { continue }
             }
         }
-        "reassign"    => {
+        "reassign"     => {
             let mut x = mk(true)
             x = mk(false)
         }
-        "option"      => {
+        "option"       => {
             let mut e: Option[P] = Some(mk(true))
             e = None
         }
-        "assignfield" => {
+        "assignfield"  => {
             let mut o = Outer{ a: mk(true), b: mk(false) }
             o.a = mk(false)
         }
-        "element"     => {
+        "element"      => {
             let mut xs = [P][mk(true)]
             xs[0] = mk(false)
         }
-        "mapslot"     => {
+        "mapslot"      => {
             let mut m = [string, P]{}
             m.insert("k", mk(true))
             m.insert("k", mk(false))
         }
-        "mutparam"    => {
+        "mutparam"     => {
             let mut p = mk(true)
             set(&p)
         }
-        "boxfield"    => {
+        "boxfield"     => {
             let h = shared Holder{ p: mk(true) }
             h.p = mk(false)
         }
-        "clear"       => {
+        "clear"        => {
             let mut xs = [P][mk(true)]
             xs.clear()
         }
-        "mapclear"    => {
+        "mapclear"     => {
             let mut m = [string, P]{}
             m.insert("k", mk(true))
             m.clear()
         }
-        "mapremove"   => {
+        "mapremove"    => {
             let mut m = [K, int]{}
             m.insert(K{ name: heap("k"), boom: true }, 1)
             discard m.remove(K{ name: heap("k"), boom: false })
         }
-        "condtemp"    => {
+        "condtemp"     => {
             let n = cond() && mk(true).name.len() > 0
         }
-        "iftemp"      => {
+        "iftemp"       => {
             let n = if cond() { mk(true).name.len() } else { 0 }
         }
-        "loopvar"     => {
+        "loopvar"      => {
             for p in [P][mk(false), mk(true)] {
                 eprintln("loop body")
             }
         }
-        "match"       => {
+        "match"        => {
             let o: Option[P] = Some(mk(true))
             match o {
                 Some(p) => eprintln("arm ends")
                 None    => eprintln("none")
             }
         }
-        "closure"     => {
+        "closure"      => {
             let p = mk(true)
             let f = fn() { eprintln(f"closure ends {p.name.len() > 0}") }
             f()
         }
-        "ownarg"      => take(mk(true))
-        "chan"        => {
+        "ownarg"       => take(mk(true))
+        "chan"         => {
             let ch = chan P(2)
             ch <- mk(true)
         }
-        "order"       => {
+        "order"        => {
             let c = shared Cell{ w: W{ tag: "first", back: None } }
             c.w = W{ tag: "old", back: Some(c.copy()) }
             c.w = W{ tag: "new", back: None }
             eprintln("order ends")
         }
-        _             => eprintln("which?")
+        "removelookup" => {
+            let h = shared MK{ m: [K, int]{} }
+            h.m.insert(K{ name: heap("a"), boom: true }, 1)
+            h.m.insert(K{ name: heap("b"), boom: false }, 2)
+            let w = WatchK{ h: h.copy(), probe: heap("b") }
+            discard h.m.remove(K{ name: heap("a"), boom: false })
+        }
+        "clearlookup"  => {
+            let h = shared MP{ m: [string, P]{} }
+            h.m.insert("x", mk(true))
+            let w = WatchP{ h: h.copy() }
+            h.m.clear()
+        }
+        "orderedclear" => {
+            let mut m = ordered_map[string, P]()
+            m.insert("x", mk(true))
+            m.insert("y", mk(false))
+            m.clear()
+        }
+        _              => eprintln("which?")
     }
 }
