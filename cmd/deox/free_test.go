@@ -1756,6 +1756,10 @@ func TestWasmEndCollect(t *testing.T) {
 				{"cycledrop/taskstart.dx", taskStartOut, ""},
 				{"cycledrop/endnotrap.dx", "drop 999\ndrop 1000\nwaited\n", ""},
 				{"cycledrop/endtrap.dx", "drop 998\ndrop 999\ndrop 1000\n", "panic: a task's end: its destructors kept closing cycles after 1000 collections\n"},
+				// A drop that panics mid-release: the unwind drops what the
+				// release had queued and clears the slot (#2101).
+				{"wasmend/cellunwind.dx", "keep 100 of 100; the panicking chain 24 of 50\n", "panic: an item's drop panics\n"},
+				{"wasmend/cellqueued.dx", "keep 100 of 100; the panicking chain 48 of 50\n", "panic: an item's drop panics\n"},
 			} {
 				src, _ := filepath.Abs(filepath.Join("testdata", c.src))
 				mod := filepath.Join(dir, strings.ReplaceAll(c.src, "/", "-")+".wasm")
