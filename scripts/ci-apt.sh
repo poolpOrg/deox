@@ -80,8 +80,14 @@ leave_mirror() {
 	esac
 	$sudo sed -i -E 's#https?://[^ /]*archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' \
 		/etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2> /dev/null || true
+	# The list keeps its official servers (archive, security, ports
+	# .ubuntu.com), in their order and priorities, and loses the cloud's
+	# mirror (us-east-1.ec2.archive.ubuntu.com, azure.archive.ubuntu.com
+	# on #2072's runner); none left, the archive's own server.
 	if [ -f /etc/apt/apt-mirrors.txt ]; then
-		echo "$own" | $sudo tee /etc/apt/apt-mirrors.txt > /dev/null
+		local kept
+		kept=$(grep -E '^https?://(archive|security|ports)\.ubuntu\.com/' /etc/apt/apt-mirrors.txt || true)
+		printf '%s\n' "${kept:-$own}" | $sudo tee /etc/apt/apt-mirrors.txt > /dev/null
 	fi
 }
 
