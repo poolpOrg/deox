@@ -1,0 +1,21 @@
+// A lock (#2103): the sleep's timer refused while dx_timer_mu is held,
+// and a drop on the panic's way out that sleeps too. Refused at
+// dx_timer_push, the run panics "out of memory"; it does not wait for
+// ever on the lock the refusal left held (TestAllocSiteRows).
+
+import "time"
+
+struct Napper {
+    n: int
+}
+
+fn (n: own Napper) drop() {
+    time.sleep(time.milliseconds(1))
+    println(f"napped {n.n}")
+}
+
+fn main() {
+    let n = Napper{ n: 1 }
+    time.sleep(time.milliseconds(1))
+    println(f"woke {n.n}")
+}

@@ -1178,9 +1178,12 @@ void (*dx_end_rounds)(dx_roots *r);
 static void dx_roots_push(dx_roots *t, dx_hdr *h) {
 	if (t->nroots == t->croots) {
 		DX_END_ROUNDS_SET();
-		t->croots = t->croots ? t->croots * 2 : 64;
-		t->roots = realloc(t->roots, sizeof(dx_hdr *) * t->croots);
-		if (t->roots == NULL) dx_panic_cstr("out of memory");
+		/* The buffer and its size change together, once the memory is
+		 * there: a release on a refusal's panic buffers again (#2103,
+		 * TestAllocSiteRows). */
+		dx_size cap = t->croots ? t->croots * 2 : 64;
+		t->roots = dx_xrealloc(t->roots, sizeof(dx_hdr *) * cap);
+		t->croots = cap;
 	}
 	t->roots[t->nroots++] = h;
 }

@@ -19,7 +19,7 @@ var allocTarget = regexp.MustCompile(`([\w\]\[]+(?:(?:->|\.)\w+)*)\s*=\s*(?:\([^
 
 // allocDefinition is a line that defines or names the allocators
 // themselves, not a use of one.
-var allocDefinition = regexp.MustCompile(`#define (malloc|calloc|realloc|DX_WT_ALLOC)\(|void \*dx_x?(malloc|calloc|realloc)(_ext)?\(|void \*p = (malloc|calloc|realloc)\((n|count, n|old, n)\);|return dx_malloc\(n\);|return dx_free_block\(|allocFn\(|"dx_(malloc|calloc|realloc)`)
+var allocDefinition = regexp.MustCompile(`#define (dx_x?)?(malloc|calloc|realloc|DX_WT_ALLOC)\(|void \*dx_x?(malloc|calloc|realloc)(_ext)?\(|void \*p = (malloc|calloc|realloc)\((n|count, n|old, n)\);|return dx_malloc\(n\);|return dx_free_block\(|allocFn\(|"dx_(malloc|calloc|realloc)`)
 
 // TestAllocChecked holds the runtime's C and the C the compiler emits
 // to #1594's rule: an allocation either cannot fail quietly
@@ -116,7 +116,7 @@ func TestAllocKnobIsTests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"runtime/deox.h", "runtime/deox.c", "runtime/deox_free.c"} {
+	for _, f := range []string{"runtime/deox.h", "runtime/deox.c", "runtime/deox_free.c", "runtime/deox_core.h"} {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
@@ -125,7 +125,7 @@ func TestAllocKnobIsTests(t *testing.T) {
 		for i, l := range strings.Split(string(src), "\n") {
 			l = strings.TrimSpace(l)
 			switch {
-			case l == "#ifdef DX_TEST_ALLOC_FAIL":
+			case l == "#ifdef DX_TEST_ALLOC_FAIL" || l == "#ifdef DX_ASITES" || strings.HasPrefix(l, "#if defined(DX_TEST_ALLOC_FAIL) "):
 				depth, guarded = 1, true
 				continue
 			case guarded && strings.HasPrefix(l, "#if"):
@@ -135,9 +135,58 @@ func TestAllocKnobIsTests(t *testing.T) {
 					guarded = false
 				}
 			}
-			if !guarded && strings.Contains(l, "dx_test_alloc") && !strings.Contains(l, "DX_TEST_REFUSE") {
+			if guarded && depth == 1 && l == "#else" {
+				// DX_LIBC_SITE's plain half (deox_core.h).
+				guarded = false
+				depth = 0
+				continue
+			}
+			if !guarded && (strings.Contains(l, "dx_test_alloc") && !strings.Contains(l, "DX_TEST_REFUSE") || !strings.HasPrefix(l, "*") && !strings.HasPrefix(l, "/*") && (strings.Contains(l, "dx_asite") || strings.Contains(l, "DX_ASITE"))) {
 				t.Errorf("%s:%d: the test's refusal outside #ifdef DX_TEST_ALLOC_FAIL\n\t%s", f, i+1, l)
 			}
 		}
+	}
+}
+
+// allocEscape is a call of the C library's allocator past the runtime's
+// macros, (malloc)(...), or of one the macros do not cover.
+var allocEscape = regexp.MustCompile(`\((malloc|calloc|realloc)\)\s*\(|\b(aligned_alloc|posix_memalign|memalign|valloc|pvalloc|reallocarray|asprintf|vasprintf|getline|getdelim|open_memstream|wcsdup)\s*\(|\brealpath\s*\([^)]*NULL\)`)
+
+// TestAllocSitesNamed: every allocation of the hosted runtime is a site
+// of the test build's refusal (#2103, deox_core.h, DX_ASITES). The
+// names malloc and the rest, dx_malloc and the rest, and strdup are
+// macros that make each call one; a call of the C library's own,
+// (malloc)(...), is one only inside DX_LIBC_SITE, and an allocator the
+// macros do not cover is refused here, so that no new call escapes the
+// sweep (cmd/deox, TestAllocSites). What a library call allocates inside
+// (fopen, opendir, dlopen, getaddrinfo) is no site: it comes back as the
+// call's error, not a refusal. A task stack is mapped, not allocated
+// (dx_os_stack_map): no site yet, which #2103's second change adds.
+func TestAllocSitesNamed(t *testing.T) {
+	checked := 0
+	for _, f := range []string{"runtime/deox.h", "runtime/deox_core.h", "runtime/deox.c", "runtime/deox_core.c", "runtime/deox_os_posix.c", "runtime/deox_parse.c", "runtime/deox_float.c", "runtime/deox_repl.c", "runtime/deox_fuzz.c"} {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, l := range strings.Split(string(src), "\n") {
+			code := strings.TrimSpace(l)
+			if strings.HasPrefix(code, "*") || strings.HasPrefix(code, "//") || strings.HasPrefix(code, "/*") {
+				continue
+			}
+			if allocCall.MatchString(code) {
+				checked++
+			}
+			if !allocEscape.MatchString(code) {
+				continue
+			}
+			if strings.Contains(code, "DX_LIBC_SITE(") {
+				continue
+			}
+			t.Errorf("%s:%d: an allocation the test build's refusal does not see: wrap the C library's in DX_LIBC_SITE, or use malloc and the rest\n\t%s", f, i+1, code)
+		}
+	}
+	if checked < 100 {
+		t.Errorf("only %d allocations found: the scan no longer reads the runtime", checked)
 	}
 }
