@@ -183,8 +183,9 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 			}
 		}
 	}
-	// Two workers: the program's second gate is a spin that holds one
-	// (tsanRacyProgram, #2094).
+	// Two workers, to be safe rather than of need: the second gate's
+	// spin holds a proc, and the other task gets past it with one
+	// worker too (tsanRacyProgram, #2094).
 	rcmd := exec.Command(racy)
 	rcmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
 	out, err := rcmd.CombinedOutput()
@@ -421,21 +422,24 @@ extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
 // switch is a synchronising fiber switch: a worker carries the clock
 // of the task it ran last into the next one. So a task that goes
 // through a sync point between its writes and the other task's (the
-// return from a foreign call, a requeue after the monitor took its
-// proc, a park) may acquire the other's writes, and the race is
-// ordered away. Two gates rule that out:
+// return from a foreign call, a park) may acquire the other's writes,
+// and the race is ordered away. Two gates rule that out:
 // - The first, waited for in C, lets both tasks start on two threads:
 //   the one that arrives first gives up nothing but its thread, whose
-//   proc the monitor may give to another, where the second runs.
+//   proc the monitor may give to another, where the second runs. The
+//   first is not requeued when its call returns: it goes on without a
+//   proc, on its own thread, until it parks (dx_proc_retake).
 // - The second is spun on with relaxed loads only: no call, no park,
 //   and the hosted runtime never preempts. A task marks it only after
 //   every sync point it can pass (the first gate's wait included), and
 //   from then until its writes are done it does nothing that
 //   synchronises; the gates are relaxed, which orders nothing. So
 //   neither task's writes can happen before the other's.
-// The spin holds its proc while the other task may still need one:
-// the control runs with DEOX_WORKERS=2. Both waits are bounded, and
-// fail with a message rather than hang if a task never arrives.
+// The spin holds a proc, which the other task does not need: back
+// from its call without one, it runs on its own thread. The control
+// runs with DEOX_WORKERS=2 to be safe, not of need; with one worker it
+// reports the race too. Both waits are bounded, and fail with a
+// message rather than hang if a task never arrives.
 fn bump(p: *mut i64, gate: *mut i64, gate2: *mut i64, done: chan ()) {
     unsafe {
         discard atomic.fetch_add(gate, 1, atomic.Order.Relaxed)
