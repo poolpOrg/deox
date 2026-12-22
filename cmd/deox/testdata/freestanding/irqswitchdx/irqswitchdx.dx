@@ -23,6 +23,11 @@ import "volatile"
 /// The worker's stack, above the runtime's margin.
 @align(16) let mut stack: [4096]u32 = [4096]u32{}
 
+/// The timer's base, in its ticks, that main starts it at: tick_base,
+/// unless the test moved it in a copy of the ELF to run the same code at
+/// another phase (TestCortexMBlink, TestRV32VirtBlink, #2060).
+@export("tick_base_run") let mut tick_base_run: u32 = tick_base
+
 /// The worker's rounds, and a wrong answer either context found.
 @export("worked") let mut worked: u32 = 0
 let mut wrong = 0
@@ -96,7 +101,9 @@ fn main() {
         discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker)
         switch.trace(ffi.address(&hits[0]), 4096)
     }
-    switch.run(tick_base, 63)
+    let mut ticks: u32 = tick_base
+    unsafe { ticks = volatile.read(&tick_base_run) }
+    switch.run(ticks, 63)
     let mut i = 0
     let mut rounds = 0
     while switch.interrupts() < 600 {

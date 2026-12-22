@@ -929,43 +929,56 @@ var irqIcount = []string{"-icount", "shift=0,sleep=off"}
 // out of memory.
 var irqPhaseOffsets = []int{0, 1, 2}
 
-// irqPhases copies the irqswitchdx package at dir once for each of
-// irqPhaseOffsets, its tick_base moved by that many ticks, and returns
-// the copies, each a directory irqswitchdx under one named for its
-// phase (irqswitchdx-0, -1, ...).
-func irqPhases(t *testing.T, dir string) []string {
+// irqPhases makes a copy of irqswitchdx's ELF at bin for each of
+// irqPhaseOffsets, its word tick_base_run, the timer's base the program
+// starts it at, moved by that many ticks, and returns the copies'
+// paths. One build, so that every run has the same code byte for byte
+// and the union of their places by offset is exact: phases made by
+// building the program again with another tick_base moved its code on
+// one toolchain (#2066's run on CI, with the same size).
+func irqPhases(t *testing.T, bin string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(dir)
+	data, err := os.ReadFile(bin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tick := regexp.MustCompile(`const tick_base: u32 = (\d+)`)
-	root := t.TempDir()
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	syms, err := f.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var at uint64
+	found := false
+	for _, s := range syms {
+		if s.Name != "tick_base_run" {
+			continue
+		}
+		if s.Size != 4 || int(s.Section) >= len(f.Sections) {
+			t.Fatalf("tick_base_run in %s: %d bytes in section %d, want a word with initial data", bin, s.Size, s.Section)
+		}
+		sec := f.Sections[s.Section]
+		if sec.Type != elf.SHT_PROGBITS || s.Value < sec.Addr || s.Value+4 > sec.Addr+sec.Size {
+			t.Fatalf("tick_base_run in %s is not in a section with its initial data (%s)", bin, sec.Name)
+		}
+		at, found = sec.Offset+s.Value-sec.Addr, true
+	}
+	if !found {
+		t.Fatalf("no tick_base_run in %s", bin)
+	}
+	base := binary.LittleEndian.Uint32(data[at:])
 	var out []string
 	for i, off := range irqPhaseOffsets {
-		pkg := filepath.Join(root, fmt.Sprintf("irqswitchdx-%d", i), "irqswitchdx")
-		if err := os.MkdirAll(pkg, 0o755); err != nil {
+		copy := bytes.Clone(data)
+		binary.LittleEndian.PutUint32(copy[at:], base+uint32(off))
+		p := fmt.Sprintf("%s-%d.elf", strings.TrimSuffix(bin, ".elf"), i)
+		if err := os.WriteFile(p, copy, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		moved := 0
-		for _, e := range entries {
-			text, err := os.ReadFile(filepath.Join(dir, e.Name()))
-			if err != nil {
-				t.Fatal(err)
-			}
-			text = tick.ReplaceAllFunc(text, func(m []byte) []byte {
-				n, _ := strconv.Atoi(string(tick.FindSubmatch(m)[1]))
-				moved++
-				return []byte(fmt.Sprintf("const tick_base: u32 = %d", n+off))
-			})
-			if err := os.WriteFile(filepath.Join(pkg, e.Name()), text, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if moved == 0 {
-			t.Fatalf("no tick_base in %s", dir)
-		}
-		out = append(out, pkg)
+		out = append(out, p)
 	}
 	return out
 }
@@ -1066,12 +1079,16 @@ func checkPreemptedRun(t *testing.T, machine string, i int, r preempted, places 
 			t.Errorf("irqswitchdx on %s: no %s in the ELF", machine, name)
 			return false
 		}
-		// The runs differ in one constant of the program's, never in
-		// the runtime's code: a window's offsets are comparable only
-		// while each run's is the same code, byte for byte.
+		// The runs are one build with one data word changed
+		// (irqPhases): a window's offsets are comparable only while each
+		// run's is the same code, byte for byte.
 		code := elfBytes(t, f, w)
 		if first, seen := codes[name]; seen && !bytes.Equal(first, code) {
-			t.Fatalf("irqswitchdx on %s: %s's code in run %d (%d bytes) is not the first run's (%d bytes)", machine, name, i, len(code), len(first))
+			at := 0
+			for at < len(code) && at < len(first) && code[at] == first[at] {
+				at++
+			}
+			t.Fatalf("irqswitchdx on %s: %s's code in run %d (%d bytes) is not the first run's (%d bytes): first difference at +%#x, % x against % x", machine, name, i, len(code), len(first), at, code[at:min(at+8, len(code))], first[at:min(at+8, len(first))])
 		}
 		codes[name] = code
 	}
@@ -1163,7 +1180,9 @@ func TestCortexMBlink(t *testing.T) {
 		}
 		for _, backend := range []string{"c", "llvm"} {
 			t.Run(core+"/"+backend, func(t *testing.T) {
-				run := func(src, name string, qemuArgs ...string) (string, int) {
+				// build builds src as the board's firmware, checked against
+				// its vector table; boot runs an ELF under qemu.
+				build := func(src, name string) string {
 					t.Helper()
 					bin := filepath.Join(dir, core+"-"+backend+"-"+name+".elf")
 					if out, errs, code := cli(t, cache, dir, "", "build", "-buildmode=firmware", "-backend="+backend, "-target", "none-"+core+"/arm", "-o", bin, src); code != 0 {
@@ -1192,6 +1211,10 @@ func TestCortexMBlink(t *testing.T) {
 					if reset&1 == 0 || uint64(reset&^1) != f.Entry&^1 {
 						t.Errorf("the reset vector is %#x, the entry %#x", reset, f.Entry)
 					}
+					return bin
+				}
+				boot := func(bin string, qemuArgs ...string) (string, int) {
+					t.Helper()
 					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 					defer cancel()
 					cmd := exec.CommandContext(ctx, "qemu-system-arm", append([]string{"-M", chip.Machine, "-display", "none", "-serial", "none", "-monitor", "none",
@@ -1205,6 +1228,10 @@ func TestCortexMBlink(t *testing.T) {
 						t.Fatalf("qemu-system-arm -M %s: %v\n%s", chip.Machine, err, out)
 					}
 					return string(out), code
+				}
+				run := func(src, name string, qemuArgs ...string) (string, int) {
+					t.Helper()
+					return boot(build(src, name), qemuArgs...)
 				}
 				if out, code := run(blink, "blink"); out != blinkWant || code != 1 {
 					t.Errorf("blink.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, blinkWant)
@@ -1274,10 +1301,9 @@ func TestCortexMBlink(t *testing.T) {
 						t.Errorf("panicmask on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, want)
 					}
 					var runs []preempted
-					for i, src := range irqPhases(t, irqSwitchDx) {
-						name := fmt.Sprintf("irqswitchdx-%d", i)
-						out, code := run(src, name, irqIcount...)
-						runs = append(runs, preempted{filepath.Join(dir, core+"-"+backend+"-"+name+".elf"), out, code})
+					for _, bin := range irqPhases(t, build(irqSwitchDx, "irqswitchdx")) {
+						out, code := boot(bin, irqIcount...)
+						runs = append(runs, preempted{bin, out, code})
 					}
 					checkPreempted(t, chip.Machine, runs)
 					// The scrub's mark leaves dx_pads alone (#1629).
@@ -1399,14 +1425,12 @@ func TestRV32VirtBlink(t *testing.T) {
 	for _, backend := range []string{"c", "llvm"} {
 		t.Run(backend, func(t *testing.T) {
 			t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
-			// name is a program of testdata/freestanding, or a package's
-			// absolute path, named by the directory above it (irqPhases).
-			run := func(name string, qemuArgs ...string) (string, int) {
+			// build builds and links a program of testdata/freestanding;
+			// boot runs an ELF under qemu.
+			build := func(name string) string {
 				t.Helper()
 				src, _ := filepath.Abs("testdata/freestanding/" + name + ".dx")
-				if filepath.IsAbs(name) {
-					src, name = name, filepath.Base(filepath.Dir(name))
-				} else if _, err := os.Stat(src); err != nil {
+				if _, err := os.Stat(src); err != nil {
 					src = strings.TrimSuffix(src, ".dx") // a package
 				}
 				obj, bin := filepath.Join(dir, backend+"-"+name+".o"), filepath.Join(dir, backend+"-"+name+".elf")
@@ -1423,6 +1447,10 @@ func TestRV32VirtBlink(t *testing.T) {
 					}
 					t.Fatalf("linking %s: %v\n%s", name, err, out)
 				}
+				return bin
+			}
+			boot := func(bin string, qemuArgs ...string) (string, int) {
+				t.Helper()
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
 				cmd := exec.CommandContext(ctx, "qemu-system-riscv32", append([]string{"-M", chip.Machine, "-cpu", "rv32,a=false,zawrs=false", "-bios", "none",
@@ -1436,6 +1464,10 @@ func TestRV32VirtBlink(t *testing.T) {
 					t.Fatalf("qemu-system-riscv32 -M %s: %v\n%s", chip.Machine, err, out)
 				}
 				return string(out), code
+			}
+			run := func(name string, qemuArgs ...string) (string, int) {
+				t.Helper()
+				return boot(build(name), qemuArgs...)
 			}
 			if out, code := run("blink"); out != blinkWant || code != 1 {
 				t.Errorf("blink.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, blinkWant)
@@ -1474,11 +1506,9 @@ func TestRV32VirtBlink(t *testing.T) {
 				t.Errorf("scrubmark.dx on virt: exit %d\n%s\nwant exit 0 and ab", code, out)
 			}
 			var runs []preempted
-			irqSwitchDx, _ := filepath.Abs("testdata/freestanding/irqswitchdx")
-			for i, src := range irqPhases(t, irqSwitchDx) {
-				name := fmt.Sprintf("irqswitchdx-%d", i)
-				out, code := run(src, irqIcount...)
-				runs = append(runs, preempted{filepath.Join(dir, backend+"-"+name+".elf"), out, code})
+			for _, bin := range irqPhases(t, build("irqswitchdx")) {
+				out, code := boot(bin, irqIcount...)
+				runs = append(runs, preempted{bin, out, code})
 			}
 			checkPreempted(t, chip.Machine, runs)
 			// A package-level box both contexts copy keeps its
