@@ -262,7 +262,10 @@ jobs:
       # The pull request's commits, for scripts/ci-at-words.sh.
       pull-requests: read
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' }}
+    # On a draft too, as a check of its own: lint's red then shows by
+    # name while the draft's "all checks" is red for being a draft
+    # (#2061's wasm list miss went unread under that red).
+    if: ${{ needs.changes.outputs.ready == 'true' || github.event_name == 'pull_request' }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
@@ -297,8 +300,8 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' }}
     # The quick tier of a pull request (scripts/ci-quick.sh): what its
-    # change touches, in about a minute, on GitHub's runners. lint is
-    # gofmt, vet, shellcheck and deox fmt on the changed files; unit, in
+    # change touches, in about a minute, on GitHub's runners (its lint
+    # part is quick-lint, below, which a draft runs too); unit, in
     # eight shares, is the changed Go packages' tests less the slow ones
     # (scripts/ci-slow-tests.txt; a test the pull request edits runs
     # even when it is listed) and the tests of the changed std packages
@@ -311,7 +314,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: lint
           - part: fixtures-ok
           - part: fixtures-err
           - {part: unit, shard: 1/8}
@@ -418,6 +420,41 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           QUICK_SHARD: ${{ matrix.shard }}
+
+  # quick's lint part (scripts/ci-quick.sh lint: deox fmt on the changed
+  # files, the lists the scripts keep in agreement, ci-quick-test), as a
+  # job of its own so that a draft runs it too: lint's red then shows by
+  # name while a draft's "all checks" is red for being a draft (#2061's
+  # wasm list miss went unread under that red). Its steps are quick's.
+  quick-lint:
+    name: quick (lint)
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: The slow list of main's latest run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-slow-list.sh
+      - name: The changed paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+      - uses: ./.github/actions/go
+        with:
+          name: quick
+      - run: scripts/ci-quick.sh lint - < "$RUNNER_TEMP/changed.txt"
 
   # A pull request's edited Go tests again on an arm64 runner, those of
   # the packages main's arm64 job runs (scripts/ci-quick.sh, QUICK_ARM64):
@@ -2231,7 +2268,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [changes, lint, quick, quick-arm64, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, backends-arm64, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, quick-lint, quick, quick-arm64, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, backends-arm64, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not
@@ -2251,19 +2288,38 @@ jobs:
       # and on 7 December #1051 merged on its draft run's skipped
       # "all checks" while the real run had not started. A draft's
       # verdict fails instead; marking it ready runs everything.
+      # Says why it is red, in the run's annotations and summary, which
+      # a pull request shows: a draft, not judged (and any of its own
+      # checks that failed: lint runs on a draft), or the jobs that
+      # failed by name. A red for being a draft hid #2061's lint red.
       - name: Not a draft
         if: ${{ needs.changes.outputs.ready != 'true' }}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "a draft is not checked: mark the pull request ready for review (or the API could not say: rerun)"
+          # toJSON(needs), as GitHub writes it: a job's id at two
+          # spaces, its "result" at four. awk, not jq: the verdict runner's
+          # image is not known to have jq.
+          failed=$(awk '/^  "[^"]+": \{/ { k = $1; gsub(/[":]/, "", k) } /^    "result": / { r = $2; gsub(/[",]/, "", r); if (r != "success" && r != "skipped") print k " (" r ")" }' <<< "$NEEDS" | paste -sd' ')
+          msg="draft: not judged; mark the pull request ready for review (or the API could not say: rerun)"
+          [ -z "$failed" ] || msg="$msg. Failed even so: $failed"
+          echo "::error title=all checks::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
           exit 1
       - name: Every job passed or was skipped
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS"
-          for r in $RESULTS; do
-            case "$r" in success|skipped) ;; *) exit 1 ;; esac
-          done
+          # toJSON(needs), as GitHub writes it: a job's id at two
+          # spaces, its "result" at four. awk, not jq: the verdict runner's
+          # image is not known to have jq.
+          failed=$(awk '/^  "[^"]+": \{/ { k = $1; gsub(/[":]/, "", k) } /^    "result": / { r = $2; gsub(/[",]/, "", r); if (r != "success" && r != "skipped") print k " (" r ")" }' <<< "$NEEDS" | paste -sd' ')
+          if [ -n "$failed" ]; then
+            echo "::error title=all checks::failed: $failed"
+            echo "failed: $failed" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "every job passed or was skipped"
 
   # The full tier's report, after "all checks" of a run on main, a merge
   # group or a run by hand (scripts/ci-main-report.py): the merges the run
