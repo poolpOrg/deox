@@ -158,7 +158,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// entries not yet dropped. The table comes back once dropped, as
 		// it was, unless something gave the map another meanwhile. Each
 		// used slot's entry is dropped where it lies: nothing else holds
-		// the taken table.
+		// the taken table. A drop that panics leaves that table, and the
+		// entries not yet dropped, held by nothing and not wiped, as
+		// anything a panic leaves (SPEC §11.14).
 		ent := g.cType(mapT) + "_ent"
 		body = fmt.Sprintf("%s *e_ = self->ents; uint8_t *u_ = self->used; dx_size c_ = self->cap;\n\tself->ents = NULL; self->used = NULL; self->cap = 0; self->len = 0;\n\tfor (dx_size i = 0; i < c_; i++) {\n\t\tif (!u_[i]) continue;\n\t\tu_[i] = 0;\n\t\t%s %s\n\t}\n\t%sif (self->cap == 0) { self->ents = e_; self->used = u_; self->cap = c_; }\n\telse { if (e_ != NULL) dx_list_free(e_); free(u_); }",
 			ent, g.dropStmt(mapT.Args[0], "e_[i].key"), g.dropStmt(mapT.Args[1], "e_[i].val"), g.mapWipeEnts(mapT, "e_", "c_"))
