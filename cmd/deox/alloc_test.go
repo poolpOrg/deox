@@ -55,7 +55,7 @@ func allocRun(t *testing.T, bin string, n int) (out string, aborted bool, code i
 // every one after it, under both backends (#1594): a box, a list, a
 // string, a Mutex's cell, a Frozen's and an atomic
 // (testdata/allocfail/hosted.dx), and a group of tasks with channels
-// and a select (tasks.dx).
+// and a select (tasks.dx), and ffi.Handle's table growing (handles.dx).
 // Every run either ends as the program does, or panics "out of memory"
 // and aborts: none writes through the NULL a refused allocation gives,
 // and the panic itself, with every allocation refused, allocates
@@ -123,6 +123,18 @@ func TestAllocFailure(t *testing.T) {
 			if wiped == 0 {
 				t.Errorf("no refusal fell inside hold, with the key live")
 			}
+
+			// ffi.Handle's table, grown twice while refused (#2102's
+			// audit): the guard's drop releases every handle made, and
+			// none may be missing or fault.
+			src, _ = filepath.Abs("testdata/allocfail/handles.dx")
+			bin = filepath.Join(dir, backend+"-handles")
+			allocBuild(t, cache, dir, "-fsanitize=address -g -DDX_TEST_ALLOC_FAIL", "-backend="+backend, "-o", bin, src)
+			sweep(t, bin, "made 40 handles\n", 0, func(n int, out string) {
+				if strings.Contains(out, "no handle") {
+					t.Errorf("allocation %d refused: a live handle was lost:\n%s", n, out)
+				}
+			})
 		})
 	}
 }
