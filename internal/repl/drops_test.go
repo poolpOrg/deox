@@ -259,3 +259,40 @@ println("end of inputs")
 		})
 	}
 }
+
+// TestSessionTakeWithNoHolder runs, through the host, an input written
+// by hand whose dx_repl_enter takes a value no waiting input holds: a
+// miss that the generator never makes, and that would otherwise be a
+// value dropped twice. The host says so and stops.
+func TestSessionTakeWithNoHolder(t *testing.T) {
+	cc := compiler(t)
+	exe, err := cc.Host()
+	if err != nil {
+		t.Fatal(err)
+	}
+	so, err := cc.Input("void dx_repl_take(void *p);\nint dx_repl_enter(void **slots) {\n\t(void)slots;\n\tint x = 0;\n\tdx_repl_take(&x);\n\treturn 0;\n}\n", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	out, err := os.Create(filepath.Join(dir, "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs, err := os.Create(filepath.Join(dir, "errs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := startHost(exe, out, errs, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res, _ := h.run(so)
+	h.quit()
+	out.Close()
+	errs.Close()
+	e, _ := os.ReadFile(errs.Name())
+	if res != ended || !strings.Contains(string(e), "deox repl: an input took a value that no earlier input holds; the session stops rather than drop it twice") {
+		t.Errorf("the host went on (outcome %d), or said otherwise:\n%s", res, e)
+	}
+}
