@@ -189,6 +189,9 @@ func TestAllocSites(t *testing.T) {
 					t.Errorf("%s refused: aborted %v, exit %d, want a panic \"out of memory\" or the program's end:\n%s", site, aborted, code, out)
 				}
 			}
+			if oom+ended == 0 {
+				t.Errorf("no run refused a site: every count moved from the list run's")
+			}
 			var unreached []string
 			for at := range sites {
 				if !reached[at] {

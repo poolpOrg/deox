@@ -7113,7 +7113,9 @@ static void dx_timer_down(int i) {
 
 /* Adds t; true when it is now the first to fire. Every caller holds
  * dx_timer_mu, which out of memory lets go before the panic: a drop on
- * the panic's way out may sleep (#2103, TestAllocSiteRows). */
+ * the panic's way out may sleep (#2103, TestAllocSiteRows). Not yet
+ * what else a caller holds: dx_sleep_on's channel locks and the waiters
+ * it queued on them (#2103's second change). */
 static bool dx_timer_push(dx_timer *t) {
 	if (dx_ntimers == dx_ctimers) {
 		int cap = dx_ctimers ? dx_ctimers * 2 : 64;

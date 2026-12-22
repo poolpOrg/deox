@@ -295,17 +295,17 @@ bool dx_asite_refused(dx_asite *s);
 #define DX_ASITE_REFUSED() __extension__ ({ \
 	static dx_asite dx_asite_ __attribute__((section("dx_asites"), used)) = { DX_ASITE_MAGIC, __func__, __FILE__, __LINE__, 0 }; \
 	dx_asite_refused(&dx_asite_); })
-/* A refused dx_x allocation panics as a refused C library's would. */
-static inline void *dx_asite_xrefused(bool some) {
-	if (some) dx_panic_cstr("out of memory");
-	return NULL;
+/* A refused dx_x allocation panics as a refused C library's would; one
+ * of no bytes is not refused, as dx_xmalloc(0) does not panic. */
+__attribute__((noreturn)) static inline void *dx_asite_xrefused(void) {
+	dx_panic_cstr("out of memory");
 }
 #define dx_malloc(n) (DX_ASITE_REFUSED() ? NULL : dx_malloc(n))
 #define dx_calloc(count, n) (DX_ASITE_REFUSED() ? NULL : dx_calloc(count, n))
 #define dx_realloc(p, n) (DX_ASITE_REFUSED() ? NULL : dx_realloc(p, n))
-#define dx_xmalloc(n) (DX_ASITE_REFUSED() ? dx_asite_xrefused((n) != 0) : dx_xmalloc(n))
-#define dx_xcalloc(count, n) (DX_ASITE_REFUSED() ? dx_asite_xrefused((count) != 0 && (n) != 0) : dx_xcalloc(count, n))
-#define dx_xrealloc(p, n) (DX_ASITE_REFUSED() ? dx_asite_xrefused((n) != 0) : dx_xrealloc(p, n))
+#define dx_xmalloc(n) ((n) != 0 && DX_ASITE_REFUSED() ? dx_asite_xrefused() : dx_xmalloc(n))
+#define dx_xcalloc(count, n) ((count) != 0 && (n) != 0 && DX_ASITE_REFUSED() ? dx_asite_xrefused() : dx_xcalloc(count, n))
+#define dx_xrealloc(p, n) ((n) != 0 && DX_ASITE_REFUSED() ? dx_asite_xrefused() : dx_xrealloc(p, n))
 #undef strdup
 #undef strndup
 #define strdup(s) (DX_ASITE_REFUSED() ? NULL : strdup(s))
