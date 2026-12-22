@@ -341,6 +341,7 @@ library internal/testrun/sanitize_test.go TestSanitizersReachTheIR
 library internal/testrun/sde_test.go TestSha512UnderSDE
 library internal/testrun/sim_test.go TestSimAtomicRace
 library internal/testrun/sim_test.go TestSimCThreadSentence
+library internal/testrun/sim_test.go TestSimCoverClock
 library internal/testrun/sim_test.go TestSimDiskFaults
 library internal/testrun/sim_test.go TestSimForeign
 library internal/testrun/sim_test.go TestSimForeignThread

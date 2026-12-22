@@ -419,6 +419,33 @@ func TestSimCThreadSentence(t *testing.T) {
 	}
 }
 
+// TestSimCoverClock: under -sched and -cover, a panic that reads the
+// clock (testdata/coverclock, past the 10000 reads a task may make
+// without parking) fails, saying why, and does not hang: the coverage
+// flush names its profile by the system's clock, not the simulated one,
+// whose read could panic again while the flush held its lock (#2113).
+func TestSimCoverClock(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	t.Setenv("DEOX_SCHED_SAVE", "0")
+	var out strings.Builder
+	res, err := Run(Options{StdRoot: "../../std", Timeout: 20 * time.Second, Sched: seedRange(1), Cover: true}, "testdata/coverclock", &out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	got := out.String()
+	if strings.Contains(got, "timed out") {
+		t.Fatalf("the panic's coverage flush hung:\n%s", got)
+	}
+	if res.Failed != 1 || !strings.Contains(got, "panic: this task reads the clock 10000 times without parking") {
+		t.Errorf("want the test failed with the clock's refusal, once:\n%s", got)
+	}
+	if n := strings.Count(got, "panic: "); n != 1 {
+		t.Errorf("want one panic, got %d:\n%s", n, got)
+	}
+}
+
 // TestSimAtomicRace is docs/simulation.md's test of step 8: two tasks
 // that increment an AtomicInt by a load and a store, with no park
 // between them, pass on one worker of the hosted scheduler and lose an
