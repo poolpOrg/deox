@@ -164,8 +164,8 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	}
 	// A drop that panics mid-release while another task's release is
 	// parked, four workers (#2078): the panic ends the program, with no
-	// race between the two releases' lists. AddressSanitizer is not
-	// asked here: the unwinding's second drop of the chain is #2080.
+	// race between the two releases' lists. TestCycleDropPhases runs it
+	// under AddressSanitizer (#2080).
 	{
 		src, err := os.ReadFile(filepath.Join("testdata", "cycledrop", "cellpanic.dx"))
 		if err != nil {

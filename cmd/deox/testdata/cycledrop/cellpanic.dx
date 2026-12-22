@@ -2,9 +2,9 @@
 // (#2078), while another task's release is parked mid-chain: the
 // program ends with the panic, after the items before it were dropped,
 // with no race between the two releases' lists (ThreadSanitizer, four
-// workers, TestThreadSanitizerSeesTasks). Not under AddressSanitizer
-// yet: the panic's unwinding drops the chain a second time, a use after
-// free of its own that predates #2078 (#2080).
+// workers, TestThreadSanitizerSeesTasks), and with nothing of the chain
+// dropped a second time by the panic's unwinding (AddressSanitizer,
+// four workers, TestCycleDropPhases; #2080).
 import "task"
 import "time"
 
