@@ -967,14 +967,19 @@ of compiled code, each pushing roots (two boxes that hold each other,
 which only the collector frees) and releasing chains of cells, and
 checking every answer, switched by a timer's interrupt 600 times. The
 entry records where it interrupted and moves its next interrupt a tick
-further each time, under qemu's -icount, so that the places are the
-same on every run and step across the code: on the M33 and on
-riscv32's virt machine, under both backends, they land at 24 to 42
-distinct places of `dx_cell_release` and of `dx_cbox_release`, where
-the push is (`TestCortexMBlink`, `TestRV32VirtBlink`, which hold them
-to at least 16 each). With one state for both contexts, every one of
-the four runs fails (a fault, or a hang); with only the cells shared,
-all four; with only the roots, three of four.
+further each time, under qemu's -icount with sleep=off, so that the
+places are the same on every run of one build and step across the
+code. A run's places are one sample, which a change of the program's
+layout moves (#2060), so the test runs the program three times, its
+timer a tick later each time, and judges the union of their places:
+on the M33 and on riscv32's virt machine, under both backends, 28 to
+42 distinct places of `dx_cbox_release`, where the push is, and more
+of `dx_cell_release` (`TestCortexMBlink`, `TestRV32VirtBlink`, which
+hold each to at least 16). A build that masks interrupts across
+`dx_cbox_release` lands them at 4 to 10 places, its edges, and fails.
+With one state for both contexts, every one of the four runs fails (a
+fault, or a hang); with only the cells shared, all four; with only the
+roots, three of four.
 
 ### Floating-point and vector registers in an entry
 
