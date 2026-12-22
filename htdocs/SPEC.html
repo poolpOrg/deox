@@ -6619,8 +6619,14 @@ one that reached it. Where the slack begins is counted from where
 the drop is, so the same program may drop in another order on a
 task's stack (256 KiB) than on main's (8 MiB), and in a drop begun
 deep in the stack sooner than in one begun near its top. When the
-drop is done, the value and all it owned are gone, their secrets
-wiped and their guards released, as for any drop. A chain needs no
+drop is done, the value and all it owned are gone, their secrets wiped
+and their guards released, as for any drop. (Not yet on a page built
+with <code>deox web -jspi</code>, observed on 2026-12-22: there every task and
+every call from the page share one list of the drops that wait, so
+while one task is parked inside such a drop, a release by another task
+or by a call from the page can return with nothing dropped; its drops
+run later, in the parked task when it resumes, each once, and no
+memory fault was seen: #2068.) A chain needs no
 memory for this. A tree waits with at most its depth times its
 fan-out less one drops of 32 bytes each, on the heap, and so a deep
 tree's drop may allocate; one that cannot panics for out of memory.
