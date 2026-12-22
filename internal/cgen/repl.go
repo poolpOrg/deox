@@ -18,6 +18,8 @@ import (
 // host, which runs the next input inside it. So each input's frame is
 // nested in the one before, as the session's blocks are, and its values
 // live until it returns: when the session ends, or when the input fails.
+// Next takes the values its input declared and drops, at the end, those
+// no later input took (emitREPLNext).
 type REPL struct {
 	Input *types.Func // fn(values...) -> Result[(), Error]
 	Next  *types.Func // fn(values...) -> bool: false when the session ends
@@ -45,6 +47,9 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	}
 	g.ifaces = types.OpenIfaceImpls()
 	g.pre.WriteString("typedef struct dx_unit_ { char _; } dx_unit_;\n")
+	// The slots the host entered the input with, which Next passes on
+	// for the values of earlier inputs (emitREPLNext).
+	g.pre.WriteString("static void **dx_repl_in_;\nvoid dx_repl_take(void *p);\n")
 	inst := g.instance(r.Input, nil)
 	// Every function of the session is in every unit, so that loading
 	// the unit after a redefinition sets the function's slot, which
@@ -73,7 +78,7 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	}
 	var out strings.Builder
 	g.writeUnit(&out)
-	out.WriteString("\nint dx_repl_enter(void **slots) {\n\t(void)slots;\n\tstatic int ready;\n\tif (!ready) {\n\t\tready = 1;\n")
+	out.WriteString("\nint dx_repl_enter(void **slots) {\n\t(void)slots;\n\tdx_repl_in_ = slots;\n\tstatic int ready;\n\tif (!ready) {\n\t\tready = 1;\n")
 	var inits strings.Builder
 	// The unit's functions are the session's newest: an earlier unit's
 	// copy calls them, through the slot, from here on.
@@ -86,6 +91,11 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	var args []string
 	for i, p := range inst.sig.Params {
 		ct := g.cType(p.Type)
+		// A value the input takes is the input's to end: its owner's
+		// frame no longer drops it (#2046).
+		if p.Mode == ast.Own {
+			fmt.Fprintf(&out, "\tdx_repl_take(slots[%d]);\n", i)
+		}
 		if p.Mode == ast.Mut || g.byPtr(inst, p) {
 			args = append(args, fmt.Sprintf("(%s *)slots[%d]", ct, i))
 		} else {
@@ -161,12 +171,7 @@ func (g *Gen) emitREPLFunc(inst *fnInst) bool {
 		}
 	}
 	if inst.fn == g.repl.Next {
-		if len(addrs) == 0 {
-			addrs = []string{"NULL"}
-		}
-		g.w("void *slots[] = { %s };", strings.Join(addrs, ", "))
-		g.w("return dx_repl_wait(slots);")
-		fmt.Fprintf(&g.pre, "dx_bool dx_repl_wait(void **slots);\n")
+		g.emitREPLNext(inst, addrs)
 	} else {
 		g.w("dx_sb sb_ = dx_sb_new();")
 		g.pushShown("sb_", inst.sig.Params[0].Type, vals[0], 0)
@@ -180,6 +185,67 @@ func (g *Gen) emitREPLFunc(inst *fnInst) bool {
 	fs.noCheck = true
 	g.funcs.WriteString(g.assemble(g.signatureC(inst), fs, inst.name))
 	return true
+}
+
+// emitREPLNext writes Next's body (#2046). A value the input declared
+// Next takes, by own: Next's frame keeps it for the session, and drops
+// it when the session ends unless a later input took it (dx_repl_take),
+// the last declared first. A value of an earlier input is passed on at
+// the address the input was given, which its owner's frame holds: a
+// later input that takes it is then found to have taken it there.
+func (g *Gen) emitREPLNext(inst *fnInst, addrs []string) {
+	in := map[string]int{}
+	for i, p := range g.repl.Input.Sig.Params {
+		in[p.Name] = i
+	}
+	var live []string
+	var owned []int
+	for k, p := range inst.sig.Params {
+		if p.Mode == ast.Own {
+			live = append(live, "true")
+			owned = append(owned, k)
+		} else {
+			live = append(live, "false")
+			if i, ok := in[p.Name]; ok {
+				addrs[k] = fmt.Sprintf("dx_repl_in_[%d]", i)
+			}
+		}
+	}
+	if len(addrs) == 0 {
+		// Not NULL, which is the host's own wait (dx_repl_main).
+		addrs = []string{"NULL"}
+	}
+	g.w("void *slots[] = { %s };", strings.Join(addrs, ", "))
+	if len(owned) == 0 {
+		g.w("return dx_repl_wait(slots);")
+		fmt.Fprintf(&g.pre, "dx_bool dx_repl_wait(void **slots);\n")
+		return
+	}
+	// The drops, the session's end's and a panic's: a pad, as for any
+	// frame's values, each flag cleared before its value is dropped.
+	var drops strings.Builder
+	drops.WriteString("struct dx_repl_next_ { void **slots; dx_bool *live; };\n")
+	drops.WriteString("static void dx_repl_next_drop_(void *p) {\n\tstruct dx_repl_next_ *f = p;\n\t(void)f;\n")
+	for i := len(owned) - 1; i >= 0; i-- {
+		k := owned[i]
+		t := inst.sig.Params[k].Type
+		if d := g.dropStmt(t, fmt.Sprintf("(*(%s *)f->slots[%d])", g.cType(t), k)); d != "" {
+			fmt.Fprintf(&drops, "\tif (f->live[%d]) { f->live[%d] = false; %s }\n", k, k, d)
+		}
+	}
+	drops.WriteString("}\n\n")
+	g.funcs.WriteString(drops.String())
+	g.w("dx_bool live_[] = { %s };", strings.Join(live, ", "))
+	g.w("struct dx_repl_next_ f_ = { slots, live_ };")
+	g.w("dx_pad pad_ = { dx_repl_next_drop_, &f_, NULL };")
+	g.w("DX_PAD_PUSH(&pad_);")
+	g.w("dx_repl_hold(slots, live_, %d);", len(addrs))
+	g.w("dx_bool r_ = dx_repl_wait(slots);")
+	g.w("dx_repl_unhold();")
+	g.w("dx_repl_next_drop_(&f_);")
+	g.w("DX_PAD_POP();")
+	g.w("return r_;")
+	fmt.Fprintf(&g.pre, "dx_bool dx_repl_wait(void **slots);\nvoid dx_repl_hold(void **slots, dx_bool *live, int n);\nvoid dx_repl_unhold(void);\n")
 }
 
 // How much of a value the session shows: nested values to this depth,

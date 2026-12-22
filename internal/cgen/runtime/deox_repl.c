@@ -16,7 +16,8 @@
  * of the values the next input sees, so the next input runs inside it
  * and its frame keeps its values alive. When the session ends every
  * dx_repl_wait returns false, and each input returns in turn, the last
- * first, dropping its values as a block does at its end. */
+ * first, its Next dropping the values it declared that no later input
+ * took (dx_repl_hold), as a block does at its end. */
 
 #include "deox.h"
 
@@ -160,6 +161,53 @@ void **dx_repl_slot(const char *key) {
 	s->next = dx_repl_slots;
 	dx_repl_slots = s;
 	return &s->fn;
+}
+
+/* The values each waiting input owns (#2046): an input's Next takes the
+ * values its input declared, keeps them in its frame for the session,
+ * and drops at the end those still live. Each entry is a waiting Next:
+ * the addresses of its values and their live flags, the innermost
+ * last. A later input that takes a value by own clears its flag
+ * (dx_repl_take), and the value is then that input's to end: one drop,
+ * where a compiled program has it, and never again at the end. */
+struct dx_repl_held {
+	void **slots;
+	dx_bool *live;
+	int n;
+};
+static struct dx_repl_held *dx_repl_held;
+static int dx_repl_nheld, dx_repl_cheld;
+
+void dx_repl_hold(void **slots, dx_bool *live, int n) {
+	if (dx_repl_nheld == dx_repl_cheld) {
+		dx_repl_cheld = dx_repl_cheld ? dx_repl_cheld * 2 : 16;
+		dx_repl_held = realloc(dx_repl_held, sizeof *dx_repl_held * dx_repl_cheld);
+		if (dx_repl_held == NULL) abort();
+	}
+	dx_repl_held[dx_repl_nheld++] = (struct dx_repl_held){ slots, live, n };
+}
+
+void dx_repl_unhold(void) {
+	dx_repl_nheld--;
+}
+
+/* An input took the value at p by own: its owner no longer drops it. A
+ * value passed on unchanged has the one address its owner gave it. No
+ * owner still holding it would be a value dropped twice, by the input
+ * and by whoever does hold it: the host stops (values' review). */
+void dx_repl_take(void *p) {
+	for (int i = dx_repl_nheld - 1; i >= 0; i--) {
+		struct dx_repl_held *h = &dx_repl_held[i];
+		for (int k = 0; k < h->n; k++) {
+			if (h->slots[k] == p && h->live[k]) {
+				h->live[k] = false;
+				return;
+			}
+		}
+	}
+	fflush(stdout);
+	fprintf(stderr, "deox repl: an input took a value that no earlier input holds; the session stops rather than drop it twice\n");
+	abort();
 }
 
 /* A command, read on the thread's system stack: the read blocks. */
