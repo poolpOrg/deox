@@ -216,7 +216,7 @@ td_check '' guard_testrun internal/testrun/x_test.go
 # And cmd/deox's runtime readers (the collector's drop phases, TSan,
 # allocation failure, the debuggers' task table, the task dump), alone:
 # cmd/deox is not otherwise tested, unless the change touches its Go.
-td_check 'TestAllocFailure TestCycleDropPhases TestDeadlockDumpASan TestDropPanicOnce TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' guard_cmd internal/cgen/runtime/deox_cycle.c
+td_check 'TestAllocFailure TestAllocSiteRows TestAllocSites TestCycleDropPhases TestDeadlockDumpASan TestDropPanicOnce TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' guard_cmd internal/cgen/runtime/deox_cycle.c
 td_check ./cmd/deox edited_only_pkgs internal/cgen/runtime/deox_cycle.c
 td_check '' edited_only_pkgs internal/cgen/runtime/deox_cycle.c cmd/deox/main.go
 td_check '' edited_only_pkgs cmd/deox/main.go
@@ -313,6 +313,23 @@ td_not_readers() {
 	! grep -qF -- "$unwanted" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got' has '$unwanted'" >&2; status=1; }
 }
 td_readers './cmd/deox TestAudit' cmd/deox/testdata/audit/app/main.dx
+# #2108's allocation tests name their programs by path: sweep.dx exactly,
+# the rows' through Join("testdata/allocsites", name) and a table of names.
+# Held at the line, by the test each named line is in (testdata_names,
+# then scripts/ciedited): what testdata_readers then keeps depends on the
+# slow list, which quick-lint takes from main's latest run (#2114).
+td_named() {
+	local want=$1 f=$2 got
+	got=$(eval "$(sed -n '/^testdata_names()/,/^}/p' scripts/ci-quick.sh)"
+		testdata_names "$f" | awk -F: '{ l[$1] = l[$1] " " $2 } END { for (t in l) print t l[t] }' |
+			while read -r tf lines; do
+				# shellcheck disable=SC2086 # one word a line number
+				go run ./scripts/ciedited "$tf" $lines < /dev/null 2> /dev/null | sed "s|^|$tf |"
+			done)
+	grep -qxF -- "$want" <<< "$got" || { echo "FAIL: testdata_names on $f: '$got', no '$want'" >&2; status=1; }
+}
+td_named 'cmd/deox/allocsites_test.go TestAllocSites' cmd/deox/testdata/allocsites/sweep.dx
+td_named 'cmd/deox/allocsites_test.go TestAllocSiteRows' cmd/deox/testdata/allocsites/timer.dx
 # A name beside a filepath.Join of literal segments (order_test.go's
 # orderPrograms, read through Join("..", "checker", "testdata", "ok",
 # name)): the slow-listed TestEvalOrderCompilers reads ok/evalorder.dx.
