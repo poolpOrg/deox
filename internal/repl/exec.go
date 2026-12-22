@@ -27,9 +27,17 @@ type value struct {
 	name string
 	typ  types.Type
 	mut  bool // a let mut, passed as mut; any other is borrowed
+	// The input declared it, and its next takes it (#2046): next's frame
+	// owns it for the session, and drops it at the end unless a later
+	// input took it. A value of an earlier input, or one the input lent
+	// from one (let b = a), is passed on as mut or borrowed.
+	own bool
 }
 
 func (v value) param() string {
+	if v.own {
+		return v.name + ": " + v.typ.String()
+	}
 	if v.mut {
 		return v.name + ": mut " + v.typ.String()
 	}
@@ -37,7 +45,7 @@ func (v value) param() string {
 }
 
 func (v value) arg() string {
-	if v.mut {
+	if v.mut && !v.own {
 		return "&" + v.name
 	}
 	return v.name
@@ -176,7 +184,15 @@ func assembleInput(decls []*decl, st *stmt, p *program) {
 		}
 		return strings.Join(out, ", ")
 	}
-	f.synth("fn " + nextFunc + "(" + list(p.next, value.param) + ") -> bool { return false }")
+	// Next's body is the generator's (cgen.REPL): this one only makes
+	// the values the input declared its own.
+	var takes []string
+	for _, v := range p.next {
+		if v.own {
+			takes = append(takes, "drop("+v.name+")")
+		}
+	}
+	f.synth("fn " + nextFunc + "(" + list(p.next, value.param) + ") -> bool { " + strings.Join(append(takes, "return false"), "; ") + " }")
 	// A parameter the input declares again goes by another name, and the
 	// input reads it through a borrow of that name, in a block outside
 	// the input's own: a parameter cannot be hidden in its function.
@@ -218,7 +234,7 @@ func assembleInput(decls []*decl, st *stmt, p *program) {
 		f.synth(showFunc + "(" + name + ")")
 		p.showAt = append(p.showAt, len(f.locs))
 	}
-	f.synth("while " + nextFunc + "(" + list(p.next, value.arg) + ") {}")
+	f.synth("if " + nextFunc + "(" + list(p.next, value.arg) + ") {}")
 	p.nextAt = len(f.locs)
 	f.synth("}")
 	f.synth("return Ok")
@@ -289,7 +305,10 @@ func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 						continue
 					}
 					changed = true
-					if v.mut {
+					if v.own {
+						// Lent from another value: passed on borrowed.
+						v.own = false
+					} else if v.mut {
 						v.mut = false
 					} else {
 						p.next = append(p.next[:i], p.next[i+1:]...)
@@ -312,13 +331,29 @@ func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 				if i := e.Pos.Line - 1; e.File == s.path && i >= 0 && i < len(p.f.locs) && p.f.locs[i].input != 0 {
 					l = p.f.locs[i]
 				}
+				msg := e.Msg
+				if name, ok := strings.CutPrefix(msg, "undefined: "); ok {
+					if in, ok := s.taken[name]; ok {
+						msg = fmt.Sprintf("%s is gone: input %d took it and failed, which ended it; compute it again", name, in)
+					}
+				}
 				if e.File != s.path {
 					errs = append(errs, fmt.Sprintf("[%d]: this input cannot be run yet: %s", st.input, e.Error()))
 				} else if l.line == 0 {
-					errs = append(errs, fmt.Sprintf("[%d]: this input cannot be run yet: %s", l.input, e.Msg))
+					errs = append(errs, fmt.Sprintf("[%d]: this input cannot be run yet: %s", l.input, msg))
 				} else {
-					errs = append(errs, fmt.Sprintf("[%d]:%d:%d: this input cannot be run yet: %s", l.input, l.line, e.Pos.Col+l.col, e.Msg))
+					errs = append(errs, fmt.Sprintf("[%d]:%d:%d: this input cannot be run yet: %s", l.input, l.line, e.Pos.Col+l.col, msg))
 				}
+			}
+			// The call that shows a gone value adds its own complaint.
+			if len(errs) > 1 && len(s.taken) > 0 {
+				kept := errs[:0]
+				for _, e := range errs {
+					if !strings.Contains(e, showFunc) {
+						kept = append(kept, e)
+					}
+				}
+				errs = kept
 			}
 			return nil, errs
 		}
@@ -349,7 +384,7 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines []string, data [
 	p.consts = r.consts
 	for _, c := range r.consts {
 		if !hidden[c.name] {
-			p.next = append(p.next, value{name: c.name, typ: c.typ})
+			p.next = append(p.next, value{name: c.name, typ: c.typ, own: true})
 		}
 	}
 	p.next = append(p.next, own...)
@@ -407,9 +442,19 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines []string, data [
 		errs = append(errs, s.restarted())
 		return nil, nil, errs, false
 	case failed:
+		// What the input took it ended, through the error: the values
+		// are gone from the session.
+		s.dropTaken(fns[inputFunc], st.input)
 		return nil, nil, errs, false
 	}
 	r.live, r.consts = p.next, nil
+	// A later input sees them as values of an earlier one.
+	for i := range r.live {
+		r.live[i].own = false
+	}
+	for _, v := range own {
+		delete(s.taken, v.name)
+	}
 	if st.show {
 		t := shown[0]
 		if t == nil {
@@ -442,6 +487,32 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines []string, data [
 	return lines, data, errs, true
 }
 
+// dropTaken removes from the session the values that input, which
+// failed, took by own (#2046): its function ended them as it returned,
+// and the frames that held them no longer do (dx_repl_take). A later
+// input that names one is told so.
+func (s *Session) dropTaken(input *types.Func, n int) {
+	taken := map[string]bool{}
+	for _, p := range input.Sig.Params {
+		if p.Mode == ast.Own {
+			taken[strings.TrimPrefix(p.Name, "__repl_old_")] = true
+		}
+	}
+	r := s.run
+	kept := r.live[:0]
+	for _, v := range r.live {
+		if taken[v.name] {
+			if s.taken == nil {
+				s.taken = map[string]int{}
+			}
+			s.taken[v.name] = n
+			continue
+		}
+		kept = append(kept, v)
+	}
+	r.live = kept
+}
+
 // letValues is what input's lets declare, in the order they do, a name
 // declared twice taken where it is declared last.
 func (s *Session) letValues(info *checker.Info, input int) []value {
@@ -462,7 +533,7 @@ func (s *Session) letValues(info *checker.Info, input int) []value {
 					break
 				}
 			}
-			vs = append(vs, value{name: p.Name, typ: v.Type, mut: v.Mutable})
+			vs = append(vs, value{name: p.Name, typ: v.Type, mut: v.Mutable, own: true})
 		}
 	})
 	return vs
@@ -502,6 +573,7 @@ func (s *Session) restarted() string {
 		names = append(names, c.name)
 	}
 	s.run.host, s.run.live, s.run.consts = nil, nil, nil
+	s.taken = nil
 	s.gone = append(s.gone, s.stmts...)
 	s.stmts = nil
 	if len(names) == 0 {

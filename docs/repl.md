@@ -132,7 +132,9 @@ List[int] = [0, 1, 4, 9, 16]
   `error:` and the message, as a `main` would (SPEC §11.15), and is
   dropped from the session: its block exits through an error, so its
   own values are dropped and its `onerror`s run (§7.7). What it moved
-  out of an earlier input's values stays moved.
+  out of an earlier input's values stays moved, and a value it took
+  whole is gone: it was its own, ended with its block, and a later
+  input that names it is told so.
 - **A session value is a local**, as in a script: any type, `?`
   allowed, and not visible to a function, which is told to take it as
   a parameter. A session declares no package-level value; once
@@ -397,14 +399,23 @@ In order, each step shipping on its own:
    descriptor 3 and answers on 4. It differs from the sketch above in
    how `main` is split. Each input of statements is a function of its
    own, `__repl_input`, whose parameters are the values of earlier
-   inputs it sees, a `let mut` as `mut` and any other borrowed, and
-   which ends with `while __repl_next(values...) {}`: `cgen.REPL`
-   names the two, and the generator writes `__repl_next`'s body, which
-   hands the values' addresses to the host's `dx_repl_wait`, which
-   loads the next input and calls its `dx_repl_enter` with them. So
-   each input runs inside the frame of the one before, its values are
-   that frame's locals with their drop flags, and the session's end is
-   every input returning, the last first. Nothing is a C global, and
+   inputs it sees, each written without a mode, so that what the input
+   does with it says (a `let mut` as `mut`), and which ends with
+   `if __repl_next(values...) {}`: `cgen.REPL` names the two, and the
+   generator writes `__repl_next`'s body, which hands the values'
+   addresses to the host's `dx_repl_wait`, which loads the next input
+   and calls its `dx_repl_enter` with them. So each input runs inside
+   the frame of the one before, and the session's end is every input
+   returning, the last first. `__repl_next` takes the values its input
+   declared, by `own`, and holds them, each with a live flag, for the
+   session: at its end, or a panic's unwinding, it drops those still
+   live, the last declared first. The values of earlier inputs it
+   passes on at the addresses its input was given, so that an input
+   that takes one, by `own`, is found to have taken it there:
+   `dx_repl_enter` clears that value's flag (`dx_repl_take`) and the
+   value is then that input's to end, once, as a parameter's (#2046;
+   before, the input that declared a value dropped it at the end
+   whatever later inputs had done with it). Nothing is a C global, and
    the generator's frames, drops and unwinding are those of any
    function. An input's unit is the whole program, every function
    static, `dlopen`ed with `RTLD_LOCAL`, so an input's functions are
