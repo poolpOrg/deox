@@ -106,7 +106,11 @@ static dx_task *dx_wasm_cur, *dx_wasm_main;
  * there was checked against that task's stack, and a cycle it left was
  * buffered into that task's roots. They are the task's from where it
  * resumes, or starts, to where it parks or ends, not from dx_jspi_pick
- * on: the page may call in from a microtask queued before the resume. */
+ * on: the page may call in from a microtask queued before the resume.
+ * Not yet the running drop list, dx_drops_cur, which the Asyncify
+ * scheduler switches per run and JSPI does not: a task parked while
+ * draining it keeps it, and another task's or a call-in's deep drops
+ * wait there and run later on its stack (#2068). */
 static void dx_jspi_give_back(void) {
 	dx_pads = NULL;
 	dx_scrub_low = 0;
