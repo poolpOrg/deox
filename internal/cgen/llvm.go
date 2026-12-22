@@ -2476,8 +2476,9 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 	if s.Op == token.ASSIGN {
 		val := l.coerceTo(l.expr(s.RHS, t), t, s.RHS)
 		ptr := l.place(target)
-		// The old value is dropped first; a variable that was moved out
-		// of holds nothing, which its flag says.
+		// The variable's flag says whether it holds a value to drop: one
+		// moved out of holds nothing. The old value is dropped after the
+		// store, below.
 		var owner *llVar
 		if id, ok := unparen(target).(*ast.Ident); ok {
 			if v, ok := l.g.info.Uses[id].(*types.Var); ok {

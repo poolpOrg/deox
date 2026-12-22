@@ -1242,8 +1242,11 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 	// cluster is rehashed (whose hashing could panic and would leave the
 	// key held by nothing): a drop that panics leaves the map without
 	// it, never with a dropped key its owner's unwind drops again
-	// (#2080). The cluster's hole is then unmended, which nothing reads
-	// again but the map's own drop, over its used slots.
+	// (#2080). The cluster's hole is then unmended. A destructor the
+	// unwind runs may still read a map it shares: a lookup past the hole
+	// misses, and an insert may add a key that is already there. That is
+	// wrong answers, not memory: every used slot holds a whole entry, and
+	// the map's own drop goes over the used slots only.
 	return fmt.Sprintf(`if (self->cap == 0) return %s;
 	%s
 	if (!self->used[i_]) return %s;
