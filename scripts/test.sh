@@ -1452,6 +1452,8 @@ job_asan_pr() {
 # The standard library's tests under the address and undefined
 # behaviour sanitizers, built by the backend $SANITIZER_BACKEND names
 # (c, the default, or llvm: asan-llvm.yml's daily run).
+# LeakSanitizer's limits here: deox.c, above dx_lsan_stacks (a lone
+# leak can hide; nothing is checked after a panic).
 job_sanitizer() {
 	local driver backend=${SANITIZER_BACKEND:-c}
 	driver=$(build_driver)
