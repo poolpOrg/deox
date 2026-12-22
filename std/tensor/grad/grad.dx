@@ -44,8 +44,9 @@
 // the element functions compute as std/tensor's do. A tape's identity
 // is the runtime's next number (std/internal/ids), unique in the
 // process, so that tapes made in two REPL inputs differ too (#2075).
-// The package is built only for a target with a system (os != "none"),
-// as it was when the counter was sync's.
+// The package is built only for a target with a system (os != "none");
+// the identity no longer needs one, so whether it could build for none
+// is std/tensor's own build line's to say.
 
 @build(os != "none")
 

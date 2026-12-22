@@ -2134,7 +2134,17 @@ uint64_t dx_next_id(void) {
 #if __GCC_ATOMIC_LLONG_LOCK_FREE == 2
 	return __atomic_add_fetch(&dx_ids_last, 1, __ATOMIC_RELAXED);
 #else
-	return ++dx_ids_last;
+	/* No hosted target takes this path: 64-bit atomics are lock-free
+	 * (__GCC_ATOMIC_LLONG_LOCK_FREE == 2) on every system target.target
+	 * knows, i686 and armv7-a with their -march included, and on
+	 * wasi/wasm32; only none/ARCH targets without them come here
+	 * (Cortex-M0, rv32 without A), which run no tasks on threads. A
+	 * hosted one added later would still be safe: the table's lock, an
+	 * int's, guards the counter (gpu's review). */
+	dx_ffi_take_lock();
+	uint64_t id = ++dx_ids_last;
+	dx_ffi_give_lock();
+	return id;
 #endif
 }
 
