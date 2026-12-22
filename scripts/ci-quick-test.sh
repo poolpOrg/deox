@@ -216,7 +216,7 @@ td_check '' guard_testrun internal/testrun/x_test.go
 # And cmd/deox's runtime readers (the collector's drop phases, TSan,
 # allocation failure, the debuggers' task table, the task dump), alone:
 # cmd/deox is not otherwise tested, unless the change touches its Go.
-td_check 'TestAllocFailure TestCycleDropPhases TestDeadlockDumpASan TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' guard_cmd internal/cgen/runtime/deox_cycle.c
+td_check 'TestAllocFailure TestCycleDropPhases TestDeadlockDumpASan TestDropPanicOnce TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' guard_cmd internal/cgen/runtime/deox_cycle.c
 td_check ./cmd/deox edited_only_pkgs internal/cgen/runtime/deox_cycle.c
 td_check '' edited_only_pkgs internal/cgen/runtime/deox_cycle.c cmd/deox/main.go
 td_check '' edited_only_pkgs cmd/deox/main.go
@@ -232,6 +232,14 @@ td_check TestOwnershipAgrees guard_cgen internal/gpugen/gen.go
 td_check TestOwnershipAgrees guard_cgen std/strings/strings.dx
 td_check TestOwnershipAgrees guard_cgen std/strings/strings_test.dx
 td_check '' guard_cgen std/strings/README.md
+# The code generators' Go runs cmd/deox's TestAllocFailure and
+# TestDropPanicOnce whole (#2085's miss), and so does std/prelude, whose
+# deox code holds drop sites (asm's review); other std packages do not.
+td_check 'TestAllocFailure TestDropPanicOnce' guard_cmd internal/cgen/body.go
+td_check '' guard_cmd internal/cgen/testdata/x.dx
+td_check 'TestAllocFailure TestDropPanicOnce' guard_cmd std/prelude/prelude.dx
+td_check '' guard_cmd std/strings/strings.dx
+td_check ./cmd/deox edited_only_pkgs internal/cgen/llvm.go
 # TestLentAgrees (#2038) runs whole for a change to the checker, a
 # package it imports, its ok programs, or a std .dx; alone when the
 # change gives internal/checker no other test.
@@ -261,7 +269,7 @@ td_check '' guard_cgen internal/format/format.go
 td_check '' guard_cgen docs/x.md
 td_check './internal/cgen ./internal/checker' edited_only_pkgs std/strings/strings.dx
 td_check './internal/cgen ./internal/checker' edited_only_pkgs internal/parser/parser.go
-td_check '' edited_only_pkgs internal/cgen/own.go
+td_check ./cmd/deox edited_only_pkgs internal/cgen/own.go
 td_check './cmd/deox ./internal/checker' edited_only_pkgs std/strings/strings.dx internal/cgen/runtime/deox.c
 # Each name guard_tests gives is a test of its package: a rename would
 # drop it without a word (edited_plan keeps only what go test -list
