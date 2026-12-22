@@ -44,6 +44,10 @@ type Gen struct {
 	// canCycle asks, the program checked by then (#2010); the REPL's is
 	// open (GenerateInput).
 	ifaces *types.IfaceImpls
+	// fwdNodes is, for each forwarding key whose id was made in a
+	// program with node layers, whether its layer is a node (forwardID,
+	// #2042).
+	fwdNodes map[string]bool
 	// tids are the type ids given to method tables so far, by id, with
 	// the canonical key each was made from: shared by the units of one
 	// program (typeID).
@@ -395,7 +399,7 @@ func GenerateTestsLines(info *checker.Info) (string, error) {
 func newGen(info *checker.Info) *Gen {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
-		typeActive: map[string]bool{}, helpers: map[string]string{}, descFields: map[string]string{}, filled: map[string]bool{},
+		typeActive: map[string]bool{}, helpers: map[string]string{}, descFields: map[string]string{}, fwdNodes: map[string]bool{}, filled: map[string]bool{},
 		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{},
 		tids: map[uint64]string{}, own: ownRecorderFor(info)}
 	for _, p := range info.Packages {
@@ -1593,33 +1597,6 @@ func (g *Gen) boxName(elem types.Type) string {
 		} else {
 			fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; %s val; };\n", name, g.cType(elem))
 		}
-	})
-	g.flushPending()
-	return name
-}
-
-// fwdBoxName is the box of an interface value held where another
-// interface is wanted (#1345): its header and then the value, whatever
-// the value's interface can hold. findThrough and convertFn walk a chain
-// of them by that layout, and such a box is no cycle candidate
-// (forwardTable), so it has no descriptor even when the interface it
-// holds can cycle, as a ref box of that interface would (#2010).
-func (g *Gen) fwdBoxName(inner *types.Named) string {
-	key := "fwdbox:" + g.typeKey(inner)
-	if name, ok := g.typeNames[key]; ok {
-		return name
-	}
-	if !g.canCycle(inner) {
-		// The one layout already: the counted box of the interface.
-		name := g.boxName(inner)
-		g.typeNames[key] = name
-		return name
-	}
-	name := g.uniqueName("dxt_fwd_" + g.mangle(inner))
-	g.typeNames[key] = name
-	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", name, name)
-	g.pending = append(g.pending, func() {
-		fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; %s val; };\n", name, g.cType(inner))
 	})
 	g.flushPending()
 	return name
@@ -3353,11 +3330,14 @@ func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 	g.emitInits(out)
 	if g.info.Target.FreeRuntime() {
 		// No main and no scheduler: the host calls dx_start, on its own
-		// stack, and a main that returns an error panics with it.
+		// stack, and a main that returns an error panics with it. The
+		// cycles main leaves are collected before dx_start returns, as
+		// a hosted main task's end collects them (#2047); a WebAssembly
+		// build's main task runs dx_start too.
 		out.WriteString("\nvoid dx_start(void) {\n")
 		g.callInits(out)
 		if mainFn.Sig.Result == nil {
-			fmt.Fprintf(out, "\t%s();\n}\n", inst.name)
+			fmt.Fprintf(out, "\t%s();\n\tdx_collect_end();\n}\n", inst.name)
 			return
 		}
 		rt := g.cType(mainFn.Sig.Result)
@@ -3367,7 +3347,7 @@ func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 				out.WriteString("\t\tdx_panic(r.u.v_Err._0.vt->m_message(r.u.v_Err._0.box));\n")
 			}
 		}
-		out.WriteString("\t\tdx_panic_cstr(\"main returned an error\");\n\t}\n}\n")
+		out.WriteString("\t\tdx_panic_cstr(\"main returned an error\");\n\t}\n\tdx_collect_end();\n}\n")
 		return
 	}
 	out.WriteString("\nstatic void dx_main_task(void *arg) {\n\t(void)arg;\n")

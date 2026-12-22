@@ -1247,12 +1247,12 @@ func TestPrograms(t *testing.T) {
 			// #2010): two interfaces, a List of one inside an Option, and
 			// the prelude's Error, collected; an error of such a type
 			// wrapped, whose cause's box lacked its descriptor (a SEGV in
-			// its drop under ASan); and last a cycle through a forwarding box,
-			// which is not (#2042): its count is recorded so that the fix
-			// changes it knowingly.
+			// its drop under ASan); and last a cycle through a forwarding
+			// box, now a node of the graph, collected (#2042; 1 left
+			// before).
 			file:    "ifacechains.dx",
 			dir:     "testdata",
-			wantOut: "drop a two\ntwo interfaces: 0 left\ndrop b list\noption of list: 0 left\nplain 45\nplain: 0 left\ndrop eh error\nerror: 0 left\nwrapped: context: bad\ndrop eh wrapped\nwrapped: 0 left\nforwarded, not collected (#2042): 1 left\nend, ballast 16\n",
+			wantOut: "drop a two\ntwo interfaces: 0 left\ndrop b list\noption of list: 0 left\nplain 45\nplain: 0 left\ndrop eh error\nerror: 0 left\nwrapped: context: bad\ndrop eh wrapped\nwrapped: 0 left\ndrop a forwarded\nforwarded: 0 left\nend, ballast 16\n",
 		},
 		{
 			// Every kind of site that gives up a copy of an interface
@@ -1264,6 +1264,39 @@ func TestPrograms(t *testing.T) {
 			file:    "ifacereleases.dx",
 			dir:     "testdata",
 			wantOut: "drop holder local\nlocal: 0 left\ndrop holder element\nelement: 0 left\ndrop holder field\nfield: 0 left\nbumped unique\ndrop holder unique\nunique: 0 left\ndrop holder converted\nconverted: 0 left\nwrapped: context: wrapped\ndrop holder wrapped\nwrapped: 0 left\nend, ballast 16\n",
+		},
+		{
+			// Forwarding boxes and wrap's boxes as nodes of the
+			// collector's graph (#2042): a cycle through a wrapped error
+			// and a wrap of a wrap; a chain of three conversions, as? to
+			// the concrete type and to an interface through every layer
+			// after the collection; conversions kept in an Option and a
+			// List; a layer's value given back out by a conversion; a
+			// value lent through a layer to a call that collects; a plain
+			// layer inside a node one; and a method that takes its
+			// receiver through a node layer, served by one that takes it
+			// and by one that borrows (a use after free before).
+			file:    "ifacenodes.dx",
+			dir:     "testdata",
+			wantOut: "cause read: true\ndrop holder wrapped\nwrapped: 0 left\ntwice: outer: inner: bad\ndrop holder twice\nwrapped twice: 0 left\nchain held: chain\nas? through three layers: HEY chain\nas? Greeter through the layers: hello chain\ndrop holder chain\nchain: 0 left\ndrop holder containers\noption and list: 0 left\ngiven back: given back\ndrop holder given back\ngiven back: 0 left\nlent: held\ndrop holder held\nheld: 0 left\nas? through a plain layer: word\ndrop holder plain inside\nplain inside: 0 left\nclosed taken\nlooked at lent\ndrop holder taken through\ntaken through: 0 left\nend, ballast 16\n",
+		},
+		{
+			// Forwarding chains of two and three layers whose middle
+			// value only as? gives (#2042): Greeter holds Back only
+			// through the finder's entry of the map, and both cycles are
+			// collected; without that entry they leave 1 and 2 boxes.
+			file:    "ifacefinder.dx",
+			dir:     "testdata",
+			wantOut: "found: hello two\ndrop holder two\nchain of two: 0 left\nfound: hello three\ndrop holder three\nchain of three: 0 left\nend, ballast 16\n",
+		},
+		{
+			// A method that takes its receiver through a node layer,
+			// served by an inner method that takes it and by one that
+			// borrows (values' review of #2042): each W dropped once,
+			// where the layer was once read after its end.
+			file:    "ifacetake.dx",
+			dir:     "testdata",
+			wantOut: "drop W1 first, a heap string long enough\nclosed own first, a heap string long enough\ndrop W2 second, a heap string long enough\nclosed by borrow second, a heap string long enough\nend\n",
 		},
 
 		{
@@ -2808,6 +2841,9 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/ifacecycles.dx", must: true},
 		{file: "testdata/ifacechains.dx", must: true},
 		{file: "testdata/ifacereleases.dx", must: true},
+		{file: "testdata/ifacenodes.dx", must: true},
+		{file: "testdata/ifacefinder.dx", must: true},
+		{file: "testdata/ifacetake.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},

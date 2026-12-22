@@ -32,6 +32,11 @@ try {
 }
 `
 
+// windowOut is jspi/window.dx's whole output, its code but: no drop of a
+// call-in's cycle anywhere, before "waited" least of all (#2047), and the
+// chain run to its end (#2062).
+const windowOut = "T received\nwaited\nchain 40\n"
+
 // TestWebJSPI builds programs with tasks for a page both ways, with
 // Asyncify and with -jspi, on both backends, and runs each under node
 // with the page's host (deox_host.js): the same output and code either
@@ -67,6 +72,24 @@ func TestWebJSPI(t *testing.T) {
 		{"boom.dx", "panic: a task panics"},
 		{"reverse.dx", "overwritten 0\ncode 0 jspi "},
 		{"deep.dx", "panic: stack overflow"},
+		// A task's end, and main's, collect until no cycle is left, and
+		// a group counts its task out only after (#2047): in a page,
+		// with Asyncify and with -jspi.
+		{"../wasmend/taskend.dx", wasmTaskEndOut + "code 0 jspi "},
+		// The same at the end of a task js.run starts, no closure task
+		// of a group or a scope (dx_spawn), and at main's end in a
+		// program with no task (#2047, the leader's rows).
+		{"jsrun.dx", "drop js.run's task 1\ndrop js.run's task 2\ndrop js.run's task 3\nresolved 1\nmain waited\ncode 0 jspi "},
+		{"../freestanding/endchains.dx", endChainsWant + "code 0 jspi "},
+		// A page's call-in between a task's pick and its resume: it
+		// buffers into the program's roots, never the picked task's,
+		// whose end would run its drops between "T received" and
+		// "waited" (gpu's review; before the fix, under -jspi, "drop
+		// made by a call-in, step 2" came between them). The whole
+		// output is held: main waits for the chain with a sleeper, as
+		// the runtime counts a wait (#2062; a page whose main waits on a
+		// js.Func alone is #2064's question).
+		{"window.dx", windowOut + "code 0 jspi "},
 		// The page's calls into the program between two tasks' runs
 		// (#2062). A call-in's panic runs its own cleanups, not the
 		// parked task's, and ends the page; a call-in, between a task's
@@ -80,7 +103,7 @@ func TestWebJSPI(t *testing.T) {
 	} {
 		for _, backend := range wasmBackends {
 			for _, jspi := range []bool{false, true} {
-				name := strings.TrimSuffix(c.prog, ".dx") + "/" + backend
+				name := strings.TrimSuffix(filepath.Base(c.prog), ".dx") + "/" + backend
 				args := []string{"web", "-backend=" + backend}
 				if jspi {
 					name += "/jspi"
@@ -104,6 +127,9 @@ func TestWebJSPI(t *testing.T) {
 						if strings.Contains(got, "drop ") {
 							t.Errorf("a cleanup of a parked task's ran:\n%s", got)
 						}
+					}
+					if c.prog == "window.dx" && !strings.HasPrefix(got, windowOut) {
+						t.Errorf("want the whole output %q, then the code:\n%s", windowOut, got)
 					}
 					if c.prog == "pagedeadlock.dx" && !strings.Contains(got, "code 134 "+way) {
 						t.Errorf("want the page ended with 134, %s:\n%s", way, got)

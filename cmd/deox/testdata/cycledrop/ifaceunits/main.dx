@@ -2,7 +2,9 @@
 // conversion are in different units (#2010, values' review): separate
 // compilation reads one map for the whole program, so the table's layout
 // agrees across units. Stored in the other unit, converted there by a
-// generic instance, and dropped there. Both backends, plain and under
+// generic instance, and dropped there; and a value forwarded to another
+// interface and an error wrapped in the other unit, whose boxes are
+// nodes there (#2042). Both backends, plain and under
 // ASan (TestCycleDropPhases).
 import "runtime"
 import "example.com/units/shapes"
@@ -13,6 +15,10 @@ struct Back {
 }
 
 fn (b: Back) name() -> string => b.label
+
+fn (b: Back) hello() -> string => f"hello {b.label}"
+
+fn (b: Back) message() -> string => b.label
 
 fn main() {
     let before = runtime.live_boxes()
@@ -35,4 +41,18 @@ fn main() {
     }
     runtime.collect_cycles()
     println(f"converted in the other unit: {runtime.live_boxes() - before} left")
+    {
+        let h = shapes.holder("forwarded there")
+        let g: shapes.Greeter = Back{ label: "forwarded there", owner: Some(h.copy()) }
+        shapes.keep_greeter(h.copy(), g)
+    }
+    runtime.collect_cycles()
+    println(f"forwarded in the other unit: {runtime.live_boxes() - before} left")
+    {
+        let h = shapes.holder("wrapped there")
+        let r: Result[int, Back] = Err(Back{ label: "wrapped there", owner: Some(h.copy()) })
+        shapes.keep_wrapped(h.copy(), r)
+    }
+    runtime.collect_cycles()
+    println(f"wrapped in the other unit: {runtime.live_boxes() - before} left")
 }

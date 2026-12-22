@@ -592,6 +592,11 @@ typedef struct dx_roots {
 	bool pending;
 } dx_roots;
 dx_roots *dx_current_roots(void);
+/* A task's or a context's end: collections until no cycle is left, a
+ * trap past DX_END_COLLECTIONS (#2045, #2047). */
+void dx_collect_rounds(dx_roots *r);
+void dx_collect_end(void);
+extern void (*dx_end_rounds)(dx_roots *r);
 
 /* What ffi.into_raw keeps of a shared handle for C (docs/gui.md): its
  * box, whose count it holds, and the task the count belongs to, by the

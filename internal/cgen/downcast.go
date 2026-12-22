@@ -36,6 +36,15 @@ func (g *Gen) typeID(key string) uint64 {
 		// A forwarding table's id: the top bit set, which no type's
 		// id has, so that as? and cause() know a box to step through.
 		id |= forwardBit
+		if node, ok := g.fwdNodes[key]; ok {
+			// In a program with node layers (#2042), the next bit says
+			// which layout the layer has: set for one that is a node of
+			// the collector's graph, its value one pointer further on.
+			id &^= nodeBit
+			if node {
+				id |= nodeBit
+			}
+		}
 	}
 	if prev, ok := g.tids[id]; ok && prev != key {
 		g.errorf("the types %s and %s have one type id, %#016x, and as? could not tell them apart; rename one of them", prev, key, id)
@@ -46,6 +55,54 @@ func (g *Gen) typeID(key string) uint64 {
 
 // forwardBit is set in the id of a forwarding table, and in no type's.
 const forwardBit = uint64(1) << 63
+
+// nodeBit, under forwardBit, marks a forwarding layer that is a node of
+// the collector's graph (#2042): a descriptor follows its header, and
+// its value is one pointer further on. Set or cleared explicitly only in
+// a forwarding table's id, only in a program with node layers
+// (nodeLayers), and before typeID's collision check, so two keys whose
+// ids differ only by it are still caught. Every other id (a type's, a
+// package's, wrap's "#wrapped", or a forwarding one in a program without
+// node layers) keeps the hash's bit: only a walk that has seen
+// forwardBit reads this one. The REPL's open map has node layers from
+// its first input, so no id it gave out changes.
+const nodeBit = uint64(1) << 62
+
+// forwardID is the id of the forwarding tables over a box of inner's
+// values (forwardKey), with nodeBit telling the layer's layout in a
+// program that has node layers.
+func (g *Gen) forwardID(inner *types.Named) uint64 {
+	key := forwardKey(inner)
+	if g.nodeLayers() {
+		g.fwdNodes[key] = g.canCycle(inner)
+	}
+	return g.typeID(key)
+}
+
+// nodeLayers reports whether the program gives a value of an interface
+// that can cycle where another interface is wanted (#2042): its
+// forwarding boxes are then nodes of the collector's graph, every walk
+// through a chain of layers reads each layer's layout from its id
+// (layerStep), and a forwarding id carries nodeBit. A program without
+// one is generated as it was.
+func (g *Gen) nodeLayers() bool {
+	if g.ifaces == nil {
+		g.ifaces = checker.IfaceImpls(g.info)
+	}
+	return g.ifaces.ForwardsCycling()
+}
+
+// layerDecl is the C that declares f_, the interface value the
+// forwarding layer b holds, whose table's id is t: f_->box and f_->vt
+// are that value's box and table. In a program with node layers the
+// value lies one pointer further on in a node layer (nodeBit, #2042);
+// in any other, after the header, as it always did.
+func (g *Gen) layerDecl(b, t string) string {
+	if !g.nodeLayers() {
+		return fmt.Sprintf("const struct { dx_hdr hdr; dx_hdr *box; const uint64_t *vt; } *f_ = (const void *)%s;", b)
+	}
+	return fmt.Sprintf("const struct { dx_hdr *box; const uint64_t *vt; } *f_ = (const void *)((const char *)%s + sizeof(dx_hdr) + ((%s >> 62) & 1) * sizeof(void *));", b, t)
+}
 
 // forwardKey is the canonical key of the forwarding tables over a box
 // that holds a value of the interface inner: one id per inner interface,
@@ -251,7 +308,7 @@ func (g *Gen) ifaceDowncastFn(iface, j *types.Named, pkg *types.Package) string 
 	fmt.Fprintf(&g.funcs, `static inline %s %s(%s const *v) {
 	dx_hdr *b_ = v->box; const uint64_t *t_ = (const uint64_t *)v->vt;
 	while (*t_ >> 63) {
-		const struct { dx_hdr hdr; dx_hdr *box; const uint64_t *vt; } *f_ = (const void *)b_;
+		%s
 		if (*t_ == %s) return %s;
 		b_ = f_->box; t_ = f_->vt;
 	}
@@ -261,7 +318,7 @@ func (g *Gen) ifaceDowncastFn(iface, j *types.Named, pkg *types.Package) string 
 	return %s;
 }
 
-`, ot, name, ic, g.tidC(g.typeID(forwardKey(j))), g.optSome(opt, "*(const "+jc+" *)&f_->box"),
+`, ot, name, ic, g.layerDecl("b_", "*t_"), g.tidC(g.forwardID(j)), g.optSome(opt, "*(const "+jc+" *)&f_->box"),
 		g.tidC(g.typeID(types.KeyString(j))), g.tidC(pid), g.optNone(opt), g.optSome(opt, "("+jc+"){ b_, vt_ }"))
 	return name
 }
@@ -296,9 +353,11 @@ func (l *llGen) downcast(t types.Type, x ast.Expr) llVal {
 
 // ifaceKey begins the canonical key of every forwarding table, the box
 // of an interface value given where another interface is wanted
-// (forwardKey). A forwarding box has one layout whatever the interface,
-// its header and then the value (fwdBoxName): no descriptor, for it is
-// no cycle candidate. No deox type's key begins with '#'.
+// (forwardKey). A forwarding box is the counted box of the interface it
+// holds: its header and then the value, or, when that interface can
+// cycle, a node of the collector's graph with a descriptor between them
+// (#2042), which the walks read from the layer's id (nodeBit,
+// layerDecl). No deox type's key begins with '#'.
 const ifaceKey = "#iface"
 
 // dynamicIfaceOf is t as an interface whose values are boxes with a
@@ -325,12 +384,19 @@ func dynamicIfaceOf(t types.Type) (*types.Named, bool) {
 func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 	it := iface.Underlying().(*types.Interface)
 	iit := inner.Underlying().(*types.Interface)
-	box := g.fwdBoxName(inner)
+	box := g.boxName(inner)
 	ifaceC, innerC := g.cType(iface), g.cType(inner)
+	// A layer whose value can cycle is a node of the collector's graph
+	// (#2042), laid out and ended as a candidate interface box is.
+	node := g.canCycle(inner)
 	var sb strings.Builder
 	dropName := name + "_drop"
-	fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(inner, "b->val"))
-	entries := []string{g.tidC(g.typeID(forwardKey(inner)))}
+	if node {
+		fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { dx_cbox_zero(h); }\n", dropName)
+	} else {
+		fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(inner, "b->val"))
+	}
+	entries := []string{g.tidC(g.forwardID(inner))}
 	if g.hasFinders() {
 		// No finder: as? J steps through a forwarding box to the value
 		// it holds, whose table has one (ifaceDowncastFn).
@@ -376,7 +442,17 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 		fmt.Fprintf(&sb, "static %s %s(dx_hdr *h%s) { %s *b = (%s *)h; ", g.resultCType(m.Sig), wrapper, prefixComma(params), box, box)
 		v := "b->val"
 		if takes {
-			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", innerC)
+			// The value taken out, then the layer ended: freed at once,
+			// or, a node (#2042), by the collection that holds it if it is
+			// a root, never counted in (dx_box_raw), so not counted out.
+			// Only the end differs; the call reads v_, never the box
+			// (asm's and values' review: a node's branch read b->val after
+			// its end, and dropped no v_ a borrowing method left).
+			end := "dx_box_free"
+			if node {
+				end = "dx_box_dead_raw"
+			}
+			fmt.Fprintf(&sb, "%s v_ = b->val; %s(&b->hdr); ", innerC, end)
 			v = "v_"
 			if !innerTakes {
 				// inner's method only borrows: the value given up is
@@ -422,7 +498,7 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 	}
 	if types.IsCopyable(inner) {
 		cloneName := name + "_clone"
-		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n); n->val = %s(&b->val); return &n->hdr; }\n", cloneName, box, box, box, box, g.copyFn(inner))
+		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n);%s n->val = %s(&b->val); return &n->hdr; }\n", cloneName, box, box, box, box, g.descInit("n", inner), g.copyFn(inner))
 		entries = append(entries, cloneName)
 	} else {
 		entries = append(entries, "NULL")
@@ -435,16 +511,34 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 		entries = append(entries, "NULL")
 	}
 	if g.cyclingIface(iface) {
-		// A forwarding box is no candidate: no trace through it, and
-		// released as it always was (#2010). A cycle through an
-		// interface value held in another's box is not taken (#2042,
-		// ifacechains.dx).
-		entries = append(entries, "NULL", "NULL")
+		if node {
+			// The layer itself, a node with a count of its own: its
+			// descriptor traces the value it holds (#2042). Not traced
+			// through: convertFn gives a layer's value out counted once
+			// more, so one layer can have more than one holder.
+			traceName, releaseName := name+"_trace", name+"_release"
+			fmt.Fprintf(&sb, "static void %s(dx_hdr *h, void (*visit)(dx_hdr *, void *), void *ctx) { if (!(h->flags & DX_LENT)) visit(h, ctx); }\n", traceName)
+			fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { if (!(h->flags & DX_LENT)) dx_cbox_release(h); }\n", releaseName)
+			entries = append(entries, traceName, releaseName)
+		} else {
+			entries = append(entries, "NULL", "NULL")
+		}
 	}
 	fmt.Fprintf(&sb, "static const struct %s_vt %s = { %s };\n", ifaceC, name, strings.Join(entries, ", "))
 	// findThrough reads such a box as a header and then the value: a
 	// change to an interface box's layout breaks the build, not as?.
-	fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, val) == sizeof(dx_hdr), \"an interface box is a header and then its value (findThrough)\");\n\n", box)
+	if !g.nodeLayers() {
+		fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, val) == sizeof(dx_hdr), \"an interface box is a header and then its value (findThrough)\");\n\n", box)
+	} else {
+		// The walks read a layer's value where its id's nodeBit says
+		// (layerDecl): the layout and the bit asserted to agree.
+		n := 0
+		if node {
+			n = 1
+		}
+		fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, val) == sizeof(dx_hdr) + %d * sizeof(void *), \"a forwarding layer's value where its id's node bit says (layerDecl)\");\n", box, n)
+		fmt.Fprintf(&sb, "_Static_assert(((%s >> 62) & 1) == %d && (%s >> 63) == 1, \"a forwarding layer's id: the forward bit, and the node bit its layout's\");\n\n", g.tidC(g.forwardID(inner)), n, g.tidC(g.forwardID(inner)))
+	}
 	g.funcs.WriteString(sb.String())
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, name)
 }
@@ -457,8 +551,8 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 // hit on a value never converted is one compare; a miss returns none.
 // On a hit, box is the box that holds the value.
 func (g *Gen) findThrough(box, tid, want, none string) string {
-	return fmt.Sprintf("for (;;) { if (%s == %s) break; if (!(%s >> 63)) return %s; const struct { dx_hdr hdr; dx_hdr *box; const uint64_t *vt; } *f_ = (const void *)%s; %s = f_->box; %s = *f_->vt; }",
-		tid, want, tid, none, box, box, tid)
+	return fmt.Sprintf("for (;;) { if (%s == %s) break; if (!(%s >> 63)) return %s; %s %s = f_->box; %s = *f_->vt; }",
+		tid, want, tid, none, g.layerDecl(box, tid), box, tid)
 }
 
 // convertFn is the C function that converts an owned value of the
@@ -481,20 +575,20 @@ func (g *Gen) convertFn(to, from *types.Named) string {
 	name := g.uniqueName("dxcv_" + g.mangle(to) + "_" + g.mangle(from))
 	g.helpers[key] = name
 	toC, fromC := g.cType(to), g.cType(from)
-	box, vt := g.fwdBoxName(from), g.vtable(to, from)
+	box, vt := g.boxName(from), g.vtable(to, from)
 	fmt.Fprintf(&g.protos, "static %s %s(%s in);\n", toC, name, fromC)
 	fmt.Fprintf(&g.funcs, `static %s %s(%s in) {
 	dx_hdr *b_ = in.box; uint64_t t_ = in.vt->tid;
 	while (t_ >> 63) {
-		const struct { dx_hdr hdr; dx_hdr *box; const uint64_t *vt; } *f_ = (const void *)b_;
+		%s
 		if (t_ == %s) { %s r_ = *(const %s *)&f_->box; dx_inc(r_.box); %s return r_; }
 		b_ = f_->box; t_ = *f_->vt;
 	}
-	%s *n_ = (%s *)dx_box_raw(sizeof *n_); n_->val = in;
+	%s *n_ = (%s *)dx_box_raw(sizeof *n_);%s n_->val = in;
 	return (%s){ &n_->hdr, &%s };
 }
 
-`, toC, name, fromC, g.tidC(g.typeID(forwardKey(to))), toC, toC, g.dropStmt(from, "in"), box, box, toC, vt)
+`, toC, name, fromC, g.layerDecl("b_", "t_"), g.tidC(g.forwardID(to)), toC, toC, g.dropStmt(from, "in"), box, box, g.descInit("n_", from), toC, vt)
 	return name
 }
 
@@ -509,12 +603,12 @@ func (g *Gen) lendFn(to, from *types.Named) string {
 	name := g.uniqueName("dxlv_" + g.mangle(to) + "_" + g.mangle(from))
 	g.helpers[key] = name
 	toC, fromC := g.cType(to), g.cType(from)
-	box, vt := g.fwdBoxName(from), g.vtable(to, from)
+	box, vt := g.boxName(from), g.vtable(to, from)
 	fmt.Fprintf(&g.protos, "static %s %s(%s *bx, %s in);\n", toC, name, box, fromC)
 	fmt.Fprintf(&g.funcs, `static %s %s(%s *bx, %s in) {
 	dx_hdr *b_ = in.box; uint64_t t_ = in.vt->tid;
 	while (t_ >> 63) {
-		const struct { dx_hdr hdr; dx_hdr *box; const uint64_t *vt; } *f_ = (const void *)b_;
+		%s
 		if (t_ == %s) return *(const %s *)&f_->box;
 		b_ = f_->box; t_ = *f_->vt;
 	}
@@ -522,6 +616,6 @@ func (g *Gen) lendFn(to, from *types.Named) string {
 	return (%s){ &bx->hdr, &%s };
 }
 
-`, toC, name, box, fromC, g.tidC(g.typeID(forwardKey(to))), toC, toC, vt)
+`, toC, name, box, fromC, g.layerDecl("b_", "t_"), g.tidC(g.forwardID(to)), toC, toC, vt)
 	return name
 }

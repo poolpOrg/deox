@@ -193,8 +193,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// one layout (wrapBody), and no other box has that id.
 		rt := sig.Result
 		ic := g.cType(sig.Recv.Type)
+		// wrap's box is a node with a descriptor when Error can cycle
+		// (#2042, wrapBody).
+		causeDescField := ""
+		if n, ok := sig.Recv.Type.(*types.Named); ok && g.cyclingIface(n) {
+			causeDescField = " const dx_box_desc *desc;"
+		}
 		body = fmt.Sprintf("dx_hdr *b_ = self.box; uint64_t t_ = self.vt->tid;\n\t%s\n\treturn %s;", g.findThrough("b_", "t_", g.tidC(g.typeID(wrappedKey)), g.optNone(rt)),
-			g.optSome(rt, fmt.Sprintf("((struct { dx_hdr hdr; dx_string msg; %s cause; } *)b_)->cause", ic)))
+			g.optSome(rt, fmt.Sprintf("((struct { dx_hdr hdr;%s dx_string msg; %s cause; } *)b_)->cause", causeDescField, ic)))
 	case "prelude.string.push":
 		body = "dx_str_push_str(self, p_s);"
 	case "prelude.string.push_byte":
@@ -711,11 +717,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		switch u := types.Underlying(et).(type) {
 		case *types.Interface:
 			iface := et.(*types.Named)
+			// A forwarding box when from is an interface (#1345): a node
+			// with its descriptor when its value can cycle (#2042).
 			box, desc := g.boxName(from), g.descInit("b", from)
-			if inner, ok := dynamicIfaceOf(from); ok {
-				// A forwarding box (#1345), header and value.
-				box, desc = g.fwdBoxName(inner), ""
-			}
 			body = fmt.Sprintf("%s *b = (%s *)dx_box_raw(sizeof *b);%s b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", box, box, desc, g.cType(iface), g.vtable(iface, from))
 		case *types.Enum:
 			if types.Identical(et, from) {
@@ -1269,11 +1273,35 @@ func (g *Gen) wrapBody(inst *fnInst) string {
 		box = g.boxName(fromT)
 		vt = g.vtable(errT, fromT)
 	}
-	// The wrapper box: a message and a cause.
+	// The wrapper box: a message and a cause. When Error can cycle, a
+	// node of the collector's graph (#2042), as a forwarding layer is: a
+	// descriptor after the header, its own count, the cause traced and
+	// released through the descriptor.
+	node := g.cyclingIface(errT)
 	wrapT := g.uniqueName("dxt_wrapped_" + g.mangle(fromT))
 	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", wrapT, wrapT)
-	fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; dx_string msg; %s cause; };\n", wrapT, ifaceC)
+	if node {
+		fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; const dx_box_desc *desc; dx_string msg; %s cause; };\n", wrapT, ifaceC)
+	} else {
+		fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; dx_string msg; %s cause; };\n", wrapT, ifaceC)
+	}
 	wvt := g.uniqueName("dxv_wrapped_" + g.mangle(fromT))
+	wdesc, setDesc, slots := "", "", ""
+	if node {
+		// Its descriptor, uncounted: wrap's box is dx_xmalloc's, not
+		// among the live boxes, and its end must not count it out.
+		wdesc = wvt + "_desc"
+		setDesc = fmt.Sprintf(" w->desc = &%s;", wdesc)
+		fmt.Fprintf(&g.protos, "static const dx_box_desc %s;\n", wdesc)
+		fmt.Fprintf(&g.funcs, "static void %s_full(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); %s }\n", wdesc, wrapT, wrapT, g.dropStmt(errT, "w->cause"))
+		fmt.Fprintf(&g.funcs, "static void %s_shallow(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); %s }\n", wdesc, wrapT, wrapT, g.shallowDropStmt(errT, "w->cause"))
+		fmt.Fprintf(&g.funcs, "static void %s_fields(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); %s }\n", wdesc, wrapT, wrapT, g.structuralDropStmt(errT, "w->cause"))
+		fmt.Fprintf(&g.funcs, "static void %s_trace(dx_hdr *h, void (*visit)(dx_hdr *, void *), void *ctx) { %s *w = (%s *)h; %s(&w->cause, visit, ctx); }\n", wdesc, wrapT, wrapT, g.traceFn(errT))
+		fmt.Fprintf(&g.funcs, "static const dx_box_desc %s = { %s_full, %s_shallow, %s_trace, NULL, %s_shallow, %s_fields, false, true };\n", wdesc, wdesc, wdesc, wdesc, wdesc, wdesc)
+		fmt.Fprintf(&g.funcs, "static void %s_trace(dx_hdr *h, void (*visit)(dx_hdr *, void *), void *ctx) { if (!(h->flags & DX_LENT)) visit(h, ctx); }\n", wvt)
+		fmt.Fprintf(&g.funcs, "static void %s_release(dx_hdr *h) { if (!(h->flags & DX_LENT)) dx_cbox_release(h); }\n", wvt)
+		slots = fmt.Sprintf(", %s_trace, %s_release", wvt, wvt)
+	}
 	// A wrap box implements no interface but Error: its finder is none.
 	wrapFind := ""
 	if g.hasFinders() {
@@ -1283,28 +1311,33 @@ func (g *Gen) wrapBody(inst *fnInst) string {
 	// release when Error can cycle (#2010), its box then a candidate;
 	// otherwise as it always was.
 	causeDrop := "if (dx_dec(w->cause.box)) DX_DROP_HDR(w->cause.vt->drop, w->cause.box);"
-	if g.cyclingIface(errT) {
+	if node {
 		causeDrop = g.dropStmt(errT, "w->cause")
 	}
-	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); %s free(w); }
+	dropFn := fmt.Sprintf("static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); %s free(w); }", wvt, wrapT, wrapT, causeDrop)
+	if node {
+		// A node's end: the collection that holds it frees it.
+		dropFn = fmt.Sprintf("static void %s_drop(dx_hdr *h) { dx_cbox_zero(h); }", wvt)
+	}
+	fmt.Fprintf(&g.funcs, `%s
 static dx_string %s_message(dx_hdr *h) { %s *w = (%s *)h; dx_string c = w->cause.vt->m_message(w->cause.box); dx_sb sb = dx_sb_new(); dx_sb_push_str(&sb, w->msg); dx_sb_push_cstr(&sb, ": "); dx_sb_push_str(&sb, c); dx_str_drop(c); return dx_sb_into_string(&sb); }
 static void %s_share(dx_hdr *h) { %s *w = (%s *)h; dx_str_share(w->msg); %s(&w->cause); }
-static dx_hdr *%s_clone(dx_hdr *h) { %s *w = (%s *)h; %s *n = malloc(sizeof *n); if (n == NULL) dx_panic_cstr("out of memory"); dx_hdr_init(&n->hdr); n->msg = dx_str_copy(w->msg); n->cause = w->cause; n->cause.box = dx_iface_copy(w->cause.box, w->cause.vt->clone, w->cause.vt->tid); return &n->hdr; }
-static const struct %s_vt %s = { %s, %s%s_drop, %s_message, %s_clone, %s_share };
+static dx_hdr *%s_clone(dx_hdr *h) { %s *w = (%s *)h; %s *n = malloc(sizeof *n); if (n == NULL) dx_panic_cstr("out of memory"); dx_hdr_init(&n->hdr);%s n->msg = dx_str_copy(w->msg); n->cause = w->cause; n->cause.box = dx_iface_copy(w->cause.box, w->cause.vt->clone, w->cause.vt->tid); return &n->hdr; }
+static const struct %s_vt %s = { %s, %s%s_drop, %s_message, %s_clone, %s_share%s };
 
-`, wvt, wrapT, wrapT, causeDrop, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), wvt, wrapT, wrapT, wrapT, ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wrapFind, wvt, wvt, wvt, wvt)
+`, dropFn, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), wvt, wrapT, wrapT, wrapT, strings.Replace(setDesc, "w->", "n->", 1), ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wrapFind, wvt, wvt, wvt, wvt, slots)
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, wvt)
 	if boxed {
 		return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };
-	%s *w = dx_xmalloc(sizeof *w); dx_hdr_init(&w->hdr); w->msg = dx_str_copy(p_msg); w->cause = self.u.v_Err._0;
+	%s *w = dx_xmalloc(sizeof *w); dx_hdr_init(&w->hdr);%s w->msg = dx_str_copy(p_msg); w->cause = self.u.v_Err._0;
 	return (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
-			g.cType(rt), wrapT, g.cType(rt), ifaceC, wvt)
+			g.cType(rt), wrapT, setDesc, g.cType(rt), ifaceC, wvt)
 	}
 	return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };
 	%s *b = dx_xmalloc(sizeof *b); dx_hdr_init(&b->hdr);%s b->val = self.u.v_Err._0;
-	%s *w = dx_xmalloc(sizeof *w); dx_hdr_init(&w->hdr); w->msg = dx_str_copy(p_msg); w->cause = (%s){ &b->hdr, &%s };
+	%s *w = dx_xmalloc(sizeof *w); dx_hdr_init(&w->hdr);%s w->msg = dx_str_copy(p_msg); w->cause = (%s){ &b->hdr, &%s };
 	return (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
-		g.cType(rt), box, g.descInit("b", fromT), wrapT, ifaceC, vt, g.cType(rt), ifaceC, wvt)
+		g.cType(rt), box, g.descInit("b", fromT), wrapT, setDesc, ifaceC, vt, g.cType(rt), ifaceC, wvt)
 }
 
 // errReturn is the statement with which a builtin returning a

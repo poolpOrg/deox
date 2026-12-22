@@ -88,6 +88,16 @@ const fnValuesWant = "3 18 7 1\n"
 // functions undefined, no _GLOBAL_OFFSET_TABLE_.
 const ifaceCyclesWant = "kept 200, read back 200\nfirst named 0, a heap string long enough\n"
 
+// ifaceNodesWant is what testdata/freestanding/ifacenodes.dx prints on
+// the checking host: every value kept from a layer whose holder died in
+// a cycle through a forwarding box or a wrapped error reads back whole
+// (#2042).
+const ifaceNodesWant = "kept 200, read back 200\nfirst forwarded 0, a heap string long enough\n"
+
+// endChainsWant is what testdata/freestanding/endchains.dx prints: the
+// cycles main left, collected before dx_start returns (#2047).
+const endChainsWant = "main returns\ndrop main 1\ndrop main 2\ndrop main 3\ndrop round 999\ndrop round 1000\n"
+
 // lentShapesWant is what testdata/freestanding/lentshapes.dx prints, on
 // the checking host as on any other: values taken from what they borrow,
 // none of them read after its free.
@@ -124,6 +134,8 @@ func TestFreestanding(t *testing.T) {
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
 	lentShapes, _ := filepath.Abs("testdata/freestanding/lentshapes.dx")
 	ifaceCycles, _ := filepath.Abs("testdata/freestanding/ifacecycles.dx")
+	ifaceNodes, _ := filepath.Abs("testdata/freestanding/ifacenodes.dx")
+	endChains, _ := filepath.Abs("testdata/freestanding/endchains.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
 		{"amd64", "amd64", "", freeWant, ""},
@@ -157,11 +169,12 @@ func TestFreestanding(t *testing.T) {
 		// This machine's, on the checking host (hostFlags): prog.dx,
 		// switch.dx, symconst.dx, fnvalues.dx and the stack_context
 		// programs as on the plain host, lentshapes.dx, the values the
-		// audit of #2020 and #2021 found read after their free, and
-		// ifacecycles.dx, cycles through an interface value (#2010). A
-		// read after a free fails the case only where the fill it reads
-		// reaches the output; a free of a block that is not live, or of
-		// a size that is not the block's, always does.
+		// audit of #2020 and #2021 found read after their free,
+		// ifacecycles.dx, cycles through an interface value (#2010), and
+		// ifacenodes.dx, cycles through forwarding and wrap boxes
+		// (#2042). A read after a free fails the case only where the
+		// fill it reads reaches the output; a free of a block that is
+		// not live, or of a size that is not the block's, always does.
 		{"checked", runtime.GOARCH, "", freeWant, ""},
 	}
 	for _, c := range cases {
@@ -397,6 +410,16 @@ func TestFreestanding(t *testing.T) {
 						t.Errorf("nocleanup.dx ended with %v and printed:\n%s\nwant the panic, then %q", err, out, want)
 					}
 				}
+				// The cycles main leaves, collected before dx_start
+				// returns (#2047): on this machine, on the checking host,
+				// and on the other architectures under qemu.
+				switch c.name {
+				case "amd64", "arm64", "riscv64", "arm", "riscv32", "checked":
+					out, err := build(endChains, c.name+"-endchains", hooks)
+					if err != nil || out != endChainsWant {
+						t.Errorf("endchains.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, endChainsWant)
+					}
+				}
 				if c.name == "checked" {
 					out, err := build(lentShapes, c.name+"-lentshapes", hooks)
 					if err != nil || out != lentShapesWant {
@@ -405,6 +428,10 @@ func TestFreestanding(t *testing.T) {
 					out, err = build(ifaceCycles, c.name+"-ifacecycles", hooks)
 					if err != nil || out != ifaceCyclesWant {
 						t.Errorf("ifacecycles.dx on the checking host ended with %v and printed:\n%s\nwant:\n%s", err, out, ifaceCyclesWant)
+					}
+					out, err = build(ifaceNodes, c.name+"-ifacenodes", hooks)
+					if err != nil || out != ifaceNodesWant {
+						t.Errorf("ifacenodes.dx on the checking host ended with %v and printed:\n%s\nwant:\n%s", err, out, ifaceNodesWant)
 					}
 				}
 				if c.cflags != "" {
@@ -1523,6 +1550,51 @@ func testWasmProg(t *testing.T, backend string, debug bool) {
 		t.Errorf("the panic said:\n%s", stderr.String())
 	}
 }
+
+// TestWasmEndCollect: a WebAssembly task's end, and main's, collect
+// until no cycle is left, each task's own roots, and a group or scope
+// counts its task out only after (#2047, as #2045 for a hosted build).
+// The programs are cycledrop's that need no runtime package, and
+// wasmend/taskend.dx, cycledrop's taskend.dx without live_boxes, which
+// a wasm build has not.
+func TestWasmEndCollect(t *testing.T) {
+	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) {
+			cache, dir := t.TempDir(), t.TempDir()
+			for _, c := range []struct{ src, out, panic string }{
+				{"wasmend/taskend.dx", wasmTaskEndOut, ""},
+				{"cycledrop/taskstart.dx", taskStartOut, ""},
+				{"cycledrop/endnotrap.dx", "drop 999\ndrop 1000\nwaited\n", ""},
+				{"cycledrop/endtrap.dx", "drop 998\ndrop 999\ndrop 1000\n", "panic: a task's end: its destructors kept closing cycles after 1000 collections\n"},
+			} {
+				src, _ := filepath.Abs(filepath.Join("testdata", c.src))
+				mod := filepath.Join(dir, strings.ReplaceAll(c.src, "/", "-")+".wasm")
+				if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
+					t.Fatalf("deox build -target wasi/wasm32 %s: exit %d\n%s%s", c.src, code, out, errs)
+				}
+				var stdout, stderr bytes.Buffer
+				cmd := exec.Command("wasmtime", "run", mod)
+				cmd.Stdout, cmd.Stderr = &stdout, &stderr
+				err := cmd.Run()
+				if c.panic != "" {
+					if err == nil || !strings.HasPrefix(stderr.String(), c.panic) {
+						t.Errorf("%s: want the panic %q, got %v:\n%s", c.src, c.panic, err, stderr.String())
+					}
+				} else if err != nil {
+					t.Errorf("%s: %v\n%s", c.src, err, stderr.String())
+				}
+				if stdout.String() != c.out {
+					t.Errorf("%s printed:\n%s\nwant:\n%s", c.src, stdout.String(), c.out)
+				}
+			}
+		})
+	}
+}
+
+// wasmTaskEndOut is what testdata/wasmend/taskend.dx prints, under
+// wasmtime and in a page (TestWebJSPI).
+const wasmTaskEndOut = "drop group 1\ndrop group 2\ndrop group 3\ngroup waited\ndrop scope 1\ndrop scope 2\ndrop scope 3\nscope waited\ntask holds capture\ndrop capture 1\ndrop capture 2\ndrop capture 3\ncapture waited\nmain returns\ndrop main 1\ndrop main 2\ndrop main 3\n"
 
 // TestWasmTests runs a package's tests under wasmtime: one that passes,
 // one that fails, each reported as the hosted tests are; and two of the

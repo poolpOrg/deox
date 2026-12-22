@@ -67,6 +67,71 @@ func IfaceImpls(info *Info) *types.IfaceImpls {
 			add(iface, c)
 		}
 	}
+	// The conversions no expression of IfaceBoxes records, which the
+	// code generator boxes all the same (#2042): ? into Error (ConvBox),
+	// Result.wrap's cause into Error, and task's lift of an Error into a
+	// scope's error type that is an interface.
+	addAll := func(to, from types.Type) {
+		for _, tc := range concretes(to, binds) {
+			n, ok := tc.(*types.Named)
+			if !ok {
+				continue
+			}
+			if it, ok := n.Underlying().(*types.Interface); !ok || it.Marker != "" {
+				continue
+			}
+			for _, c := range concretes(from, binds) {
+				if !types.Identical(c, n) {
+					add(n, c)
+				}
+			}
+		}
+	}
+	for _, cv := range info.Conversions {
+		if cv != nil && cv.Kind == ConvBox {
+			addAll(cv.To, cv.From)
+		}
+	}
+	for _, ci := range info.Calls {
+		if ci == nil || ci.Fn == nil || ci.Sig == nil || !ci.Fn.Builtin {
+			continue
+		}
+		switch {
+		case ci.Fn.Name() == "wrap" && ci.Fn.Pkg != nil && ci.Fn.Pkg.Name == "prelude" && ci.Sig.Recv != nil && len(ci.Sig.Params) == 1:
+			// prelude's Result[T, E].wrap(msg) -> Result[T, Error]: E
+			// boxed into Error when it is not one already. Pinned to
+			// Result, so that another builtin named wrap is not read as
+			// it (syntax's review).
+			recv, ok1 := ci.Sig.Recv.Type.(*types.Named)
+			res, ok2 := ci.Sig.Result.(*types.Named)
+			if ok1 && ok2 && recv.Origin().Obj != nil && recv.Origin().Obj.Name() == "Result" && len(recv.Args) == 2 && len(res.Args) == 2 {
+				addAll(res.Args[1], recv.Args[1])
+			}
+		case ci.Fn.Name() == "lift" && ci.Fn.Pkg != nil && ci.Fn.Pkg.Name == "task" && len(ci.Sig.Params) == 1:
+			addAll(ci.Sig.Result, ci.Sig.Params[0].Type)
+		}
+	}
+	// as? J gives a J value over the box of any type that implements J
+	// (the finder): J holds each such type the program boxes anywhere.
+	// One pass is enough: the finder makes no box, so the types it can
+	// give a J over are those already in m, whatever boxed them, the
+	// sources above included. DowncastIfaces is keyed by the interface,
+	// not by a node, so a body rechecked without its as? J leaves J
+	// there: the map is then wider, which costs candidates and frees
+	// nothing (syntax's review).
+	if info.Implements != nil {
+		var boxed []types.Type
+		for _, ds := range m {
+			boxed = append(boxed, ds...)
+		}
+		for j := range info.DowncastIfaces {
+			for _, d := range boxed {
+				if info.Implements(d, j) && !types.Identical(d, j) {
+					add(j, d)
+				}
+			}
+		}
+	}
 	return types.NewIfaceImpls(m)
 }
 

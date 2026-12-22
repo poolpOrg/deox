@@ -3,12 +3,18 @@
 // interface boxes are candidates of the task that made them, traced and
 // freed by its collector, as a ref box is (taskcollect.dx). Such a value
 // cannot itself cross to a task: it holds a shared handle, which is not
-// shareable (SPEC §6.3). The boxes held to the end show a box counted out
+// shareable (SPEC §6.3). Each task also closes cycles through forwarding
+// boxes, nodes of its collector's graph, and keeps a layer's value given
+// back out while the layer dies (#2042). The boxes held to the end show a box counted out
 // that was never counted in.
 import "runtime"
 import "task"
 
 interface Named {
+    fn name() -> string
+}
+
+interface Same {
     fn name() -> string
 }
 
@@ -22,12 +28,38 @@ struct Back {
 
 fn (b: Back) name() -> string => "back"
 
+fn same_of(n: Named) -> Same => n
+
+fn named_of(s: Same) -> Named => s
+
+// A cycle through a forwarding box (#2042), and a layer's value given
+// back out by a conversion and kept in a local of the task's while the
+// holder dies in a garbage cycle.
+fn forwarded(n: int) -> int {
+    let mut kept = 0
+    for _ in 0..n {
+        let h = shared Holder{ item: None }
+        let s = same_of(Back{ owner: Some(h.copy()) })
+        let back = named_of(s.copy())
+        h.item = Some(named_of(s))
+        drop(h)
+        if back.name() == "back" {
+            kept += 1
+        }
+    }
+    runtime.collect_cycles()
+    return kept
+}
+
 fn cycles(n: int) {
     for _ in 0..n {
         let h = shared Holder{ item: None }
         h.item = Some(Back{ owner: Some(h.copy()) })
     }
     runtime.collect_cycles()
+    if forwarded(n) != n {
+        println("a given-back value lost")
+    }
 }
 
 fn main() {
