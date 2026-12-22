@@ -996,8 +996,9 @@ jobs:
       # saved them for these pins (below): a run that restores them
       # fetches nothing from another repository, which GitHub refused
       # once (403, main's run at 455f37745). The key is the pins, so a
-      # new pin fetches; a restored copy is held to the same checks as
-      # a fetched one, the pinned commit and the files.
+      # new pin fetches. A restored copy is not trusted for who can
+      # write the cache: each file is shown to be the pin's
+      # (scripts/ci-verify-vectors.sh), or the copy is fetched again.
       - name: The pinned vectors, from the cache
         id: vectors
         if: matrix.half == 'c'
@@ -1014,6 +1015,14 @@ jobs:
         env:
           HIT: ${{ steps.vectors.outputs.cache-hit }}
         run: |
+          # A restored copy must be the pin's, file by file
+          # (scripts/ci-verify-vectors.sh): one that is not is said
+          # loudly and fetched again, as on a miss.
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/wycheproof" "$WYCHEPROOF_PIN"; then
+            echo "::error::the cached Wycheproof vectors are not ${WYCHEPROOF_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/wycheproof"
+            HIT=false
+          fi
           if [ "$HIT" != true ]; then
             git init -q "$RUNNER_TEMP/wycheproof"
             scripts/ci-retry.sh git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof "$WYCHEPROOF_PIN"
@@ -1036,6 +1045,11 @@ jobs:
           for d in $dirs; do
             patterns="$patterns /gen-val/json-files/$d/internalProjection.json"
           done
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/acvp" "$ACVP_PIN"; then
+            echo "::error::the cached ACVP vectors are not ${ACVP_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/acvp"
+            HIT=false
+          fi
           if [ "$HIT" != true ]; then
             git init -q "$RUNNER_TEMP/acvp"
             # shellcheck disable=SC2086
@@ -1182,8 +1196,9 @@ jobs:
       # saved them for these pins (below): a run that restores them
       # fetches nothing from another repository, which GitHub refused
       # once (403, main's run at 455f37745). The key is the pins, so a
-      # new pin fetches; a restored copy is held to the same checks as
-      # a fetched one, the pinned commit and the files.
+      # new pin fetches. A restored copy is not trusted for who can
+      # write the cache: each file is shown to be the pin's
+      # (scripts/ci-verify-vectors.sh), or the copy is fetched again.
       - name: The pinned vectors, from the cache
         id: vectors
         if: matrix.half == 'c'
@@ -1200,6 +1215,14 @@ jobs:
         env:
           HIT: ${{ steps.vectors.outputs.cache-hit }}
         run: |
+          # A restored copy must be the pin's, file by file
+          # (scripts/ci-verify-vectors.sh): one that is not is said
+          # loudly and fetched again, as on a miss.
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/wycheproof" "$WYCHEPROOF_PIN"; then
+            echo "::error::the cached Wycheproof vectors are not ${WYCHEPROOF_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/wycheproof"
+            HIT=false
+          fi
           if [ "$HIT" != true ]; then
             git init -q "$RUNNER_TEMP/wycheproof"
             scripts/ci-retry.sh git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof "$WYCHEPROOF_PIN"
@@ -1222,6 +1245,11 @@ jobs:
           for d in $dirs; do
             patterns="$patterns /gen-val/json-files/$d/internalProjection.json"
           done
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/acvp" "$ACVP_PIN"; then
+            echo "::error::the cached ACVP vectors are not ${ACVP_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/acvp"
+            HIT=false
+          fi
           if [ "$HIT" != true ]; then
             git init -q "$RUNNER_TEMP/acvp"
             # shellcheck disable=SC2086
