@@ -2269,40 +2269,6 @@ static void dx_unwind(void) {
 	}
 }
 
-/* The most collections a task's end runs (#2045). Each collection's
- * members' drops may close cycles of their own, which only this task
- * can collect: the end collects again until no root is left. With
- * every frame of the task returned no hold keeps a box, so each round
- * frees what it finds or scans it live; only destructors that close a
- * new cycle every time keep it going, and past this many collections
- * that is a fault of the program, a trap. SPEC §2.4 names the number. */
-#define DX_END_COLLECTIONS 1000
-#define DX_END_STR_(n) #n
-#define DX_END_STR(n) DX_END_STR_(n)
-
-/* The rounds end when no root is left, or after a round that found no
- * member: it ran no destructor, so nothing new can have come, and what
- * is left is held or kept, as one collection leaves it (rename's review:
- * a hold a frame still has, or a collection in progress, never empties
- * the roots). Neither happens at a task's end today, tried for real
- * (cmd/deox/testdata/cycledrop): every frame of the task has returned,
- * and a guest call's exit reaches nothing beyond its frames but
- * package-level values, where a shared handle is refused (SPEC §6.3,
- * checker testdata err/globalshare.dx; guestend.dx); and a task's end is
- * its own top frame, never inside its own collection, the collecting
- * flag being the task's (dropwaits.dx: a drop that waits for a task's
- * end). The stop keeps the trap for destructors that do keep closing
- * cycles (endtrap.dx; endnotrap.dx stops at exactly 1000). */
-static void dx_collect_rounds(dx_roots *r) {
-	if (r->collecting) return;
-	for (int i = 0; r->nroots > 0; i++) {
-		/* Trapped before the next collection: no more destructors run. */
-		if (i == DX_END_COLLECTIONS) dx_panic_cstr("a task's end: its destructors kept closing cycles after " DX_END_STR(DX_END_COLLECTIONS) " collections");
-		dx_collect_cycles();
-		if (dx_collect_members() == 0) break;
-	}
-}
-
 /* t is the running task. Most tasks end with no root: one load. */
 static inline void dx_collect_at_end(dx_task *t) {
 	if (t->gc.nroots > 0) dx_collect_rounds(&t->gc);

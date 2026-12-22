@@ -73,6 +73,10 @@ struct dx_task {
 	/* Its drops in progress and those deferred (deox_core.h, #1377),
 	 * made the running ones while it runs: a drop may park. */
 	dx_drops drops;
+	/* Its cycle roots, the running ones while it runs (dx_roots_cur):
+	 * the collector is per task, as in a hosted build (SPEC §2.4,
+	 * #2047), and a task's end collects its own. */
+	dx_roots roots;
 	char *stack;            /* DX_WASM_STACK bytes */
 	dx_wasm_frames *frames; /* and DX_WASM_FRAMES after it */
 	uintptr_t sp;           /* where its stack pointer was when it parked */
@@ -90,6 +94,14 @@ struct dx_task {
 };
 
 static dx_task *dx_wasm_cur, *dx_wasm_main;
+
+/* A task's end collection (#2047): most tasks end with no root, one
+ * load. A direct call: Asyncify instruments an indirect one, the end
+ * rounds' pointer, more heavily (pingpong's 100,000 tasks: +1.7%
+ * instructions against +0.6%). */
+static inline void dx_wasm_end_collect(void) {
+	if (dx_roots_cur->nroots > 0) dx_collect_end();
+}
 static dx_task *dx_wasm_runq, *dx_wasm_runq_tail, *dx_wasm_sleepers;
 static volatile int dx_wasm_unwinding, dx_wasm_rewinding;
 static uint32_t dx_rand_state = 2463534242u;
@@ -131,6 +143,7 @@ static dx_task *dx_task_try_new(void (*fn)(void *), void *arg) {
 	}
 	t->fn = fn;
 	t->arg = arg;
+	t->roots.threshold = 64;
 	t->stack = mem;
 	t->frames = (dx_wasm_frames *)(mem + DX_WASM_STACK);
 	t->frames->start = (char *)t->frames + sizeof(dx_wasm_frames);
@@ -157,11 +170,15 @@ static __attribute__((noinline)) void dx_wasm_park(void) {
 #ifdef DX_WASM_JSPI
 	t->pads = dx_pads;
 	t->scrub = dx_scrub_low;
+	/* The page calls in before the task runs again: the program's
+	 * roots, not this task's (dx_jspi_pick gives them back). */
+	dx_roots_cur = dx_host_roots();
 	dx_wasm_set_sp(dx_jspi_sp);
 	dx_jspi_park_import((int32_t)(uintptr_t)t);
 	/* Resumed: dx_jspi_pick made it the running task again; its stack
-	 * pointer is its own once more. */
+	 * pointer is its own once more, and its roots the running ones. */
 	dx_wasm_set_sp(t->sp);
+	dx_roots_cur = &t->roots;
 #else
 	dx_wasm_unwinding = 1;
 	dx_wasm_park_import(t->frames);
@@ -330,6 +347,8 @@ static void dx_task_closure_run(void *p) {
 	free(p);
 	s.f.fn(s.f.env);
 	dx_task *t = dx_wasm_cur;
+	/* What the task left, collected before its captures go (deox.c). */
+	dx_wasm_end_collect();
 	dx_scope *scope = t->scope;
 	/* The captures are destroyed outside cancellation, the task still
 	 * in its scope: a group whose last handle they hold must see that
@@ -337,6 +356,10 @@ static void dx_task_closure_run(void *p) {
 	t->cleaning_captures = true;
 	t->stop = NULL;
 	if (s.f.drop) s.f.drop(s.f.env);
+	/* What the captures' drops left; the task is counted out of its
+	 * group or scope only after, so that a wait that returns has seen
+	 * every destructor of the task run (#2045, #2047). */
+	dx_wasm_end_collect();
 	t->scope = NULL;
 	t->cleaning_captures = false;
 	dx_scope_drop(scope);
@@ -994,6 +1017,11 @@ void dx_mutex_destroy(dx_mutex *m) { (void)m; }
 static void __attribute__((noinline)) dx_wasm_enter(dx_task *t) {
 	void (*volatile fn)(void *) = t->fn;
 	fn(t->arg);
+	/* Whatever cycles the task left are its own to collect, with those
+	 * their destructors close in turn, here, where a destructor may
+	 * still park (#2047): the main task's too, before the program's
+	 * end. */
+	dx_wasm_end_collect();
 }
 
 /* In a page (dx_web_start, deox_wasi.c) the scheduler never sleeps:
@@ -1068,6 +1096,10 @@ int32_t dx_jspi_pick(void) {
 	dx_wasm_cur = t;
 	dx_pads = t->pads;
 	dx_scrub_low = t->scrub;
+	/* Not its roots yet: the page may call in from a microtask already
+	 * queued before the task resumes, which must not buffer into this
+	 * task's list (gpu's review). The resumed park, or dx_jspi_run for
+	 * a new task, makes them the running ones. */
 	dx_stack_limit = (uintptr_t)t->stack;
 	return (int32_t)(uintptr_t)t;
 }
@@ -1091,12 +1123,19 @@ int32_t dx_jspi_run(int32_t task) {
 	dx_task *t = (dx_task *)(uintptr_t)task;
 	t->started = true;
 	dx_wasm_set_sp(((uintptr_t)t->stack + DX_WASM_STACK) & ~(uintptr_t)15);
+	dx_roots_cur = &t->roots;
 	dx_wasm_enter(t);
 	/* The module's own, not what was current when this run began: that
 	 * may be another task's, since ended. */
 	dx_wasm_set_sp(dx_jspi_sp);
+	dx_roots_cur = dx_host_roots();
 	t->done = true;
 	if (t == dx_wasm_main) return 1;
+	/* Empty: the task's end collected it (dx_wasm_enter) until no root
+	 * was left, and only a held box is buffered again by a collection,
+	 * while no hold outlives the task's frames (#2052): no box is left
+	 * flagged in a list freed here. */
+	if (t->roots.roots != NULL) free(t->roots.roots);
 	free(t->stack);
 	free(t);
 	return 0;
@@ -1167,6 +1206,8 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		dx_scrub_low = t->scrub;
 		dx_drops *drops_before = dx_drops_cur;
 		dx_drops_cur = &t->drops;
+		dx_roots *roots_before = dx_roots_cur;
+		dx_roots_cur = &t->roots;
 		dx_stack_limit = (uintptr_t)t->stack;
 		if (t->started) {
 			dx_wasm_set_sp(t->sp);
@@ -1179,6 +1220,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		dx_wasm_enter(t);
 		dx_wasm_set_sp(sp);
 		dx_drops_cur = drops_before;
+		dx_roots_cur = roots_before;
 		if (dx_wasm_unwinding) {
 			dx_asyncify_stop_unwind();
 			dx_wasm_unwinding = 0;
@@ -1191,6 +1233,10 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		/* Ended. The main task's end is the program's. */
 		t->done = true;
 		if (t == dx_wasm_main) return DX_WASM_ENDED;
+		/* Empty, as at dx_jspi_run's end: dx_wasm_enter collected the
+		 * task's roots until none was left, and no hold outlives its
+		 * frames (#2052). */
+		if (t->roots.roots != NULL) free(t->roots.roots);
 		free(t->stack);
 		free(t);
 	}
