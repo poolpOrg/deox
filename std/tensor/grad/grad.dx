@@ -42,17 +42,16 @@
 //
 // The operations are meant for f32 and f64: their rules divide, and
 // the element functions compute as std/tensor's do. A tape's identity
-// comes from a counter in sync, so the package is not built for a
-// target without a system (os = "none").
+// is the runtime's next number (std/internal/ids), unique in the
+// process, so that tapes made in two REPL inputs differ too (#2075).
+// The package is built only for a target with a system (os != "none"),
+// as it was when the counter was sync's.
 
 @build(os != "none")
 
 import "math"
-import "sync"
+import "internal/ids"
 import "tensor"
-
-// The identity of each tape, so that a Var of another one is caught.
-let tapes = sync.atomic(0)
 
 /// A node of a tape: its index, the tape's identity and the epoch of
 /// the node, which rewind ends. Trivial, so it is copied freely.
@@ -221,7 +220,7 @@ pub struct Tape[B: Backend] {
 
 /// A new, empty tape over b's arrays.
 pub fn on[B: Backend](b: B) -> Tape[B] {
-    return Tape[B]{ id: tapes.add(1) as u64, epoch: 0, b: b, nodes: [Node[B]][], err: None }
+    return Tape[B]{ id: ids.next(), epoch: 0, b: b, nodes: [Node[B]][], err: None }
 }
 
 /// A new, empty tape over tensor.Tensor[T] on the processor.

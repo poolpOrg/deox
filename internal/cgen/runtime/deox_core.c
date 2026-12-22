@@ -2096,7 +2096,7 @@ typedef struct dx_ffi_slot {
 } dx_ffi_slot;
 
 static dx_ffi_slot *dx_ffi_tab;
-static uint64_t dx_ffi_cap, dx_ffi_len, dx_ffi_last;
+static uint64_t dx_ffi_cap, dx_ffi_len;
 static int dx_ffi_lock;
 
 /* Where an int is not lock-free (Cortex-M0) there are no tasks. */
@@ -2125,12 +2125,17 @@ static uint64_t dx_ffi_find(uint64_t id) {
 	return i;
 }
 
-/* A handle's number: never 0, never one given before. */
-uint64_t dx_ffi_handle_next(void) {
-	dx_ffi_take_lock();
-	uint64_t id = ++dx_ffi_last;
-	dx_ffi_give_lock();
-	return id;
+/* A number no earlier call gave in this process, never 0: std's
+ * identities, a handle's or a tape's (std/internal/ids, #2075). The
+ * runtime's, so one counter for every unit of a REPL session. */
+static uint64_t dx_ids_last;
+
+uint64_t dx_next_id(void) {
+#if __GCC_ATOMIC_LLONG_LOCK_FREE == 2
+	return __atomic_add_fetch(&dx_ids_last, 1, __ATOMIC_RELAXED);
+#else
+	return ++dx_ids_last;
+#endif
 }
 
 void dx_ffi_handle_put(uint64_t id, uint64_t key, dx_size raw) {

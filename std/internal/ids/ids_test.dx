@@ -1,0 +1,6 @@
+@test fn numbers_are_new() {
+    let a = next()
+    let b = next()
+    assert(a != 0 && b != 0, "never 0")
+    assert(a != b, "two calls, two numbers")
+}

@@ -10,6 +10,8 @@
 //   }
 @build(os != "none")
 
+import "internal/ids"
+
 /// A number for the type T, the same in every package of a program
 /// and from one build to the next: a hash of the type's full name.
 @builtin pub fn type_key[T]() -> u64
@@ -26,8 +28,8 @@
 // ffi.Handle's table, the runtime's (#2074): one for the process, so
 // that every unit of a REPL session reaches the same handles, where a
 // package's own value would be each input's copy (docs/repl.md). A
-// number, then the type key and into_raw's record under it.
-@builtin fn handle_next() -> u64
+// number from ids.next, then the type key and into_raw's record under
+// it.
 @builtin fn handle_put(id: u64, key: u64, raw: int)
 @builtin fn handle_get(id: u64) -> (u64, int)?
 @builtin fn handle_take(id: u64) -> (u64, int)?
@@ -43,7 +45,7 @@ pub struct Handle[T] {
 
 /// Keeps v for C and returns the handle that names it.
 pub fn Handle[T].new(v: shared T) -> Handle[T] {
-    let id = handle_next()
+    let id = ids.next()
     handle_put(id, type_key[T](), into_raw[T](v))
     return Handle[T]{ id: id }
 }

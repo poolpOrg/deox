@@ -843,10 +843,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// The handle's count moves into the record, with the task whose
 		// count it is: a ref mut's count is not atomic (SPEC §6.3).
 		body = "dx_raw_ref *r = malloc(sizeof *r);\n\tif (r == NULL) dx_panic_cstr(\"out of memory\");\n\tr->box = (void *)p_h;\n\tr->task = dx_current_roots();\n\treturn (dx_size)(uintptr_t)r;"
-	case "ffi..handle_next":
-		// ffi.Handle's table is the runtime's (deox_core.c, #2074).
-		body = "return dx_ffi_handle_next();"
+	case "ids..next":
+		// The runtime's counter, one for the process (deox_core.c).
+		body = "return dx_next_id();"
 	case "ffi..handle_put":
+		// ffi.Handle's table is the runtime's (deox_core.c, #2074).
 		body = "dx_ffi_handle_put(p_id, p_key, p_raw);"
 	case "ffi..handle_get", "ffi..handle_take":
 		rt := g.cType(sig.Result)

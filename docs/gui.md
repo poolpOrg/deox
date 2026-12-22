@@ -446,7 +446,8 @@ Each step stands alone, with its own test:
    *Done.* `std/ffi/handle.dx` is the handle and its table,
    `sync.Mutex[Map[u64, (u64, size)]]`, as the amendment above says.
    Since #2074 the table is the runtime's (`dx_ffi_handle_*`,
-   `deox_core.c`), through four builtins, so that every unit of a
+   `deox_core.c`), through three builtins, and a handle's number is
+   `std/internal/ids`' (the runtime's counter), so that every unit of a
    REPL session reaches one table rather than a copy each.
    `ffi.type_key`, `into_raw` and `from_raw` are cgen builtins:
    `type_key` is FNV-1a of `types.KeyString` at compile time;
