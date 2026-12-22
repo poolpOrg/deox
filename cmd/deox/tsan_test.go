@@ -139,7 +139,13 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	// of its group or scope only after (#2045): the drops of a task's
 	// end run before its wait returns, with two workers, the waiter on
 	// the other thread.
-	for _, tc := range []struct{ name, want string }{{"taskend", taskEndOut}, {"taskstart", taskStartOut}, {"taskendsuspend", taskEndSuspendOut}, {"dropwaits", dropWaitsOut}} {
+	for _, tc := range []struct{ name, want, workers string }{
+		{"taskend", taskEndOut, "2"}, {"taskstart", taskStartOut, "2"}, {"taskendsuspend", taskEndSuspendOut, "2"}, {"dropwaits", dropWaitsOut, "2"},
+		// A recursive value's cells, freed from the running task's list
+		// (#2078), with four workers: a release resumed on another
+		// thread raced with the one it left, and read its freed block.
+		{"cellthreads", cellThreadsOut, "4"}, {"cellend", cellEndOut, "4"}, {"cellnested", cellNestedOut, "4"},
+	} {
 		src, err := os.ReadFile(filepath.Join("testdata", "cycledrop", tc.name+".dx"))
 		if err != nil {
 			t.Fatal(err)
@@ -147,7 +153,7 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 		bin := build(tc.name, string(src))
 		for i := 0; i < 3; i++ {
 			cmd := exec.Command(bin)
-			cmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+			cmd.Env = append(os.Environ(), "DEOX_WORKERS="+tc.workers)
 			var stdout, stderr strings.Builder
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			err := cmd.Run()

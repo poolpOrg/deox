@@ -1,0 +1,82 @@
+// Tasks release recursive chains whose items park (a sleep) in their
+// drop, mid-release, so that with several workers a release resumes on
+// another thread while other tasks release on the thread it left
+// (#2078). With one cell list per thread, a release returned with its
+// cells left on another's list; a resumed one drained the first
+// thread's list from the second, a data race and a use after free of
+// its block under ThreadSanitizer; and cells were left on lists no
+// release drained before the program ended, never dropped. Each release
+// now finds its whole chain dropped when it returns, every item is
+// dropped once, and no box is left.
+import "runtime"
+import "task"
+import "time"
+
+let mut dropped: [16]int = [16]int{}
+
+struct Item {
+    owner: int
+    park: bool
+}
+
+fn (i: own Item) drop() {
+    if i.park {
+        time.sleep(time.microseconds(200))
+    }
+    unsafe { dropped[i.owner] += 1 }
+}
+
+struct Node {
+    item: ref Item
+    next: Option[Node]
+}
+
+fn release(owner: int, n: int, parks: bool) {
+    let mut head: Option[Node] = None
+    for i in 0..n {
+        head = Some(Node{ item: ref Item{ owner: owner, park: parks && i % 200 == 100 }, next: head })
+    }
+}
+
+fn count(owner: int) -> int {
+    let mut d = 0
+    unsafe { d = dropped[owner] }
+    return d
+}
+
+fn main() {
+    let base = runtime.live_boxes()
+    let report = chan string(64)
+    let g = task.group()
+    for k in 0..16 {
+        let r = report
+        g.start(fn() {
+            let mut short = 0
+            for round in 0..5 {
+                let before = count(k)
+                release(k, 1000, k % 2 == 0)
+                if count(k) - before != 1000 { short += 1 }
+            }
+            if short > 0 {
+                r <- f"task {k}: {count(k)} of 5000 dropped by its end, {short} of 5 releases returned short"
+            } else {
+                r <- ""
+            }
+        })
+    }
+    g.wait()
+    let mut lines: List[string] = []
+    for _ in 0..16 { lines.push(<-report or "") }
+    let mut total = 0
+    for k in 0..16 { total += count(k) }
+    let mut shorts = 0
+    for l in lines {
+        if l != "" {
+            shorts += 1
+            println(l)
+        }
+    }
+    println(f"tasks with a short release: {shorts} of 16")
+    println(f"total {total} of 80000; live boxes {runtime.live_boxes() - base}")
+    println("end")
+}
