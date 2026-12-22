@@ -2486,14 +2486,24 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 				}
 			}
 		}
+		// The old value is taken out, the new one stored, and then the
+		// old one dropped: a drop that panics leaves the variable, or
+		// the place, holding the new value, which the unwind drops
+		// once, and never the old one again (#2080, SPEC §11.14; the C
+		// backend's genAssign).
+		old, had, dropOld := "", "", ""
 		if !isTrivial(t) {
-			// The value is taken before the target is dropped: in x = x
+			// The value is taken before the target is read: in x = x
 			// they are one variable, which then has nothing to drop.
 			val = l.consume(val, s.RHS)
-			if owner != nil {
-				l.dropVar(owner)
-			} else if fn := l.dropBridge(t); fn != "" {
-				l.emit("call void @%s(ptr %s)", fn, ptr)
+			if fn := l.dropBridge(t); fn != "" && (owner == nil || owner.owned) {
+				dropOld = fn
+				old = l.allocaFor(t, "old")
+				l.memcpy(old, ptr, t)
+				if owner != nil {
+					had = l.tmp()
+					l.emit("%s = load i8, ptr %s", had, owner.live)
+				}
 			}
 		}
 		if l.isScalar(t) {
@@ -2503,6 +2513,24 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		}
 		if owner != nil {
 			l.emit("store i8 1, ptr %s", owner.live)
+		}
+		if dropOld != "" {
+			// Nothing runs between the copy and the drop, so the old
+			// value needs no pad entry; the offer below, which may
+			// collect and so run drops, comes after it.
+			if had == "" {
+				l.emit("call void @%s(ptr %s)", dropOld, old)
+			} else {
+				on := l.tmp()
+				l.emit("%s = icmp ne i8 %s, 0", on, had)
+				yes, done := l.label("dropold"), l.label("droppedold")
+				l.emit("br i1 %s, label %%%s, label %%%s", on, yes, done)
+				l.block(yes)
+				l.emit("call void @%s(ptr %s)", dropOld, old)
+				l.emit("br label %%%s", done)
+				l.block(done)
+			}
+			l.recycle(old)
 		}
 		if place && l.g.moved != moved {
 			l.offerAt(t, ptr)

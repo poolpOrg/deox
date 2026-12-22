@@ -128,12 +128,18 @@ struct Holder {
             drop(d)
             drop(l)
         }
-        _ => {
+        7 => {
             let none: Option[Cipher] = None
             let d = none or c
             src = left(b)
             bad = wrong(d, b)
             drop(d)
+        }
+        _ => {
+            let mut h = Holder{ c: c, x: 2 }
+            h.c = Cipher{ keys: Keys{ k: [60]u64{} }, id: 2 }
+            src = left(b)
+            drop(h)
         }
     }
     let after = scan(b)
@@ -142,7 +148,7 @@ struct Holder {
 
 fn main() {
     let b = seed(0xC0FFEE5E5EC00000 as u64)
-    for k in 0..8 {
+    for k in 0..9 {
         let bm = b ^ ((k as u64 + 1) << 12)
         stage(k, bm)
         println(f"mode {k} returned {scan(bm) / 1000000} {scan(bm) / 1000 % 1000} {scan(bm) % 1000}")
@@ -332,7 +338,8 @@ func secretMoveProbe(t *testing.T, c string) string {
 
 // TestSecretMoveLeavesNothing holds a move of a value that holds
 // secrets to its source being wiped (#1509): right after each of the
-// eight moves, none of the key's words is left where the value was, on
+// nine moves (the last an assignment over a field holding the key,
+// whose old value is taken out before its drop, #2080), none of the key's words is left where the value was, on
 // both backends at -O0 and -O2, and the value arrived whole; at both
 // levels nothing is left anywhere once the holder has returned. What a
 // compiler copies on its own is the scrub's, and the test holds only the
@@ -361,7 +368,7 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 	}
 	line := regexp.MustCompile(`^mode (\d) source (\d+) wrong (\d+) live (\d+)$`)
 	back := regexp.MustCompile(`^mode (\d) returned (\d+) (\d+) (\d+)$`)
-	names := []string{"drop", "function", "struct", "option", "channel", "return", "list", "or's fallback"}
+	names := []string{"drop", "function", "struct", "option", "channel", "return", "list", "or's fallback", "assignment"}
 	// framesClean says which modes' live frames must hold none of the
 	// key once the last owner is dropped: at -O2, all of them, on both
 	// backends.
@@ -401,8 +408,8 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 			}
 			t.Fatalf("unexpected line %q in:\n%s", l, out)
 		}
-		if seen != 16 {
-			t.Fatalf("%d lines of 16:\n%s", seen, out)
+		if seen != 18 {
+			t.Fatalf("%d lines of 18:\n%s", seen, out)
 		}
 	}
 	for _, level := range []string{"-O0", "-O2"} {

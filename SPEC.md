@@ -6937,7 +6937,10 @@ waits for its tasks. Written before it, it runs after that wait.
   the order they were declared in. So `fn() => use(c) + use(a)` drops
   `c`, then `a`.
 - An assignment drops the value it replaces when the assignment
-  happens, after the right side is evaluated.
+  happens, after the right side is evaluated. The new value is in place
+  when the replaced one's drop runs: a drop that panics leaves the
+  place holding the new value, which is then dropped as its owner's is
+  (#2080).
 - `let _ = e` and a `_` in a destructuring pattern drop what they match
   at once.
 - A temporary is dropped at the end of its statement (§2.9).
