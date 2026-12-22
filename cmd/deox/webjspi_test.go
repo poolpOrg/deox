@@ -107,6 +107,13 @@ func TestWebJSPI(t *testing.T) {
 		// list (#2078): each release ends its own chain.
 		{"cells.dx", "B released its chain: 3000 of 3000 dropped\nC, a call-in, released its chain: 1000 of 1000 dropped\nA released its chain: 3000 of 3000 dropped\nat the end: A 3000, B 3000, C 1000\ncode 0 jspi "},
 		{"droplist.dx", "B released its chain: 9000 of 9000 dropped\nC, a call-in, released its chain: 3000 of 3000 dropped, 0 on another stack\nA released its chain: 9000 of 9000 dropped\nat the end: A 9000, B 9000, C 3000, 0 of C's on another stack\ncode 0 jspi "},
+		// A call from the page runs in no task between two runs (#2079):
+		// a group it opens is no child of the task that ran last, so
+		// cancelling that task's group leaves it alone; and a group whose
+		// last handle it drops is not its own, so the drop waits, which a
+		// call from the page cannot, and says so.
+		{"callingroup.dx", "the call-in's task: cancelled false\n"},
+		{"callindrop.dx", "panic: a function JavaScript called would park"},
 	} {
 		for _, backend := range wasmBackends {
 			for _, jspi := range []bool{false, true} {
@@ -137,6 +144,12 @@ func TestWebJSPI(t *testing.T) {
 					}
 					if c.prog == "window.dx" && !strings.HasPrefix(got, windowOut) {
 						t.Errorf("want the whole output %q, then the code:\n%s", windowOut, got)
+					}
+					if c.prog == "callingroup.dx" && !strings.Contains(got, "end\ncode 0 "+way) {
+						t.Errorf("want the page to end with 0, %s:\n%s", way, got)
+					}
+					if c.prog == "callindrop.dx" && (strings.Contains(got, "without waiting") || !strings.Contains(got, "code 134 "+way)) {
+						t.Errorf("want the call-in's drop refused, and the page ended with 134, %s:\n%s", way, got)
 					}
 					if c.prog == "pagedeadlock.dx" && !strings.Contains(got, "code 134 "+way) {
 						t.Errorf("want the page ended with 134, %s:\n%s", way, got)

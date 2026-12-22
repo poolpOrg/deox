@@ -1,0 +1,55 @@
+// What a call from the page takes as the running task between two runs
+// (#2079): none. Task T, in main's group, queues a call-in as a
+// microtask and parks; nothing else runs before the call-in. The call-in
+// starts a group of its own, kept by main, whose task sleeps 30 ms.
+// main then cancels T's group. A call-in runs in no task, so its group
+// is no child of T's, the task that ran last: cancelling T's leaves it
+// alone, under Asyncify and under JSPI alike.
+import "js"
+import "task"
+import "time"
+
+struct Holder {
+    g: Option[task.Group]
+}
+
+fn main() {
+    let holder = shared Holder{ g: None }
+    let started = chan int(1)
+    let h = holder.copy()
+    let cb = js.func(fn(v: js.Value) -> js.Value {
+        let cg = task.group()
+        cg.start(fn() {
+            time.sleep(time.millisecond * 30)
+            println(f"the call-in's task: cancelled {task.cancelled()}")
+        })
+        h.g = Some(cg)
+        select {
+            started <- 1 => {}
+            _            => {}
+        }
+        return js.undefined()
+    })
+    let call = cb.value()
+    let wake = chan int(1)
+    let g = task.group()
+    g.start(fn() {
+        discard js.global().call("queueMicrotask", [call.copy()])
+        discard <-wake
+        println(f"T: cancelled {task.cancelled()}")
+    })
+    let mut got = false
+    while !got {
+        select {
+            <-started => got = true
+            _         => time.sleep(time.millisecond)
+        }
+    }
+    g.cancel()
+    g.wait()
+    match holder.g {
+        Some(cg) => cg.wait()
+        None     => println("no group")
+    }
+    println("end")
+}
