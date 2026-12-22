@@ -230,6 +230,14 @@ wipes nothing at all (#1431, docs/chapters/web.md). The page's memory
 is the page's: the threat model leaves out a reader of this memory
 (docs/threat-model.md, out of scope), and the wipe only narrows what
 one finds.
+A panic's cleanup wipes no secret local, on any backend. Nor does it
+wipe a heap-held secret whose drop it never reaches: when the drop of
+one of a value's fields panics, the fields after it are not dropped,
+and so not wiped (SPEC §11.14, #2080). A run of each, hosted and
+freestanding (none/amd64), found at the abort the heap secret of a
+value whose own drop body panicked wiped, that of a field after a
+panicking one still in memory, and the inline copies in the frame
+still in memory in both cases.
 
 **A panic on a page.** A recursion too deep ends a page as
 `panic: stack overflow` and status 134 on both backends. On the LLVM

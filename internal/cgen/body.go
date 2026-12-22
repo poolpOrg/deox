@@ -365,7 +365,11 @@ func (g *Gen) emitCleanup(c cleanup) {
 	if c.v.made != "" {
 		drop = fmt.Sprintf("%s(&%s, %s);", g.dropMadeFn(c.v.typ.(*types.Named)), c.v.name, c.v.made)
 	}
-	g.w("if (%s) { %s %s = 0; }", c.v.live, drop, c.v.live)
+	// The flag first: a drop that panics leaves the value to the
+	// unwind, which must not drop it again (#2080, SPEC §11.14). What
+	// it does of the value is the drop's own: a drop method's receiver
+	// is a local of that method's frame, whose unwind drops its fields.
+	g.w("if (%s) { %s = 0; %s }", c.v.live, c.v.live, drop)
 }
 
 // mutHandleOf returns the ref mut handle an expression reads through: the

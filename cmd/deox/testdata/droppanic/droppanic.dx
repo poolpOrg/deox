@@ -1,0 +1,152 @@
+// A value whose drop panics is dropped once (#2080). Each shape is one
+// run, named by its argument, since a panic ends the program. A P's drop
+// says so and panics when boom; its heap name is freed after the drop
+// body, so a second drop would read freed memory (AddressSanitizer) and
+// say so twice. stage1 and stage2 are SPEC §11.14's two cases: a value
+// whose own drop body panics still has its fields dropped, once; a value
+// one of whose fields' drop panics is touched no more, and its fields
+// not yet reached are not dropped. TestDropPanicOnce runs each.
+import "os"
+
+fn heap(s: string) -> string => f"{s}, a heap string long enough to leave the inline form"
+
+struct P {
+    name: string
+    boom: bool
+}
+
+fn (p: own P) drop() {
+    eprintln(f"drop P {p.boom}")
+    if p.boom { panic("a drop panics") }
+}
+
+fn mk(boom: bool) -> P => P{ name: heap("p"), boom: boom }
+
+struct Outer {
+    a: P
+    b: P
+}
+
+struct Item {
+    boom: bool
+}
+
+fn (i: own Item) drop() {
+    eprintln(f"drop Item {i.boom}")
+    if i.boom { panic("an item's drop panics") }
+}
+
+struct Node {
+    item: ref Item
+    next: Option[Node]
+}
+
+fn plain() {
+    let p = mk(true)
+    eprintln("plain ends")
+}
+
+fn field() {
+    let o = Outer{ a: mk(true), b: mk(false) }
+    eprintln("field ends")
+}
+
+fn loop_local() {
+    for i in 0..3 {
+        let p = mk(i == 1)
+        eprintln(f"loop {i}")
+    }
+}
+
+fn moved() {
+    let a = mk(true)
+    let b = a
+    eprintln("moved ends")
+}
+
+fn early(c: bool) -> int {
+    let p = mk(true)
+    if c { return 1 }
+    return 2
+}
+
+struct E { }
+
+fn (e: E) message() -> string => "e"
+
+fn fails() -> ()! => Err(E{})
+
+fn question() -> ()! {
+    let p = mk(true)
+    fails()?
+    return Ok(())
+}
+
+fn chain() {
+    let mut head: Option[Node] = None
+    for i in 0..10 {
+        head = Some(Node{ item: ref Item{ boom: i == 4 }, next: head })
+    }
+}
+
+struct G {
+    name: string
+}
+
+fn (g: own G) drop() => eprintln(f"drop G {g.name}")
+
+struct S1 {
+    g1: G
+    boom: bool
+    g2: G
+}
+
+fn (s: own S1) drop() {
+    eprintln("drop S1")
+    if s.boom { panic("S1's drop panics") }
+}
+
+struct Boom {
+    x: int
+}
+
+fn (b: own Boom) drop() {
+    eprintln("drop Boom")
+    panic("a field's drop panics")
+}
+
+struct S2 {
+    before: G
+    bad: Boom
+    after: G
+}
+
+fn stage1() {
+    let s = S1{ g1: G{ name: "g1" }, boom: true, g2: G{ name: "g2" } }
+    eprintln("stage1 ends")
+}
+
+fn stage2() {
+    let s = S2{ before: G{ name: "before" }, bad: Boom{ x: 1 }, after: G{ name: "after" } }
+    eprintln("stage2 ends")
+}
+
+fn main() {
+    match os.args().get(1) or "" {
+        "plain"    => plain()
+        "field"    => field()
+        "loop"     => loop_local()
+        "moved"    => moved()
+        "early"    => eprintln(f"early {early(true)}")
+        "question" => {
+            match question() {
+                Ok(_)  => eprintln("question ok")
+                Err(e) => eprintln(f"question err {e.message()}")
+            }
+        }
+        "chain"    => chain()
+        "stage1"   => stage1()
+        "stage2"   => stage2()
+        _          => eprintln("which?")
+    }
+}

@@ -1700,9 +1700,11 @@ func (l *llGen) dropVar(v *llVar) {
 	yes, done := l.label("drop"), l.label("dropped")
 	l.emit("br i1 %s, label %%%s, label %%%s", c, yes, done)
 	l.block(yes)
-	l.emit("call void @%s(ptr %s)", fn, v.ptr)
-	// Cleared: the panic handler must not drop it again.
+	// Cleared before the call: a drop that panics leaves the value to
+	// the panic handler, which must not drop it again (#2080, SPEC
+	// §11.14; the C backend's emitCleanup).
 	l.emit("store i8 0, ptr %s", v.live)
+	l.emit("call void @%s(ptr %s)", fn, v.ptr)
 	l.emit("br label %%%s", done)
 	l.block(done)
 }

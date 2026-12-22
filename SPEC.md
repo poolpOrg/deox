@@ -3344,7 +3344,8 @@ downcast, of one box (`as?`) or through the chain (`errors.find`, §7.2).
 Panics are for bugs: a failed bounds check, an overflow, a forced unwrap of
 nothing, an explicit assertion. A panic unwinds the stack running
 destructors, and an uncaught panic in any task aborts the process. There is
-no catching a panic as control flow.
+no catching a panic as control flow. A value whose drop panics is never
+dropped again; what of it the unwind still drops is §11.14's.
 
 A panic **never unwinds into a foreign frame**. If one reaches the boundary
 of a callback invoked from C, the runtime aborts there rather than unwinding
@@ -6965,6 +6966,13 @@ waits for its tasks. Written before it, it runs after that wait.
   A panic in a drop leaves the drops that wait: the panic's cleanup
   drops them first, then runs the frames' cleanups, whose drops
   complete as any drop does (#1377).
+  When a value's own drop body panics, the unwind still drops the
+  value's fields, once; it never runs that drop body again. When the
+  drop of one of a value's fields panics, the unwind drops nothing more
+  of that value: its fields not yet reached are not dropped. What a
+  drop does not reach is not wiped: its heap-held secrets stay in
+  memory until the process ends, as a secret held inline in a frame
+  does after any panic (docs/secrets.md, #2080).
 
 An `onexit` or `onerror` statement is run as it is written when the
 scope exits: its operands are read then, not when the `onexit` is
