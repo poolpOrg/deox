@@ -2831,17 +2831,51 @@ static void dx_callback_enter(void (*fn)(void *), void *arg, bool noblock) {
 #ifdef DX_SIM
 		/* A thread of C's own, outside any task. Generated code needs an
 		 * aligned task-sized stack for its prologue checks, so the thread
-		 * borrows one, kept for its next callback. */
+		 * borrows one, kept for its next callback.
+		 *
+		 * The call runs as a task of the thread's own, as a guest's does
+		 * outside the simulator (dx_guest_call), but one the runtime
+		 * neither numbers nor readies (#2092): a callback (callback is
+		 * 1), so that a wait is refused where it parks and a yield point
+		 * passes it by, with its own cycle roots, collected before the
+		 * call returns, and its own drops and cells. With no task the
+		 * call's first release of a cycle, or its first wait, read the
+		 * running task and the process died without a word. Not a guest:
+		 * dx_task_new and the global queue are the simulated tasks', and
+		 * this task touches nothing they share, so the schedule a seed
+		 * draws stays the same whatever the call does. */
 		static __thread void *stack;
 		static __thread int depth;
+		static __thread dx_worker off_worker;
+		static __thread dx_task off_task;
 		if (depth > 0) {
 			fn(arg);
 			return;
 		}
-		if (stack == NULL) stack = dx_stack_alloc(dx_sched.stack_size);
+		if (stack == NULL) {
+			stack = dx_stack_alloc(dx_sched.stack_size);
+			off_task.stack = stack;
+			off_task.stack_size = dx_sched.stack_size;
+			off_task.callback = 1;
+			off_task.state = DX_RUNNING;
+			off_task.gc.threshold = 64;
+			*DX_STACK_OWNER(stack, dx_sched.stack_size) = &off_task;
+			off_worker.id = -1;
+			off_worker.current = &off_task;
+		}
 		depth++;
+		dx_cur_worker = &off_worker;
 		dx_vg_enter_stack((char *)stack + dx_sched.stack_size - 16);
 		DX_CALL_ON_STACK((char *)stack + dx_sched.stack_size - 16, fn, arg, stack, dx_sched.stack_size);
+		dx_collect_at_end(&off_task);
+		/* The list let go when empty, as a guest's goes with its thread,
+		 * so that no thread of C's keeps one past its calls. */
+		if (off_task.gc.nroots == 0 && off_task.gc.roots != NULL) {
+			free(off_task.gc.roots);
+			off_task.gc.roots = NULL;
+			off_task.gc.croots = 0;
+		}
+		dx_cur_worker = NULL;
 		depth--;
 #else
 		dx_guest_call(fn, arg);
