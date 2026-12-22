@@ -1,0 +1,68 @@
+// A page's call-in between a task's pick and its resume, under JSPI
+// (#2047, gpu's review): dx_jspi_pick gave the page the task it picked,
+// and the page resumes that task's park in a later microtask, after
+// whatever is already queued. A chain of queued microtasks, armed by
+// task U before it readies T, calls into the module at each step, and
+// each step leaves a cycle. A step that runs in that window must buffer
+// into the program's roots, not T's: T's end collects its own roots
+// only, so no "drop made by a call-in" may come before "waited". The
+// chain's cycles stay in the program's roots, which nothing ends. Its
+// later steps, made while every task is parked, panic "stack overflow"
+// against the last task's stack limit, on main before #2047 too: a
+// fault of its own (#2062), which TestWebJSPI leaves out of what it
+// holds.
+import "js"
+import "task"
+
+struct C {
+    name: string
+    me: Option[shared C]
+}
+
+fn (c: own C) drop() => println(f"drop {c.name}")
+
+fn step(k: int) {
+    let c = shared C{ name: f"made by a call-in, step {k}", me: None }
+    c.me = Some(c.copy())
+}
+
+fn main() {
+    // The chain, last first: each step queues the next, then leaves a cycle.
+    let mut funcs: List[js.Func] = []
+    let mut next = js.undefined()
+    // The last step says the chain is done: main waits for it before its
+    // end drops the functions (a buffered send, which a call-in may make).
+    let done = chan int(1)
+    for i in 0..40 {
+        let k = 39 - i
+        let after = next.copy()
+        let d = done
+        let f = js.func(fn(v: js.Value) -> js.Value {
+            if after.kind() == "function" {
+                discard js.global().call("queueMicrotask", [after.copy()])
+            }
+            step(k)
+            if k == 39 {
+                d <- 1
+            }
+            return js.undefined()
+        })
+        next = f.value()
+        funcs.push(f)
+    }
+    let c = chan int(0)
+    let g = task.group()
+    g.start(fn() {
+        discard <-c
+        println("T received")
+    })
+    let first = next.copy()
+    g.start(fn() {
+        discard js.global().call("queueMicrotask", [first.copy()])
+        c <- 1
+    })
+    g.wait()
+    println("waited")
+    discard <-done
+    println(f"chain {funcs.len()}")
+}

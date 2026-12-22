@@ -176,8 +176,9 @@ static __attribute__((noinline)) void dx_wasm_park(void) {
 	dx_wasm_set_sp(dx_jspi_sp);
 	dx_jspi_park_import((int32_t)(uintptr_t)t);
 	/* Resumed: dx_jspi_pick made it the running task again; its stack
-	 * pointer is its own once more. */
+	 * pointer is its own once more, and its roots the running ones. */
 	dx_wasm_set_sp(t->sp);
+	dx_roots_cur = &t->roots;
 #else
 	dx_wasm_unwinding = 1;
 	dx_wasm_park_import(t->frames);
@@ -1095,7 +1096,10 @@ int32_t dx_jspi_pick(void) {
 	dx_wasm_cur = t;
 	dx_pads = t->pads;
 	dx_scrub_low = t->scrub;
-	dx_roots_cur = &t->roots;
+	/* Not its roots yet: the page may call in from a microtask already
+	 * queued before the task resumes, which must not buffer into this
+	 * task's list (gpu's review). The resumed park, or dx_jspi_run for
+	 * a new task, makes them the running ones. */
 	dx_stack_limit = (uintptr_t)t->stack;
 	return (int32_t)(uintptr_t)t;
 }
@@ -1119,6 +1123,7 @@ int32_t dx_jspi_run(int32_t task) {
 	dx_task *t = (dx_task *)(uintptr_t)task;
 	t->started = true;
 	dx_wasm_set_sp(((uintptr_t)t->stack + DX_WASM_STACK) & ~(uintptr_t)15);
+	dx_roots_cur = &t->roots;
 	dx_wasm_enter(t);
 	/* The module's own, not what was current when this run began: that
 	 * may be another task's, since ended. */
