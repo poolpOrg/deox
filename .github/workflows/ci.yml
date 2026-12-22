@@ -2218,9 +2218,15 @@ jobs:
   # there, where every pull request's wasm-pr restores it. When the
   # cache is current it restores and fetches nothing. apt_lists_agree
   # (scripts/ci-quick.sh) holds its list to wasm-pr's.
+  # Not a check of the code: a cache it fills. It is not among "all
+  # checks"' needs and its failure does not fail the run (a mirror that
+  # stalls on a push to main is no fault of the merge); a failure says so
+  # in a warning, naming the job, so that a cache that stops filling is
+  # seen (the leader's call on #2081).
   wasm-pr-apt-cache:
     name: wasm-pr's packages, kept for pull requests
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -2233,6 +2239,9 @@ jobs:
         with:
           name: wasm-pr
           packages: gcc clang lld clang-20 lld-20 libclang-rt-20-dev-wasm32 webkit2gtk-driver xvfb
+      - name: Say so when the cache was not filled
+        if: ${{ failure() }}
+        run: echo "::warning title=wasm-pr's packages, kept for pull requests::filling wasm-pr's apt cache failed on this push to main; pull requests' web parts download their packages until a later push fills it"
 
   # The one check main's ruleset requires: a pull request is merged, by
   # hand, once it passes, whichever of its jobs the run ran or skipped.
@@ -2293,7 +2302,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [changes, lint, quick-lint, quick, quick-arm64, secret-scan, wasm-pr, wasm-pr-apt-cache, fast, frontend, site, driver, safari, backends, backends-arm64, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, quick-lint, quick, quick-arm64, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, backends-arm64, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not
