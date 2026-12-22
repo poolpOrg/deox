@@ -326,6 +326,7 @@ func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 		}
 		if !changed || try > 2*len(p.next)+len(p.shows)+2 {
 			var errs []string
+			gone := false
 			for _, e := range cerrs {
 				l := loc{input: st.input}
 				if i := e.Pos.Line - 1; e.File == s.path && i >= 0 && i < len(p.f.locs) && p.f.locs[i].input != 0 {
@@ -335,6 +336,7 @@ func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 				if name, ok := strings.CutPrefix(msg, "undefined: "); ok {
 					if in, ok := s.taken[name]; ok {
 						msg = fmt.Sprintf("%s is gone: input %d took it and failed, which ended it; compute it again", name, in)
+						gone = true
 					}
 				}
 				if e.File != s.path {
@@ -345,8 +347,9 @@ func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 					errs = append(errs, fmt.Sprintf("[%d]:%d:%d: this input cannot be run yet: %s", l.input, l.line, e.Pos.Col+l.col, msg))
 				}
 			}
-			// The call that shows a gone value adds its own complaint.
-			if len(errs) > 1 && len(s.taken) > 0 {
+			// The call that shows a gone value adds its own complaint;
+			// an input that names no gone value keeps every error.
+			if gone && len(errs) > 1 {
 				kept := errs[:0]
 				for _, e := range errs {
 					if !strings.Contains(e, showFunc) {
