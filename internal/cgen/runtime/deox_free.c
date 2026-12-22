@@ -174,12 +174,12 @@ dx_pad *dx_pads;
  * root's push or a cell's release leaves the other context's own. */
 typedef struct dx_ctx_state {
 	dx_roots roots;
-	dx_cells cells;
+	dx_cells *cells;
 	dx_drops drops;
 } dx_ctx_state;
-static dx_ctx_state dx_state_of_host = { { NULL, 0, 0, 64, false }, { NULL, 0, 0, false } };
+static dx_ctx_state dx_state_of_host = { { NULL, 0, 0, 64, false }, NULL };
 static dx_ctx_state *dx_state_cur = &dx_state_of_host;
-dx_cells *dx_cells_cur = &dx_state_of_host.cells;
+dx_cells **dx_cells_slot = &dx_state_of_host.cells;
 dx_drops *dx_drops_cur = &dx_state_of_host.drops;
 
 dx_roots *dx_roots_cur = &dx_state_of_host.roots;
@@ -187,6 +187,7 @@ dx_roots *dx_roots_cur = &dx_state_of_host.roots;
 dx_roots *dx_current_roots(void) { return dx_roots_cur; }
 dx_roots *dx_host_roots(void) { return &dx_state_of_host.roots; }
 dx_drops *dx_host_drops(void) { return &dx_state_of_host.drops; }
+dx_cells **dx_host_cells(void) { return &dx_state_of_host.cells; }
 
 void dx_pad_push(dx_pad *p) {
 	p->prev = dx_pads;
@@ -260,7 +261,7 @@ void dx_context_switch(dx_context *save, const dx_context *load) {
 	dx_pads = (dx_pad *)(uintptr_t)pads;
 	dx_scrub_low = (uintptr_t)scrub;
 	dx_state_cur = next;
-	dx_cells_cur = &next->cells;
+	dx_cells_slot = &next->cells;
 	dx_drops_cur = &next->drops;
 	dx_roots_cur = &next->roots;
 }
@@ -302,6 +303,9 @@ static void dx_unwind(void) {
 	 * entry active, so a closure's entry scrubs for itself
 	 * (DX_SCRUB_HELD). */
 	dx_scrub_low = 0;
+	/* A release of cells the panic leaves: its list is on a frame that
+	 * will not return, and the slot no longer points at it (#2078). */
+	dx_cells_unwound();
 #if defined(DX_PANIC_NO_CLEANUP)
 	/* The frames are left as they are, the list of drops that wait too,
 	 * but not its head, which points into one of them (#1677). */

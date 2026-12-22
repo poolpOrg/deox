@@ -974,8 +974,8 @@ dx_size dx_box_live(void) {
 	return n < 0 ? 0 : (dx_size)n;
 }
 
-/* The core's cells of recursive values keep their release list per
- * thread here (deox_core.c, dx_cell_release). */
+/* The core's thread-local storage (its collector's lists); the cells of
+ * recursive values keep their release list per task (dx_cells_now). */
 #define DX_CELL_TLS __thread
 #include "deox_core.c"
 
@@ -1052,6 +1052,11 @@ struct dx_task {
 	/* Its drops in progress and those deferred (deox_core.h, #1377):
 	 * the task's, since a drop may park and go on on another thread. */
 	dx_drops drops;
+	/* The list of its release of a recursive value's cells, on that
+	 * release's stack while it runs, NULL otherwise (deox_core.c,
+	 * dx_cell_release): the task's, since a release may park and go on
+	 * on another thread (#2078). */
+	dx_cells *cells;
 	/* Cycle-root buffer: candidate boxes whose count dropped without
 	 * reaching zero (SPEC §2.4). Per task, so no synchronisation. */
 	dx_roots gc;
@@ -2589,6 +2594,14 @@ __attribute__((noinline)) dx_drops *dx_drops_now(void) {
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
 	return t == NULL ? &dx_drops_off_task : &t->drops;
+}
+
+/* The running task's slot for its release of cells, likewise (#2078). */
+static __thread dx_cells *dx_cells_off_task;
+__attribute__((noinline)) dx_cells **dx_cells_slot_now(void) {
+	dx_worker *w = dx_worker_now();
+	dx_task *t = w == NULL ? NULL : w->current;
+	return t == NULL ? &dx_cells_off_task : &t->cells;
 }
 
 /* What a task takes, past the registers its context keeps, which are

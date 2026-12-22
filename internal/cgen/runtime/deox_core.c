@@ -587,39 +587,41 @@ void dx_list_free(void *items) {
 /* Growth is a change: the list's buffer is its own (dx_list_unique)
  * when it is called, and its header moves with it. */
 /* The cells whose last count went while another cell was being freed,
- * per thread: freed by the outermost release, one after another. A
- * hosted runtime (deox.c) defines DX_CELL_TLS as its thread-local
- * storage before it includes the core; a freestanding one has one
- * thread, and plain statics. The core alone has neither, and so no
- * release: it reaches nothing through thread-local storage
- * (TestCoreIsFreestanding). */
+ * the running task's or context's (dx_cells, deox_core.h): freed by the
+ * outermost release, one after another. A hosted runtime (deox.c)
+ * defines DX_CELL_TLS, its thread-local storage, before it includes the
+ * core, and keeps the list in its task (dx_cells_now); a freestanding
+ * one has one thread, a list per context, and a WebAssembly task's own
+ * (deox_tasks.c). The core alone has neither, and so no release: it
+ * reaches nothing through thread-local storage (TestCoreIsFreestanding). */
 #if defined(DX_CELL_TLS) || defined(DX_FREESTANDING)
-#ifndef DX_CELL_TLS
-#define DX_CELL_TLS
-#endif
-typedef struct { dx_hdr *h; void (*free_cell)(dx_hdr *); } dx_cell_job;
-typedef struct dx_cells {
-	dx_cell_job *jobs;
-	dx_size njobs, capjobs;
-	bool freeing;
-} dx_cells;
 #if defined(DX_FREESTANDING)
 /* A freestanding program may switch stacks itself, and an interrupt
  * may do it in the middle of a release: each of its contexts has a
- * list of its own, which dx_context_switch makes the running one
- * (deox_free.c). */
-extern dx_cells *dx_cells_cur;
-#define DX_CELLS() dx_cells_cur
+ * slot of its own, and a WebAssembly task too, which dx_context_switch
+ * and the schedulers make the running one (deox_free.c, deox_tasks.c). */
+extern dx_cells **dx_cells_slot;
+#define DX_CELLS_SLOT() dx_cells_slot
 #else
-/* Hosted, each thread's own (DX_CELL_TLS). */
-static DX_CELL_TLS dx_cells dx_cells_tls;
-#define DX_CELLS() (&dx_cells_tls)
+/* Hosted, the running task's own slot (deox.c, dx_cells_slot_now): a
+ * release may park in a drop and go on on another thread, and a list per
+ * thread was then shared by every task that ran there, a release on it
+ * returning with its cells left for whichever drained it next, and a
+ * resumed one draining the first thread's list from the second (#2078). */
+dx_cells **dx_cells_slot_now(void);
+#define DX_CELLS_SLOT() dx_cells_slot_now()
 #endif
 
 void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 	if (!dx_dec(h)) return;
-	dx_cells *c = DX_CELLS();
-	if (c->freeing) {
+	/* The running task's or context's slot, read once: a release that
+	 * parks and goes on elsewhere keeps its own, and its list, on its
+	 * own stack, is found there whatever thread it resumes on. */
+	dx_cells **slot = DX_CELLS_SLOT();
+	dx_cells *c = *slot;
+	if (c != NULL) {
+		/* A release of the same task or context is running: the cell
+		 * goes on its list, which it drains before it returns. */
 		if (c->njobs == c->capjobs) {
 			dx_size cap = c->capjobs ? c->capjobs * 2 : 64;
 			dx_cell_job *j = dx_xmalloc(cap * sizeof *j);
@@ -631,19 +633,23 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 		c->jobs[c->njobs++] = (dx_cell_job){ h, free_cell };
 		return;
 	}
-	c->freeing = true;
+	dx_cells mine = { NULL, 0, 0 };
+	*slot = &mine;
 	free_cell(h);
-	while (c->njobs > 0) {
-		dx_cell_job j = c->jobs[--c->njobs];
+	while (mine.njobs > 0) {
+		dx_cell_job j = mine.jobs[--mine.njobs];
 		j.free_cell(j.h);
 	}
+	*slot = NULL;
 	/* The list goes with the release that needed it: nothing is held
 	 * between drops, for the leak checkers as for the memory. */
-	dx_free(c->jobs);
-	c->jobs = NULL;
-	c->capjobs = 0;
-	c->freeing = false;
+	dx_free(mine.jobs);
 }
+
+/* A panic that leaves a release's frame (a freestanding host that goes
+ * on after it): the slot no longer points into it. Its waiting cells
+ * are left, as every frame the panic left leaves its values. */
+void dx_cells_unwound(void) { *DX_CELLS_SLOT() = NULL; }
 #endif
 
 /* How often a list of deferred drops grew past the jobs the drop that

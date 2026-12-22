@@ -123,6 +123,12 @@ dx_roots *dx_host_roots(void);
 /* The program's running drop list, what dx_drops_cur is between two of
  * a page's task runs (deox_tasks.c, #2068). */
 dx_drops *dx_host_drops(void);
+/* The running slot for a release of cells (deox_core.c,
+ * dx_cell_release): the program's, a context's own once it is switched
+ * to, a WebAssembly task's own while it runs (deox_tasks.c, #2078).
+ * dx_host_cells is the program's. */
+extern dx_cells **dx_cells_slot;
+dx_cells **dx_host_cells(void);
 
 #if defined(__clang__)
 #define DX_UNROLL_FULL _Pragma("clang loop unroll(full)")
