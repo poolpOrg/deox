@@ -276,8 +276,9 @@ void *dx_xmalloc_ext(size_t n);
  * library's own where DX_LIBC_SITE names it, is a site,
  * its function and line, kept in the section dx_asites: the table the
  * build itself makes, which a new call joins without being named.
- * $DEOX_TEST_ALLOC_SITE=FUNC[:LINE][@K] refuses the sites of FUNC (at
- * LINE) from their K-th call on, as the C library out of memory does;
+ * $DEOX_TEST_ALLOC_SITE=FUNC[:LINE][@K[!]] refuses the sites of FUNC (at
+ * LINE) from their K-th call on, as the C library out of memory does,
+ * or with ! the K-th alone;
  * =list prints the table, and each site the first time it is reached
  * (deox.c, dx_asite_refused; cmd/deox, TestAllocSites). No build the
  * driver makes defines the macro, and without it nothing here exists. */

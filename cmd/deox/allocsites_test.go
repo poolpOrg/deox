@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,14 +69,21 @@ func siteBackends(t *testing.T) []string {
 func TestAllocSiteRows(t *testing.T) {
 	rows := []struct {
 		src, site, kind string
-		asan            bool   // built under ASan (box.dx cannot be: ASan's boxes are the C library's)
-		absent          string // in no run's output
+		asan            bool     // built under ASan (box.dx cannot be: ASan's boxes are the C library's)
+		absent          string   // in no run's output
+		want            []string // lines the output has, in order
 	}{
 		{src: "timer.dx", site: "dx_timer_push@1", kind: "a lock held"},
 		{src: "box.dx", site: "dx_box_mem@2", kind: "a pointer left NULL"},
 		{src: "roots.dx", site: "dx_roots_push@1", kind: "a capacity claimed"},
 		{src: "roots.dx", site: "dx_roots_push@2", kind: "a capacity claimed, on growth"},
 		{src: "scanheld.dx", site: "dx_scan@1", kind: "counts left decremented", asan: true, absent: "drop g"},
+		// The K-th call alone refused: the report's collection, in the
+		// panic's cleanup, runs, and finds the graph as one with no
+		// refusal would after the same panic (a panic inside the upsert's
+		// function keeps its hold of t, and t and u with it: live 4).
+		{src: "scanheld.dx", site: "dx_scan@1!", kind: "a collection after the panic", asan: true, absent: "drop g",
+			want: []string{"report: keep is g2\n", "report: after a collection, keep is g2, live 4\n"}},
 	}
 	cache, dir := t.TempDir(), t.TempDir()
 	for _, backend := range siteBackends(t) {
@@ -104,7 +112,58 @@ func TestAllocSiteRows(t *testing.T) {
 				if !aborted || !strings.Contains(out, "panic: out of memory\n") {
 					t.Errorf("%s at %s (%s): aborted %v, exit %d, want a panic \"out of memory\":\n%s", r.src, r.site, r.kind, aborted, code, out)
 				}
+				rest := out
+				for _, w := range r.want {
+					i := strings.Index(rest, w)
+					if i < 0 {
+						t.Errorf("%s at %s (%s): want %q, in order:\n%s", r.src, r.site, r.kind, w, out)
+						break
+					}
+					rest = rest[i+len(w):]
+				}
 			}
+
+			// The collector's two lists refused at every call the program
+			// makes of them, from it on and alone (#2112): every run panics
+			// "out of memory", or ends as the program does, and no live box
+			// is dropped before the report has read it.
+			bin := built["scanheld.dx"]
+			plain, _, _ := siteRun(t, bin, "", "ASAN_OPTIONS=detect_leaks=0")
+			runs := 0
+			for _, fn := range []string{"dx_scan", "dx_collect_white"} {
+				for k := 1; k <= 64; k++ {
+					reached := false
+					for _, only := range []string{"", "!"} {
+						site := fmt.Sprintf("%s@%d%s", fn, k, only)
+						out, aborted, code := siteRun(t, bin, site, "ASAN_OPTIONS=detect_leaks=0")
+						if !strings.Contains(out, "dx-asite refused ") {
+							continue
+						}
+						reached = true
+						runs++
+						body := stripAsites(out)
+						early, read := strings.Index(body, "drop g"), strings.Index(body, "report: keep is g2\n")
+						if early >= 0 && (read < 0 || early < read) {
+							t.Errorf("scanheld.dx at %s: a live box dropped before the report read it:\n%s", site, out)
+						}
+						switch {
+						case strings.Contains(out, "AddressSanitizer"):
+							t.Errorf("scanheld.dx at %s: ASan reports:\n%s", site, out)
+						case aborted && strings.Contains(body, "panic: out of memory\n"):
+						case code == 0 && body == plain:
+						default:
+							t.Errorf("scanheld.dx at %s: aborted %v, exit %d:\n%s", site, aborted, code, out)
+						}
+					}
+					if !reached {
+						break
+					}
+				}
+			}
+			if runs == 0 {
+				t.Errorf("scanheld.dx: no run refused dx_scan or dx_collect_white")
+			}
+			t.Logf("scanheld.dx: %d refusals of dx_scan and dx_collect_white, from K on and K alone", runs)
 		})
 	}
 }

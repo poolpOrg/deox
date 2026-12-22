@@ -11599,6 +11599,10 @@ static pthread_once_t dx_asite_once = PTHREAD_ONCE_INIT;
 static int dx_asite_mode = -1;
 static char dx_asite_func[128];
 static int dx_asite_line, dx_asite_from = 1;
+/* FUNC...@K! refuses the K-th call alone: what a refusal left is then
+ * met by code that can allocate, a collection in the panic's cleanup
+ * among them (TestAllocSiteRows). */
+static bool dx_asite_only;
 
 static void dx_asite_say(const char *what, const dx_asite *s, int k) {
 	const char *f = strrchr(s->file, '/');
@@ -11632,7 +11636,8 @@ static void dx_asite_init(void) {
 	memcpy(dx_asite_func, v, n);
 	v += n;
 	if (*v == ':') dx_asite_line = (int)strtol(v + 1, (char **)&v, 10);
-	if (*v == '@') dx_asite_from = (int)strtol(v + 1, NULL, 10);
+	if (*v == '@') dx_asite_from = (int)strtol(v + 1, (char **)&v, 10);
+	if (*v == '!') dx_asite_only = true;
 	if (dx_asite_from < 1) dx_asite_from = 1;
 	dx_asite_mode = 1;
 }
@@ -11646,7 +11651,7 @@ bool dx_asite_refused(dx_asite *s) {
 		if ((hits & (hits - 1)) == 0) dx_asite_say("hit", s, hits);
 		return false;
 	}
-	if (hits < dx_asite_from || strcmp(s->func, dx_asite_func) != 0) return false;
+	if (hits < dx_asite_from || (dx_asite_only && hits != dx_asite_from) || strcmp(s->func, dx_asite_func) != 0) return false;
 	if (dx_asite_line != 0 && s->line != dx_asite_line) return false;
 	if (hits == dx_asite_from) dx_asite_say("refused", s, hits);
 	return true;

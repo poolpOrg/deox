@@ -29,6 +29,7 @@ fn (g: own G) drop() => println(f"drop {g.name}")
 
 struct Report {
     keep: Option[shared G]
+    base: int
 }
 
 fn (r: own Report) drop() {
@@ -42,7 +43,7 @@ fn (r: own Report) drop() {
         Some(g) => g.name
         None    => "-"
     }
-    println(f"report: after a collection, keep is {again}")
+    println(f"report: after a collection, keep is {again}, live {runtime.live_boxes() - r.base}")
 }
 
 struct Holder {
@@ -59,7 +60,7 @@ fn churn(n: int) -> int {
 
 fn main() {
     // Declared first, so dropped last, after ext and g2 are released.
-    let mut report = Report{ keep: None }
+    let mut report = Report{ keep: None, base: runtime.live_boxes() }
     let ext = shared G{ name: "g1", other: None }
     let g2 = shared G{ name: "g2", other: Some(ext.copy()) }
     ext.other = Some(g2.copy())
