@@ -70,6 +70,7 @@ cmd/deox TestSimdWasm 18
 cmd/deox TestFreeAsm 17
 cmd/deox TestBuildCover 16
 cmd/deox TestSimQuic 16
+cmd/deox TestAllocSites 16
 cmd/deox TestSchedStatsThreadSanitizer 15
 cmd/deox TestCycleDropPhases 15
 cmd/deox TestCacheIsPerTarget 15
@@ -137,6 +138,7 @@ cmd/deox TestScopePanicJoins 5
 cmd/deox TestStdJSWebTests 5
 cmd/deox TestWithChoosesFiles 5
 cmd/deox TestWasmPanicNamesItself 5
+cmd/deox TestAllocSiteRows 5
 cmd/deox TestTags 4
 cmd/deox TestCPUProfileForeign 4
 cmd/deox TestCPULevel 4
