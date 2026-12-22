@@ -52,12 +52,11 @@ fn main() {
         println(f"outer release returned: {count(0)} of 1000, inner {count(1)} of 500")
     })
     g.start(fn() {
+        // Through release, not a chain built in the closure: built there,
+        // gcc's variable tracking took a minute over the closure under
+        // -fsanitize=address -g (a compile, not a run).
         for _ in 0..20 {
-            let mut head: Option[Node] = None
-            for i in 0..50 {
-                head = Some(Node{ item: ref Item{ owner: 2, park: false, inner: false }, next: head })
-            }
-            drop(head)
+            release(2, 50, false, false)
             time.sleep(time.microseconds(100))
         }
     })
