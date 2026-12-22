@@ -910,29 +910,124 @@ const preemptedWant = "switched true, both worked true, wrong answers 0"
 // freed (#1575).
 const sharedGlobalWant = "switched true, both worked true, drops 0\n"
 
-// checkPreempted holds irqswitchdx's run on machine to what #1057's
-// step 3 is for. Its first line says both contexts computed right
-// across 600 switches; the lines after it are where each interrupt
-// found the program (a "hit" a line), which the entry records and moves
-// a tick further each time, under qemu's -icount, so that the places
-// are the same on every run and step across the code rather than fall
-// where the host's timing puts them. The interrupts must have landed
-// inside dx_cell_release, a cell's release, and inside dx_cbox_release,
-// where a box released with a count left is pushed on the collector's
-// roots: the windows the runtime keeps per context for. Their count of
-// distinct places, each at least the minimum, is logged.
-func checkPreempted(t *testing.T, machine, elfPath, out string, code int) {
+// irqIcount is the clock irqswitchdx runs under: qemu's -icount, one
+// instruction a nanosecond, so that its timer's interrupts land at the
+// same instructions on every run, and sleep=off, so that the clock never
+// jumps ahead to a timer while the guest waits on nothing. Without it a
+// riscv32 virt run's places differed run to run from one ELF (#2060).
+var irqIcount = []string{"-icount", "shift=0,sleep=off"}
+
+// irqPhaseOffsets are the timer phases irqswitchdx runs at, ticks added
+// to its tick_base: each run lands its interrupts at a set of places
+// fixed by the program's layout, one sample, and their union is judged
+// (checkPreempted). Measured over 8 more phases on both boards and
+// backends (#2060), three runs a tick apart read 28 to 42 places in
+// dx_cbox_release, where one run read 17 to 34; a build masking
+// interrupts across it reads 4 to 10. A run cannot simply be longer,
+// nor its ticks much longer: the boards' hosts allocate by bumping,
+// and twice the interrupts, or a tick_base past about 15 on virt, run
+// out of memory.
+var irqPhaseOffsets = []int{0, 1, 2}
+
+// irqPhases copies the irqswitchdx package at dir once for each of
+// irqPhaseOffsets, its tick_base moved by that many ticks, and returns
+// the copies, each a directory irqswitchdx under one named for its
+// phase (irqswitchdx-0, -1, ...).
+func irqPhases(t *testing.T, dir string) []string {
 	t.Helper()
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if code != 0 || len(lines) == 0 || lines[0] != preemptedWant {
-		head := out
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick := regexp.MustCompile(`const tick_base: u32 = (\d+)`)
+	root := t.TempDir()
+	var out []string
+	for i, off := range irqPhaseOffsets {
+		pkg := filepath.Join(root, fmt.Sprintf("irqswitchdx-%d", i), "irqswitchdx")
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		moved := 0
+		for _, e := range entries {
+			text, err := os.ReadFile(filepath.Join(dir, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			text = tick.ReplaceAllFunc(text, func(m []byte) []byte {
+				n, _ := strconv.Atoi(string(tick.FindSubmatch(m)[1]))
+				moved++
+				return []byte(fmt.Sprintf("const tick_base: u32 = %d", n+off))
+			})
+			if err := os.WriteFile(filepath.Join(pkg, e.Name()), text, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if moved == 0 {
+			t.Fatalf("no tick_base in %s", dir)
+		}
+		out = append(out, pkg)
+	}
+	return out
+}
+
+// preempted is one run of irqswitchdx: its ELF, what it printed and how
+// it exited.
+type preempted struct {
+	elf, out string
+	code     int
+}
+
+// checkPreempted holds irqswitchdx's runs on machine to what #1057's
+// step 3 is for. Each run's first line says both contexts computed
+// right across 600 switches; the lines after it are where each
+// interrupt found the program (a "hit" a line), which the entry records
+// and moves a tick further each time, under qemu's -icount (irqIcount),
+// so that the places step across the code rather than fall where the
+// host's timing puts them. The interrupts must have landed inside
+// dx_cell_release, a cell's release, and inside dx_cbox_release, where
+// a box released with a count left is pushed on the collector's roots:
+// the windows the runtime keeps per context for. A run's places are one
+// sample, fixed by the program's layout, that a change elsewhere moves
+// (one run of the llvm leg on virt read 15, 19 and 24 at three commits,
+// #2060); the runs start at different phases of the timer
+// (irqPhases), and the union of their places, each an offset into the
+// function, is held to the minimum. A build that masks interrupts
+// across a window lands them at its edges only, a few places however
+// many runs. The count of distinct places is logged per run and for
+// the union.
+func checkPreempted(t *testing.T, machine string, runs []preempted) {
+	t.Helper()
+	places := map[string]map[uint64]bool{"dx_cell_release": {}, "dx_cbox_release": {}}
+	sizes := map[string]uint64{}
+	for i, r := range runs {
+		if !checkPreemptedRun(t, machine, i, r, places, sizes) {
+			return
+		}
+	}
+	for name, min := range map[string]int{"dx_cell_release": 16, "dx_cbox_release": 16} {
+		t.Logf("irqswitchdx on %s: %d runs, %d distinct places in %s (%d bytes)", machine, len(runs), len(places[name]), name, sizes[name])
+		if len(places[name]) < min {
+			t.Errorf("irqswitchdx on %s: the interrupts of %d runs landed at %d places in %s, want %d at least: the switch is not shown in the middle of it", machine, len(runs), len(places[name]), name, min)
+		}
+	}
+}
+
+// checkPreemptedRun checks run i of irqswitchdx (checkPreempted), and
+// adds the places its interrupts landed at in each window, as offsets
+// from the window's start, to places, whose sizes it records: false
+// when the run did not print what it must.
+func checkPreemptedRun(t *testing.T, machine string, i int, r preempted, places map[string]map[uint64]bool, sizes map[string]uint64) bool {
+	t.Helper()
+	lines := strings.Split(strings.TrimRight(r.out, "\n"), "\n")
+	if r.code != 0 || len(lines) == 0 || lines[0] != preemptedWant {
+		head := r.out
 		if len(head) > 2000 {
 			head = head[:2000]
 		}
-		t.Errorf("irqswitchdx on %s: exit %d\n%s\nwant exit 0 and %q first", machine, code, head, preemptedWant)
-		return
+		t.Errorf("irqswitchdx on %s, run %d: exit %d\n%s\nwant exit 0 and %q first", machine, i, r.code, head, preemptedWant)
+		return false
 	}
-	f, err := elf.Open(elfPath)
+	f, err := elf.Open(r.elf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -946,6 +1041,20 @@ func checkPreempted(t *testing.T, machine, elfPath, out string, code int) {
 		if s.Name == "dx_cell_release" || s.Name == "dx_cbox_release" {
 			windows[s.Name] = [2]uint64{s.Value &^ 1, s.Value&^1 + s.Size}
 		}
+	}
+	for name := range places {
+		w, ok := windows[name]
+		if !ok {
+			t.Errorf("irqswitchdx on %s: no %s in the ELF", machine, name)
+			return false
+		}
+		// The runs differ in one constant of the program's, never in
+		// the runtime's code: a window's offsets are comparable only
+		// while each run's is the same size.
+		if size, seen := sizes[name]; seen && size != w[1]-w[0] {
+			t.Fatalf("irqswitchdx on %s: %s is %d bytes in run %d, %d in the first", machine, name, w[1]-w[0], i, size)
+		}
+		sizes[name] = w[1] - w[0]
 	}
 	// The collection runs with interrupts masked (deox_free.c,
 	// DX_COLLECT_ENTER): no interrupt may land inside its walk, and
@@ -969,10 +1078,10 @@ func checkPreempted(t *testing.T, machine, elfPath, out string, code int) {
 		fmt.Sscanf(lines[1], "collected %d", &collected)
 	}
 	if collected <= 0 {
-		t.Errorf("irqswitchdx on %s: %q, want the collector to have freed nodes", machine, lines[min(1, len(lines)-1)])
+		t.Errorf("irqswitchdx on %s, run %d: %q, want the collector to have freed nodes", machine, i, lines[min(1, len(lines)-1)])
 	}
 	inWalk, walkPlaces := 0, map[uint64]bool{}
-	places := map[string]map[uint64]bool{"dx_cell_release": {}, "dx_cbox_release": {}}
+	own := map[string]map[uint64]bool{"dx_cell_release": {}, "dx_cbox_release": {}}
 	n := 0
 	for _, l := range lines[1:] {
 		var pc uint64
@@ -982,7 +1091,8 @@ func checkPreempted(t *testing.T, machine, elfPath, out string, code int) {
 		n++
 		for name, w := range windows {
 			if pc&^1 >= w[0] && pc&^1 < w[1] {
-				places[name][pc&^1] = true
+				own[name][pc&^1-w[0]] = true
+				places[name][pc&^1-w[0]] = true
 			}
 		}
 		for _, w := range walk {
@@ -992,21 +1102,11 @@ func checkPreempted(t *testing.T, machine, elfPath, out string, code int) {
 			}
 		}
 	}
-	t.Logf("irqswitchdx on %s: the collector freed %d nodes; %d interrupts inside its walk", machine, collected, inWalk)
+	t.Logf("irqswitchdx on %s, run %d: %d interrupts; the collector freed %d nodes; %d interrupts inside its walk; %d places in dx_cell_release, %d in dx_cbox_release", machine, i, n, collected, inWalk, len(own["dx_cell_release"]), len(own["dx_cbox_release"]))
 	if inWalk != 0 {
-		t.Errorf("irqswitchdx on %s: %d interrupts landed inside the collector's walk, at %d places: the collection is not masked", machine, inWalk, len(walkPlaces))
+		t.Errorf("irqswitchdx on %s, run %d: %d interrupts landed inside the collector's walk, at %d places: the collection is not masked", machine, i, inWalk, len(walkPlaces))
 	}
-	for name, min := range map[string]int{"dx_cell_release": 16, "dx_cbox_release": 16} {
-		w, ok := windows[name]
-		if !ok {
-			t.Errorf("irqswitchdx on %s: no %s in the ELF", machine, name)
-			continue
-		}
-		t.Logf("irqswitchdx on %s: %d interrupts, %d distinct places in %s (%d bytes)", machine, n, len(places[name]), name, w[1]-w[0])
-		if len(places[name]) < min {
-			t.Errorf("irqswitchdx on %s: the interrupts landed at %d places in %s, want %d at least: the switch is not shown in the middle of it", machine, len(places[name]), name, min)
-		}
-	}
+	return true
 }
 
 func TestCortexMBlink(t *testing.T) {
@@ -1154,8 +1254,13 @@ func TestCortexMBlink(t *testing.T) {
 					if out, code := run(panicMask, "panicmask", "-icount", "shift=0"); out != want || code != 1 {
 						t.Errorf("panicmask on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, want)
 					}
-					out, code := run(irqSwitchDx, "irqswitchdx", "-icount", "shift=0")
-					checkPreempted(t, chip.Machine, filepath.Join(dir, core+"-"+backend+"-irqswitchdx.elf"), out, code)
+					var runs []preempted
+					for i, src := range irqPhases(t, irqSwitchDx) {
+						name := fmt.Sprintf("irqswitchdx-%d", i)
+						out, code := run(src, name, irqIcount...)
+						runs = append(runs, preempted{filepath.Join(dir, core+"-"+backend+"-"+name+".elf"), out, code})
+					}
+					checkPreempted(t, chip.Machine, runs)
 					// The scrub's mark leaves dx_pads alone (#1629).
 					if out, code := run(scrubMark, "scrubmark"); out != "ab\n" || code != 0 {
 						t.Errorf("scrubmark.dx on %s: exit %d\n%s\nwant exit 0 and ab", chip.Machine, code, out)
@@ -1224,7 +1329,7 @@ func TestCortexMBlink(t *testing.T) {
 					t.Setenv("DEOX_STD", std)
 					saved := cache
 					cache = t.TempDir()
-					out, code = run(irqSwitchFp, "irqswitchfp-bare", "-icount", "shift=0")
+					out, code := run(irqSwitchFp, "irqswitchfp-bare", "-icount", "shift=0")
 					cache = saved
 					m := regexp.MustCompile(`wrong answers (\d+)`).FindStringSubmatch(out)
 					if code != 0 || m == nil || m[1] == "0" {
@@ -1275,10 +1380,14 @@ func TestRV32VirtBlink(t *testing.T) {
 	for _, backend := range []string{"c", "llvm"} {
 		t.Run(backend, func(t *testing.T) {
 			t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
+			// name is a program of testdata/freestanding, or a package's
+			// absolute path, named by the directory above it (irqPhases).
 			run := func(name string, qemuArgs ...string) (string, int) {
 				t.Helper()
 				src, _ := filepath.Abs("testdata/freestanding/" + name + ".dx")
-				if _, err := os.Stat(src); err != nil {
+				if filepath.IsAbs(name) {
+					src, name = name, filepath.Base(filepath.Dir(name))
+				} else if _, err := os.Stat(src); err != nil {
 					src = strings.TrimSuffix(src, ".dx") // a package
 				}
 				obj, bin := filepath.Join(dir, backend+"-"+name+".o"), filepath.Join(dir, backend+"-"+name+".elf")
@@ -1345,8 +1454,14 @@ func TestRV32VirtBlink(t *testing.T) {
 			if out, code := run("scrubmark"); out != "ab\n" || code != 0 {
 				t.Errorf("scrubmark.dx on virt: exit %d\n%s\nwant exit 0 and ab", code, out)
 			}
-			out, code := run("irqswitchdx", "-icount", "shift=0")
-			checkPreempted(t, chip.Machine, filepath.Join(dir, backend+"-irqswitchdx.elf"), out, code)
+			var runs []preempted
+			irqSwitchDx, _ := filepath.Abs("testdata/freestanding/irqswitchdx")
+			for i, src := range irqPhases(t, irqSwitchDx) {
+				name := fmt.Sprintf("irqswitchdx-%d", i)
+				out, code := run(src, irqIcount...)
+				runs = append(runs, preempted{filepath.Join(dir, backend+"-"+name+".elf"), out, code})
+			}
+			checkPreempted(t, chip.Machine, runs)
 			// A package-level box both contexts copy keeps its
 			// count: it is frozen at init (#1575, #1455).
 			if out, code := run("sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
