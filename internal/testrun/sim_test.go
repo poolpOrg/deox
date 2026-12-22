@@ -363,8 +363,8 @@ func TestSimCThreadLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), cThreadLine) {
-		t.Errorf("deox.c no longer prints %q: change cThreadLine with it", cThreadLine)
+	if want := cThreadPrefix + "%llu, " + cThreadLine + "\\n"; !strings.Contains(string(src), want) {
+		t.Errorf("deox.c no longer prints %q: change cThreadPrefix and cThreadLine with it", want)
 	}
 }
 
