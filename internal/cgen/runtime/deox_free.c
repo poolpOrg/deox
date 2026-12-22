@@ -186,6 +186,7 @@ dx_roots *dx_roots_cur = &dx_state_of_host.roots;
 
 dx_roots *dx_current_roots(void) { return dx_roots_cur; }
 dx_roots *dx_host_roots(void) { return &dx_state_of_host.roots; }
+dx_drops *dx_host_drops(void) { return &dx_state_of_host.drops; }
 
 void dx_pad_push(dx_pad *p) {
 	p->prev = dx_pads;
