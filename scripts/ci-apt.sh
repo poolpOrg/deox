@@ -59,15 +59,19 @@ export DEBIAN_FRONTEND=noninteractive
 # of it: the steps' own bounds (an eight-minute download, three
 # four-minute updates, an eight-minute install and its retry) added up to
 # 40 minutes when each stalled in turn, past a job's 30 (main's review of
-# #2077). Past it the next step gets a second, fails, and says so.
-deadline=$(($(date +%s) + ${CI_APT_MINUTES:-20} * 60))
+# #2077). Past it the next step gets a second, fails, and says so. Twelve
+# minutes ends before the shortest job that installs with it times out
+# (20, the frontend's and five others'; prose.yml's 15), a minute or more
+# of setup before it; the lint job's ShellCheck install, in a 10-minute
+# job, sets its own five.
+deadline=$(($(date +%s) + ${CI_APT_MINUTES:-12} * 60))
 # bound SECONDS: SECONDS, or what is left of the deadline when less, a
 # second at least.
 bound() {
 	local left=$((deadline - $(date +%s)))
 	if [ "$left" -lt "$1" ]; then
 		[ "$left" -gt 1 ] || {
-			echo "ci-apt: past its ${CI_APT_MINUTES:-20}-minute deadline" >&2
+			echo "ci-apt: past its ${CI_APT_MINUTES:-12}-minute deadline" >&2
 			left=1
 		}
 		echo "$left"
