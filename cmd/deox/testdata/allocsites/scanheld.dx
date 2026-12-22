@@ -1,0 +1,81 @@
+// A refusal in the collector's held list (#2103): the scan stops with
+// mark-gray's trial decrements still on the roots it has not reached.
+// g1 <-> g2 is no garbage: main's ext holds g1, the report holds g2,
+// and a store in the upsert's function offers g2 after t, the held
+// cycle (heldmember.dx), so the scan reaches it after the refusal.
+// Refused at dx_scan, the run panics "out of memory" and the report,
+// dropped last, still finds g2: before, the panic left g1 and g2 a
+// count short, the way out released ext and dropped both, alive, and
+// the report read g2 after it was freed (TestAllocSiteRows, ASan).
+import "runtime"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct Tree {
+    name: string
+    index: Map[string, shared Tree]
+}
+
+fn (t: own Tree) drop() => println(f"drop {t.name}")
+
+struct G {
+    name: string
+    other: Option[shared G]
+}
+
+fn (g: own G) drop() => println(f"drop {g.name}")
+
+struct Report {
+    keep: Option[shared G]
+}
+
+fn (r: own Report) drop() {
+    let name = match r.keep {
+        Some(g) => g.name
+        None    => "-"
+    }
+    println(f"report: keep is {name}")
+    runtime.collect_cycles()
+    let again = match r.keep {
+        Some(g) => g.name
+        None    => "-"
+    }
+    println(f"report: after a collection, keep is {again}")
+}
+
+struct Holder {
+    g: Option[shared G]
+}
+
+fn churn(n: int) -> int {
+    for _ in 0..n {
+        let p = shared Node{ next: None }
+        let q = p.copy()
+    }
+    return 0
+}
+
+fn main() {
+    // Declared first, so dropped last, after ext and g2 are released.
+    let mut report = Report{ keep: None }
+    let ext = shared G{ name: "g1", other: None }
+    let g2 = shared G{ name: "g2", other: Some(ext.copy()) }
+    ext.other = Some(g2.copy())
+    report.keep = Some(g2.copy())
+    let hold = shared Holder{ g: None }
+    // g2 unbuffered again before the upsert.
+    runtime.collect_cycles()
+    let t = shared Tree{ name: "t", index: [string, shared Tree]{} }
+    let u = shared Tree{ name: "u", index: [string, shared Tree]{} }
+    u.index["t"] = t.copy()
+    t.index["u"] = u
+    t.index.upsert("self", t, fn(v) {
+        // A store offers g2 (dx_cbox_offer): a root after t's offer.
+        let c = g2.copy()
+        hold.g = Some(c)
+        let k = churn(200)
+    })
+    println(f"after upsert, ext is {ext.name}")
+}

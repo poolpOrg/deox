@@ -61,14 +61,21 @@ func siteBackends(t *testing.T) []string {
 // way out of the panic uses what that allocation was for again (#2103):
 // a kind of state a refusal could leave behind each. Every run panics
 // "out of memory" and aborts; before the fixes, timer.dx waited for
-// ever on dx_timer_mu, box.dx boxed at NULL and roots.dx stored through
-// the NULL its root buffer's realloc gave.
+// ever on dx_timer_mu, box.dx boxed at NULL, roots.dx stored through
+// the NULL its root buffer's realloc gave, and scanheld.dx, under ASan,
+// dropped two live boxes on the way out and read one after it was
+// freed: the collection left trial decrements behind.
 func TestAllocSiteRows(t *testing.T) {
-	rows := []struct{ src, site, kind string }{
-		{"timer.dx", "dx_timer_push@1", "a lock held"},
-		{"box.dx", "dx_box_mem@2", "a pointer left NULL"},
-		{"roots.dx", "dx_roots_push@1", "a capacity claimed"},
-		{"roots.dx", "dx_roots_push@2", "a capacity claimed, on growth"},
+	rows := []struct {
+		src, site, kind string
+		asan            bool   // built under ASan (box.dx cannot be: ASan's boxes are the C library's)
+		absent          string // in no run's output
+	}{
+		{src: "timer.dx", site: "dx_timer_push@1", kind: "a lock held"},
+		{src: "box.dx", site: "dx_box_mem@2", kind: "a pointer left NULL"},
+		{src: "roots.dx", site: "dx_roots_push@1", kind: "a capacity claimed"},
+		{src: "roots.dx", site: "dx_roots_push@2", kind: "a capacity claimed, on growth"},
+		{src: "scanheld.dx", site: "dx_scan@1", kind: "counts left decremented", asan: true, absent: "drop g"},
 	}
 	cache, dir := t.TempDir(), t.TempDir()
 	for _, backend := range siteBackends(t) {
@@ -79,10 +86,17 @@ func TestAllocSiteRows(t *testing.T) {
 				if !ok {
 					src, _ := filepath.Abs(filepath.Join("testdata/allocsites", r.src))
 					bin = filepath.Join(dir, backend+"-"+strings.TrimSuffix(r.src, ".dx"))
-					allocBuild(t, cache, dir, "-DDX_TEST_ALLOC_FAIL", "-backend="+backend, "-o", bin, src)
+					cflags := "-DDX_TEST_ALLOC_FAIL"
+					if r.asan {
+						cflags = "-fsanitize=address -g " + cflags
+					}
+					allocBuild(t, cache, dir, cflags, "-backend="+backend, "-o", bin, src)
 					built[r.src] = bin
 				}
-				out, aborted, code := siteRun(t, bin, r.site)
+				out, aborted, code := siteRun(t, bin, r.site, "ASAN_OPTIONS=detect_leaks=0")
+				if strings.Contains(out, "AddressSanitizer") || r.absent != "" && strings.Contains(out, r.absent) {
+					t.Errorf("%s at %s (%s): a sanitizer reports, or %q is printed:\n%s", r.src, r.site, r.kind, r.absent, out)
+				}
 				if !strings.Contains(out, "dx-asite refused ") {
 					t.Errorf("%s at %s (%s): the site was not reached:\n%s", r.src, r.site, r.kind, out)
 					continue

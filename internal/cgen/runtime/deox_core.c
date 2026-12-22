@@ -1327,6 +1327,10 @@ static DX_COLLECT_TLS dx_hdr **dx_held;
 static DX_COLLECT_TLS dx_size dx_nheld, dx_cheld;
 static DX_COLLECT_TLS dx_hdr **dx_white;
 static DX_COLLECT_TLS dx_size dx_nwhite, dx_cwhite;
+/* A list that could not grow mid-collection (dx_scan, dx_collect_white):
+ * the collection runs its phase to the end without it, gives back every
+ * trial decrement and panics after (dx_collect_abandon, #2103). */
+static DX_COLLECT_TLS bool dx_collect_oom;
 /* How many members the thread's last collection found: none means it ran
  * no destructor (dx_collect_members, a task's end, #2045). Set at the
  * collection's very end, so that the caller reads it on its own thread. */
@@ -1351,11 +1355,22 @@ static void dx_scan(dx_hdr *h, dx_roots *t) {
 		 * again once the collection is done, so that the next one,
 		 * after the hold, takes the cycle if nothing else holds it.
 		 * Unlisted, nothing might ever buffer it again: out of memory
-		 * here is a panic, as for the roots and the white list. */
+		 * here is a panic, as for the roots and the white list, but
+		 * not here: the roots not scanned yet still have their trial
+		 * decrements, and a release on the panic's way out would drop
+		 * one of them alive. The scan goes on, this box kept as held,
+		 * and the collection panics once its counts are given back
+		 * (dx_collect_abandon; TestAllocSiteRows' scanheld.dx). */
 		if (dx_nheld == dx_cheld) {
-			dx_cheld = dx_cheld ? dx_cheld * 2 : 16;
-			dx_held = realloc(dx_held, sizeof(dx_hdr *) * dx_cheld);
-			if (dx_held == NULL) dx_panic_cstr("out of memory");
+			dx_size cap = dx_cheld ? dx_cheld * 2 : 16;
+			dx_hdr **grown = realloc(dx_held, sizeof(dx_hdr *) * cap);
+			if (grown == NULL) {
+				dx_collect_oom = true;
+				dx_scan_black(h);
+				return;
+			}
+			dx_held = grown;
+			dx_cheld = cap;
 		}
 		dx_held[dx_nheld++] = h;
 		dx_scan_black(h);
@@ -1374,14 +1389,46 @@ static void dx_collect_white_child(dx_hdr *c, void *ctx) {
 }
 static void dx_collect_white(dx_hdr *h, dx_roots *t) {
 	if (!(h->flags & DX_WHITE) || (h->flags & DX_BUFFERED)) return;
-	h->flags &= ~DX_WHITE;
 	if (dx_nwhite == dx_cwhite) {
-		dx_cwhite = dx_cwhite ? dx_cwhite * 2 : 64;
-		dx_white = realloc(dx_white, sizeof(dx_hdr *) * dx_cwhite);
-		if (dx_white == NULL) dx_panic_cstr("out of memory");
+		/* Out of memory: left white and unlisted, for
+		 * dx_collect_abandon (dx_collect_oom). */
+		dx_size cap = dx_cwhite ? dx_cwhite * 2 : 64;
+		dx_hdr **grown = realloc(dx_white, sizeof(dx_hdr *) * cap);
+		if (grown == NULL) {
+			dx_collect_oom = true;
+			return;
+		}
+		dx_white = grown;
+		dx_cwhite = cap;
 	}
+	h->flags &= ~DX_WHITE;
 	dx_white[dx_nwhite++] = h;
 	dx_desc(h)->trace(h, dx_collect_white_child, t);
+}
+
+/* A collection a list's growth failed in (dx_collect_oom), after its
+ * scan or its gathering of the members: undone, then the panic. What
+ * is white goes back as it was, with every trial decrement given back
+ * (dx_scan_black from each root still white; a white box is reached
+ * only from a white root, the scan having blackened what a live one
+ * reaches), and the roots stay buffered for the next collection. Before
+ * #2103 a growth panicked in the middle of the scan, with the roots it
+ * had not reached still decremented: a release on the panic's way out
+ * then dropped a member that was alive. What a hold kept is not
+ * buffered again, which out of memory may leak; nothing is dropped. */
+__attribute__((noreturn)) static void dx_collect_abandon(dx_roots *t) {
+	for (dx_size i = 0; i < dx_nwhite; i++) dx_white[i]->flags |= DX_WHITE;
+	for (dx_size i = 0; i < t->nroots; i++) {
+		dx_hdr *r = t->roots[i];
+		r->flags |= DX_BUFFERED;
+		if (r->flags & (DX_GRAY | DX_WHITE)) dx_scan_black(r);
+	}
+	free(dx_white);
+	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
+	free(dx_held);
+	dx_held = NULL, dx_nheld = 0, dx_cheld = 0;
+	dx_collect_oom = false;
+	dx_panic_cstr("out of memory");
 }
 
 static void dx_count_child(dx_hdr *c, void *ctx) {
@@ -1459,8 +1506,10 @@ DX_COLLECT_FN {
 	dx_nheld = 0;
 	for (dx_size i = 0; i < t->nroots; i++) dx_mark_gray(t->roots[i]);
 	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i], t);
+	if (dx_collect_oom) dx_collect_abandon(t);
 	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~(DX_BUFFERED | DX_OFFERED);
 	for (dx_size i = 0; i < t->nroots; i++) dx_collect_white(t->roots[i], t);
+	if (dx_collect_oom) dx_collect_abandon(t);
 	/* The garbage is this collection's own list: what its destructors
 	 * do (release, buffer roots) cannot touch it. */
 	dx_hdr **w = dx_white;
