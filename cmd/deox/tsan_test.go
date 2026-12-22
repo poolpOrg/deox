@@ -183,7 +183,11 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 			}
 		}
 	}
-	out, err := exec.Command(racy).CombinedOutput()
+	// Two workers: the program's second gate is a spin that holds one
+	// (tsanRacyProgram, #2094).
+	rcmd := exec.Command(racy)
+	rcmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+	out, err := rcmd.CombinedOutput()
 	text := string(out)
 	if err == nil || !strings.Contains(text, "WARNING: ThreadSanitizer: data race") || !strings.Contains(text, "bump") {
 		t.Fatalf("the race between two tasks was not reported: %v\n%s", err, text)
@@ -412,16 +416,41 @@ import "task"
 extern "c" fn calloc(n: ffi.c_size_t, size: ffi.c_size_t) -> *mut i64
 extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
 
-// Both tasks pass a gate before they write, so that they write on two
-// threads at once: run one after the other on one thread, a task
-// switch would order the writes, and nothing would be reported. The
-// first waits at the gate in C, whose proc the monitor gives to
-// another thread, where the second runs; the gate is relaxed, which
-// orders nothing, so the writes stay a race to the sanitizer.
-fn bump(p: *mut i64, gate: *mut i64, done: chan ()) {
+// The two tasks' writes must not be ordered by happens-before, which
+// is what the sanitizer judges, not time (#2094). Under it every task
+// switch is a synchronising fiber switch: a worker carries the clock
+// of the task it ran last into the next one. So a task that goes
+// through a sync point between its writes and the other task's (the
+// return from a foreign call, a requeue after the monitor took its
+// proc, a park) may acquire the other's writes, and the race is
+// ordered away. Two gates rule that out:
+// - The first, waited for in C, lets both tasks start on two threads:
+//   the one that arrives first gives up nothing but its thread, whose
+//   proc the monitor may give to another, where the second runs.
+// - The second is spun on with relaxed loads only: no call, no park,
+//   and the hosted runtime never preempts. A task marks it only after
+//   every sync point it can pass (the first gate's wait included), and
+//   from then until its writes are done it does nothing that
+//   synchronises; the gates are relaxed, which orders nothing. So
+//   neither task's writes can happen before the other's.
+// The spin holds its proc while the other task may still need one:
+// the control runs with DEOX_WORKERS=2. Both waits are bounded, and
+// fail with a message rather than hang if a task never arrives.
+fn bump(p: *mut i64, gate: *mut i64, gate2: *mut i64, done: chan ()) {
     unsafe {
         discard atomic.fetch_add(gate, 1, atomic.Order.Relaxed)
-        while atomic.load(gate, atomic.Order.Relaxed) < 2 { discard usleep(200 as ffi.c_uint) }
+        let mut naps = 0
+        while atomic.load(gate, atomic.Order.Relaxed) < 2 {
+            naps += 1
+            if naps > 50000 { panic("racy: the other task never reached the first gate (10 s)") }
+            discard usleep(200 as ffi.c_uint)
+        }
+        discard atomic.fetch_add(gate2, 1, atomic.Order.Relaxed)
+        let mut spins = 0
+        while atomic.load(gate2, atomic.Order.Relaxed) < 2 {
+            spins += 1
+            if spins > 1000000000 { panic("racy: the other task never reached the second gate") }
+        }
     }
     for _ in 0..1000 {
         unsafe { *p = *p + 1 }
@@ -436,11 +465,12 @@ fn cell() -> *mut i64 {
 fn main() {
     let p = cell()
     let gate = cell()
+    let gate2 = cell()
     let done = chan ()(2)
     let g = task.group()
     let (d1, d2) = (done, done)
-    g.start(fn() { bump(p, gate, d1) })
-    g.start(fn() { bump(p, gate, d2) })
+    g.start(fn() { bump(p, gate, gate2, d1) })
+    g.start(fn() { bump(p, gate, gate2, d2) })
     discard <-done
     discard <-done
     println("done")
