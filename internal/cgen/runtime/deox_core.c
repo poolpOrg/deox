@@ -1431,6 +1431,21 @@ __attribute__((noreturn)) static void dx_collect_abandon(dx_roots *t) {
 	dx_panic_cstr("out of memory");
 }
 
+/* A panic in a member's drop leaves its collection, which will not
+ * return: over, so that a later one on the task or context runs (a
+ * destructor in the panic's cleanup that collects, or a freestanding
+ * host that goes on after it). Before #2112 it stayed marked as running
+ * and every later collection there returned at once. The members not
+ * dropped yet stay, as every value the panic left does, marked members
+ * still, which only keeps them from being freed; their list, which the
+ * collection's frame held, is lost with it. Kept nowhere else: a task's
+ * size is pinned (dx_task_size), and the task may have moved to another
+ * thread since the collection began. */
+void dx_collect_unwound(void) {
+	dx_roots *t = dx_current_roots();
+	if (t != NULL) t->collecting = false;
+}
+
 static void dx_count_child(dx_hdr *c, void *ctx) {
 	DX_UNUSED(ctx);
 	c->count++;

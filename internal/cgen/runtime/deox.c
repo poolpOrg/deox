@@ -2338,6 +2338,8 @@ static void dx_unwind(void) {
 	dx_cells_unwound();
 	dx_worker *w = dx_worker_now();
 	if (w == NULL || w->current == NULL) return;
+	/* A collection a member's drop panicked in is over (#2112). */
+	dx_collect_unwound();
 	/* The running task's head is the thread's; each pad comes off it
 	 * before its handler runs. Read afresh each time round: a handler
 	 * that parks (a task group's drop) may come back on another thread,

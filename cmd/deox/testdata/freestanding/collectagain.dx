@@ -1,0 +1,43 @@
+// A member's drop that panics in a collection, on a host that goes on
+// after the panic (#2112): main closes cycles until the collector's
+// threshold collects them, and the first member's drop panics there.
+// The host then calls after_panic, which closes as many again: the
+// collections they start run and drop them. Before, the panicked
+// collection stayed marked as running, and every later one on the
+// context returned at once: none was dropped.
+struct C {
+    id: int
+    me: Option[shared C]
+}
+
+/// The drops so far, and whether the next one panics.
+let mut dropped = 0
+let mut boom = true
+
+fn (c: own C) drop() {
+    dropped += 1
+    if boom {
+        boom = false
+        panic(f"the drop of cycle {c.id} panics")
+    }
+}
+
+fn cycles(n: int) {
+    for i in 0..n {
+        let c = shared C{ id: i, me: None }
+        c.me = Some(c.copy())
+    }
+}
+
+fn main() {
+    cycles(1000)
+    println("not reached")
+}
+
+/// What the host calls once the panic has reached it.
+@export("after_panic")
+fn after_panic() {
+    let before = dropped
+    cycles(1000)
+    println(f"after the panic: {dropped - before} dropped")
+}

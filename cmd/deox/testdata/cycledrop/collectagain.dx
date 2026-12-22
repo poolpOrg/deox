@@ -1,0 +1,45 @@
+// A member's drop that panics in a collection (#2112): the panic's
+// cleanup runs main's report, whose drop makes a second cycle and
+// collects. That collection runs and drops the second cycle: before,
+// the first collection was left marked as running, and every later one
+// on the task returned at once, so the second cycle was never dropped.
+// What the first collection had not dropped when the panic came stays,
+// as every value the panic left does: a and its box, counted.
+import "runtime"
+
+struct Node {
+    id: string
+    next: Option[shared Node]
+}
+
+fn (n: own Node) drop() {
+    println(f"drop {n.id}")
+    if n.id == "b" { panic("drop b") }
+}
+
+struct Report {
+    base: int
+}
+
+fn (r: own Report) drop() {
+    {
+        let c = shared Node{ id: "c", next: None }
+        let d = shared Node{ id: "d", next: None }
+        c.next = Some(d)
+        d.next = Some(c)
+    }
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - r.base}")
+}
+
+fn main() {
+    let report = Report{ base: runtime.live_boxes() }
+    {
+        let a = shared Node{ id: "a", next: None }
+        let b = shared Node{ id: "b", next: None }
+        a.next = Some(b)
+        b.next = Some(a)
+    }
+    runtime.collect_cycles()
+    println("after")
+}

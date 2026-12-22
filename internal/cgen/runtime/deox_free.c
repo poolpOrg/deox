@@ -309,12 +309,17 @@ static void dx_unwind(void) {
 	 * release's list of cells likewise (#2078). */
 	dx_drop_abandoned();
 	dx_cells_abandoned();
+	/* A collection a member's drop panicked in is over, for a host that
+	 * goes on (#2112). */
+	dx_collect_unwound();
 	return;
 #endif
 	dx_drop_unwound();
 	/* A release the panic left: the cells it had queued are dropped, and
 	 * its list, on a frame that will not return, let go (#2078, #2101). */
 	dx_cells_unwound();
+	/* A collection a member's drop panicked in is over (#2112). */
+	dx_collect_unwound();
 	while (dx_pads != NULL) {
 		dx_pad *p = dx_pads;
 		dx_pads = p->prev;

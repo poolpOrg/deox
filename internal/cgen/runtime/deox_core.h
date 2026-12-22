@@ -639,6 +639,9 @@ typedef struct dx_roots {
 	bool pending;
 } dx_roots;
 dx_roots *dx_current_roots(void);
+/* A panic's cleanup: a collection whose member's drop panicked is over
+ * (deox_core.c). */
+void dx_collect_unwound(void);
 
 /* The cells of recursive values whose last count went while another
  * cell was being freed: freed by the outermost release, one after
