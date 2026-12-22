@@ -9376,13 +9376,17 @@ dx_wg *dx_wg_new(void) {
 	return w;
 }
 
+/* An add that would take the count below zero is refused before it
+ * changes anything (#2102): the group is left as it was, so another
+ * task's add while the refusal's panic unwinds counts from where the
+ * count was, and a wait does not return before the work it counts. */
 void dx_wg_add(dx_wg *w, dx_int n) {
 	pthread_mutex_lock(&w->mu);
-	w->count += n;
-	if (w->count < 0) {
+	if (w->count + n < 0) {
 		pthread_mutex_unlock(&w->mu);
 		dx_panic_cstr("wait group count went negative");
 	}
+	w->count += n;
 	if (w->count == 0) {
 		dx_waiter *x;
 		while ((x = dx_wq_claim(&w->head, &w->tail)) != NULL) dx_ready(x->task);

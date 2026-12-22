@@ -1004,13 +1004,14 @@ dx_wg *dx_wg_new(void) {
 	return w;
 }
 
+/* Refused before it changes anything, as deox.c's (#2102). */
 void dx_wg_add(dx_wg *w, dx_int n) {
 	dx_lock_nop(&w->mu);
-	w->count += n;
-	if (w->count < 0) {
+	if (w->count + n < 0) {
 		dx_lock_nop(&w->mu);
 		dx_panic_cstr("wait group count went negative");
 	}
+	w->count += n;
 	if (w->count == 0) {
 		dx_waiter *x;
 		while ((x = dx_wq_claim(&w->head, &w->tail)) != NULL) dx_ready(x->task);
