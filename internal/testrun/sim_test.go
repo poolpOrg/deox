@@ -303,6 +303,10 @@ func TestSimForeignThread(t *testing.T) {
 		want := []string{
 			"ok   cycle_on_c_thread (",
 			"     C's thread made a cycle\n     drop a cycle made on C's thread\n     joined\n",
+			// The same on a thread whose stack lies where the prologue
+			// check reads a task stack's end: the call's collection runs
+			// on the call's task's stack, not the thread's.
+			"ok   cycle_on_low_c_stack (",
 			"FAIL wait_on_c_thread (",
 			"     panic: a callback from C cannot wait: no channel, timer or socket operation inside it\n",
 			"FAIL offered_to_c_thread (",
@@ -310,7 +314,7 @@ func TestSimForeignThread(t *testing.T) {
 			"ok   foreign_call_on_c_thread (",
 			"     C's thread called C: 42\n     joined\n",
 		}
-		passed, failed, waits := 2, 3, 2
+		passed, failed, waits := 3, 3, 2
 		if opts.Sched == nil {
 			// A guest wakes a task as any thread may, and reads the clock.
 			want = append(want,

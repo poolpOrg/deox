@@ -16,6 +16,9 @@ import "time"
 extern "c" fn pthread_create(t: *mut u64, attr: *ffi.c_void, f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void, arg: *mut ffi.c_void) -> ffi.c_int
 extern "c" fn pthread_join(t: u64, ret: *mut *mut ffi.c_void) -> ffi.c_int
 extern "c" fn labs(x: i64) -> i64
+extern "c" fn posix_memalign(p: *mut *mut ffi.c_void, align: ffi.c_size_t, size: ffi.c_size_t) -> ffi.c_int
+extern "c" fn pthread_attr_init(a: *mut u64) -> ffi.c_int
+extern "c" fn pthread_attr_setstack(a: *mut u64, stack: *mut ffi.c_void, size: ffi.c_size_t) -> ffi.c_int
 
 struct C {
     name: string
@@ -101,6 +104,33 @@ fn starts(arg: *mut ffi.c_void) -> *mut ffi.c_void {
     g.wait()
     println("C's thread waited for its task")
     return arg
+}
+
+// A thread of C's own whose stack's top is 60 KiB into a 256 KiB
+// stride (a task stack's size and alignment), where the prologue check
+// reads "the end of a task's stack". What the runtime runs for the call
+// on the thread's own stack, after it, ran there: the cycle's drop, at
+// the call's end of collection, and it panicked "stack overflow".
+// Where a thread's stack lands decides it, so on a platform that maps
+// stacks there (arm64's CI runner) it failed now and then (#2093's row).
+fn on_low_stack(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
+    let mut th: u64 = 0
+    let mut attr: [16]u64 = [16]u64{}
+    unsafe {
+        let mut mem: *mut ffi.c_void = nil
+        if posix_memalign(&mem, 262144 as ffi.c_size_t, 524288 as ffi.c_size_t) != 0 { panic("posix_memalign") }
+        let base = ffi.address[ffi.c_void](mem)
+        let a = ffi.ptr_at[u64](ffi.address[u64](&attr[0]))
+        if pthread_attr_init(a) != 0 { panic("pthread_attr_init") }
+        // 160 KiB, its top at 256 + 60 KiB from the block's start. A
+        // system that will not take it there (a page larger than 4 KiB)
+        // gives the thread a stack of its own choosing instead.
+        let mut attrs = ffi.ptr_at[ffi.c_void](ffi.address[u64](a))
+        if pthread_attr_setstack(a, ffi.ptr_at[ffi.c_void](base + 156 * 1024), (160 * 1024) as ffi.c_size_t) != 0 { attrs = nil }
+        if pthread_create(&th, attrs, f, nil) != 0 { panic("pthread_create") }
+        let mut r: *mut ffi.c_void = nil
+        discard pthread_join(th, &r)
+    }
 }
 
 fn on_thread(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
@@ -210,5 +240,10 @@ fn on_thread(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
 
 @test fn start_on_c_thread() {
     on_thread(starts)
+    println("joined")
+}
+
+@test fn cycle_on_low_c_stack() {
+    on_low_stack(cycle)
     println("joined")
 }
