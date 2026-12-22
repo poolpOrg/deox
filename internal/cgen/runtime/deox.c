@@ -2267,6 +2267,10 @@ static void dx_unwind(void) {
 	 * closure's entry scrubs for itself (DX_SCRUB_HELD). */
 	dx_scrub_low = 0;
 	dx_drop_unwound();
+	/* A release the panic left: its queued cells dropped, its list let go
+	 * and the task's slot cleared, so that the frames' cleanups below
+	 * release their values (#2101). */
+	dx_cells_unwound();
 	dx_worker *w = dx_worker_now();
 	if (w == NULL || w->current == NULL) return;
 	/* The running task's head is the thread's; each pad comes off it
