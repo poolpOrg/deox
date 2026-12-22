@@ -162,6 +162,27 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 			}
 		}
 	}
+	// A drop that panics mid-release while another task's release is
+	// parked, four workers (#2078): the panic ends the program, with no
+	// race between the two releases' lists. AddressSanitizer is not
+	// asked here: the unwinding's second drop of the chain is #2080.
+	{
+		src, err := os.ReadFile(filepath.Join("testdata", "cycledrop", "cellpanic.dx"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bin := build("cellpanic", string(src))
+		for i := 0; i < 3; i++ {
+			cmd := exec.Command(bin)
+			cmd.Env = append(os.Environ(), "DEOX_WORKERS=4")
+			var stdout, stderr strings.Builder
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			if err == nil || strings.Contains(stderr.String(), "ThreadSanitizer") || stdout.String() != "dropped before the panic: 599\n" || !strings.Contains(stderr.String(), "panic: an item's drop panics") {
+				t.Fatalf("cellpanic, a panic mid-release beside a parked one, run %d: %v\n%s\n%s", i+1, err, stdout.String(), stderr.String())
+			}
+		}
+	}
 	out, err := exec.Command(racy).CombinedOutput()
 	text := string(out)
 	if err == nil || !strings.Contains(text, "WARNING: ThreadSanitizer: data race") || !strings.Contains(text, "bump") {
