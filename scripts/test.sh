@@ -994,6 +994,7 @@ pr 30 TestWebSocket the host socket bridge under node
 pr 6 TestWebTests light: deox test for the web
 pr 1 TestWebTestsUsage light
 pr 6 TestWasm light: a wasm build runs
+pr 9 TestWasmEndCollect wasm task ends and main end collect until no cycle is left, per-task roots (#2047)
 pr 3 TestWasmPanicNamesItself light
 pr 13 TestWasmTraceNames light
 pr 10 TestWasmTraceFolded light
