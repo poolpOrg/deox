@@ -7,14 +7,33 @@ pub interface Named {
     fn name() -> string
 }
 
+// Given where a Named is wanted in this unit: the forwarding box, a node
+// of the collector's graph (#2042), made here over a value main boxed.
+pub interface Greeter {
+    fn name() -> string
+    fn hello() -> string
+}
+
 pub struct Holder {
     pub name: string
     pub item: Option[Named]
+    pub err: Option[Error]
 }
 
 fn (h: own Holder) drop() => println(f"drop holder {h.name}")
 
-pub fn holder(name: string) -> shared Holder => shared Holder{ name: name, item: None }
+pub fn holder(name: string) -> shared Holder => shared Holder{ name: name, item: None, err: None }
+
+// The conversion into Named, in this unit.
+pub fn keep_greeter(h: shared Holder, g: Greeter) => h.item = Some(g)
+
+// wrap's box made in this unit over an error main's type is.
+pub fn keep_wrapped[E: Error](h: shared Holder, r: Result[int, E]) {
+    match r.wrap("in shapes") {
+        Ok(_)  => { }
+        Err(e) => h.err = Some(e)
+    }
+}
 
 // Stored here, in this unit: the value comes from the other one.
 pub fn keep(h: shared Holder, n: Named) => h.item = Some(n)

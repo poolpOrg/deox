@@ -4,9 +4,8 @@
 // change touches (LeakSanitizer); through the prelude's Error; and an
 // error of such a type wrapped (Result.wrap), with no cycle. Then, last,
 // a cycle through a value of one interface given where another is
-// wanted: the forwarding box is no candidate and is not traced, so that
-// cycle is not collected (#2042), and its count is recorded here so that
-// the fix changes it knowingly.
+// wanted: the forwarding box is a node of the collector's graph, with a
+// count of its own, and the cycle is collected (#2042; 1 left before).
 // The boxes held to the end show a box counted out that was never
 // counted in. Both backends give this output (TestLLVMBackend).
 import "runtime"
@@ -164,6 +163,6 @@ fn main() {
     wrapped()
     check("wrapped", before)
     forwarded()
-    check("forwarded, not collected (#2042)", before)
+    check("forwarded", before)
     println(f"end, ballast {ballast.len()}")
 }

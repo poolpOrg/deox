@@ -88,6 +88,12 @@ const fnValuesWant = "3 18 7 1\n"
 // functions undefined, no _GLOBAL_OFFSET_TABLE_.
 const ifaceCyclesWant = "kept 200, read back 200\nfirst named 0, a heap string long enough\n"
 
+// ifaceNodesWant is what testdata/freestanding/ifacenodes.dx prints on
+// the checking host: every value kept from a layer whose holder died in
+// a cycle through a forwarding box or a wrapped error reads back whole
+// (#2042).
+const ifaceNodesWant = "kept 200, read back 200\nfirst forwarded 0, a heap string long enough\n"
+
 // endChainsWant is what testdata/freestanding/endchains.dx prints: the
 // cycles main left, collected before dx_start returns (#2047).
 const endChainsWant = "main returns\ndrop main 1\ndrop main 2\ndrop main 3\ndrop round 999\ndrop round 1000\n"
@@ -128,6 +134,7 @@ func TestFreestanding(t *testing.T) {
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
 	lentShapes, _ := filepath.Abs("testdata/freestanding/lentshapes.dx")
 	ifaceCycles, _ := filepath.Abs("testdata/freestanding/ifacecycles.dx")
+	ifaceNodes, _ := filepath.Abs("testdata/freestanding/ifacenodes.dx")
 	endChains, _ := filepath.Abs("testdata/freestanding/endchains.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
@@ -162,11 +169,12 @@ func TestFreestanding(t *testing.T) {
 		// This machine's, on the checking host (hostFlags): prog.dx,
 		// switch.dx, symconst.dx, fnvalues.dx and the stack_context
 		// programs as on the plain host, lentshapes.dx, the values the
-		// audit of #2020 and #2021 found read after their free, and
-		// ifacecycles.dx, cycles through an interface value (#2010). A
-		// read after a free fails the case only where the fill it reads
-		// reaches the output; a free of a block that is not live, or of
-		// a size that is not the block's, always does.
+		// audit of #2020 and #2021 found read after their free,
+		// ifacecycles.dx, cycles through an interface value (#2010), and
+		// ifacenodes.dx, cycles through forwarding and wrap boxes
+		// (#2042). A read after a free fails the case only where the
+		// fill it reads reaches the output; a free of a block that is
+		// not live, or of a size that is not the block's, always does.
 		{"checked", runtime.GOARCH, "", freeWant, ""},
 	}
 	for _, c := range cases {
@@ -420,6 +428,10 @@ func TestFreestanding(t *testing.T) {
 					out, err = build(ifaceCycles, c.name+"-ifacecycles", hooks)
 					if err != nil || out != ifaceCyclesWant {
 						t.Errorf("ifacecycles.dx on the checking host ended with %v and printed:\n%s\nwant:\n%s", err, out, ifaceCyclesWant)
+					}
+					out, err = build(ifaceNodes, c.name+"-ifacenodes", hooks)
+					if err != nil || out != ifaceNodesWant {
+						t.Errorf("ifacenodes.dx on the checking host ended with %v and printed:\n%s\nwant:\n%s", err, out, ifaceNodesWant)
 					}
 				}
 				if c.cflags != "" {
