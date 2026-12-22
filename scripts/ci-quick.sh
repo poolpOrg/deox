@@ -809,6 +809,14 @@ arm = [st["with"]["packages"].split() for st in jobs.get("quick-arm64", {}).get(
 if arm and arm[0] != apt("linux-arm64", "fast"):
     print("ci.yml: quick-arm64's apt list 'fast' is not linux-arm64's: copy it from there", file=sys.stderr)
     bad.append("quick-arm64")
+# wasm-pr-apt-cache fills wasm-pr's cache from main: the same name and
+# the same list, or a pull request would restore a cache of other
+# packages and fetch its own again.
+fill = [st["with"]["packages"].split() for st in jobs.get("wasm-pr-apt-cache", {}).get("steps", [])
+        if "actions/apt" in st.get("uses", "") and st["with"].get("name") == "wasm-pr"]
+if fill != [apt("wasm-pr", "wasm-pr")]:
+    print("ci.yml: wasm-pr-apt-cache's apt list 'wasm-pr' is not wasm-pr's: copy it from there", file=sys.stderr)
+    bad.append("wasm-pr-apt-cache")
 sys.exit(1 if bad else 0)
 PY
 }

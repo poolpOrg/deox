@@ -276,6 +276,9 @@ jobs:
         with:
           name: lint
       - name: shellcheck, if the runner has none
+        # A 10-minute job: ci-apt.sh's deadline cut to five.
+        env:
+          CI_APT_MINUTES: 5
         run: command -v shellcheck || scripts/ci-apt.sh shellcheck
       - run: scripts/test.sh ci-job lint
       # A pull request's title and commit messages (a squash merge's
@@ -2208,6 +2211,40 @@ jobs:
           name: test-linux-arm64-${{ matrix.shard }}-log
           path: test-*.log
           retention-days: 7
+
+  # wasm-pr's .deb files, saved from main. wasm-pr runs on pull
+  # requests only, and the apt action saves its cache from a push alone
+  # (a pull request's cache would serve that pull request alone), so
+  # its cache was never filled: each web part downloaded 157 MB, and a
+  # slow mirror took #2072's web-4 to its timeout. This job installs
+  # the same list under the same name on a push to main and saves it
+  # there, where every pull request's wasm-pr restores it. When the
+  # cache is current it restores and fetches nothing. apt_lists_agree
+  # (scripts/ci-quick.sh) holds its list to wasm-pr's.
+  # Not a check of the code: a cache it fills. It is not among "all
+  # checks"' needs and its failure does not fail the run (a mirror that
+  # stalls on a push to main is no fault of the merge); a failure says so
+  # in a warning, naming the job, so that a cache that stops filling is
+  # seen (the leader's call on #2081).
+  wasm-pr-apt-cache:
+    name: wasm-pr's packages, kept for pull requests
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/apt
+        with:
+          name: wasm-pr
+          packages: gcc clang lld clang-20 lld-20 libclang-rt-20-dev-wasm32 webkit2gtk-driver xvfb
+      - name: Say so when the cache was not filled
+        if: ${{ failure() }}
+        run: echo "::warning title=wasm-pr's packages, kept for pull requests::filling wasm-pr's apt cache failed on this push to main; pull requests' web parts download their packages until a later push fills it"
 
   # The one check main's ruleset requires: a pull request is merged, by
   # hand, once it passes, whichever of its jobs the run ran or skipped.

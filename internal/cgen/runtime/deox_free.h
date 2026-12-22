@@ -120,6 +120,9 @@ extern dx_drops *dx_drops_cur;
  * SPEC §2.4). dx_host_roots is the program's. */
 extern dx_roots *dx_roots_cur;
 dx_roots *dx_host_roots(void);
+/* The program's running drop list, what dx_drops_cur is between two of
+ * a page's task runs (deox_tasks.c, #2068). */
+dx_drops *dx_host_drops(void);
 
 #if defined(__clang__)
 #define DX_UNROLL_FULL _Pragma("clang loop unroll(full)")
