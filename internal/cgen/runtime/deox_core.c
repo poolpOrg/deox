@@ -646,10 +646,46 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 	dx_free(mine.jobs);
 }
 
-/* A panic that leaves a release's frame (a freestanding host that goes
- * on after it): the slot no longer points into it. Its waiting cells
- * are left, as every frame the panic left leaves its values. */
-void dx_cells_unwound(void) { *DX_CELLS_SLOT() = NULL; }
+/* A panic's cleanup, after the drops that wait (dx_drop_unwound) and
+ * before the frames' cleanups: a drop that panicked in a release left
+ * the release's list, with the cells it had queued, and the slot
+ * naming it. The frame is still there, the cleanups running above it.
+ * What waits was reached: it is dropped now, as the drops that wait
+ * are (SPEC §11.14, #1377), the slot naming the list meanwhile so that
+ * the cells those drops release queue there too. Then the slot is
+ * cleared and the list let go, so that the frames' cleanups release as
+ * any release does, which they did not when the slot was left set: a
+ * release queued its cells on the dead list and returned, its values
+ * never dropped and never wiped (#2101). A drop here that panics
+ * comes back through the panic's cleanup, which drains the rest. */
+void dx_cells_unwound(void) {
+	dx_cells **slot = DX_CELLS_SLOT();
+	dx_cells *c = *slot;
+	if (c == NULL) return;
+	while (c->njobs > 0) {
+		dx_cell_job j = c->jobs[--c->njobs];
+		j.free_cell(j.h);
+	}
+	*slot = NULL;
+	dx_free(c->jobs);
+	c->jobs = NULL;
+	c->capjobs = 0;
+}
+
+/* A panic whose cleanups do not run (-DDX_PANIC_NO_CLEANUP, deox_free.c):
+ * the release's frame, and the cells on its list, are left as the panic
+ * left every frame; the slot no longer points into it, for a host that
+ * goes on, and the block the list grew to is freed. */
+void dx_cells_abandoned(void) {
+	dx_cells **slot = DX_CELLS_SLOT();
+	dx_cells *c = *slot;
+	if (c == NULL) return;
+	*slot = NULL;
+	dx_free(c->jobs);
+	c->jobs = NULL;
+	c->njobs = 0;
+	c->capjobs = 0;
+}
 #endif
 
 /* How often a list of deferred drops grew past the jobs the drop that

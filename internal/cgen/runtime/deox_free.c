@@ -303,16 +303,18 @@ static void dx_unwind(void) {
 	 * entry active, so a closure's entry scrubs for itself
 	 * (DX_SCRUB_HELD). */
 	dx_scrub_low = 0;
-	/* A release of cells the panic leaves: its list is on a frame that
-	 * will not return, and the slot no longer points at it (#2078). */
-	dx_cells_unwound();
 #if defined(DX_PANIC_NO_CLEANUP)
 	/* The frames are left as they are, the list of drops that wait too,
-	 * but not its head, which points into one of them (#1677). */
+	 * but not its head, which points into one of them (#1677), and a
+	 * release's list of cells likewise (#2078). */
 	dx_drop_abandoned();
+	dx_cells_abandoned();
 	return;
 #endif
 	dx_drop_unwound();
+	/* A release the panic left: the cells it had queued are dropped, and
+	 * its list, on a frame that will not return, let go (#2078, #2101). */
+	dx_cells_unwound();
 	while (dx_pads != NULL) {
 		dx_pad *p = dx_pads;
 		dx_pads = p->prev;

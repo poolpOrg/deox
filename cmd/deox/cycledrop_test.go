@@ -144,6 +144,12 @@ func TestCycleDropPhases(t *testing.T) {
 		// is parked, four workers: the panic ends the program, and its
 		// unwinding drops nothing of the chain again (#2078, #2080).
 		{file: "cellpanic.dx", out: "dropped before the panic: 599\n", panic: "panic: an item's drop panics", workers: "4"},
+		// A drop that panics mid-release leaves the release's list: the
+		// unwind drops the cells it had queued, then lets it go, so that
+		// the cleanups after release their values as any release does
+		// (#2101). What the panic did not reach stays, counted.
+		{file: "cellunwind.dx", out: "keep 100 of 100; the panicking chain 24 of 50; live boxes 52\n", panic: "panic: an item's drop panics"},
+		{file: "cellqueued.dx", out: "keep 100 of 100; the panicking chain 48 of 50; live boxes 3\n", panic: "panic: an item's drop panics"},
 		{file: "guestend.dx", out: "drop guest 1\ndrop guest 2\ndrop guest 3\njoined\n", posix: true},
 	}
 	backends := []string{"c"}

@@ -107,6 +107,12 @@ func TestWebJSPI(t *testing.T) {
 		// list (#2078): each release ends its own chain.
 		{"cells.dx", "B released its chain: 3000 of 3000 dropped\nC, a call-in, released its chain: 1000 of 1000 dropped\nA released its chain: 3000 of 3000 dropped\nat the end: A 3000, B 3000, C 1000\ncode 0 jspi "},
 		{"droplist.dx", "B released its chain: 9000 of 9000 dropped\nC, a call-in, released its chain: 3000 of 3000 dropped, 0 on another stack\nA released its chain: 9000 of 9000 dropped\nat the end: A 9000, B 9000, C 3000, 0 of C's on another stack\ncode 0 jspi "},
+		// A drop that panics in a release (#2101): the panic's cleanup
+		// drops the cells the release had queued, then main's keep is
+		// released whole, in a page as under wasmtime
+		// (TestWasmEndCollect); the page ends with the panic.
+		{"../wasmend/cellunwind.dx", "keep 100 of 100; the panicking chain 24 of 50\n"},
+		{"../wasmend/cellqueued.dx", "keep 100 of 100; the panicking chain 48 of 50\n"},
 		// A call from the page runs in no task between two runs (#2079):
 		// a group it opens is no child of the task that ran last, so
 		// cancelling that task's group leaves it alone; and a group whose
@@ -156,6 +162,11 @@ func TestWebJSPI(t *testing.T) {
 					}
 					if c.prog == "tasks.dx" && !strings.Contains(got, way) {
 						t.Errorf("want %q:\n%s", way, got)
+					}
+					// A page with no task to suspend runs without JSPI's
+					// suspension either way: its code line says jspi false.
+					if strings.HasPrefix(c.prog, "../wasmend/cell") && (!strings.Contains(got, "panic: an item's drop panics\n") || !strings.Contains(got, "code 134 jspi ")) {
+						t.Errorf("want the item's panic, and the page ended with 134:\n%s", got)
 					}
 					if (c.prog == "boom.dx" || c.prog == "deep.dx") && !strings.Contains(got, "code 134 "+way) {
 						t.Errorf("want the page ended with 134, %s:\n%s", way, got)
