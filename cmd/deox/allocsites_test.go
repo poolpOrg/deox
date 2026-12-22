@@ -1,0 +1,215 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// siteRun runs bin with the runtime's allocations at site refused
+// (deox_core.h, DX_ASITES: FUNC[:LINE][@K], or list): its output, and
+// whether it ended by SIGABRT, as a panic does, or exited, and with
+// what status. A run still going after the timeout, a task parked on
+// what a refusal left, is killed and reads as neither, exit -1.
+func siteRun(t *testing.T, bin, site string, env ...string) (out string, aborted bool, code int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin)
+	cmd.Env = append(append(os.Environ(), "DEOX_TEST_ALLOC_SITE="+site), env...)
+	var b bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &b, &b
+	err := cmd.Run()
+	if ee, ok := err.(*exec.ExitError); ok {
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return b.String(), ws.Signal() == syscall.SIGABRT, -1
+		}
+		return b.String(), false, ee.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return b.String(), false, 0
+}
+
+// siteBackends are the backends a refusal by site is tried under: the
+// runtime is the same C under both, its sites the same.
+func siteBackends(t *testing.T) []string {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		// The table is an ELF section's (deox_core.h, DX_ASITES).
+		t.Skip("the sites' table is an ELF section's: Linux only")
+	}
+	backends := []string{"c"}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, "llvm")
+	} else {
+		t.Logf("no clang: the LLVM backend is not tried")
+	}
+	return backends
+}
+
+// TestAllocSiteRows refuses one runtime allocation in a program whose
+// way out of the panic uses what that allocation was for again (#2103):
+// a kind of state a refusal could leave behind each. Every run panics
+// "out of memory" and aborts; before the fixes, timer.dx waited for
+// ever on dx_timer_mu, box.dx boxed at NULL and roots.dx stored through
+// the NULL its root buffer's realloc gave.
+func TestAllocSiteRows(t *testing.T) {
+	rows := []struct{ src, site, kind string }{
+		{"timer.dx", "dx_timer_push@1", "a lock held"},
+		{"box.dx", "dx_box_mem@2", "a pointer left NULL"},
+		{"roots.dx", "dx_roots_push@1", "a capacity claimed"},
+		{"roots.dx", "dx_roots_push@2", "a capacity claimed, on growth"},
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	for _, backend := range siteBackends(t) {
+		t.Run(backend, func(t *testing.T) {
+			built := map[string]string{}
+			for _, r := range rows {
+				bin, ok := built[r.src]
+				if !ok {
+					src, _ := filepath.Abs(filepath.Join("testdata/allocsites", r.src))
+					bin = filepath.Join(dir, backend+"-"+strings.TrimSuffix(r.src, ".dx"))
+					allocBuild(t, cache, dir, "-DDX_TEST_ALLOC_FAIL", "-backend="+backend, "-o", bin, src)
+					built[r.src] = bin
+				}
+				out, aborted, code := siteRun(t, bin, r.site)
+				if !strings.Contains(out, "dx-asite refused ") {
+					t.Errorf("%s at %s (%s): the site was not reached:\n%s", r.src, r.site, r.kind, out)
+					continue
+				}
+				if !aborted || !strings.Contains(out, "panic: out of memory\n") {
+					t.Errorf("%s at %s (%s): aborted %v, exit %d, want a panic \"out of memory\":\n%s", r.src, r.site, r.kind, aborted, code, out)
+				}
+			}
+		})
+	}
+}
+
+// asiteLine is a line of a list run: "dx-asite site|hit FUNC FILE:LINE K".
+type asiteLine struct {
+	what, fn, file string
+	line, k        int
+}
+
+func parseAsites(out string) []asiteLine {
+	var ls []asiteLine
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Fields(l)
+		if len(f) != 5 || f[0] != "dx-asite" {
+			continue
+		}
+		file, ln, ok := strings.Cut(f[3], ":")
+		if !ok {
+			continue
+		}
+		n, err1 := strconv.Atoi(ln)
+		k, err2 := strconv.Atoi(f[4])
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		ls = append(ls, asiteLine{f[1], f[2], file, n, k})
+	}
+	return ls
+}
+
+// TestAllocSites refuses the runtime's allocations one site at a time
+// (#2103) in a program that runs tasks, channels and a select, timers,
+// a cycle collection and ffi.Handle's table (testdata/allocsites/
+// sweep.dx), under ASan and UBSan. The sites come from the build itself,
+// the table DX_ASITES keeps in the binary, so a call added to the
+// runtime is in the next sweep without being named. Each site the
+// program reaches is refused from its 1st, 2nd, 4th... call on, where
+// a table that doubles grows: the run panics "out of memory" and aborts,
+// or ends as the program does, having done without; it never hangs,
+// faults or trips a sanitizer. The sites the program does not reach are
+// listed in the log.
+func TestAllocSites(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src, _ := filepath.Abs("testdata/allocsites/sweep.dx")
+	noLeaks := "ASAN_OPTIONS=detect_leaks=0"
+	for _, backend := range siteBackends(t) {
+		t.Run(backend, func(t *testing.T) {
+			start := time.Now()
+			bin := filepath.Join(dir, backend+"-sweep")
+			allocBuild(t, cache, dir, "-fsanitize=address,undefined -fno-sanitize-recover=undefined -g -DDX_TEST_ALLOC_FAIL", "-backend="+backend, "-o", bin, src)
+			want, aborted, code := siteRun(t, bin, "", noLeaks)
+			if aborted || code != 0 {
+				t.Fatalf("unrefused: aborted %v, exit %d:\n%s", aborted, code, want)
+			}
+			out, _, code := siteRun(t, bin, "list", noLeaks)
+			if code != 0 || stripAsites(out) != want {
+				t.Fatalf("list run: exit %d:\n%s", code, out)
+			}
+			sites := map[string]bool{}
+			reached := map[string]bool{}
+			var runs []string
+			for _, l := range parseAsites(out) {
+				if l.file != "deox.c" {
+					continue // generated code's: TestAllocFailure refuses those
+				}
+				at := l.fn + ":" + strconv.Itoa(l.line)
+				switch l.what {
+				case "site":
+					sites[at] = true
+				case "hit":
+					reached[at] = true
+					runs = append(runs, at+"@"+strconv.Itoa(l.k))
+				}
+			}
+			if len(sites) == 0 || len(runs) == 0 {
+				t.Fatalf("list run names no runtime site:\n%s", out)
+			}
+			sort.Strings(runs)
+			oom, ended, missed := 0, 0, 0
+			for _, site := range runs {
+				out, aborted, code := siteRun(t, bin, site, noLeaks)
+				body := stripAsites(out)
+				switch {
+				case strings.Contains(out, "Sanitizer") || strings.Contains(out, "runtime error:"):
+					t.Errorf("%s refused: a sanitizer reports:\n%s", site, out)
+				case !strings.Contains(out, "dx-asite refused "):
+					// A count that tasks' timing moves: this run's
+					// site took fewer calls than the list run's.
+					missed++
+				case aborted && strings.Contains(body, "panic: out of memory\n"):
+					oom++
+				case code == 0 && body == want:
+					ended++
+				default:
+					t.Errorf("%s refused: aborted %v, exit %d, want a panic \"out of memory\" or the program's end:\n%s", site, aborted, code, out)
+				}
+			}
+			var unreached []string
+			for at := range sites {
+				if !reached[at] {
+					unreached = append(unreached, at)
+				}
+			}
+			sort.Strings(unreached)
+			t.Logf("%d sites in the build, %d reached; %d runs: %d panicked out of memory, %d ended as the program does, %d not refused (a count timing moved); %s",
+				len(sites), len(reached), len(runs), oom, ended, missed, time.Since(start).Round(time.Millisecond))
+			t.Logf("not reached by sweep.dx: %s", strings.Join(unreached, " "))
+		})
+	}
+}
+
+// stripAsites is out without the list's and the refusal's own lines.
+func stripAsites(out string) string {
+	var b strings.Builder
+	for _, l := range strings.SplitAfter(out, "\n") {
+		if !strings.HasPrefix(l, "dx-asite ") {
+			b.WriteString(l)
+		}
+	}
+	return b.String()
+}

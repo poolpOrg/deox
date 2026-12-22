@@ -918,9 +918,13 @@ static inline dx_hdr *dx_box_mem(dx_box_cache *c, size_t n) {
 		} else {
 			size_t size = (size_t)k << 4;
 			if ((size_t)(c->end - c->bump) < size) {
-				c->bump = malloc(DX_BOX_CHUNK);
-				if (c->bump == NULL) dx_panic_cstr("out of memory");
-				c->end = c->bump + DX_BOX_CHUNK;
+				/* The cache keeps its old chunk's end until a new one
+				 * comes: a refusal leaves no bump at NULL behind it
+				 * (#2103, TestAllocSiteRows). */
+				char *chunk = malloc(DX_BOX_CHUNK);
+				if (chunk == NULL) dx_panic_cstr("out of memory");
+				c->bump = chunk;
+				c->end = chunk + DX_BOX_CHUNK;
 			}
 			h = (dx_hdr *)c->bump;
 			c->bump += size;
@@ -7107,12 +7111,17 @@ static void dx_timer_down(int i) {
 	dx_timer_place(t, i);
 }
 
-/* Adds t; true when it is now the first to fire. */
+/* Adds t; true when it is now the first to fire. Every caller holds
+ * dx_timer_mu, which out of memory lets go before the panic: a drop on
+ * the panic's way out may sleep (#2103, TestAllocSiteRows). */
 static bool dx_timer_push(dx_timer *t) {
 	if (dx_ntimers == dx_ctimers) {
 		int cap = dx_ctimers ? dx_ctimers * 2 : 64;
 		dx_timer **grown = realloc(dx_timers, sizeof(dx_timer *) * (dx_size)cap);
-		if (grown == NULL) dx_panic_cstr("out of memory");
+		if (grown == NULL) {
+			pthread_mutex_unlock(&dx_timer_mu);
+			dx_panic_cstr("out of memory");
+		}
 		dx_timers = grown;
 		dx_ctimers = cap;
 	}
