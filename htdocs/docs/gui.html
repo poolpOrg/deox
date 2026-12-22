@@ -292,8 +292,9 @@ opaque pointer that names it, a number, never the value's address, so C
 holding it longer than the program does finds nothing rather than freed
 memory. <code>get</code> checks the number against a table and the type against
 <code>T</code>, and panics on a handle that was dropped or made for another type.
-It is deox over a <code>Map</code> and a lock, in <code>std/ffi</code>; the toolkit's
-destroy notify (<code>GClosureNotify</code>) is where a binding drops it.</p>
+It is deox in <code>std/ffi</code> over a table that is the runtime's, a map
+under a lock, one for the process (#2074); the toolkit's destroy notify
+(<code>GClosureNotify</code>) is where a binding drops it.</p>
 <p>Settled on #85 when step 4 was built: a <code>shared T</code> cannot sit in a
 table that every task reaches (SPEC §6.3), and neither can a closure or
 an interface value over one, so the table holds numbers alone, the type
@@ -443,6 +444,9 @@ trip through a C callback, a dropped handle and a wrong type each
 panic), and <code>examples/callbacks.dx</code> given a context.</p>
 <p><em>Done.</em> <code>std/ffi/handle.dx</code> is the handle and its table,
 <code>sync.Mutex[Map[u64, (u64, size)]]</code>, as the amendment above says.
+Since #2074 the table is the runtime's (<code>dx_ffi_handle_*</code>,
+<code>deox_core.c</code>), through four builtins, so that every unit of a
+REPL session reaches one table rather than a copy each.
 <code>ffi.type_key</code>, <code>into_raw</code> and <code>from_raw</code> are cgen builtins:
 <code>type_key</code> is FNV-1a of <code>types.KeyString</code> at compile time;
 <code>into_raw</code> writes a <code>dx_raw_ref</code> (the box, and the task's roots as
