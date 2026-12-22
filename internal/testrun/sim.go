@@ -198,7 +198,7 @@ func runSimulated(bin, dir, name string, seeds []uint64, strict bool, env []stri
 			mode = ",strict"
 		}
 		fmt.Fprintf(out, "     rerun: deox test -sched=seed:%d%s %s\n", first.seed, mode, dir)
-		if strings.Contains(first.output, cThreadLine) {
+		if panickedOnCThread(first.output) {
 			// What C's thread did is outside the simulation: no trace of
 			// its decisions explains it, and each replay is a whole run.
 			fmt.Fprintf(out, "     %s\n", notShrunkLine)
@@ -221,13 +221,32 @@ func plural(n int, suffix string) string {
 	return suffix
 }
 
-// cThreadLine is in what a simulated run prints when it panicked on a
-// thread of C's own (deox.c, dx_sim_report), and notShrunkLine what
+// A simulated run that panicked on a thread of C's own ends its report
+// with a line of the runtime's own, cThreadPrefix, the seed, ", " and
+// cThreadLine (deox.c, dx_sim_report); notShrunkLine is what
 // runSimulated says of such a failure instead of shrinking it.
 const (
+	cThreadPrefix = "simulation: DEOX_SCHED="
 	cThreadLine   = "the panic on a thread of C's own, outside the simulation"
 	notShrunkLine = "not shrunk: the panic was on a thread of C's own, which no schedule decides"
 )
+
+// panickedOnCThread reports whether output has the runtime's line for a
+// panic on a thread of C's own, whole: a test that prints the sentence
+// itself is still shrunk (TestSimCThreadSentence).
+func panickedOnCThread(output string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), cThreadPrefix)
+		if !ok {
+			continue
+		}
+		seed, tail, ok := strings.Cut(rest, ", ")
+		if ok && seed != "" && strings.Trim(seed, "0123456789") == "" && tail == cThreadLine {
+			return true
+		}
+	}
+	return false
+}
 
 // foreignLine begins what a simulated run prints when it called foreign
 // code (docs/simulation.md, step 6).

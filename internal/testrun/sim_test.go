@@ -1,6 +1,7 @@
 package testrun
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -362,8 +363,49 @@ func TestSimCThreadLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), cThreadLine) {
-		t.Errorf("deox.c no longer prints %q: change cThreadLine with it", cThreadLine)
+	if want := cThreadPrefix + "%llu, " + cThreadLine + "\\n"; !strings.Contains(string(src), want) {
+		t.Errorf("deox.c no longer prints %q: change cThreadPrefix and cThreadLine with it", want)
+	}
+}
+
+// TestSimCThreadSentence: a failure the schedule decides is shrunk
+// even when the test prints, itself, the sentence the runtime puts in
+// a C thread's report: only the runtime's own line, which begins
+// "simulation: DEOX_SCHED=", says the panic was on a thread of C's own.
+// testdata/lostupdate's test, printing the sentence first.
+func TestSimCThreadSentence(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	t.Setenv("DEOX_WORKERS", "1")
+	t.Setenv("DEOX_SCHED_SAVE", "0")
+	dir := filepath.Join(t.TempDir(), "sentence")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("testdata/lostupdate/bank_test.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const head = "@test fn keeps_every_deposit() {\n"
+	if !bytes.Contains(src, []byte(head)) {
+		t.Fatalf("testdata/lostupdate/bank_test.dx has no %q", head)
+	}
+	src = bytes.Replace(src, []byte(head), []byte(head+"    println(\""+cThreadLine+"\")\n"), 1)
+	if err := os.WriteFile(filepath.Join(dir, "bank_test.dx"), src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Sched: seedRange(200)}, dir, &out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	got := out.String()
+	if res.Failed != 1 || !strings.Contains(got, cThreadLine) {
+		t.Fatalf("want the test failed under one seed, its output printing the sentence:\n%s", got)
+	}
+	if strings.Contains(got, notShrunkLine) {
+		t.Errorf("a failure of the schedule's, which printed the sentence, was not shrunk:\n%s", got)
 	}
 }
 
