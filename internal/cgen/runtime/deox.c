@@ -1590,7 +1590,19 @@ void dx_fx_check(unsigned eff, const char *what) {
  * use a vector register on the way to returning 0, and the thread-local
  * is read afresh on every call, so a task that moved is seen where it
  * is. Off any task (a callback on a thread of C's own) the stack is a
- * borrowed one of the default size, where the check is exact. */
+ * borrowed one of the default size, where the check is exact.
+ *
+ * The check assumes generated code runs only on a stack of the default
+ * size and alignment: a frame in the lowest DX_STACK_MARGIN bytes of a
+ * stride is near a task stack's end. A thread's own stack has neither,
+ * and sp there, outside the current task's stack, answers 1: so no
+ * generated code may run on a thread of C's own while a task of its is
+ * current. dx_guest_call and the simulator's call in dx_callback_enter
+ * run the call, and the collection its end owes (a cycle's drops), on
+ * the task's stack (dx_call_then_collect); what their C face does after,
+ * on the thread's stack, is runtime C: a result's conversion
+ * (dx_*_to_c) and the wipe of its copies (dx_ct_wipe), with no check
+ * (#2119). */
 #if defined(__x86_64__)
 __attribute__((target("general-regs-only")))
 #endif
