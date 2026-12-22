@@ -216,6 +216,14 @@ func plural(n int, suffix string) string {
 	return suffix
 }
 
+// cThreadLine is in what a simulated run prints when it panicked on a
+// thread of C's own (deox.c, dx_sim_report), and notShrunkLine what
+// runSimulated says of such a failure instead of shrinking it.
+const (
+	cThreadLine   = "the panic on a thread of C's own, outside the simulation"
+	notShrunkLine = "not shrunk: the panic was on a thread of C's own, which no schedule decides"
+)
+
 // foreignLine begins what a simulated run prints when it called foreign
 // code (docs/simulation.md, step 6).
 const foreignLine = "simulation: this run called foreign code ("

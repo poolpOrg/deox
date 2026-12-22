@@ -334,6 +334,14 @@ func TestSimForeignThread(t *testing.T) {
 		if strings.Contains(got, "ThreadSanitizer") {
 			t.Errorf("%s: ThreadSanitizer reports:\n%s", leg.name, got)
 		}
+		// A panic on a thread of C's own is no schedule's: it is not
+		// shrunk, which replayed each such failure 300 times and took
+		// minutes (#2104's run 51017271742).
+		if opts.Sched != nil {
+			if n := strings.Count(got, notShrunkLine); n != failed {
+				t.Errorf("%s: want %d failures not shrunk, saying so; got %d:\n%s", leg.name, failed, n, got)
+			}
+		}
 		if res.Passed != passed || res.Failed != failed {
 			t.Errorf("%s: want %d passed, %d failed; got %d, %d:\n%s", leg.name, passed, failed, res.Passed, res.Failed, got)
 		}
