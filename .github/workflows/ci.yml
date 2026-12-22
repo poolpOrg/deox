@@ -2308,18 +2308,25 @@ jobs:
           exit 1
       - name: Every job passed or was skipped
         env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
+          # The verdict is the results alone, unparsed (main's review: a
+          # parse that matched nothing must not read as green); the awk
+          # only names the failed jobs for the message.
+          echo "$RESULTS"
+          ok=true
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) ok=false ;; esac
+          done
+          [ "$ok" = true ] && exit 0
           # toJSON(needs), as GitHub writes it: a job's id at two
           # spaces, its "result" at four. awk, not jq: the verdict runner's
           # image is not known to have jq.
           failed=$(awk '/^  "[^"]+": \{/ { k = $1; gsub(/[":]/, "", k) } /^    "result": / { r = $2; gsub(/[",]/, "", r); if (r != "success" && r != "skipped") print k " (" r ")" }' <<< "$NEEDS" | paste -sd' ')
-          if [ -n "$failed" ]; then
-            echo "::error title=all checks::failed: $failed"
-            echo "failed: $failed" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          echo "every job passed or was skipped"
+          echo "::error title=all checks::failed: ${failed:-$RESULTS}"
+          echo "failed: ${failed:-$RESULTS}" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
 
   # The full tier's report, after "all checks" of a run on main, a merge
   # group or a run by hand (scripts/ci-main-report.py): the merges the run
