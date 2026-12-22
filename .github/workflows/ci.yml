@@ -456,6 +456,32 @@ jobs:
           name: quick
       - run: scripts/ci-quick.sh lint - < "$RUNNER_TEMP/changed.txt"
 
+  probe-leave-mirror:
+    name: probe leave_mirror (${{ matrix.os }})
+    if: ${{ github.event_name == 'pull_request' }}
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          d=$RUNNER_TEMP/apt
+          mkdir -p "$d"
+          cp -a /etc/apt/. "$d/"
+          echo "== the image's /etc/apt/apt-mirrors.txt"; cat /etc/apt/apt-mirrors.txt || echo "(none)"
+          echo "== the image's sources"; grep -H -v '^#' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2> /dev/null | grep -v ':$' || true
+          sudo=
+          eval "$(sed -n '/^leave_mirror()/,/^}/p' scripts/ci-apt.sh | sed "s#/etc/apt#$d#g")"
+          leave_mirror
+          echo "== after leave_mirror: apt-mirrors.txt"; cat "$d/apt-mirrors.txt" || echo "(none)"
+          echo "== after leave_mirror: sources"; grep -H -v '^#' "$d/sources.list" "$d"/sources.list.d/*.list "$d"/sources.list.d/*.sources 2> /dev/null | grep -v ':$' || true
+
   # A pull request's edited Go tests again on an arm64 runner, those of
   # the packages main's arm64 job runs (scripts/ci-quick.sh, QUICK_ARM64):
   # every pull-request job is amd64, and a test whose result hangs on the
