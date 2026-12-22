@@ -102,19 +102,21 @@ static dx_task *dx_wasm_cur, *dx_wasm_main;
 #ifdef DX_WASM_JSPI
 /* What a task's run makes its own, and the program's between two runs
  * (#2062, #2047, #2068, #2078): the cleanups a panic would run
- * (dx_pads), the stack scrub's mark, the bound of the stack, the cycle
- * roots, the running drop list and the cells waiting to be freed. The page calls in between two runs, a js.Func from
- * a microtask, an export, dx_jspi_wait's deadlock, on the module's own
+ * (dx_pads), the stack scrub's mark, the bound of the stack, the
+ * cycle roots, the running drop list and the cells waiting to be
+ * freed. The page calls in between two runs, a js.Func from a
+ * microtask, an export, dx_jspi_wait's deadlock, on the module's own
  * stack: with the parked task's, a panic there ran that task's
- * cleanups, a closure there took that task's mark for an entry above it
- * and skipped its scrub, code there was checked against that task's
- * stack, a cycle it left was buffered into that task's roots, and a
- * deep release there, the parked task inside a drop, was put on that
- * task's list, or a recursive value's cell on its cell list, and ran
- * later on its stack, after the release had returned. They are the task's from where it resumes, or starts, to
- * where it parks or ends, not from dx_jspi_pick on: the page may call
- * in from a microtask queued before the resume. The Asyncify scheduler
- * switches the same around each run. */
+ * cleanups, a closure there took that task's mark for an entry above
+ * it and skipped its scrub, code there was checked against that
+ * task's stack, a cycle it left was buffered into that task's roots,
+ * and a deep release there, the parked task inside a drop, was put on
+ * that task's list, or a recursive value's cell on its cell list, and
+ * ran later on its stack, after the release had returned. They are
+ * the task's from where it resumes, or starts, to where it parks or
+ * ends, not from dx_jspi_pick on: the page may call in from a
+ * microtask queued before the resume. The Asyncify scheduler switches
+ * the same around each run. */
 static void dx_jspi_give_back(void) {
 	dx_pads = NULL;
 	dx_scrub_low = 0;
