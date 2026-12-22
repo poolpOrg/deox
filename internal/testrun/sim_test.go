@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -263,13 +264,34 @@ func TestSimForeignThread(t *testing.T) {
 		t.Skip("no C compiler")
 	}
 	t.Setenv("DEOX_SCHED_SAVE", "0")
-	for _, opts := range []Options{{}, {Sched: seedRange(2)}} {
+	legs := []struct {
+		name string
+		opts Options
+	}{
+		{"plain", Options{}},
+		{"sched", Options{Sched: seedRange(2)}},
+	}
+	if runtime.GOOS == "linux" {
+		// A C thread's calls and its panic run beside the simulator's
+		// thread: neither may touch the simulator's state (its log of
+		// foreign calls), which ThreadSanitizer would report.
+		legs = append(legs, struct {
+			name string
+			opts Options
+		}{"sched under tsan", Options{Sched: seedRange(2), CFlags: []string{"-fsanitize=thread", "-g"}}})
+	}
+	for _, leg := range legs {
 		var out strings.Builder
-		opts.StdRoot, opts.Timeout = "../../std", 30*time.Second
+		opts := leg.opts
+		opts.StdRoot, opts.Timeout = "../../std", 2*time.Minute
 		opts.Verbose = true
 		res, err := Run(opts, "testdata/foreignthread", &out)
 		if err != nil {
-			t.Fatalf("%v\n%s", err, out.String())
+			if opts.CFlags != nil && (strings.Contains(err.Error(), "fsanitize") || strings.Contains(err.Error(), "libtsan")) {
+				t.Logf("%s: no ThreadSanitizer runtime here: %v", leg.name, err)
+				continue
+			}
+			t.Fatalf("%s: %v\n%s", leg.name, err, out.String())
 		}
 		got := out.String()
 		want := []string{
@@ -282,21 +304,30 @@ func TestSimForeignThread(t *testing.T) {
 		}
 		passed, failed := 2, 1
 		if opts.Sched == nil {
-			// A guest wakes a task as any thread may.
-			want = append(want, "ok   wake_from_c_thread (", "     the parked task got 7\n")
-			passed++
+			// A guest wakes a task as any thread may, and reads the clock.
+			want = append(want,
+				"ok   wake_from_c_thread (", "     the parked task got 7\n",
+				"ok   busy_c_thread (", "     C's thread: 1999 from C, a case of true\n     the parked task got 9\n",
+				"ok   clock_on_c_thread (", "     C's thread read the clock: true\n     joined\n")
+			passed += 3
 		} else {
-			// The simulator's queue is its thread's alone.
-			want = append(want, "FAIL wake_from_c_thread (", "     panic: a callback from a thread that is not the program's cannot wake a task under simulation\n")
-			failed++
+			// The simulator's queue and clock are its thread's alone.
+			want = append(want,
+				"FAIL wake_from_c_thread (", "     panic: a callback from a thread that is not the program's cannot wake a task under simulation\n",
+				"FAIL busy_c_thread (", "     C's thread: 1999 from C, a case of true\n     panic: a callback from a thread that is not the program's cannot wake a task under simulation\n",
+				"FAIL clock_on_c_thread (", "     panic: a callback from a thread that is not the program's cannot read the simulated clock under simulation\n")
+			failed += 3
 		}
 		for _, w := range want {
 			if !strings.Contains(got, w) {
-				t.Errorf("sched %v: the output lacks %q:\n%s", opts.Sched, w, got)
+				t.Errorf("%s: the output lacks %q:\n%s", leg.name, w, got)
 			}
 		}
+		if strings.Contains(got, "ThreadSanitizer") {
+			t.Errorf("%s: ThreadSanitizer reports:\n%s", leg.name, got)
+		}
 		if res.Passed != passed || res.Failed != failed {
-			t.Errorf("sched %v: want %d passed, %d failed; got %d, %d:\n%s", opts.Sched, passed, failed, res.Passed, res.Failed, got)
+			t.Errorf("%s: want %d passed, %d failed; got %d, %d:\n%s", leg.name, passed, failed, res.Passed, res.Failed, got)
 		}
 	}
 }

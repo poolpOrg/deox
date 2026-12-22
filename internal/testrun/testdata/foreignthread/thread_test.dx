@@ -5,8 +5,11 @@
 // callback's, rather than reaching a task that is not there; a foreign
 // call it makes runs on C's own frames, as a guest's does; and a task
 // it would wake is refused, as before: the simulator's queue is its own
-// thread's alone.
+// thread's alone. What it can do touches none of the simulator's state,
+// which ThreadSanitizer checks (TestSimForeignThread); what would, the
+// clock say, is refused (#2093).
 import "ffi"
+import "math/random"
 import "task"
 import "time"
 
@@ -46,6 +49,37 @@ let woken = chan int(1)
 
 fn wakes(arg: *mut ffi.c_void) -> *mut ffi.c_void {
     woken <- 7
+    return arg
+}
+
+let busy_woken = chan int(1)
+let ready_a = chan int(1)
+let ready_b = chan int(1)
+
+// Foreign calls, a select with two cases ready, the system's entropy,
+// then a wake, while the simulator's tasks make foreign calls too.
+fn busy(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    let mut sum: i64 = 0
+    for i in 0..2000 {
+        unsafe { sum += labs(-((i % 3) as i64)) }
+    }
+    ready_a <- 1
+    ready_b <- 2
+    let mut got = 0
+    select {
+        v = <-ready_a => got = v or 0
+        v = <-ready_b => got = v or 0
+        _             => got = -1
+    }
+    discard random.entropy()
+    println(f"C's thread: {sum} from C, a case of {got > 0}")
+    busy_woken <- 9
+    return arg
+}
+
+fn reads_clock(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    let t = time.now()
+    println(f"C's thread read the clock: {t > 0}")
     return arg
 }
 
@@ -98,4 +132,39 @@ fn on_thread(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
         discard pthread_join(th, &r)
     }
     g.wait()
+}
+
+@test fn busy_c_thread() {
+    let g = task.group()
+    g.start(fn() {
+        let v = <-busy_woken or 0
+        println(f"the parked task got {v}")
+    })
+    for _ in 0..4 {
+        g.start(fn() {
+            for i in 0..200 {
+                unsafe { discard labs(-(i as i64)) }
+                time.sleep(time.microsecond * 10)
+            }
+        })
+    }
+    time.sleep(time.millisecond)
+    let mut th: u64 = 0
+    unsafe {
+        if pthread_create(&th, nil, busy, nil) != 0 { panic("pthread_create") }
+    }
+    for i in 0..200 {
+        unsafe { discard labs(-(i as i64)) }
+        time.sleep(time.microsecond * 10)
+    }
+    unsafe {
+        let mut r: *mut ffi.c_void = nil
+        discard pthread_join(th, &r)
+    }
+    g.wait()
+}
+
+@test fn clock_on_c_thread() {
+    on_thread(reads_clock)
+    println("joined")
 }
