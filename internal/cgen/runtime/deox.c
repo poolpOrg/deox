@@ -2976,8 +2976,8 @@ static void dx_unlock_after(pthread_mutex_t **m, int n) {
  * queued by a refused wait could be woken while the callback unwinds,
  * readying a task that never parked, and under simulation from the
  * simulator's thread (#2093). */
-static void dx_callback_no_wait(pthread_mutex_t **unlock, int n) {
-	if (dx_current()->callback == 0) return;
+static void dx_callback_no_wait(dx_task *t, pthread_mutex_t **unlock, int n) {
+	if (t->callback == 0) return;
 	for (int i = 0; i < n; i++)
 		if (unlock[i] != NULL) pthread_mutex_unlock(unlock[i]);
 	dx_panic_cstr("a callback from C cannot wait: no channel, timer or socket operation inside it");
@@ -2990,7 +2990,7 @@ static void dx_park(int why, void *on, pthread_mutex_t **unlock, int n) {
 	dx_task *t = dx_current();
 	t->wait = why;
 	t->wait_on = on;
-	dx_callback_no_wait(unlock, n);
+	dx_callback_no_wait(t, unlock, n);
 	t->state = DX_PARKED;
 	t->unlock_after = unlock;
 	t->unlock_count = n;
@@ -4757,7 +4757,7 @@ void dx_chan_send(dx_chan *c, const void *elem) {
 		return;
 	}
 	pthread_mutex_t *mu = &c->mu;
-	dx_callback_no_wait(&mu, 1);
+	dx_callback_no_wait(t, &mu, 1);
 	dx_waiter w = { t, (void *)elem, NULL, 0, false, NULL };
 	dx_wq_push(&c->sendq, &c->sendq_tail, &w);
 	dx_park(DX_WAIT_CHAN_SEND, c, &mu, 1);
@@ -4779,7 +4779,7 @@ bool dx_chan_recv(dx_chan *c, void *out) {
 		return dx_select_in(&sc, 1, false, t->stop) == 0 && sc.ok;
 	}
 	pthread_mutex_t *mu = &c->mu;
-	dx_callback_no_wait(&mu, 1);
+	dx_callback_no_wait(t, &mu, 1);
 	dx_waiter w = { t, out, NULL, 0, false, NULL };
 	dx_wq_push(&c->recvq, &c->recvq_tail, &w);
 	dx_park(DX_WAIT_CHAN_RECV, c, &mu, 1);
@@ -4934,11 +4934,11 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	/* Nothing ready: wait on all of them. */
 	pthread_mutex_t **mus = small ? mbuf : dx_xmalloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
-	dx_callback_no_wait(mus, nl);
+	dx_task *t = dx_current();
+	dx_callback_no_wait(t, mus, nl);
 	dx_sel sel = { 0, -1 };
 	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
 	if (small) memset(wbuf, 0, sizeof wbuf);
-	dx_task *t = dx_current();
 	for (int i = 0; i < nc; i++) {
 		dx_chan *c = i < n ? cases[i].c : stop;
 		ws[i].task = t;
@@ -5371,6 +5371,7 @@ int dx_wait_fd(int fd, int events) {
 	dx_sim_no_wait();
 #endif
 	dx_pollwait w = { dx_current(), 0, false, NULL, NULL };
+	dx_callback_no_wait(w.task, NULL, 0);
 	pthread_mutex_lock(&dx_poll_mu);
 	int e = dx_poll_register(fd, events, &w);
 	if (e) {
@@ -5405,6 +5406,8 @@ int dx_wait_fd_or(int fd, int events, dx_chan *stop) {
 	}
 	dx_sel sel = { 0, -1 };
 	dx_pollwait w = { dx_current(), 0, false, &sel, NULL };
+	pthread_mutex_t *held = &stop->mu;
+	dx_callback_no_wait(w.task, &held, 1);
 	pthread_mutex_lock(&dx_poll_mu);
 	int e = dx_poll_register(fd, events, &w);
 	if (e) {
@@ -7680,7 +7683,7 @@ void dx_sleep_ns(int64_t ns) {
 		(void)dx_sleep_on(ns, self->stop, NULL);
 		return;
 	}
-	dx_callback_no_wait(NULL, 0);
+	dx_callback_no_wait(self, NULL, 0);
 	dx_timer t = { DX_TIMER_NOW() + ns, self, -1, NULL };
 	pthread_mutex_lock(&dx_timer_mu);
 	/* The timer thread sleeps until the first deadline: only a new
@@ -7725,9 +7728,10 @@ static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
 		return fired < 0;
 	}
 	pthread_mutex_t *held[2] = { &lo->mu, hi != NULL ? &hi->mu : NULL };
-	dx_callback_no_wait(held, 2);
+	dx_task *self = dx_current();
+	dx_callback_no_wait(self, held, 2);
 	dx_sel sel = { 0, -1 };
-	dx_timer t = { DX_TIMER_NOW() + ns, dx_current(), -1, &sel };
+	dx_timer t = { DX_TIMER_NOW() + ns, self, -1, &sel };
 	dx_waiter cw[2];
 	memset(cw, 0, sizeof cw);
 	for (int i = 0; i < nc; i++) {
@@ -9349,8 +9353,9 @@ void dx_mutex_lock(dx_mutex *m) {
 		return;
 	}
 	pthread_mutex_t *mu = &m->mu;
-	dx_callback_no_wait(&mu, 1);
-	dx_waiter w = { dx_current(), NULL, NULL, 0, false, NULL };
+	dx_task *self = dx_current();
+	dx_callback_no_wait(self, &mu, 1);
+	dx_waiter w = { self, NULL, NULL, 0, false, NULL };
 	dx_wq_push(&m->head, &m->tail, &w);
 	dx_park(DX_WAIT_MUTEX, m, &mu, 1);
 	/* Handed over by the unlock: the lock is this task's. */
@@ -9389,8 +9394,9 @@ static void dx_mutex_sleep(dx_mutex *m, bool first) {
 		return;
 	}
 	pthread_mutex_t *mu = &m->mu;
-	dx_callback_no_wait(&mu, 1);
-	dx_waiter w = { dx_current(), NULL, NULL, 0, false, NULL };
+	dx_task *self = dx_current();
+	dx_callback_no_wait(self, &mu, 1);
+	dx_waiter w = { self, NULL, NULL, 0, false, NULL };
 	if (first) {
 		w.next = m->head;
 		m->head = &w;
@@ -9545,8 +9551,9 @@ void dx_wg_wait(dx_wg *w) {
 		return;
 	}
 	pthread_mutex_t *mu = &w->mu;
-	dx_callback_no_wait(&mu, 1);
-	dx_waiter x = { dx_current(), NULL, NULL, 0, false, NULL };
+	dx_task *self = dx_current();
+	dx_callback_no_wait(self, &mu, 1);
+	dx_waiter x = { self, NULL, NULL, 0, false, NULL };
 	dx_wq_push(&w->head, &w->tail, &x);
 	dx_park(DX_WAIT_WG, w, &mu, 1);
 }
@@ -9637,8 +9644,9 @@ void dx_gpu_barrier(void) {
 		return;
 	}
 	pthread_mutex_t *mu = &g->mu;
-	dx_callback_no_wait(&mu, 1);
-	dx_waiter x = { dx_current(), NULL, NULL, 0, false, NULL };
+	dx_task *self = dx_current();
+	dx_callback_no_wait(self, &mu, 1);
+	dx_waiter x = { self, NULL, NULL, 0, false, NULL };
 	dx_wq_push(&g->head, &g->tail, &x);
 	dx_park(DX_WAIT_WG, g, &mu, 1);
 }

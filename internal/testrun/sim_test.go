@@ -299,10 +299,11 @@ func TestSimForeignThread(t *testing.T) {
 			"     C's thread made a cycle\n     drop a cycle made on C's thread\n     joined\n",
 			"FAIL wait_on_c_thread (",
 			"     panic: a callback from C cannot wait: no channel, timer or socket operation inside it\n",
+			"FAIL offered_to_c_thread (",
 			"ok   foreign_call_on_c_thread (",
 			"     C's thread called C: 42\n     joined\n",
 		}
-		passed, failed := 2, 1
+		passed, failed := 2, 2
 		if opts.Sched == nil {
 			// A guest wakes a task as any thread may, and reads the clock.
 			want = append(want,
@@ -322,6 +323,13 @@ func TestSimForeignThread(t *testing.T) {
 			if !strings.Contains(got, w) {
 				t.Errorf("%s: the output lacks %q:\n%s", leg.name, w, got)
 			}
+		}
+		// The refused wait's waiter was never queued.
+		if strings.Contains(got, "a task handed the call a value") || strings.Contains(got, "C's thread got") {
+			t.Errorf("%s: a task handed a refused wait a value:\n%s", leg.name, got)
+		}
+		if strings.Count(got, "panic: a callback from C cannot wait") != 2 {
+			t.Errorf("%s: want the callback's wait refused twice:\n%s", leg.name, got)
 		}
 		if strings.Contains(got, "ThreadSanitizer") {
 			t.Errorf("%s: ThreadSanitizer reports:\n%s", leg.name, got)

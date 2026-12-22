@@ -83,6 +83,14 @@ fn reads_clock(arg: *mut ffi.c_void) -> *mut ffi.c_void {
     return arg
 }
 
+let offered = chan int(0)
+
+fn waits_offered(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    let v = <-offered or 0
+    println(f"C's thread got {v}")
+    return arg
+}
+
 fn on_thread(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
     let mut th: u64 = 0
     unsafe {
@@ -166,5 +174,24 @@ fn on_thread(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
 
 @test fn clock_on_c_thread() {
     on_thread(reads_clock)
+    println("joined")
+}
+
+// Tasks offer a value in a loop while a call from a C thread waits for
+// one. The wait is refused before its waiter is queued: none of them
+// may hand it a value, which readied a task that never parked (#2093).
+@test fn offered_to_c_thread() {
+    let g = task.group()
+    for k in 0..3 {
+        g.start(fn() {
+            for _ in 0..2000000000 {
+                select {
+                    offered <- k + 1 => println("a task handed the call a value")
+                    _                => {}
+                }
+            }
+        })
+    }
+    on_thread(waits_offered)
     println("joined")
 }
