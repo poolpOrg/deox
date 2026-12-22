@@ -270,6 +270,52 @@ static inline void *dx_xrealloc(void *old, size_t n) {
 }
 /* The same for the LLVM backend's IR, which calls a function. */
 void *dx_xmalloc_ext(size_t n);
+/* A test build's refusal by site (#2103): built with -DDX_TEST_ALLOC_FAIL
+ * on an ELF host, every allocation the runtime makes through the names
+ * above, dx_malloc and the rest, the dx_x ones, strdup and the C
+ * library's own where DX_LIBC_SITE names it, is a site,
+ * its function and line, kept in the section dx_asites: the table the
+ * build itself makes, which a new call joins without being named.
+ * $DEOX_TEST_ALLOC_SITE=FUNC[:LINE][@K] refuses the sites of FUNC (at
+ * LINE) from their K-th call on, as the C library out of memory does;
+ * =list prints the table, and each site the first time it is reached
+ * (deox.c, dx_asite_refused; cmd/deox, TestAllocSites). No build the
+ * driver makes defines the macro, and without it nothing here exists. */
+#if defined(DX_TEST_ALLOC_FAIL) && defined(DX_ALLOC_DEFINED) && defined(__ELF__)
+#define DX_ASITES 1
+#define DX_ASITE_MAGIC 0x6574697361786400ull
+typedef struct dx_asite {
+	_Alignas(8) uint64_t magic;
+	const char *func;
+	const char *file;
+	int line;
+	int hits;
+} dx_asite;
+bool dx_asite_refused(dx_asite *s);
+#define DX_ASITE_REFUSED() __extension__ ({ \
+	static dx_asite dx_asite_ __attribute__((section("dx_asites"), used)) = { DX_ASITE_MAGIC, __func__, __FILE__, __LINE__, 0 }; \
+	dx_asite_refused(&dx_asite_); })
+/* A refused dx_x allocation panics as a refused C library's would. */
+static inline void *dx_asite_xrefused(bool some) {
+	if (some) dx_panic_cstr("out of memory");
+	return NULL;
+}
+#define dx_malloc(n) (DX_ASITE_REFUSED() ? NULL : dx_malloc(n))
+#define dx_calloc(count, n) (DX_ASITE_REFUSED() ? NULL : dx_calloc(count, n))
+#define dx_realloc(p, n) (DX_ASITE_REFUSED() ? NULL : dx_realloc(p, n))
+#define dx_xmalloc(n) (DX_ASITE_REFUSED() ? dx_asite_xrefused((n) != 0) : dx_xmalloc(n))
+#define dx_xcalloc(count, n) (DX_ASITE_REFUSED() ? dx_asite_xrefused((count) != 0 && (n) != 0) : dx_xcalloc(count, n))
+#define dx_xrealloc(p, n) (DX_ASITE_REFUSED() ? dx_asite_xrefused((n) != 0) : dx_xrealloc(p, n))
+#undef strdup
+#undef strndup
+#define strdup(s) (DX_ASITE_REFUSED() ? NULL : strdup(s))
+#define strndup(s, n) (DX_ASITE_REFUSED() ? NULL : strndup(s, n))
+/* The C library's own allocator, called as (calloc)(...) where
+ * dx_malloc's count or check must not run: still a site. */
+#define DX_LIBC_SITE(call) (DX_ASITE_REFUSED() ? NULL : (call))
+#else
+#define DX_LIBC_SITE(call) (call)
+#endif
 /* The wipe (docs/secrets.md): zeros that no optimiser may drop. A
  * hook, which the hosted runtime and the freestanding one define. */
 void dx_rt_wipe(void *p, dx_size n);

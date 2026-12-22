@@ -198,7 +198,7 @@ static void dx_vg_list_track(void *old_block, void *new_block) {
 		if ((dx_vg_lists.n + 1) * 2 > dx_vg_lists.cap) {
 			/* The C library's own: dx_malloc would count it. */
 			size_t cap = dx_vg_lists.cap ? dx_vg_lists.cap * 2 : 1024;
-			void **slot = (calloc)(cap, sizeof *slot);
+			void **slot = DX_LIBC_SITE((calloc)(cap, sizeof *slot));
 			if (slot != NULL) {
 				for (size_t i = 0; i < dx_vg_lists.cap; i++)
 					if (dx_vg_lists.slot[i] != NULL) slot[dx_vg_list_at(slot, cap, dx_vg_lists.slot[i])] = dx_vg_lists.slot[i];
@@ -1487,7 +1487,7 @@ static struct dx_fx_stack *dx_fx_now(void) {
 	dx_task *t = w == NULL ? NULL : w->current;
 	if (t == NULL) return &dx_fx_thread;
 	/* The C library's: dx_calloc would check, and come back here. */
-	if (t->fx == NULL) t->fx = (calloc)(1, sizeof *t->fx);
+	if (t->fx == NULL) t->fx = DX_LIBC_SITE((calloc)(1, sizeof *t->fx));
 	return t->fx == NULL ? &dx_fx_thread : t->fx;
 }
 
@@ -9939,6 +9939,12 @@ void dx_cov_flush(void) {
 #undef calloc
 #undef realloc
 #undef free
+#ifdef DX_ASITES
+/* Still sites in a test build (deox_core.h, DX_ASITES). */
+#define malloc(n) DX_LIBC_SITE((malloc)(n))
+#define calloc(count, n) DX_LIBC_SITE((calloc)(count, n))
+#define realloc(p, n) DX_LIBC_SITE((realloc)(p, n))
+#endif
 
 #if !defined(DX_OS_NO_PROFILER)
 #if !defined(DX_BT_ELF)
@@ -11330,6 +11336,72 @@ bool dx_test_alloc_refused(void) {
 		if (left == INT64_MAX) return false;
 		if (__atomic_compare_exchange_n(&dx_test_alloc_left, &left, left - 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return false;
 	}
+}
+#endif
+
+#ifdef DX_ASITES
+/* The refusal by site (deox_core.h, DX_ASITES): the variable is read
+ * once; 0 lists, 1 refuses the sites of dx_asite_func. A list is
+ * "dx-asite site FUNC FILE:LINE 0" for each site the build has, then
+ * "dx-asite hit FUNC FILE:LINE K" at a site's K-th call, K a power of
+ * two; a refusal says "dx-asite refused" once. Nothing here allocates,
+ * since every allocation comes here first. */
+extern dx_asite __start_dx_asites[], __stop_dx_asites[];
+static pthread_once_t dx_asite_once = PTHREAD_ONCE_INIT;
+static int dx_asite_mode = -1;
+static char dx_asite_func[128];
+static int dx_asite_line, dx_asite_from = 1;
+
+static void dx_asite_say(const char *what, const dx_asite *s, int k) {
+	const char *f = strrchr(s->file, '/');
+	char b[320];
+	int n = snprintf(b, sizeof b, "dx-asite %s %s %s:%d %d\n", what, s->func, f != NULL ? f + 1 : s->file, s->line, k);
+	if (n > 0) (void)!write(2, b, n < (int)sizeof b ? (size_t)n : sizeof b - 1);
+}
+
+/* The table, word by word: a sanitizer may pad the section's entries,
+ * so each is found by its mark, not by its size. */
+__attribute__((no_sanitize("address"))) static void dx_asite_list(void) {
+	for (uint64_t *w = (uint64_t *)(void *)__start_dx_asites; w < (uint64_t *)(void *)__stop_dx_asites; w++) {
+		if (*w == DX_ASITE_MAGIC) dx_asite_say("site", (const dx_asite *)(void *)w, 0);
+	}
+}
+
+static void dx_asite_init(void) {
+	const char *v = getenv("DEOX_TEST_ALLOC_SITE");
+	if (v == NULL || *v == 0) return;
+#ifdef __linux__
+	/* As dx_test_alloc_refused: no core for a refusal's abort. */
+	prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+#endif
+	if (strcmp(v, "list") == 0) {
+		dx_asite_list();
+		dx_asite_mode = 0;
+		return;
+	}
+	size_t n = strcspn(v, ":@");
+	if (n == 0 || n >= sizeof dx_asite_func) return;
+	memcpy(dx_asite_func, v, n);
+	v += n;
+	if (*v == ':') dx_asite_line = (int)strtol(v + 1, (char **)&v, 10);
+	if (*v == '@') dx_asite_from = (int)strtol(v + 1, NULL, 10);
+	if (dx_asite_from < 1) dx_asite_from = 1;
+	dx_asite_mode = 1;
+}
+
+bool dx_asite_refused(dx_asite *s) {
+	pthread_once(&dx_asite_once, dx_asite_init);
+	if (dx_asite_mode < 0) return false;
+	int hits = __atomic_add_fetch(&s->hits, 1, __ATOMIC_RELAXED);
+	if (dx_asite_mode == 0) {
+		/* Its 1st, 2nd, 4th... call: where a table that doubles grows. */
+		if ((hits & (hits - 1)) == 0) dx_asite_say("hit", s, hits);
+		return false;
+	}
+	if (hits < dx_asite_from || strcmp(s->func, dx_asite_func) != 0) return false;
+	if (dx_asite_line != 0 && s->line != dx_asite_line) return false;
+	if (hits == dx_asite_from) dx_asite_say("refused", s, hits);
+	return true;
 }
 #endif
 
