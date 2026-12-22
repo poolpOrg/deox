@@ -72,6 +72,11 @@ func TestSimLostUpdate(t *testing.T) {
 	if sm == nil {
 		t.Errorf("under the seeds 1 to 200: the report lacks the shrunk run, %s:\n%s", kept, out)
 	}
+	// A failure the schedule decides is shrunk; only one on a thread of
+	// C's own is not (TestSimForeignThread).
+	if strings.Contains(out, notShrunkLine) {
+		t.Errorf("under the seeds 1 to 200: a failure of the schedule's was not shrunk:\n%s", out)
+	}
 	file := filepath.Join(dir, kept)
 	ds, err := readTrace(file)
 	if sw, _ := counts(ds); err != nil || sm != nil && strconv.Itoa(sw) != sm[1] {
@@ -345,6 +350,20 @@ func TestSimForeignThread(t *testing.T) {
 		if res.Passed != passed || res.Failed != failed {
 			t.Errorf("%s: want %d passed, %d failed; got %d, %d:\n%s", leg.name, passed, failed, res.Passed, res.Failed, got)
 		}
+	}
+}
+
+// TestSimCThreadLine pins runSimulated's cThreadLine to the runtime
+// that prints it (deox.c, dx_sim_report): reworded there, a panic on a
+// thread of C's own would be shrunk again, replay after replay, as it
+// was before (#2104's run 51017271742).
+func TestSimCThreadLine(t *testing.T) {
+	src, err := os.ReadFile("../cgen/runtime/deox.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), cThreadLine) {
+		t.Errorf("deox.c no longer prints %q: change cThreadLine with it", cThreadLine)
 	}
 }
 
