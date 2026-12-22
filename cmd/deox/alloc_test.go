@@ -29,14 +29,14 @@ func allocBuild(t *testing.T, cache, dir, cflags string, args ...string) {
 // allocRun runs bin with its allocation numbered n and every later one
 // refused (a test build makes no core: deox.c, dx_test_alloc_refused): its output, and whether it ended by
 // SIGABRT, as a panic does, or exited, and with what status.
-func allocRun(t *testing.T, bin string, n int) (out string, aborted bool, code int) {
+func allocRun(t *testing.T, bin string, n int, env ...string) (out string, aborted bool, code int) {
 	t.Helper()
 	// A run that waits for ever, a task parked on what a refusal
 	// left, is killed, and reads as neither an end nor an abort.
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin)
-	cmd.Env = append(os.Environ(), fmt.Sprintf("DEOX_TEST_ALLOC_FAIL=%d", n))
+	cmd.Env = append(append(os.Environ(), fmt.Sprintf("DEOX_TEST_ALLOC_FAIL=%d", n)), env...)
 	var b bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &b, &b
 	err := cmd.Run()
@@ -55,7 +55,7 @@ func allocRun(t *testing.T, bin string, n int) (out string, aborted bool, code i
 // every one after it, under both backends (#1594): a box, a list, a
 // string, a Mutex's cell, a Frozen's and an atomic
 // (testdata/allocfail/hosted.dx), and a group of tasks with channels
-// and a select (tasks.dx).
+// and a select (tasks.dx), and ffi.Handle's table growing (handles.dx).
 // Every run either ends as the program does, or panics "out of memory"
 // and aborts: none writes through the NULL a refused allocation gives,
 // and the panic itself, with every allocation refused, allocates
@@ -70,13 +70,13 @@ func TestAllocFailure(t *testing.T) {
 		t.Logf("no clang: the LLVM backend is not tried")
 	}
 	cache, dir := t.TempDir(), t.TempDir()
-	sweep := func(t *testing.T, bin, want string, from int, each func(n int, out string)) {
+	sweep := func(t *testing.T, bin, want string, from int, each func(n int, out string), env ...string) {
 		t.Helper()
 		for n := from; ; n++ {
 			if n > 5000 {
 				t.Fatalf("still refused after %d allocations", n)
 			}
-			out, aborted, code := allocRun(t, bin, n)
+			out, aborted, code := allocRun(t, bin, n, env...)
 			if code == 0 {
 				if out != want {
 					t.Errorf("allocation %d on: exit 0 and %q, want %q", n, out, want)
@@ -123,6 +123,21 @@ func TestAllocFailure(t *testing.T) {
 			if wiped == 0 {
 				t.Errorf("no refusal fell inside hold, with the key live")
 			}
+
+			// ffi.Handle's table, grown twice while refused (#2102's
+			// audit): the guard's drop releases every handle made, and
+			// none may be missing or fault. One worker: the other
+			// workers' start-up allocations are numbered too, and move
+			// the growths' numbers from run to run, so that a sweep
+			// can step over both (values' review).
+			src, _ = filepath.Abs("testdata/allocfail/handles.dx")
+			bin = filepath.Join(dir, backend+"-handles")
+			allocBuild(t, cache, dir, "-fsanitize=address -g -DDX_TEST_ALLOC_FAIL", "-backend="+backend, "-o", bin, src)
+			sweep(t, bin, "made 40 handles\n", 0, func(n int, out string) {
+				if strings.Contains(out, "no handle") {
+					t.Errorf("allocation %d refused: a live handle was lost:\n%s", n, out)
+				}
+			}, "DEOX_WORKERS=1")
 		})
 	}
 }

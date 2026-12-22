@@ -2155,17 +2155,20 @@ static void dx_ffi_take_lock(void) { dx_ffi_lock = 1; }
 static void dx_ffi_give_lock(void) { dx_ffi_lock = 0; }
 #endif
 
-static uint64_t dx_ffi_home(uint64_t id) {
+static uint64_t dx_ffi_home(uint64_t id, uint64_t cap) {
 	id *= UINT64_C(0x9e3779b97f4a7c15);
-	return (id ^ (id >> 29)) & (dx_ffi_cap - 1);
+	return (id ^ (id >> 29)) & (cap - 1);
 }
 
-/* The slot of id, or the empty one where it would go. */
-static uint64_t dx_ffi_find(uint64_t id) {
-	uint64_t i = dx_ffi_home(id);
-	while (dx_ffi_tab[i].id != 0 && dx_ffi_tab[i].id != id) i = (i + 1) & (dx_ffi_cap - 1);
+/* The slot of id in tab, of cap slots, or the empty one where it would
+ * go. */
+static uint64_t dx_ffi_find_in(const dx_ffi_slot *tab, uint64_t cap, uint64_t id) {
+	uint64_t i = dx_ffi_home(id, cap);
+	while (tab[i].id != 0 && tab[i].id != id) i = (i + 1) & (cap - 1);
 	return i;
 }
+
+static uint64_t dx_ffi_find(uint64_t id) { return dx_ffi_find_in(dx_ffi_tab, dx_ffi_cap, id); }
 
 /* A number no earlier call gave in this process, never 0: std's
  * identities, a handle's or a tape's (std/internal/ids, #2075). The
@@ -2193,18 +2196,22 @@ uint64_t dx_next_id(void) {
 void dx_ffi_handle_put(uint64_t id, uint64_t key, dx_size raw) {
 	dx_ffi_take_lock();
 	if ((dx_ffi_len + 1) * 4 > dx_ffi_cap * 3) {
-		dx_ffi_slot *old = dx_ffi_tab;
-		uint64_t n = dx_ffi_cap;
-		dx_ffi_cap = n == 0 ? 16 : n * 2;
-		dx_ffi_tab = calloc(dx_ffi_cap, sizeof *dx_ffi_tab);
-		if (dx_ffi_tab == NULL) {
+		/* The larger table is made and filled first, and only then
+		 * takes the old one's place: a calloc that fails is refused
+		 * with the table as it was, every live handle still found
+		 * (#2102's audit, gpu's out-of-memory list). */
+		uint64_t cap = dx_ffi_cap == 0 ? 16 : dx_ffi_cap * 2;
+		dx_ffi_slot *tab = calloc(cap, sizeof *tab);
+		if (tab == NULL) {
 			dx_ffi_give_lock();
 			dx_panic_cstr("out of memory");
 		}
-		for (uint64_t i = 0; i < n; i++) {
-			if (old[i].id != 0) dx_ffi_tab[dx_ffi_find(old[i].id)] = old[i];
+		for (uint64_t i = 0; i < dx_ffi_cap; i++) {
+			if (dx_ffi_tab[i].id != 0) tab[dx_ffi_find_in(tab, cap, dx_ffi_tab[i].id)] = dx_ffi_tab[i];
 		}
-		free(old);
+		free(dx_ffi_tab);
+		dx_ffi_tab = tab;
+		dx_ffi_cap = cap;
 	}
 	uint64_t i = dx_ffi_find(id);
 	if (dx_ffi_tab[i].id == 0) dx_ffi_len++;
@@ -2233,7 +2240,7 @@ static bool dx_ffi_lookup(uint64_t id, uint64_t *key, dx_size *raw, bool take) {
 		for (;;) {
 			j = (j + 1) & (dx_ffi_cap - 1);
 			if (dx_ffi_tab[j].id == 0) break;
-			uint64_t h = dx_ffi_home(dx_ffi_tab[j].id);
+			uint64_t h = dx_ffi_home(dx_ffi_tab[j].id, dx_ffi_cap);
 			if (((j - h) & (dx_ffi_cap - 1)) >= ((j - hole) & (dx_ffi_cap - 1))) {
 				dx_ffi_tab[hole] = dx_ffi_tab[j];
 				hole = j;
