@@ -2243,7 +2243,8 @@ jobs:
           name: wasm-pr
           packages: gcc clang lld clang-20 lld-20 libclang-rt-20-dev-wasm32 webkit2gtk-driver xvfb
       - name: Say so when the cache was not filled
-        if: ${{ failure() }}
+        # cancelled() too: the job's own timeout cancels it (main's nit).
+        if: ${{ failure() || cancelled() }}
         run: echo "::warning title=wasm-pr's packages, kept for pull requests::filling wasm-pr's apt cache failed on this push to main; pull requests' web parts download their packages until a later push fills it"
 
   # The one check main's ruleset requires: a pull request is merged, by

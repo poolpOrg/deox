@@ -125,7 +125,7 @@ install() {
 	local rc=0
 	$sudo timeout "$(bound 480)" apt-get "${opts[@]}" install -y -q "$@" || rc=$?
 	if [ "$rc" -eq 124 ]; then
-		echo "apt-get install took over eight minutes" >&2
+		echo "apt-get install hit its bound (eight minutes, or what was left of the deadline)" >&2
 		$sudo dpkg --configure -a || true
 	fi
 	return "$rc"
@@ -140,7 +140,7 @@ download() {
 	local rc=0
 	$sudo timeout "$(bound 480)" apt-get "${opts[@]}" install -y -q "$@" || rc=$?
 	if [ "$rc" -eq 124 ]; then
-		echo "the download took over eight minutes; leaving the mirror for the archive's own server" >&2
+		echo "the download hit its bound (eight minutes, or what was left of the deadline); leaving the mirror for the archive's own server" >&2
 		leave_mirror
 		# Stopped while unpacking, dpkg is left half-configured.
 		$sudo dpkg --configure -a || true
@@ -177,7 +177,7 @@ if [ -z "$how" ]; then
 		echo "apt-get update failed three times; installing with the lists there are" >&2
 	fi
 	install "$@" || {
-		echo "apt-get install failed or took over eight minutes; once more, from the archive's own server" >&2
+		echo "apt-get install failed or hit its bound; once more, from the archive's own server" >&2
 		leave_mirror
 		$sudo timeout "$(bound 240)" apt-get "${opts[@]}" update -q || echo "apt-get update from the archive's own server failed; installing with the lists there are" >&2
 		install "$@"
