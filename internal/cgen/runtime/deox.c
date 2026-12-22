@@ -1750,7 +1750,10 @@ static dx_task *dx_steal(dx_proc *p, dx_proc *victim) {
  * callback from a thread of C's own has no place in a run that must
  * repeat, and the queue is nobody else's to touch. */
 static void dx_sim_push(dx_task *t) {
-	if (dx_cur_worker == NULL) dx_panic_cstr("a callback from a thread that is not the program's cannot wake a task under simulation");
+	/* No worker, or the worker a thread of C's own calls in under
+	 * (id -1: dx_callback_enter's off_worker, #2092): not the
+	 * simulator's thread, whose queue this is. */
+	if (dx_cur_worker == NULL || dx_cur_worker->id == -1) dx_panic_cstr("a callback from a thread that is not the program's cannot wake a task under simulation");
 	if (dx_sim.n == dx_sim.cap) {
 		dx_sim.cap = dx_sim.cap ? dx_sim.cap * 2 : 64;
 		dx_task **grown = realloc(dx_sim.runq, sizeof *grown * (dx_size)dx_sim.cap);
@@ -2837,7 +2840,9 @@ static void dx_callback_enter(void (*fn)(void *), void *arg, bool noblock) {
 		 * outside the simulator (dx_guest_call), but one the runtime
 		 * neither numbers nor readies (#2092): a callback (callback is
 		 * 1), so that a wait is refused where it parks and a yield point
-		 * passes it by, with its own cycle roots, collected before the
+		 * passes it by; a wake of a task, refused as before (dx_sim_push:
+		 * the simulator's queue is its thread's alone); with its own
+		 * cycle roots, collected before the
 		 * call returns, and its own drops and cells. With no task the
 		 * call's first release of a cycle, or its first wait, read the
 		 * running task and the process died without a word. Not a guest:
@@ -2865,8 +2870,12 @@ static void dx_callback_enter(void (*fn)(void *), void *arg, bool noblock) {
 		}
 		depth++;
 		dx_cur_worker = &off_worker;
+		/* Where C's frames are, for a foreign call the callback makes
+		 * (dx_foreign_call runs it there, t->sys_sp), as a guest's. */
+		off_task.sys_sp = DX_SP_HERE();
 		dx_vg_enter_stack((char *)stack + dx_sched.stack_size - 16);
 		DX_CALL_ON_STACK((char *)stack + dx_sched.stack_size - 16, fn, arg, stack, dx_sched.stack_size);
+		off_task.sys_sp = 0;
 		dx_collect_at_end(&off_task);
 		/* The list let go when empty, as a guest's goes with its thread,
 		 * so that no thread of C's keeps one past its calls. */

@@ -2,11 +2,17 @@
 // Under -sched such a call runs outside the simulation, with no task:
 // what it buffers for the cycle collector is its own thread's and is
 // collected before the call returns, and a wait in it is refused as a
-// callback's, rather than reaching a task that is not there.
+// callback's, rather than reaching a task that is not there; a foreign
+// call it makes runs on C's own frames, as a guest's does; and a task
+// it would wake is refused, as before: the simulator's queue is its own
+// thread's alone.
 import "ffi"
+import "task"
+import "time"
 
 extern "c" fn pthread_create(t: *mut u64, attr: *ffi.c_void, f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void, arg: *mut ffi.c_void) -> ffi.c_int
 extern "c" fn pthread_join(t: u64, ret: *mut *mut ffi.c_void) -> ffi.c_int
+extern "c" fn labs(x: i64) -> i64
 
 struct C {
     name: string
@@ -29,6 +35,20 @@ fn waits(arg: *mut ffi.c_void) -> *mut ffi.c_void {
     return arg
 }
 
+fn calls_c(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    let mut v: i64 = 0
+    unsafe { v = labs(-41) + 1 }
+    println(f"C's thread called C: {v}")
+    return arg
+}
+
+let woken = chan int(1)
+
+fn wakes(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    woken <- 7
+    return arg
+}
+
 fn on_thread(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
     let mut th: u64 = 0
     unsafe {
@@ -46,4 +66,36 @@ fn on_thread(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
 @test fn wait_on_c_thread() {
     on_thread(waits)
     println("joined")
+}
+
+@test fn foreign_call_on_c_thread() {
+    on_thread(calls_c)
+    println("joined")
+}
+
+// The C thread wakes the receiver while the simulator goes on running
+// tasks: main and four others sleep in turn before main joins it.
+@test fn wake_from_c_thread() {
+    let g = task.group()
+    g.start(fn() {
+        let v = <-woken or 0
+        println(f"the parked task got {v}")
+    })
+    for _ in 0..4 {
+        g.start(fn() {
+            for _ in 0..50 { time.sleep(time.microsecond * 100) }
+        })
+    }
+    // The receiver parks first.
+    time.sleep(time.millisecond)
+    let mut th: u64 = 0
+    unsafe {
+        if pthread_create(&th, nil, wakes, nil) != 0 { panic("pthread_create") }
+    }
+    for _ in 0..50 { time.sleep(time.microsecond * 100) }
+    unsafe {
+        let mut r: *mut ffi.c_void = nil
+        discard pthread_join(th, &r)
+    }
+    g.wait()
 }

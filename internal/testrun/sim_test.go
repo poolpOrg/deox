@@ -252,9 +252,12 @@ func TestSimForeign(t *testing.T) {
 // TestSimForeignThread holds a call into a simulated test from a thread
 // of C's own (#2092). Under -sched such a call runs outside the
 // simulation, with no task: the cycle it leaves is collected before the
-// call returns, and a wait in it is refused as a callback's, as without
-// -sched, where the call runs as a guest. Before, the cycle's release
-// read the running task and the process died without a word.
+// call returns, a wait in it is refused as a callback's, as without
+// -sched, where the call runs as a guest, and a foreign call it makes
+// runs; a task it would wake is refused under -sched, the simulator's
+// queue being its thread's alone, and woken by a guest without. Before,
+// the cycle's release read the running task and the process died
+// without a word.
 func TestSimForeignThread(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
@@ -269,18 +272,31 @@ func TestSimForeignThread(t *testing.T) {
 			t.Fatalf("%v\n%s", err, out.String())
 		}
 		got := out.String()
-		for _, w := range []string{
+		want := []string{
 			"ok   cycle_on_c_thread (",
 			"     C's thread made a cycle\n     drop a cycle made on C's thread\n     joined\n",
 			"FAIL wait_on_c_thread (",
 			"     panic: a callback from C cannot wait: no channel, timer or socket operation inside it\n",
-		} {
+			"ok   foreign_call_on_c_thread (",
+			"     C's thread called C: 42\n     joined\n",
+		}
+		passed, failed := 2, 1
+		if opts.Sched == nil {
+			// A guest wakes a task as any thread may.
+			want = append(want, "ok   wake_from_c_thread (", "     the parked task got 7\n")
+			passed++
+		} else {
+			// The simulator's queue is its thread's alone.
+			want = append(want, "FAIL wake_from_c_thread (", "     panic: a callback from a thread that is not the program's cannot wake a task under simulation\n")
+			failed++
+		}
+		for _, w := range want {
 			if !strings.Contains(got, w) {
 				t.Errorf("sched %v: the output lacks %q:\n%s", opts.Sched, w, got)
 			}
 		}
-		if res.Passed != 1 || res.Failed != 1 {
-			t.Errorf("sched %v: want 1 passed, 1 failed; got %d, %d:\n%s", opts.Sched, res.Passed, res.Failed, got)
+		if res.Passed != passed || res.Failed != failed {
+			t.Errorf("sched %v: want %d passed, %d failed; got %d, %d:\n%s", opts.Sched, passed, failed, res.Passed, res.Failed, got)
 		}
 	}
 }
