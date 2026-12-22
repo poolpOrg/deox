@@ -1445,7 +1445,15 @@ Each step stands alone, with its own test:
    Called under a function that holds a secret, whose entry has not
    returned, a closure's entry calls the body without a scrub of its
    own (`DX_SCRUB_HELD`): the body marks, and the outer entry's scrub
-   reaches its frames. What the closure spilled then waits for the
+   reaches its frames. **A gap (2026-12-22, #2062):** on a page built
+   with `deox web -jspi`, the page's calls into the program while a
+   task is parked run under that task's mark, which the scheduler
+   leaves set, so a closure that holds a secret, called there, finds
+   an entry "held" that is the parked task's, on another stack, and
+   returns to JavaScript without a scrub; its mark is also one outside
+   the stack it runs on, as below only a foreign thread's was. A probe
+   found no secret word left (the key it used was an aggregate, wiped
+   by its scope's end). Asyncify builds clear the mark there. What the closure spilled then waits for the
    outer entry's return, not the closure's own, as a holder's callees'
    does: a closure called in a loop that holds a connection's key is
    scrubbed when that loop's function returns, once a connection, not

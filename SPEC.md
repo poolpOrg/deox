@@ -2342,7 +2342,11 @@ secrets cross into foreign code by pointers to them. `chacha20`'s
 rounds on four blocks, `aes`'s round keys and `sha3`'s state on
 arm64's SHA-3 instructions are secret lanes, `Simd[Secret[T], N]`,
 which the instructions marked `@ct` take (docs/secrets.md, steps 9
-and 10).
+and 10). A gap, found on 2026-12-22 (#2062): on a page built with
+`deox web -jspi`, a closure that holds a secret, called by the page
+while a task is parked inside a function that holds one, returns to
+JavaScript without its scrub, taking the parked task's mark for an
+entry above it; a probe of it found no secret left.
 
 ## 5. Strings
 
