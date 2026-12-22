@@ -211,29 +211,35 @@ func (l *llGen) xlHold(node ast.Expr, h string) {
 // llXlTemp is a borrow counted for one operation: the slot holding the
 // handle, the flag that says the count is up, and, for a place passed
 // by &, the number of borrows the call expects when it takes the box
-// exclusively.
+// exclusively, with the handler's flag for that hold (xlGuard).
 type llXlTemp struct {
 	slot, live string
 	excl       bool
 	n          int
+	exLive     string
 }
 
 // xlHoldTemp counts a borrow that lasts until the operation op has been
-// evaluated (xlFinish). Its slot and flag are plain allocas: a panic
-// ends the process, so only an exit that leaves the operation
-// half-evaluated needs them, and it runs the cleanups of the scope.
+// evaluated (xlFinish). Its slot and flag are the frame's, and the
+// release is the panic handler's too: a panic in a later operand, or in
+// the call, left the borrow counted otherwise, which kept the object
+// from every collection after it and refused every change to it, in the
+// panic's own cleanups and on a host that goes on after it (#2118).
 func (l *llGen) xlHoldTemp(op checker.XlOp, node ast.Expr, h string) {
 	sc := l.fn.xlScope[op]
 	if sc == nil {
 		sc = l.fn.scopes[len(l.fn.scopes)-1]
 	}
-	slot := l.allocaPlain("ptr", 8, "xlt")
-	live := l.allocaPlain("i8", 1, "xlt.live")
-	fmt.Fprintf(&l.fn.entry, "\tstore i8 0, ptr %s\n", live)
+	slot := l.alloca("ptr", 8, "xlt")
+	live := l.alloca("i8", 1, "xlt.live")
 	l.emit("store ptr %s, ptr %s", h, slot)
 	l.xlCount(h, true)
 	l.emit("store i8 1, ptr %s", live)
-	sc.items = append(sc.items, llCleanup{xl: slot, xlLive: live})
+	c := llCleanup{xl: slot, xlLive: live}
+	sc.items = append(sc.items, c)
+	if !l.fn.handler {
+		l.fn.all = append(l.fn.all, c)
+	}
 	if l.fn.xlTemps == nil {
 		l.fn.xlTemps = map[checker.XlOp][]llXlTemp{}
 	}
@@ -247,13 +253,80 @@ func (l *llGen) xlExclBegin(x ast.Expr) {
 	if l.fn.term {
 		return
 	}
-	for _, t := range l.fn.xlTemps[checker.XlOp{Expr: x}] {
-		if t.excl {
+	temps := l.fn.xlTemps[checker.XlOp{Expr: x}]
+	for i := range temps {
+		if t := &temps[i]; t.excl {
 			h := l.tmp()
 			l.emit("%s = load ptr, ptr %s", h, t.slot)
 			l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("begin"), h, t.n)
+			t.exLive = l.xlGuardFlag(t.slot, t.n)
 		}
 	}
+}
+
+// xlGuard notes, for the panic handler, the exclusive hold just taken
+// of the box behind the handle h, which gives back its count of
+// borrows n where it ends: the handler gives it back if a panic comes
+// in between, as it releases a counted borrow (#2118; the C backend's
+// xlGuard). Before, a panic in the call left the box held for good.
+// It returns the flag to clear where the hold ends, "" in the handler.
+// Taken after the begin, which refuses a box another handle holds.
+func (l *llGen) xlGuard(h string, n int) string {
+	if l.fn.handler {
+		return ""
+	}
+	slot := l.alloca("ptr", 8, "xlg")
+	l.emit("store ptr %s, ptr %s", h, slot)
+	return l.xlGuardFlag(slot, n)
+}
+
+// xlGuardFlag is xlGuard for a handle already in a frame slot.
+func (l *llGen) xlGuardFlag(slot string, n int) string {
+	if l.fn.handler {
+		return ""
+	}
+	live := l.alloca("i8", 1, "xlg.live")
+	l.emit("store i8 1, ptr %s", live)
+	l.fn.all = append(l.fn.all, llCleanup{xl: slot, xlLive: live, xlExcl: true, xlN: n})
+	return live
+}
+
+// noteXlGuard is xlGuard for a call's hold that its end finds by the
+// handle (callWithVals' xlEnd).
+func (l *llGen) noteXlGuard(h string, n int) {
+	live := l.xlGuard(h, n)
+	if live == "" {
+		return
+	}
+	if l.fn.xlGuards == nil {
+		l.fn.xlGuards = map[string]string{}
+	}
+	l.fn.xlGuards[h] = live
+}
+
+// xlUnguard is the end of a hold xlGuard noted: its flag cleared.
+func (l *llGen) xlUnguard(live string) {
+	if live != "" && !l.fn.term {
+		l.emit("store i8 0, ptr %s", live)
+	}
+}
+
+// restoreXl runs the handler's part of an exclusive hold (xlGuard):
+// the box's count of borrows given back if the hold was still taken.
+func (l *llGen) restoreXl(c llCleanup) {
+	flag := l.tmp()
+	l.emit("%s = load i8, ptr %s", flag, c.xlLive)
+	on := l.tmp()
+	l.emit("%s = icmp ne i8 %s, 0", on, flag)
+	run, done := l.label("xlback"), l.label("xlgiven")
+	l.emit("br i1 %s, label %%%s, label %%%s", on, run, done)
+	l.block(run)
+	l.emit("store i8 0, ptr %s", c.xlLive)
+	h := l.tmp()
+	l.emit("%s = load ptr, ptr %s", h, c.xl)
+	l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("end"), h, c.xlN)
+	l.emit("br label %%%s", done)
+	l.block(done)
 }
 
 // xlFinish releases the borrows counted for the operation op, now that
@@ -272,6 +345,7 @@ func (l *llGen) xlFinish(op checker.XlOp) {
 			h := l.tmp()
 			l.emit("%s = load ptr, ptr %s", h, t.slot)
 			l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("end"), h, t.n)
+			l.xlUnguard(t.exLive)
 		}
 	}
 	for i := len(held) - 1; i >= 0; i-- {
@@ -325,6 +399,7 @@ func (l *llGen) handleRecv(recv *types.Param, e ast.Expr, call *ast.CallExpr) (a
 		if isMutRef(hv.t) {
 			l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("begin"), hv.v, l.g.info.XlHeld[call])
 			xl = hv.v
+			l.noteXlGuard(hv.v, l.g.info.XlHeld[call])
 		}
 		return "ptr " + base, xl
 	case ast.Own:
