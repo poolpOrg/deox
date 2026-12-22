@@ -91,6 +91,18 @@ fn waits_offered(arg: *mut ffi.c_void) -> *mut ffi.c_void {
     return arg
 }
 
+// A group and a launch: under -sched the launch is refused, and gives
+// back the count it took, so the group's drop has nothing to wait for
+// (#2100); in a guest the task starts, and the wait, a callback's, is
+// refused while it sleeps.
+fn starts(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    let g = task.group()
+    g.start(fn() { time.sleep(time.millisecond * 100) })
+    g.wait()
+    println("C's thread waited for its task")
+    return arg
+}
+
 fn on_thread(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
     let mut th: u64 = 0
     unsafe {
@@ -193,5 +205,10 @@ fn on_thread(f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void) {
         })
     }
     on_thread(waits_offered)
+    println("joined")
+}
+
+@test fn start_on_c_thread() {
+    on_thread(starts)
     println("joined")
 }

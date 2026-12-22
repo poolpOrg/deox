@@ -2083,14 +2083,14 @@ static dx_size dx_stack_round(dx_size bytes, dx_size floor) {
  * so a mapping each is no threat to the mapping limit; a freed one gives
  * its pages back and stays mapped for the next of its size, up to
  * DX_BIG_POOL of them. */
-/* A task's launch allocates its task, the record of its closure and,
- * now and then, a slab of stacks, from the C library: a test build
- * refuses them in turn with the rest (-DDX_TEST_ALLOC_FAIL,
- * TestAllocFailure's spawn.dx, #2100). */
+/* A slab of task stacks is mapped from the system, not allocated: a
+ * test build refuses it in turn with the allocations (-DDX_TEST_ALLOC_FAIL,
+ * TestAllocFailure's spawn.dx, #2100), which malloc and calloc are already
+ * counted among (deox_core.h). */
 #ifdef DX_TEST_ALLOC_FAIL
-#define DX_LAUNCH_REFUSED() dx_test_alloc_refused()
+#define DX_STACK_MAP_REFUSED() dx_test_alloc_refused()
 #else
-#define DX_LAUNCH_REFUSED() false
+#define DX_STACK_MAP_REFUSED() false
 #endif
 
 /* A stack of size, or NULL with why the system gave none, for the
@@ -2147,7 +2147,7 @@ static inline __attribute__((always_inline)) void *dx_stack_try_alloc(dx_size si
 	}
 	if (dx_sched.nfree == 0) {
 		/* A slab is aligned to the stack size, so every stack in it is. */
-		char *m = DX_LAUNCH_REFUSED() || size > SIZE_MAX / (DX_STACK_SLAB + 1) ? NULL : dx_os_stack_map(size * DX_STACK_SLAB, size);
+		char *m = DX_STACK_MAP_REFUSED() || size > SIZE_MAX / (DX_STACK_SLAB + 1) ? NULL : dx_os_stack_map(size * DX_STACK_SLAB, size);
 		if (m == NULL) {
 			pthread_mutex_unlock(&dx_sched.mu);
 			*why = "cannot allocate a task stack";
@@ -2370,7 +2370,7 @@ static inline __attribute__((always_inline)) dx_task *dx_task_try_new(void (*fn)
 		return NULL;
 	}
 #endif
-	dx_task *t = DX_LAUNCH_REFUSED() ? NULL : calloc(1, sizeof *t);
+	dx_task *t = calloc(1, sizeof *t);
 	if (t == NULL) {
 		*why = "out of memory";
 		return NULL;
@@ -2596,7 +2596,7 @@ static void dx_task_closure_run(void *p) {
  * other task alive never came out (#2100; deox_tasks.c does the same). */
 void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 	const char *why = "out of memory";
-	dx_scoped *p = DX_LAUNCH_REFUSED() ? NULL : malloc(sizeof *p);
+	dx_scoped *p = malloc(sizeof *p);
 	dx_task *t = p == NULL ? NULL : dx_task_try_new(dx_task_closure_run, p, dx_sched.stack_size, &why);
 	if (t == NULL) {
 		free(p);

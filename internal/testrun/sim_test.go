@@ -300,10 +300,11 @@ func TestSimForeignThread(t *testing.T) {
 			"FAIL wait_on_c_thread (",
 			"     panic: a callback from C cannot wait: no channel, timer or socket operation inside it\n",
 			"FAIL offered_to_c_thread (",
+			"FAIL start_on_c_thread (",
 			"ok   foreign_call_on_c_thread (",
 			"     C's thread called C: 42\n     joined\n",
 		}
-		passed, failed := 2, 2
+		passed, failed, waits := 2, 3, 2
 		if opts.Sched == nil {
 			// A guest wakes a task as any thread may, and reads the clock.
 			want = append(want,
@@ -311,13 +312,22 @@ func TestSimForeignThread(t *testing.T) {
 				"ok   busy_c_thread (", "     C's thread: 1999 from C, a case of true\n     the parked task got 9\n",
 				"ok   clock_on_c_thread (", "     C's thread read the clock: true\n     joined\n")
 			passed += 3
+			// A guest starts its task; its wait, then its group's drop
+			// in the cleanup, are a callback's, refused.
+			waits += 2
 		} else {
 			// The simulator's queue and clock are its thread's alone.
 			want = append(want,
 				"FAIL wake_from_c_thread (", "     panic: a callback from a thread that is not the program's cannot wake a task under simulation\n",
 				"FAIL busy_c_thread (", "     C's thread: 1999 from C, a case of true\n     panic: a callback from a thread that is not the program's cannot wake a task under simulation\n",
-				"FAIL clock_on_c_thread (", "     panic: a callback from a thread that is not the program's cannot read the simulated clock under simulation\n")
+				"FAIL clock_on_c_thread (", "     panic: a callback from a thread that is not the program's cannot read the simulated clock under simulation\n",
+				"     panic: a callback from a thread that is not the program's cannot start a task under simulation\n")
 			failed += 3
+			// The launch refused gave its count back: the group's drop
+			// waits for nothing, and the row ends in its one panic (#2100).
+			if n := strings.Count(got, "cannot start a task under simulation"); n != 1 {
+				t.Errorf("%s: want the launch refused once; got %d:\n%s", leg.name, n, got)
+			}
 		}
 		for _, w := range want {
 			if !strings.Contains(got, w) {
@@ -328,8 +338,8 @@ func TestSimForeignThread(t *testing.T) {
 		if strings.Contains(got, "a task handed the call a value") || strings.Contains(got, "C's thread got") {
 			t.Errorf("%s: a task handed a refused wait a value:\n%s", leg.name, got)
 		}
-		if strings.Count(got, "panic: a callback from C cannot wait") != 2 {
-			t.Errorf("%s: want the callback's wait refused twice:\n%s", leg.name, got)
+		if n := strings.Count(got, "panic: a callback from C cannot wait"); n != waits {
+			t.Errorf("%s: want the callback's wait refused %d times; got %d:\n%s", leg.name, waits, n, got)
 		}
 		if strings.Contains(got, "ThreadSanitizer") {
 			t.Errorf("%s: ThreadSanitizer reports:\n%s", leg.name, got)
