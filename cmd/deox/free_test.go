@@ -936,8 +936,17 @@ var irqPhaseOffsets = []int{0, 1, 2}
 // and the union of their places by offset is exact: phases made by
 // building the program again with another tick_base moved its code on
 // one toolchain (#2066's run on CI, with the same size).
-func irqPhases(t *testing.T, bin string) []string {
+func irqPhases(t *testing.T, bin, tickSrc string) []string {
 	t.Helper()
+	src, err := os.ReadFile(tickSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`const tick_base: u32 = (\d+)`).FindSubmatch(src)
+	if m == nil {
+		t.Fatalf("no tick_base in %s", tickSrc)
+	}
+	want, _ := strconv.Atoi(string(m[1]))
 	data, err := os.ReadFile(bin)
 	if err != nil {
 		t.Fatal(err)
@@ -960,9 +969,12 @@ func irqPhases(t *testing.T, bin string) []string {
 		if s.Size != 4 || int(s.Section) >= len(f.Sections) {
 			t.Fatalf("tick_base_run in %s: %d bytes in section %d, want a word with initial data", bin, s.Size, s.Section)
 		}
+		// The word patched is the program's initial data, in .data and
+		// nowhere else: not code (the guard of checkPreemptedRun holds
+		// the windows' bytes), nor zeroed or read-only memory.
 		sec := f.Sections[s.Section]
-		if sec.Type != elf.SHT_PROGBITS || s.Value < sec.Addr || s.Value+4 > sec.Addr+sec.Size {
-			t.Fatalf("tick_base_run in %s is not in a section with its initial data (%s)", bin, sec.Name)
+		if sec.Type != elf.SHT_PROGBITS || !strings.HasPrefix(sec.Name, ".data") || sec.Flags&elf.SHF_WRITE == 0 || sec.Flags&elf.SHF_EXECINSTR != 0 || s.Value < sec.Addr || s.Value+4 > sec.Addr+sec.Size {
+			t.Fatalf("tick_base_run in %s is in %s (%v), not in .data's initial data", bin, sec.Name, sec.Flags)
 		}
 		at, found = sec.Offset+s.Value-sec.Addr, true
 	}
@@ -970,6 +982,9 @@ func irqPhases(t *testing.T, bin string) []string {
 		t.Fatalf("no tick_base_run in %s", bin)
 	}
 	base := binary.LittleEndian.Uint32(data[at:])
+	if base != uint32(want) {
+		t.Fatalf("tick_base_run in %s holds %d, want tick_base, %d (%s)", bin, base, want, tickSrc)
+	}
 	var out []string
 	for i, off := range irqPhaseOffsets {
 		copy := bytes.Clone(data)
@@ -1029,9 +1044,15 @@ func checkPreempted(t *testing.T, machine string, runs []preempted) {
 	t.Helper()
 	places := map[string]map[uint64]bool{"dx_cell_release": {}, "dx_cbox_release": {}}
 	codes := map[string][]byte{}
+	hits := make([]string, len(runs))
 	for i, r := range runs {
-		if !checkPreemptedRun(t, machine, i, r, places, codes) {
+		if !checkPreemptedRun(t, machine, i, r, places, codes, &hits[i]) {
 			return
+		}
+		// One sample three times is no union: each run's phase must
+		// move where its interrupts land (irqPhases).
+		if i > 0 && hits[i] == hits[0] {
+			t.Errorf("irqswitchdx on %s: run %d's interrupts landed exactly where run 0's did: its phase did not change", machine, i)
 		}
 	}
 	for name, min := range map[string]int{"dx_cell_release": 16, "dx_cbox_release": 16} {
@@ -1045,9 +1066,9 @@ func checkPreempted(t *testing.T, machine string, runs []preempted) {
 // checkPreemptedRun checks run i of irqswitchdx (checkPreempted), and
 // adds the places its interrupts landed at in each window, as offsets
 // from the window's start, to places, whose code it records in codes
-// to hold every run's to the first's: false when the run did not print
-// what it must.
-func checkPreemptedRun(t *testing.T, machine string, i int, r preempted, places map[string]map[uint64]bool, codes map[string][]byte) bool {
+// to hold every run's to the first's, and sets hits to the run's hit
+// lines: false when the run did not print what it must.
+func checkPreemptedRun(t *testing.T, machine string, i int, r preempted, places map[string]map[uint64]bool, codes map[string][]byte, hits *string) bool {
 	t.Helper()
 	lines := strings.Split(strings.TrimRight(r.out, "\n"), "\n")
 	if r.code != 0 || len(lines) == 0 || lines[0] != preemptedWant {
@@ -1119,11 +1140,13 @@ func checkPreemptedRun(t *testing.T, machine string, i int, r preempted, places 
 	inWalk, walkPlaces := 0, map[uint64]bool{}
 	own := map[string]map[uint64]bool{"dx_cell_release": {}, "dx_cbox_release": {}}
 	n := 0
+	var seq strings.Builder
 	for _, l := range lines[1:] {
 		var pc uint64
 		if _, err := fmt.Sscanf(l, "hit %x", &pc); err != nil {
 			continue
 		}
+		seq.WriteString(l)
 		n++
 		for name, w := range windows {
 			if pc&^1 >= w[0] && pc&^1 < w[1] {
@@ -1138,6 +1161,7 @@ func checkPreemptedRun(t *testing.T, machine string, i int, r preempted, places 
 			}
 		}
 	}
+	*hits = seq.String()
 	t.Logf("irqswitchdx on %s, run %d: %d interrupts; the collector freed %d nodes; %d interrupts inside its walk; %d places in dx_cell_release, %d in dx_cbox_release", machine, i, n, collected, inWalk, len(own["dx_cell_release"]), len(own["dx_cbox_release"]))
 	if inWalk != 0 {
 		t.Errorf("irqswitchdx on %s, run %d: %d interrupts landed inside the collector's walk, at %d places: the collection is not masked", machine, i, inWalk, len(walkPlaces))
@@ -1301,7 +1325,7 @@ func TestCortexMBlink(t *testing.T) {
 						t.Errorf("panicmask on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, want)
 					}
 					var runs []preempted
-					for _, bin := range irqPhases(t, build(irqSwitchDx, "irqswitchdx")) {
+					for _, bin := range irqPhases(t, build(irqSwitchDx, "irqswitchdx"), filepath.Join(irqSwitchDx, "tick_arm.dx")) {
 						out, code := boot(bin, irqIcount...)
 						runs = append(runs, preempted{bin, out, code})
 					}
@@ -1506,7 +1530,8 @@ func TestRV32VirtBlink(t *testing.T) {
 				t.Errorf("scrubmark.dx on virt: exit %d\n%s\nwant exit 0 and ab", code, out)
 			}
 			var runs []preempted
-			for _, bin := range irqPhases(t, build("irqswitchdx")) {
+			tickSrc, _ := filepath.Abs("testdata/freestanding/irqswitchdx/tick_riscv32.dx")
+			for _, bin := range irqPhases(t, build("irqswitchdx"), tickSrc) {
 				out, code := boot(bin, irqIcount...)
 				runs = append(runs, preempted{bin, out, code})
 			}
