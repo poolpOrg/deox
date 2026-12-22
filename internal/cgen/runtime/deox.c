@@ -2093,7 +2093,9 @@ static dx_size dx_stack_round(dx_size bytes, dx_size floor) {
 #define DX_LAUNCH_REFUSED() false
 #endif
 
-static void *dx_big_stack_alloc(dx_size size) {
+/* A stack of size, or NULL with why the system gave none, for the
+ * caller to give back what it took before it panics (#2100). */
+static void *dx_big_stack_try_alloc(dx_size size, const char **why) {
 	pthread_mutex_lock(&dx_sched.mu);
 	for (int i = 0; i < dx_sched.nbig; i++) {
 		if (dx_sched.big[i].size != size) continue;
@@ -2104,9 +2106,11 @@ static void *dx_big_stack_alloc(dx_size size) {
 	}
 	pthread_mutex_unlock(&dx_sched.mu);
 	dx_size align = dx_sched.stack_size;
-	if (size > SIZE_MAX - align) dx_panic_cstr("cannot allocate a task stack");
-	char *s = dx_os_stack_map(size, align);
-	if (s == NULL) dx_panic_cstr("cannot allocate a task stack");
+	char *s = size > SIZE_MAX - align ? NULL : dx_os_stack_map(size, align);
+	if (s == NULL) {
+		*why = "cannot allocate a task stack";
+		return NULL;
+	}
 	dx_vg_big_register(s, size);
 	dx_lsan_stacks(s, size);
 	return s;
@@ -2129,8 +2133,8 @@ static void dx_big_stack_free(void *stack, dx_size size) {
 	dx_os_stack_unmap(stack, size);
 }
 
-static void *dx_stack_alloc(dx_size size) {
-	if (size != dx_sched.stack_size) return dx_big_stack_alloc(size);
+static inline __attribute__((always_inline)) void *dx_stack_try_alloc(dx_size size, const char **why) {
+	if (size != dx_sched.stack_size) return dx_big_stack_try_alloc(size, why);
 	dx_worker *w = dx_cur_worker;
 	dx_proc *p = w == NULL ? NULL : w->p;
 	if (p != NULL && p->nstacks > 0) return p->stacks[--p->nstacks];
@@ -2146,7 +2150,8 @@ static void *dx_stack_alloc(dx_size size) {
 		char *m = DX_LAUNCH_REFUSED() || size > SIZE_MAX / (DX_STACK_SLAB + 1) ? NULL : dx_os_stack_map(size * DX_STACK_SLAB, size);
 		if (m == NULL) {
 			pthread_mutex_unlock(&dx_sched.mu);
-			dx_panic_cstr("cannot allocate a task stack");
+			*why = "cannot allocate a task stack";
+			return NULL;
 		}
 		dx_prof_slab(m);
 		dx_lsan_stacks(m, size * DX_STACK_SLAB);
@@ -2154,8 +2159,11 @@ static void *dx_stack_alloc(dx_size size) {
 			/* Out of memory: the lock released first, as above (#1594). */
 			void **v = realloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)DX_STACK_SLAB);
 			if (v == NULL) {
+				/* The slab stays mapped, unlisted, as its pages are
+				 * not ours to count on here. */
 				pthread_mutex_unlock(&dx_sched.mu);
-				dx_panic_cstr("out of memory");
+				*why = "out of memory";
+				return NULL;
 			}
 			dx_sched.free_stacks = v;
 			dx_sched.cfree = DX_STACK_SLAB;
@@ -2169,6 +2177,13 @@ static void *dx_stack_alloc(dx_size size) {
 	}
 	void *s = dx_sched.free_stacks[--dx_sched.nfree];
 	pthread_mutex_unlock(&dx_sched.mu);
+	return s;
+}
+
+static void *dx_stack_alloc(dx_size size) {
+	const char *why = NULL;
+	void *s = dx_stack_try_alloc(size, &why);
+	if (s == NULL) dx_panic_cstr(why);
 	return s;
 }
 
@@ -2343,18 +2358,32 @@ static void dx_task_entry(void) {
 	abort();
 }
 
-static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
+/* A task, or NULL with why there is none: nothing is left taken, so
+ * that a launch can give back what it counted before it panics
+ * (dx_spawn_scoped, #2100). */
+static inline __attribute__((always_inline)) dx_task *dx_task_try_new(void (*fn)(void *), void *arg, dx_size stack_size, const char **why) {
 #ifdef DX_SIM
-	/* It would be readied on the simulator's queue (dx_sim_push). */
-	DX_SIM_OFF("start a task");
+	/* It would be readied on the simulator's queue (dx_sim_push): the
+	 * caller gives back what it took, then panics with this. */
+	if (dx_sim_c_thread) {
+		*why = "a callback from a thread that is not the program's cannot start a task under simulation";
+		return NULL;
+	}
 #endif
 	dx_task *t = DX_LAUNCH_REFUSED() ? NULL : calloc(1, sizeof *t);
-	if (t == NULL) dx_panic_cstr("out of memory");
+	if (t == NULL) {
+		*why = "out of memory";
+		return NULL;
+	}
+	t->stack = dx_stack_try_alloc(stack_size, why);
+	if (t->stack == NULL) {
+		free(t);
+		return NULL;
+	}
 	t->gc.threshold = 64;
 	t->fn = fn;
 	t->arg = arg;
 	t->stack_size = stack_size;
-	t->stack = dx_stack_alloc(t->stack_size);
 	/* Below the owner word (DX_STACK_OWNER). */
 	uintptr_t top = ((uintptr_t)t->stack + t->stack_size - 16) & ~(uintptr_t)15;
 	dx_ctx_init(&t->ctx, t->stack, t->stack_size, top, dx_task_entry);
@@ -2364,6 +2393,13 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
 	dx_worker *w = dx_worker_now();
 	if (w != NULL && w->current != NULL) t->sim_host = w->current->sim_host;
 #endif
+	return t;
+}
+
+static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
+	const char *why = NULL;
+	dx_task *t = dx_task_try_new(fn, arg, stack_size, &why);
+	if (t == NULL) dx_panic_cstr(why);
 	return t;
 }
 
@@ -2551,15 +2587,28 @@ static void dx_task_closure_run(void *p) {
 	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
 }
 
+/* The caller has counted the task in running already (std/task: add(1),
+ * then launch). The task is made before anything else is taken, so
+ * that when there is no memory or no stack for it the count and the
+ * closure are given back before the panic: a count left for a task
+ * that never runs kept the group's drop, in the panic's cleanup,
+ * waiting for it, and the panic came out as a deadlock, or with any
+ * other task alive never came out (#2100; deox_tasks.c does the same). */
 void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
+	const char *why = "out of memory";
 	dx_scoped *p = DX_LAUNCH_REFUSED() ? NULL : malloc(sizeof *p);
-	if (p == NULL) dx_panic_cstr("out of memory");
+	dx_task *t = p == NULL ? NULL : dx_task_try_new(dx_task_closure_run, p, dx_sched.stack_size, &why);
+	if (t == NULL) {
+		free(p);
+		dx_wg_add(running, -1);
+		if (f.drop) f.drop(f.env);
+		dx_panic_cstr(why);
+	}
 	p->f = f;
 	p->running = running;
 	dx_share(&running->hdr);
 	dx_inc(&running->hdr);
 	dx_scope_share(scope);
-	dx_task *t = dx_task_new(dx_task_closure_run, p, dx_sched.stack_size);
 	t->scope = dx_scope_copy(scope);
 	t->stop = scope->stop;
 	dx_ready(t);
