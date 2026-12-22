@@ -130,8 +130,9 @@ struct Cell {
 
 // A map shared with a destructor the unwind runs (SPEC §11.14): a
 // remove's key whose drop panics leaves a whole map, read as it should
-// be from that destructor. A clear's entry whose drop panics leaves the
-// clear's hold on the map live, and the destructor's read is refused.
+// be from that destructor. A clear's entry whose drop panics: the unwind
+// gives the clear's hold on the map back before the destructor runs
+// (#2118), which reads the map the clear left, empty.
 struct MK {
     m: Map[K, int]
 }

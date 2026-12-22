@@ -29,6 +29,10 @@ type llCleanup struct {
 	free   string // a pointer to free (a task's environment)
 	xl     string // a slot holding a ref mut handle whose borrow is released, with xlLive its flag
 	xlLive string
+	// xlExcl: xl is held exclusively instead, and the handler gives it
+	// its count of borrows back, xlN (xlGuard, #2118).
+	xlExcl bool
+	xlN    int
 }
 
 func (l *llGen) addDefer(s ast.Stmt, onErr bool) {
@@ -85,6 +89,8 @@ func (l *llGen) runCleanup(c llCleanup) {
 		free := l.allocFn("dx_free")
 		l.declare(free, fmt.Sprintf("declare void @%s(ptr)", free))
 		l.emit("call void @%s(ptr %s)", free, c.free)
+	case c.xl != "" && c.xlExcl:
+		l.restoreXl(c)
 	case c.xl != "":
 		l.releaseXl(c)
 	}
@@ -2462,9 +2468,14 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 				held = hv
 			}
 		}
+		heldLive := ""
+		if held != "" {
+			heldLive = l.xlGuard(held, 0)
+		}
 		o := l.callWithVals(ii.NextFn, nextInst, []llVal{recv}, nil)
 		if held != "" {
 			l.emit("call void @%s(ptr %s, i32 0)", l.xlBridgeN("end"), held)
+			l.xlUnguard(heldLive)
 		}
 		var isSome, payload string
 		if pt, niche := l.g.optNiche(optT); niche {

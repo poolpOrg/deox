@@ -1135,6 +1135,7 @@ type llFn struct {
 	scopes      []*llScope
 	xlScope     map[any]*llScope            // where each binding keeps its run-time borrows (xlHold)
 	xlTemps     map[checker.XlOp][]llXlTemp // the borrows counted for each operation until it is evaluated
+	xlGuards    map[string]string           // a handle held exclusively for a call, to its handler flag (xlGuard)
 	placing     int                         // inside place(): the address of something that may be changed
 	reading     int                         // inside exprBase() on its own: the address of something only read
 	uniq        map[string]int              // lists made their own before the loops being emitted (hoist.go)
@@ -5192,6 +5193,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	defer func() {
 		if xlEnd != "" && !l.fn.term {
 			l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("end"), xlEnd, l.g.info.XlHeld[x])
+			l.xlUnguard(l.fn.xlGuards[xlEnd])
 		}
 	}()
 	// Arguments: pointers for mut and aggregates, registers for scalars.
@@ -5272,6 +5274,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		hv := l.expr(xlField, nil)
 		l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("begin"), hv.v, l.g.info.XlHeld[x])
 		xlEnd = hv.v
+		l.noteXlGuard(hv.v, l.g.info.XlHeld[x])
 		args = append([]string{recv}, args...)
 	}
 	if xlField == nil && recvArg == "" {

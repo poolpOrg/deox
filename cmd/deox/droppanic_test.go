@@ -71,10 +71,11 @@ func TestDropPanicOnce(t *testing.T) {
 		// it. No panic.
 		"order": {"drop W first", "drop W old sees new", "order ends", "drop W new"},
 		// A map's structure is whole before any drop: a destructor the
-		// unwind runs finds the key past a removed one's slot; a clear's
-		// map it cannot read, the clear's hold still live.
+		// unwind runs finds the key past a removed one's slot, and a
+		// clear's map empty, the clear's hold given back first (#2118;
+		// before, still live, the read was refused).
 		"removelookup": {"drop K true", "panic: a key's drop panics", "drop K false", "watcher len 1 finds true", "drop K false"},
-		"clearlookup":  {"drop P true", "panic: a drop panics", "panic: exclusivity violation: the object is modified through a shared handle while a borrow through another handle is live"},
+		"clearlookup":  {"drop P true", "panic: a drop panics", "watcher len 0 finds false"},
 		// rename's probes: a destructor the unwind runs reads a cleared
 		// map through contains and len, and finds it empty, where a
 		// Map's clear left holes and an OrderedMap's a root naming a

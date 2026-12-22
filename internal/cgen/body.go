@@ -206,6 +206,7 @@ type xlTemp struct {
 	hx, live string
 	excl     bool
 	n        int
+	exLive   string // the panic handler's flag for the exclusive hold (xlGuard)
 }
 
 type cleanup struct {
@@ -215,6 +216,10 @@ type cleanup struct {
 	onErr  bool   // an errdefer: runs only on an exit through an error
 	xl     string // a handle whose exclusivity borrow is released, with xlLive its flag
 	xlLive string
+	// xlExcl: xl is held exclusively instead, and the handler gives it
+	// its count of borrows back, xlN (xlGuard, #2118).
+	xlExcl bool
+	xlN    int
 	wipe   string // a local holding secrets, overwritten with zeros (docs/secrets.md)
 }
 
@@ -354,6 +359,10 @@ func (g *Gen) emitCleanup(c cleanup) {
 		g.w("}")
 		return
 	}
+	if c.xl != "" && c.xlExcl {
+		g.w("if (%s) { %s = 0; dx_xl_end_n(&%s->hdr, %d); }", c.xlLive, c.xlLive, c.xl, c.xlN)
+		return
+	}
 	if c.xl != "" {
 		g.w("if (%s) { dx_xl_release(&%s->hdr); %s = 0; }", c.xlLive, c.xl, c.xlLive)
 		return
@@ -459,15 +468,20 @@ func (g *Gen) xlHoldTemp(op checker.XlOp, node ast.Expr, ht types.Type, h string
 		return h
 	}
 	g.fn.varN++
-	hx := fmt.Sprintf("hx_%d", g.fn.varN)
-	live := hx + "_live"
-	fmt.Fprintf(&g.fn.decls, "\t%s %s; bool %s = 0;\n", g.cType(ht), hx, live)
+	// In the frame, and released by the panic handler too: a panic in a
+	// later operand, or in the call, leaves the borrow counted
+	// otherwise, which keeps the object from every collection after it
+	// and refuses every change to it (#2118).
+	hx := g.frameSlot(g.cType(ht), fmt.Sprintf("hx_%d", g.fn.varN))
+	live := g.frameSlot("bool", fmt.Sprintf("hx_%d_live", g.fn.varN))
 	g.w("%s = %s; dx_xl_borrow(&%s->hdr); %s = 1;", hx, h, hx, live)
 	sc := g.fn.xlScope[op]
 	if sc == nil {
 		sc = g.fn.scopes[len(g.fn.scopes)-1]
 	}
-	sc.cleanups = append(sc.cleanups, cleanup{xl: hx, xlLive: live})
+	c := cleanup{xl: hx, xlLive: live}
+	sc.cleanups = append(sc.cleanups, c)
+	g.fn.all = append(g.fn.all, c)
 	if g.fn.xlTemps == nil {
 		g.fn.xlTemps = map[checker.XlOp][]xlTemp{}
 	}
@@ -497,9 +511,53 @@ func (g *Gen) xlExclBegin(x ast.Expr, args []string) {
 		g.w("__auto_type %s = %s;", name, a)
 		args[i] = name
 	}
-	for _, t := range held {
-		g.w("dx_xl_begin_n(&%s->hdr, %d);", t.hx, t.n)
+	temps := g.fn.xlTemps[checker.XlOp{Expr: x}]
+	for i := range temps {
+		if t := &temps[i]; t.excl {
+			g.w("dx_xl_begin_n(&%s->hdr, %d);", t.hx, t.n)
+			t.exLive = g.xlGuardFlag(t.hx, t.n)
+		}
 	}
+}
+
+// xlGuard notes, for the panic handler, the exclusive hold just taken
+// of the box behind the handle h (a C value of type ctype), which gives
+// back its count of borrows n where it ends: the handler gives it back
+// if a panic comes in between, as it releases a counted borrow (#2118).
+// Before, a panic in the call left the box held for good: every
+// collection after it kept the object and all it reaches, and every
+// change to it through a handle was refused. It returns the flag to
+// clear where the hold ends, "" in the handler itself. Taken after the
+// begin, which refuses a box another handle holds: that refusal's
+// panic finds nothing of this hold to give back.
+func (g *Gen) xlGuard(ctype, h string, n int) string {
+	if g.fn.unwinding {
+		return ""
+	}
+	g.fn.varN++
+	slot := g.frameSlot(ctype, fmt.Sprintf("hg_%d", g.fn.varN))
+	g.w("%s = %s;", slot, h)
+	return g.xlGuardFlag(slot, n)
+}
+
+// xlGuardFlag is xlGuard for a handle already in a frame slot.
+func (g *Gen) xlGuardFlag(slot string, n int) string {
+	if g.fn.unwinding {
+		return ""
+	}
+	g.fn.varN++
+	live := g.frameSlot("bool", fmt.Sprintf("hg_%d_live", g.fn.varN))
+	g.w("%s = 1;", live)
+	g.fn.all = append(g.fn.all, cleanup{xl: slot, xlLive: live, xlExcl: true, xlN: n})
+	return live
+}
+
+// xlUnguard is the end of a hold xlGuard noted: its flag cleared.
+func xlUnguard(live string) string {
+	if live == "" {
+		return ""
+	}
+	return " " + live + " = 0;"
 }
 
 // xlFinish releases the borrows counted for the operation op once its
@@ -517,7 +575,7 @@ func (g *Gen) xlFinish(op checker.XlOp, v string) string {
 	}
 	for i := len(held) - 1; i >= 0; i-- {
 		if t := held[i]; t.excl {
-			g.w("dx_xl_end_n(&%s->hdr, %d);", t.hx, t.n)
+			g.w("dx_xl_end_n(&%s->hdr, %d);%s", t.hx, t.n, xlUnguard(t.exLive))
 		}
 	}
 	for i := len(held) - 1; i >= 0; i-- {
@@ -1906,8 +1964,10 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		if ii.Derefs > 0 {
 			recv, held = "&"+itPlace+"->val", itPlace
 		}
+		heldLive := ""
 		if held != "" {
 			g.w("dx_xl_begin_n(&%s->hdr, 0);", held)
+			heldLive = g.xlGuard(g.cType(itT), held, 0)
 		}
 		if _, discard := s.Pattern.(*ast.WildcardPat); discard && g.skipsElements(nextInst) {
 			// The element is never bound: advance without building,
@@ -1915,7 +1975,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 			if held != "" {
 				sk := g.tmp("sk")
 				g.w("bool %s = %s_skip(%s);", sk, nextInst.name, recv)
-				g.w("dx_xl_end_n(&%s->hdr, 0);", held)
+				g.w("dx_xl_end_n(&%s->hdr, 0);%s", held, xlUnguard(heldLive))
 				g.w("if (!%s) break;", sk)
 			} else {
 				g.w("if (!%s_skip(%s)) break;", nextInst.name, recv)
@@ -1924,7 +1984,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 			o := g.tmp("o")
 			g.w("%s %s = %s(%s);", g.cType(optT), o, nextInst.name, recv)
 			if held != "" {
-				g.w("dx_xl_end_n(&%s->hdr, 0);", held)
+				g.w("dx_xl_end_n(&%s->hdr, 0);%s", held, xlUnguard(heldLive))
 			}
 			g.w("if %s break;", g.optIsNone(optT, o))
 			g.bindPattern(s.Pattern, elem, g.optPayload(optT, o), !ii.Borrowed)
@@ -4785,6 +4845,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	// its own already.
 	posts := len(g.fn.posts)
 	var xlHandle string  // a ref mut receiver held exclusively for the call
+	var xlLive string    // its flag for the panic handler (xlGuard)
 	var xlField ast.Expr // the handle a field receiver is reached through
 	if ci.Kind == checker.CallMethod {
 		sel := methodSel(x)
@@ -4827,6 +4888,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 					xlHandle = g.tmp("hx")
 					g.w("%s %s = %s;", g.cType(recvT), xlHandle, g.genExpr(ci.Recv, false))
 					g.w("dx_xl_begin_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
+					xlLive = g.xlGuard(g.cType(recvT), xlHandle, g.info.XlHeld[x])
 					recv = "&" + xlHandle + "->val"
 				} else {
 					recv = "&" + g.genExpr(ci.Recv, false) + "->val"
@@ -4883,6 +4945,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		g.w("%s %s = %s;", g.cType(g.typeOf(xlField)), xlHandle, g.genExpr(xlField, false))
 		g.w("%s *%s = &%s;", g.cType(inst.sig.Recv.Type), rp, g.genPlace(ci.Recv))
 		g.w("dx_xl_begin_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
+		xlLive = g.xlGuard(g.cType(g.typeOf(xlField)), xlHandle, g.info.XlHeld[x])
 		args[0] = rp
 	}
 	callee := inst.name
@@ -4899,7 +4962,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		callee = g.offerWrapper(inst, callee)
 	}
 	if g.resultByPtr(inst) {
-		return g.slotCall(x, inst, callee, args, xlHandle, posts, consume)
+		return g.slotCall(x, inst, callee, args, xlHandle, xlLive, posts, consume)
 	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
 	// An extern "c" call whose result holds a secret: NAME_call_to and
@@ -4925,11 +4988,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		// The exclusive access ends with the call; its result survives it.
 		if inst.sig.Result == nil || isNever(inst.sig.Result) {
 			g.w("%s;", call)
-			g.w("dx_xl_end_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
+			g.w("dx_xl_end_n(&%s->hdr, %d);%s", xlHandle, g.info.XlHeld[x], xlUnguard(xlLive))
 			g.afterCall(posts)
 			return ""
 		}
-		call = fmt.Sprintf("({ %s r_ = %s; dx_xl_end_n(&%s->hdr, %d); r_; })", g.cType(inst.sig.Result), call, xlHandle, g.info.XlHeld[x])
+		call = fmt.Sprintf("({ %s r_ = %s; dx_xl_end_n(&%s->hdr, %d);%s r_; })", g.cType(inst.sig.Result), call, xlHandle, g.info.XlHeld[x], xlUnguard(xlLive))
 	}
 	if isAsmFunc(inst.fn) {
 		// The program's own code, called where the caller runs (asmfunc.go).
@@ -5006,14 +5069,14 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 // (conv.go, resultByPtr) and returns the C value of the result: the
 // let's variable or the return's slot the call was written for
 // (slotFor), else a temporary of the statement's, wiped where it ends.
-func (g *Gen) slotCall(x *ast.CallExpr, inst *fnInst, callee string, args []string, xlHandle string, posts int, consume bool) string {
+func (g *Gen) slotCall(x *ast.CallExpr, inst *fnInst, callee string, args []string, xlHandle, xlLive string, posts int, consume bool) string {
 	rt := g.subst(inst.sig.Result)
 	liesOwned := g.liesOwned(g.info.Calls[x].Sig, inst.sig)
 	dest, addr, given := g.slotDest(x, rt, !liesOwned)
 	g.w("%s(%s);", callee, strings.Join(append([]string{addr}, args...), ", "))
 	if xlHandle != "" {
 		// The exclusive access ends with the call; its result survives it.
-		g.w("dx_xl_end_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
+		g.w("dx_xl_end_n(&%s->hdr, %d);%s", xlHandle, g.info.XlHeld[x], xlUnguard(xlLive))
 	}
 	g.afterCall(posts)
 	if given {
@@ -5647,20 +5710,27 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", g.cType(concrete))
 		}
 		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
+		// The hold of a call through a boxed handle, in the wrapper's
+		// frame with its flag, which the handler gives back if the method
+		// panics (#2118): its handle, its initial value and the handler's
+		// part. Before, the panic left the object held for good.
+		var xlInit, xlUnwind string
 		if through {
 			// The object is held for the call as a call through the
 			// handle holds it: exclusively for a mut method, a borrow
 			// counted for one that reads it, so that a change through
 			// another handle meanwhile traps (#2044, values' review).
-			h := "b->val"
+			xlInit = "b->val"
 			if takes && lends {
-				h = "f_.self"
+				xlInit = "v_"
 			}
-			begin := fmt.Sprintf("dx_xl_borrow(&%s->hdr);", h)
-			end := fmt.Sprintf("dx_xl_release(&%s->hdr);", h)
+			begin := "dx_xl_borrow(&f_.xlh->hdr); f_.xll = 1;"
+			end := "f_.xll = 0; dx_xl_release(&f_.xlh->hdr);"
+			xlUnwind = "if (f->xll) { f->xll = 0; dx_xl_release(&f->xlh->hdr); }"
 			if inst.sig.Recv.Mode == ast.Mut {
-				begin = fmt.Sprintf("dx_xl_begin_n(&%s->hdr, 0);", h)
-				end = fmt.Sprintf("dx_xl_end_n(&%s->hdr, 0);", h)
+				begin = "dx_xl_begin_n(&f_.xlh->hdr, 0); f_.xll = 1;"
+				end = "f_.xll = 0; dx_xl_end_n(&f_.xlh->hdr, 0);"
+				xlUnwind = "if (f->xll) { f->xll = 0; dx_xl_end_n(&f->xlh->hdr, 0); }"
 			}
 			if m.Sig.Result != nil {
 				call = fmt.Sprintf("({ %s __auto_type r__ = %s; %s r__; })", begin, call, end)
@@ -5687,19 +5757,26 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			}
 		}
 		switch {
-		case len(kept) == 0 && !lends && m.Sig.Result != nil && wipe.Len() > 0:
+		case len(kept) == 0 && !lends && !through && m.Sig.Result != nil && wipe.Len() > 0:
 			fmt.Fprintf(&sb, "%s r_ = %s;%s return r_; }\n", g.resultCType(m.Sig), call, wipe.String())
-		case len(kept) == 0 && !lends && wipe.Len() > 0:
+		case len(kept) == 0 && !lends && !through && wipe.Len() > 0:
 			fmt.Fprintf(&sb, "%s;%s }\n", call, wipe.String())
-		case len(kept) == 0 && !lends && m.Sig.Result != nil:
+		case len(kept) == 0 && !lends && !through && m.Sig.Result != nil:
 			fmt.Fprintf(&sb, "return %s; }\n", call)
-		case len(kept) == 0 && !lends:
+		case len(kept) == 0 && !lends && !through:
 			fmt.Fprintf(&sb, "%s; }\n", call)
 		default:
 			// The values wait in a frame the handler reaches.
 			frameT := wrapper + "_fr"
 			unwind := wrapper + "_unwind"
 			var fields, inits, drops, unwinds []string
+			if through {
+				// First in the handler: the hold given back before
+				// anything the frame keeps is dropped.
+				fields = append(fields, fmt.Sprintf("%s xlh; bool xll;", g.cType(concrete)))
+				inits = append(inits, xlInit, "0")
+				unwinds = append(unwinds, xlUnwind)
+			}
 			if lends {
 				fields = append(fields, fmt.Sprintf("%s self;", g.cType(concrete)))
 				inits = append(inits, "v_")

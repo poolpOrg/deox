@@ -35,6 +35,7 @@ library cmd/deox/cshared_test.go buildShared
 library cmd/deox/cshared_test.go TestCSharedRefused
 library cmd/deox/cycledrop_test.go TestCycleDropPhases
 library cmd/deox/cycledrop_test.go TestNodeLayersShareCache
+library cmd/deox/cycledrop_test.go TestPanicReleasesHolds
 library cmd/deox/dbgniche_test.go TestGDBNiche
 library cmd/deox/deadlockdump_test.go TestDeadlockDumpASan
 library cmd/deox/debugger_test.go typesProgram

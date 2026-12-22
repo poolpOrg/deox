@@ -1,0 +1,129 @@
+// The holds a panic leaves (#2118), one shape per argument. h is a
+// shared H in a cycle with p (h -> p -> h), garbage once main's locals
+// go. Each shape panics inside a hold of h's object: a mut method
+// through the handle, one on a field of it (Map.upsert, sort, a user
+// method), a for over a shared iterator, an operand evaluated while an
+// earlier one's borrow is counted, and both interface forwarders. The
+// unwind releases main's h, and the report, declared first and so
+// dropped last, collects and counts the boxes left live. A hold the
+// panic left set kept the cycle ("live 2", h and p never dropped);
+// the unwind now gives it back: "live 0". control panics after the
+// operation, its hold over; temp and mutarg hold nothing across the
+// panic (TestPanicReleasesHolds).
+import "os"
+import "runtime"
+
+struct Counter {
+    n: int
+}
+
+fn (c: mut Counter) bump(f: fn()) {
+    c.n += 1
+    f()
+}
+
+struct P {
+    back: Option[shared H]
+}
+
+fn (p: own P) drop() => println("drop p")
+
+struct H {
+    name: string
+    c: Counter
+    items: List[int]
+    index: Map[string, int]
+    partner: Option[shared P]
+    left: int
+}
+
+fn (h: own H) drop() => println("drop h")
+
+fn (h: mut H) bump(f: fn()) {
+    h.left += 1
+    f()
+}
+
+fn (h: mut H) next() -> Option[int] {
+    h.left += 1
+    if h.left > 2 { panic("boom") }
+    return Some(h.left)
+}
+
+fn total(l: List[int], f: fn()) -> int {
+    f()
+    return l.len()
+}
+
+fn boom() => panic("boom")
+
+fn boomf() -> fn() {
+    panic("boom")
+}
+
+fn fill(l: mut List[int], f: fn()) {
+    l.push(4)
+    f()
+}
+
+fn (h: H) peek(f: fn()) => f()
+
+interface Bumper {
+    fn bump(mut, f: fn())
+}
+
+interface Peeker {
+    fn peek(f: fn())
+}
+
+struct Report {
+    base: int
+}
+
+fn (r: own Report) drop() {
+    runtime.collect_cycles()
+    println(f"report: live {runtime.live_boxes() - r.base}")
+}
+
+fn main() {
+    let mode = os.args()[1]
+    let report = Report{ base: runtime.live_boxes() }
+    let h = shared H{ name: "h", c: Counter{ n: 0 }, items: [int][3, 1, 2], index: [string, int]{}, partner: None, left: 0 }
+    let p = shared P{ back: Some(h.copy()) }
+    h.partner = Some(p)
+    match mode {
+        "control"   => {
+            h.bump(fn() { })
+            boom()
+        }
+        "method"    => h.bump(fn() { boom() })
+        "field"     => h.c.bump(fn() { boom() })
+        "upsert"    => h.index.upsert("k", 1, fn(v) { boom() })
+        "sort"      => h.items.sort(fn(a, b) -> bool {
+            boom()
+            return a < b
+        })
+        "temp"      => {
+            let n = total(h.items, fn() { boom() })
+        }
+        "forloop"   => {
+            for x in h {
+                println(f"x {x}")
+            }
+        }
+        "operand"   => {
+            let n = total(h.items, boomf())
+        }
+        "mutarg"    => fill(&h.items, fn() { boom() })
+        "iface"     => {
+            let mut b: Bumper = h.copy()
+            b.bump(fn() { boom() })
+        }
+        "ifaceread" => {
+            let k: Peeker = h.copy()
+            k.peek(fn() { boom() })
+        }
+        _           => println("unknown")
+    }
+    println("not reached")
+}
