@@ -150,7 +150,7 @@ func TestAllocKnobIsTests(t *testing.T) {
 
 // allocEscape is a call of the C library's allocator past the runtime's
 // macros, (malloc)(...), or of one the macros do not cover.
-var allocEscape = regexp.MustCompile(`\((malloc|calloc|realloc)\)\s*\(|[^ *]dx_os_stack_map\s*\(|\b(aligned_alloc|posix_memalign|memalign|valloc|pvalloc|reallocarray|asprintf|vasprintf|getline|getdelim|open_memstream|wcsdup)\s*\(|\brealpath\s*\([^)]*NULL\)`)
+var allocEscape = regexp.MustCompile(`\((malloc|calloc|realloc)\)\s*\(|(?:^|[^*\w])dx_os_stack_map\s*\(|\b(aligned_alloc|posix_memalign|memalign|valloc|pvalloc|reallocarray|asprintf|vasprintf|getline|getdelim|open_memstream|wcsdup)\s*\(|\brealpath\s*\([^)]*NULL\)`)
 
 // TestAllocSitesNamed: every allocation of the hosted runtime is a site
 // of the test build's refusal (#2103, deox_core.h, DX_ASITES). The
