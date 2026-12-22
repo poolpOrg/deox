@@ -2110,7 +2110,7 @@ static void *dx_big_stack_try_alloc(dx_size size, const char **why) {
 	}
 	pthread_mutex_unlock(&dx_sched.mu);
 	dx_size align = dx_sched.stack_size;
-	char *s = size > SIZE_MAX - align ? NULL : dx_os_stack_map(size, align);
+	char *s = size > SIZE_MAX - align ? NULL : DX_LIBC_SITE(dx_os_stack_map(size, align));
 	if (s == NULL) {
 		*why = "cannot allocate a task stack";
 		return NULL;
@@ -2151,7 +2151,7 @@ static inline __attribute__((always_inline)) void *dx_stack_try_alloc(dx_size si
 	}
 	if (dx_sched.nfree == 0) {
 		/* A slab is aligned to the stack size, so every stack in it is. */
-		char *m = DX_STACK_MAP_REFUSED() || size > SIZE_MAX / (DX_STACK_SLAB + 1) ? NULL : dx_os_stack_map(size * DX_STACK_SLAB, size);
+		char *m = DX_STACK_MAP_REFUSED() || size > SIZE_MAX / (DX_STACK_SLAB + 1) ? NULL : DX_LIBC_SITE(dx_os_stack_map(size * DX_STACK_SLAB, size));
 		if (m == NULL) {
 			pthread_mutex_unlock(&dx_sched.mu);
 			*why = "cannot allocate a task stack";

@@ -181,12 +181,14 @@ func TestAllocSites(t *testing.T) {
 					// A count that tasks' timing moves: this run's
 					// site took fewer calls than the list run's.
 					missed++
-				case aborted && strings.Contains(body, "panic: out of memory\n"):
+				case aborted && (strings.Contains(body, "panic: out of memory\n") || strings.Contains(body, "panic: cannot allocate a task stack\n")):
+					// A task stack's map refused (dx_os_stack_map, a site
+					// since #2103) panics with the stack's own words.
 					oom++
 				case code == 0 && body == want:
 					ended++
 				default:
-					t.Errorf("%s refused: aborted %v, exit %d, want a panic \"out of memory\" or the program's end:\n%s", site, aborted, code, out)
+					t.Errorf("%s refused: aborted %v, exit %d, want a panic \"out of memory\" (or \"cannot allocate a task stack\") or the program's end:\n%s", site, aborted, code, out)
 				}
 			}
 			if oom+ended == 0 {
