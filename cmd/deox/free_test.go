@@ -970,6 +970,23 @@ func irqPhases(t *testing.T, dir string) []string {
 	return out
 }
 
+// elfBytes is the code at [w[0], w[1]) of f, from the section that
+// holds it.
+func elfBytes(t *testing.T, f *elf.File, w [2]uint64) []byte {
+	t.Helper()
+	for _, s := range f.Sections {
+		if s.Type == elf.SHT_PROGBITS && w[0] >= s.Addr && w[1] <= s.Addr+s.Size {
+			data, err := s.Data()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return data[w[0]-s.Addr : w[1]-s.Addr]
+		}
+	}
+	t.Fatalf("no section holds %#x to %#x", w[0], w[1])
+	return nil
+}
+
 // preempted is one run of irqswitchdx: its ELF, what it printed and how
 // it exited.
 type preempted struct {
@@ -998,14 +1015,14 @@ type preempted struct {
 func checkPreempted(t *testing.T, machine string, runs []preempted) {
 	t.Helper()
 	places := map[string]map[uint64]bool{"dx_cell_release": {}, "dx_cbox_release": {}}
-	sizes := map[string]uint64{}
+	codes := map[string][]byte{}
 	for i, r := range runs {
-		if !checkPreemptedRun(t, machine, i, r, places, sizes) {
+		if !checkPreemptedRun(t, machine, i, r, places, codes) {
 			return
 		}
 	}
 	for name, min := range map[string]int{"dx_cell_release": 16, "dx_cbox_release": 16} {
-		t.Logf("irqswitchdx on %s: %d runs, %d distinct places in %s (%d bytes)", machine, len(runs), len(places[name]), name, sizes[name])
+		t.Logf("irqswitchdx on %s: %d runs, %d distinct places in %s (%d bytes)", machine, len(runs), len(places[name]), name, len(codes[name]))
 		if len(places[name]) < min {
 			t.Errorf("irqswitchdx on %s: the interrupts of %d runs landed at %d places in %s, want %d at least: the switch is not shown in the middle of it", machine, len(runs), len(places[name]), name, min)
 		}
@@ -1014,9 +1031,10 @@ func checkPreempted(t *testing.T, machine string, runs []preempted) {
 
 // checkPreemptedRun checks run i of irqswitchdx (checkPreempted), and
 // adds the places its interrupts landed at in each window, as offsets
-// from the window's start, to places, whose sizes it records: false
-// when the run did not print what it must.
-func checkPreemptedRun(t *testing.T, machine string, i int, r preempted, places map[string]map[uint64]bool, sizes map[string]uint64) bool {
+// from the window's start, to places, whose code it records in codes
+// to hold every run's to the first's: false when the run did not print
+// what it must.
+func checkPreemptedRun(t *testing.T, machine string, i int, r preempted, places map[string]map[uint64]bool, codes map[string][]byte) bool {
 	t.Helper()
 	lines := strings.Split(strings.TrimRight(r.out, "\n"), "\n")
 	if r.code != 0 || len(lines) == 0 || lines[0] != preemptedWant {
@@ -1050,11 +1068,12 @@ func checkPreemptedRun(t *testing.T, machine string, i int, r preempted, places 
 		}
 		// The runs differ in one constant of the program's, never in
 		// the runtime's code: a window's offsets are comparable only
-		// while each run's is the same size.
-		if size, seen := sizes[name]; seen && size != w[1]-w[0] {
-			t.Fatalf("irqswitchdx on %s: %s is %d bytes in run %d, %d in the first", machine, name, w[1]-w[0], i, size)
+		// while each run's is the same code, byte for byte.
+		code := elfBytes(t, f, w)
+		if first, seen := codes[name]; seen && !bytes.Equal(first, code) {
+			t.Fatalf("irqswitchdx on %s: %s's code in run %d (%d bytes) is not the first run's (%d bytes)", machine, name, i, len(code), len(first))
 		}
-		sizes[name] = w[1] - w[0]
+		codes[name] = code
 	}
 	// The collection runs with interrupts masked (deox_free.c,
 	// DX_COLLECT_ENTER): no interrupt may land inside its walk, and
