@@ -1289,6 +1289,15 @@ func TestPrograms(t *testing.T) {
 			dir:     "testdata",
 			wantOut: "found: hello two\ndrop holder two\nchain of two: 0 left\nfound: hello three\ndrop holder three\nchain of three: 0 left\nend, ballast 16\n",
 		},
+		{
+			// A method that takes its receiver through a node layer,
+			// served by an inner method that takes it and by one that
+			// borrows (values' review of #2042): each W dropped once,
+			// where the layer was once read after its end.
+			file:    "ifacetake.dx",
+			dir:     "testdata",
+			wantOut: "drop W1 first, a heap string long enough\nclosed own first, a heap string long enough\ndrop W2 second, a heap string long enough\nclosed by borrow second, a heap string long enough\nend\n",
+		},
 
 		{
 			// Cycles closed by a variable's last use moving a handle
@@ -2834,6 +2843,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/ifacereleases.dx", must: true},
 		{file: "testdata/ifacenodes.dx", must: true},
 		{file: "testdata/ifacefinder.dx", must: true},
+		{file: "testdata/ifacetake.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},

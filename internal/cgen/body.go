@@ -5509,6 +5509,17 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	}
 	name := g.uniqueName("dxv_" + g.mangle(iface) + "_" + g.mangle(concrete))
 	g.helpers[key] = name
+	// A box of a type that can cycle is a candidate (or a node layer),
+	// which only a table with trace and release slots can hold: the
+	// program's map must list the type for this interface, which then
+	// cycles. A site that boxes into an interface without the map
+	// knowing it would otherwise leave the box out of the graph, a cycle
+	// never found (values' review of #2042: ?, wrap, lift and as?'s
+	// finder were such sites). Refused here, so that the next one is
+	// found by its first program, not by a leak.
+	if g.canCycle(concrete) && !g.cyclingIface(iface) {
+		g.errorf("internal: %s boxed into %s, which the interface map does not list for it (checker.IfaceImpls)", concrete, iface)
+	}
 	if inner, ok := dynamicIfaceOf(concrete); ok {
 		// An interface value where another interface is wanted: a box
 		// holding it, whose table forwards to its own (#1345).
