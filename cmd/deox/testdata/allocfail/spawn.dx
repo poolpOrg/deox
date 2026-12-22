@@ -1,0 +1,20 @@
+// A task's launch refused in turn (#2100): std/task counts the task in
+// its group, then makes it; a launch that cannot make it, for memory or
+// a stack, panics. The panic's cleanup drops the group, whose drop
+// waits for the group's tasks: the count must have been given back, or
+// it waits for a task that never runs, and the panic comes out as a
+// deadlock (TestAllocFailure). 70 tasks, more than a slab of stacks.
+
+import "task"
+
+fn main() {
+    let done = chan int(70)
+    let g = task.group()
+    for i in 0..70 {
+        let d = done
+        g.start(fn() { d <- i })
+    }
+    let mut sum = 0
+    for _ in 0..70 { sum += <-done or 0 }
+    println(f"{sum}")
+}
