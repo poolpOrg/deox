@@ -1,0 +1,38 @@
+// A task js.promise starts (through js.run), which is no closure task of
+// a group or a scope (dx_spawn), leaves a chain of cycles three deep at its end (#2047):
+// its end collects them, in a page with Asyncify and with -jspi, and the
+// third cycle's drop sends what main waits for.
+import "js"
+
+struct C {
+    name: string
+    depth: int
+    me: Option[shared C]
+    done: chan int
+}
+
+fn (c: own C) drop() {
+    if c.depth < 3 {
+        chain(c.name, c.depth + 1, c.done)
+    } else {
+        c.done <- 1
+    }
+    println(f"drop {c.name} {c.depth}")
+}
+
+fn chain(name: string, depth: int, done: chan int) {
+    let c = shared C{ name: name, depth: depth, me: None, done: done }
+    c.me = Some(c.copy())
+}
+
+fn main() {
+    let done = chan int(1)
+    let d = done
+    let p = js.promise(fn() -> Result[int, Error] {
+        chain("js.run's task", 1, d)
+        return Ok(1)
+    })
+    discard <-done
+    println(f"resolved {p.wait() or 0}")
+    println("main waited")
+}

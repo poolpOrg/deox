@@ -896,6 +896,11 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.full == 'true' }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    # The commits the Wycheproof and ACVP vectors are pinned to: the
+    # fetch and the cache's key both read them.
+    env:
+      WYCHEPROOF_PIN: 65ca494727a52944c204441c860b039e6786b99b
+      ACVP_PIN: 975de31eb83d87039ec88934fdc47d8c312b892d
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -987,19 +992,52 @@ jobs:
         with:
           path: ${{ runner.temp }}/venv
           key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-requirements.txt') }}
+      # Both suites' vectors, as a run of main or of the merge queue
+      # saved them for these pins (below): a run that restores them
+      # fetches nothing from another repository, which GitHub refused
+      # once (403, main's run at 455f37745). The key is the pins, so a
+      # new pin fetches. A restored copy is not trusted for who can
+      # write the cache: each file is shown to be the pin's
+      # (scripts/ci-verify-vectors.sh), or the copy is fetched again.
+      - name: The pinned vectors, from the cache
+        id: vectors
+        if: matrix.half == 'c'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/wycheproof
+            ${{ runner.temp }}/acvp
+          key: vectors-wycheproof-${{ env.WYCHEPROOF_PIN }}-acvp-${{ env.ACVP_PIN }}
       - name: Fetch the Wycheproof vectors
         if: matrix.half == 'c'
-        # Pinned to a commit: the vectors are data this job trusts.
+        # Pinned to a commit: the vectors are data this job trusts. On a
+        # miss, three tries (scripts/ci-retry.sh).
+        env:
+          HIT: ${{ steps.vectors.outputs.cache-hit }}
         run: |
-          git init -q "$RUNNER_TEMP/wycheproof"
-          git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof 65ca494727a52944c204441c860b039e6786b99b
-          git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
+          # A restored copy must be the pin's, file by file
+          # (scripts/ci-verify-vectors.sh): one that is not is said
+          # loudly and fetched again, as on a miss.
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/wycheproof" "$WYCHEPROOF_PIN"; then
+            echo "::error::the cached Wycheproof vectors are not ${WYCHEPROOF_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/wycheproof"
+            HIT=false
+          fi
+          if [ "$HIT" != true ]; then
+            git init -q "$RUNNER_TEMP/wycheproof"
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof "$WYCHEPROOF_PIN"
+            git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
+          fi
+          test "$(git -C "$RUNNER_TEMP/wycheproof" rev-parse HEAD)" = "$WYCHEPROOF_PIN"
           test -f "$RUNNER_TEMP/wycheproof/testvectors_v1/aes_gcm_test.json"
           echo "DEOX_WYCHEPROOF=$RUNNER_TEMP/wycheproof/testvectors_v1" >> "$GITHUB_ENV"
       - name: Fetch the ACVP vectors
         if: matrix.half == 'c'
         # Pinned to a commit, as Wycheproof's are, and only the files
-        # TestACVP reads: each directory's cases with their answers.
+        # TestACVP reads: each directory's cases with their answers. On
+        # a miss, three tries (scripts/ci-retry.sh).
+        env:
+          HIT: ${{ steps.vectors.outputs.cache-hit }}
         run: |
           dirs="SHA2-* SHA3-* SHAKE-* HMAC-SHA* KMAC-* ACVP-AES-ECB-1.0 ACVP-AES-CBC-1.0 ACVP-AES-CTR-1.0 ACVP-AES-GCM-1.0 KDA-HKDF-* PBKDF-1.0 EDDSA-*"
           set -f
@@ -1007,13 +1045,29 @@ jobs:
           for d in $dirs; do
             patterns="$patterns /gen-val/json-files/$d/internalProjection.json"
           done
-          git init -q "$RUNNER_TEMP/acvp"
-          # shellcheck disable=SC2086
-          git -C "$RUNNER_TEMP/acvp" sparse-checkout set --no-cone $patterns
-          git -C "$RUNNER_TEMP/acvp" fetch -q --depth 1 --filter=blob:none https://github.com/usnistgov/ACVP-Server 975de31eb83d87039ec88934fdc47d8c312b892d
-          git -C "$RUNNER_TEMP/acvp" checkout -q FETCH_HEAD
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/acvp" "$ACVP_PIN"; then
+            echo "::error::the cached ACVP vectors are not ${ACVP_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/acvp"
+            HIT=false
+          fi
+          if [ "$HIT" != true ]; then
+            git init -q "$RUNNER_TEMP/acvp"
+            # shellcheck disable=SC2086
+            git -C "$RUNNER_TEMP/acvp" sparse-checkout set --no-cone $patterns
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/acvp" fetch -q --depth 1 --filter=blob:none https://github.com/usnistgov/ACVP-Server "$ACVP_PIN"
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/acvp" checkout -q FETCH_HEAD
+          fi
+          test "$(git -C "$RUNNER_TEMP/acvp" rev-parse HEAD)" = "$ACVP_PIN"
           test -f "$RUNNER_TEMP/acvp/gen-val/json-files/SHA2-256-1.0/internalProjection.json"
           echo "DEOX_ACVP=$RUNNER_TEMP/acvp/gen-val/json-files" >> "$GITHUB_ENV"
+      - name: Save the pinned vectors
+        if: ${{ matrix.half == 'c' && github.event_name != 'pull_request' && steps.vectors.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/wycheproof
+            ${{ runner.temp }}/acvp
+          key: vectors-wycheproof-${{ env.WYCHEPROOF_PIN }}-acvp-${{ env.ACVP_PIN }}
       - name: What is installed
         run: |
           for tool in cc gcc clang python3; do
@@ -1059,6 +1113,11 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && (github.event.repository.private == false) && needs.changes.outputs.full == 'true' }}
     runs-on: ubuntu-24.04-arm
+    # The commits the Wycheproof and ACVP vectors are pinned to: the
+    # fetch and the cache's key both read them.
+    env:
+      WYCHEPROOF_PIN: 65ca494727a52944c204441c860b039e6786b99b
+      ACVP_PIN: 975de31eb83d87039ec88934fdc47d8c312b892d
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -1133,19 +1192,52 @@ jobs:
         with:
           path: ${{ runner.temp }}/venv
           key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-requirements.txt') }}
+      # Both suites' vectors, as a run of main or of the merge queue
+      # saved them for these pins (below): a run that restores them
+      # fetches nothing from another repository, which GitHub refused
+      # once (403, main's run at 455f37745). The key is the pins, so a
+      # new pin fetches. A restored copy is not trusted for who can
+      # write the cache: each file is shown to be the pin's
+      # (scripts/ci-verify-vectors.sh), or the copy is fetched again.
+      - name: The pinned vectors, from the cache
+        id: vectors
+        if: matrix.half == 'c'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/wycheproof
+            ${{ runner.temp }}/acvp
+          key: vectors-wycheproof-${{ env.WYCHEPROOF_PIN }}-acvp-${{ env.ACVP_PIN }}
       - name: Fetch the Wycheproof vectors
         if: matrix.half == 'c'
-        # Pinned to a commit: the vectors are data this job trusts.
+        # Pinned to a commit: the vectors are data this job trusts. On a
+        # miss, three tries (scripts/ci-retry.sh).
+        env:
+          HIT: ${{ steps.vectors.outputs.cache-hit }}
         run: |
-          git init -q "$RUNNER_TEMP/wycheproof"
-          git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof 65ca494727a52944c204441c860b039e6786b99b
-          git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
+          # A restored copy must be the pin's, file by file
+          # (scripts/ci-verify-vectors.sh): one that is not is said
+          # loudly and fetched again, as on a miss.
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/wycheproof" "$WYCHEPROOF_PIN"; then
+            echo "::error::the cached Wycheproof vectors are not ${WYCHEPROOF_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/wycheproof"
+            HIT=false
+          fi
+          if [ "$HIT" != true ]; then
+            git init -q "$RUNNER_TEMP/wycheproof"
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof "$WYCHEPROOF_PIN"
+            git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
+          fi
+          test "$(git -C "$RUNNER_TEMP/wycheproof" rev-parse HEAD)" = "$WYCHEPROOF_PIN"
           test -f "$RUNNER_TEMP/wycheproof/testvectors_v1/aes_gcm_test.json"
           echo "DEOX_WYCHEPROOF=$RUNNER_TEMP/wycheproof/testvectors_v1" >> "$GITHUB_ENV"
       - name: Fetch the ACVP vectors
         if: matrix.half == 'c'
         # Pinned to a commit, as Wycheproof's are, and only the files
-        # TestACVP reads: each directory's cases with their answers.
+        # TestACVP reads: each directory's cases with their answers. On
+        # a miss, three tries (scripts/ci-retry.sh).
+        env:
+          HIT: ${{ steps.vectors.outputs.cache-hit }}
         run: |
           dirs="SHA2-* SHA3-* SHAKE-* HMAC-SHA* KMAC-* ACVP-AES-ECB-1.0 ACVP-AES-CBC-1.0 ACVP-AES-CTR-1.0 ACVP-AES-GCM-1.0 KDA-HKDF-* PBKDF-1.0 EDDSA-*"
           set -f
@@ -1153,13 +1245,29 @@ jobs:
           for d in $dirs; do
             patterns="$patterns /gen-val/json-files/$d/internalProjection.json"
           done
-          git init -q "$RUNNER_TEMP/acvp"
-          # shellcheck disable=SC2086
-          git -C "$RUNNER_TEMP/acvp" sparse-checkout set --no-cone $patterns
-          git -C "$RUNNER_TEMP/acvp" fetch -q --depth 1 --filter=blob:none https://github.com/usnistgov/ACVP-Server 975de31eb83d87039ec88934fdc47d8c312b892d
-          git -C "$RUNNER_TEMP/acvp" checkout -q FETCH_HEAD
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/acvp" "$ACVP_PIN"; then
+            echo "::error::the cached ACVP vectors are not ${ACVP_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/acvp"
+            HIT=false
+          fi
+          if [ "$HIT" != true ]; then
+            git init -q "$RUNNER_TEMP/acvp"
+            # shellcheck disable=SC2086
+            git -C "$RUNNER_TEMP/acvp" sparse-checkout set --no-cone $patterns
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/acvp" fetch -q --depth 1 --filter=blob:none https://github.com/usnistgov/ACVP-Server "$ACVP_PIN"
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/acvp" checkout -q FETCH_HEAD
+          fi
+          test "$(git -C "$RUNNER_TEMP/acvp" rev-parse HEAD)" = "$ACVP_PIN"
           test -f "$RUNNER_TEMP/acvp/gen-val/json-files/SHA2-256-1.0/internalProjection.json"
           echo "DEOX_ACVP=$RUNNER_TEMP/acvp/gen-val/json-files" >> "$GITHUB_ENV"
+      - name: Save the pinned vectors
+        if: ${{ matrix.half == 'c' && github.event_name != 'pull_request' && steps.vectors.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/wycheproof
+            ${{ runner.temp }}/acvp
+          key: vectors-wycheproof-${{ env.WYCHEPROOF_PIN }}-acvp-${{ env.ACVP_PIN }}
       - name: What is installed
         run: |
           for tool in cc gcc clang python3; do

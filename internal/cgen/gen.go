@@ -3330,11 +3330,14 @@ func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 	g.emitInits(out)
 	if g.info.Target.FreeRuntime() {
 		// No main and no scheduler: the host calls dx_start, on its own
-		// stack, and a main that returns an error panics with it.
+		// stack, and a main that returns an error panics with it. The
+		// cycles main leaves are collected before dx_start returns, as
+		// a hosted main task's end collects them (#2047); a WebAssembly
+		// build's main task runs dx_start too.
 		out.WriteString("\nvoid dx_start(void) {\n")
 		g.callInits(out)
 		if mainFn.Sig.Result == nil {
-			fmt.Fprintf(out, "\t%s();\n}\n", inst.name)
+			fmt.Fprintf(out, "\t%s();\n\tdx_collect_end();\n}\n", inst.name)
 			return
 		}
 		rt := g.cType(mainFn.Sig.Result)
@@ -3344,7 +3347,7 @@ func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 				out.WriteString("\t\tdx_panic(r.u.v_Err._0.vt->m_message(r.u.v_Err._0.box));\n")
 			}
 		}
-		out.WriteString("\t\tdx_panic_cstr(\"main returned an error\");\n\t}\n}\n")
+		out.WriteString("\t\tdx_panic_cstr(\"main returned an error\");\n\t}\n\tdx_collect_end();\n}\n")
 		return
 	}
 	out.WriteString("\nstatic void dx_main_task(void *arg) {\n\t(void)arg;\n")

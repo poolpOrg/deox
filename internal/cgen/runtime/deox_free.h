@@ -114,6 +114,12 @@ __attribute__((noreturn)) void dx_stack_overflow(void);
  * task's own while it runs (deox_tasks.c). */
 extern dx_drops *dx_drops_cur;
 #define DX_DROPS() dx_drops_cur
+/* The running context's cycle roots (dx_current_roots): the program's
+ * first, a context's own once it is switched to, a WebAssembly task's
+ * own while it runs (deox_tasks.c, #2047: the collector is per task,
+ * SPEC §2.4). dx_host_roots is the program's. */
+extern dx_roots *dx_roots_cur;
+dx_roots *dx_host_roots(void);
 
 #if defined(__clang__)
 #define DX_UNROLL_FULL _Pragma("clang loop unroll(full)")

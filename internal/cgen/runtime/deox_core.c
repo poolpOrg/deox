@@ -1118,8 +1118,24 @@ static void dx_cbox_dead(dx_hdr *h) {
 	else dx_box_dead(h);
 }
 
+#ifdef DX_FREESTANDING
+void dx_collect_rounds(dx_roots *r);
+
+/* The end rounds, reached through this pointer from dx_collect_end and a
+ * WebAssembly task's end (#2047): set where a root list first grows,
+ * which every list that holds a root has done, so that a program that
+ * never buffers a root, with no cycle candidate, links no collector for
+ * its ends; a module or an object of such a program keeps its size. A
+ * hosted build always has the collector, and calls the rounds itself. */
+void (*dx_end_rounds)(dx_roots *r);
+#define DX_END_ROUNDS_SET() (dx_end_rounds = dx_collect_rounds)
+#else
+#define DX_END_ROUNDS_SET() ((void)0)
+#endif
+
 static void dx_roots_push(dx_roots *t, dx_hdr *h) {
 	if (t->nroots == t->croots) {
+		DX_END_ROUNDS_SET();
 		t->croots = t->croots ? t->croots * 2 : 64;
 		t->roots = realloc(t->roots, sizeof(dx_hdr *) * t->croots);
 		if (t->roots == NULL) dx_panic_cstr("out of memory");
@@ -1479,6 +1495,52 @@ DX_COLLECT_FN {
 		t->threshold /= 2;
 	}
 }
+
+/* The most collections a task's end runs (#2045), in every runtime:
+ * the hosted one's tasks, and the freestanding and WebAssembly ones'
+ * main and tasks (#2047). Each collection's
+ * members' drops may close cycles of their own, which only this task
+ * can collect: the end collects again until no root is left. With
+ * every frame of the task returned no hold keeps a box, so each round
+ * frees what it finds or scans it live; only destructors that close a
+ * new cycle every time keep it going, and past this many collections
+ * that is a fault of the program, a trap. SPEC §2.4 names the number. */
+#define DX_END_COLLECTIONS 1000
+#define DX_END_STR_(n) #n
+#define DX_END_STR(n) DX_END_STR_(n)
+
+/* The rounds end when no root is left, or after a round that found no
+ * member: it ran no destructor, so nothing new can have come, and what
+ * is left is held or kept, as one collection leaves it (rename's review:
+ * a hold a frame still has, or a collection in progress, never empties
+ * the roots). Neither happens at a task's end today, tried for real
+ * (cmd/deox/testdata/cycledrop): every frame of the task has returned,
+ * and a guest call's exit reaches nothing beyond its frames but
+ * package-level values, where a shared handle is refused (SPEC §6.3,
+ * checker testdata err/globalshare.dx; guestend.dx); and a task's end is
+ * its own top frame, never inside its own collection, the collecting
+ * flag being the task's (dropwaits.dx: a drop that waits for a task's
+ * end). The stop keeps the trap for destructors that do keep closing
+ * cycles (endtrap.dx; endnotrap.dx stops at exactly 1000). */
+void dx_collect_rounds(dx_roots *r) {
+	if (r->collecting) return;
+	for (int i = 0; r->nroots > 0; i++) {
+		/* Trapped before the next collection: no more destructors run. */
+		if (i == DX_END_COLLECTIONS) dx_panic_cstr("a task's end: its destructors kept closing cycles after " DX_END_STR(DX_END_COLLECTIONS) " collections");
+		dx_collect_cycles();
+		if (dx_collect_members() == 0) break;
+	}
+}
+
+/* The end collection of the running task or context (#2047): the
+ * freestanding runtime's main (dx_start), and a WebAssembly task's end
+ * (deox_tasks.c). */
+#ifdef DX_FREESTANDING
+void dx_collect_end(void) {
+	dx_roots *r = dx_current_roots();
+	if (r->nroots > 0) dx_end_rounds(r);
+}
+#endif
 
 /* An integer in the given base, 2 to 36, with an optional sign; base 0
  * takes the base from a 0x, 0o or 0b prefix and is otherwise 10.

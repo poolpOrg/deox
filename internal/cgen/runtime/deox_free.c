@@ -182,7 +182,10 @@ static dx_ctx_state *dx_state_cur = &dx_state_of_host;
 dx_cells *dx_cells_cur = &dx_state_of_host.cells;
 dx_drops *dx_drops_cur = &dx_state_of_host.drops;
 
-dx_roots *dx_current_roots(void) { return &dx_state_cur->roots; }
+dx_roots *dx_roots_cur = &dx_state_of_host.roots;
+
+dx_roots *dx_current_roots(void) { return dx_roots_cur; }
+dx_roots *dx_host_roots(void) { return &dx_state_of_host.roots; }
 
 void dx_pad_push(dx_pad *p) {
 	p->prev = dx_pads;
@@ -258,6 +261,7 @@ void dx_context_switch(dx_context *save, const dx_context *load) {
 	dx_state_cur = next;
 	dx_cells_cur = &next->cells;
 	dx_drops_cur = &next->drops;
+	dx_roots_cur = &next->roots;
 }
 
 /* A context's roots and cell list, made ahead of its first switch by

@@ -67,10 +67,28 @@ func TestWebJSPI(t *testing.T) {
 		{"boom.dx", "panic: a task panics"},
 		{"reverse.dx", "overwritten 0\ncode 0 jspi "},
 		{"deep.dx", "panic: stack overflow"},
+		// A task's end, and main's, collect until no cycle is left, and
+		// a group counts its task out only after (#2047): in a page,
+		// with Asyncify and with -jspi.
+		{"../wasmend/taskend.dx", wasmTaskEndOut + "code 0 jspi "},
+		// The same at the end of a task js.run starts, no closure task
+		// of a group or a scope (dx_spawn), and at main's end in a
+		// program with no task (#2047, the leader's rows).
+		{"jsrun.dx", "drop js.run's task 1\ndrop js.run's task 2\ndrop js.run's task 3\nresolved 1\nmain waited\ncode 0 jspi "},
+		{"../freestanding/endchains.dx", endChainsWant + "code 0 jspi "},
+		// A page's call-in between a task's pick and its resume: it
+		// buffers into the program's roots, never the picked task's,
+		// whose end would run its drops between these two lines (gpu's
+		// review; before the fix, under -jspi, "drop made by a call-in,
+		// step 2" came between them). Only these lines are held: a later
+		// call-in, made while every task is parked, panics "stack
+		// overflow" against the last task's stack limit, as it does on
+		// main before this change, a fault of its own (#2062).
+		{"window.dx", "T received\nwaited\n"},
 	} {
 		for _, backend := range wasmBackends {
 			for _, jspi := range []bool{false, true} {
-				name := strings.TrimSuffix(c.prog, ".dx") + "/" + backend
+				name := strings.TrimSuffix(filepath.Base(c.prog), ".dx") + "/" + backend
 				args := []string{"web", "-backend=" + backend}
 				if jspi {
 					name += "/jspi"

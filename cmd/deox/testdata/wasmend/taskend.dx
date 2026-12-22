@@ -1,0 +1,61 @@
+// A WebAssembly task's end collects its own cycles until none is left,
+// and its group or scope counts it out only after (#2047, as #2045 for
+// a hosted build): chains of drops three deep in a group, in a scope
+// and from a capture's drop, each printed before its wait returns, and
+// main's own end. Each task's roots are its own: a task's end does not
+// run another's collections. Before, no wasm task's end and not main's
+// collected, and every third-level drop and main's never ran.
+import "task"
+
+struct C {
+    name: string
+    depth: int
+    me: Option[shared C]
+}
+
+fn (c: own C) drop() {
+    if c.depth < 3 {
+        chain(c.name, c.depth + 1)
+    }
+    println(f"drop {c.name} {c.depth}")
+}
+
+fn chain(name: string, depth: int) {
+    let c = shared C{ name: name, depth: depth, me: None }
+    c.me = Some(c.copy())
+}
+
+struct Capture {
+    name: string
+}
+
+fn (c: own Capture) drop() => chain(c.name, 1)
+
+fn scoped() -> ()! {
+    with s = task.scope() {
+        let h = s.start(fn() -> Result[int, Error] {
+            chain("scope", 1)
+            return Ok(1)
+        })
+        s.wait()?
+    }
+    return Ok(())
+}
+
+fn main() {
+    let g = task.group()
+    g.start(fn() { chain("group", 1) })
+    g.wait()
+    println("group waited")
+    match scoped() {
+        Ok(_)  => println("scope waited")
+        Err(e) => println(f"scope failed: {e.message()}")
+    }
+    let cap = Capture{ name: "capture" }
+    let g2 = task.group()
+    g2.start(fn() { println(f"task holds {cap.name}") })
+    g2.wait()
+    println("capture waited")
+    chain("main", 1)
+    println("main returns")
+}
