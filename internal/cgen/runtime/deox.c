@@ -2083,6 +2083,16 @@ static dx_size dx_stack_round(dx_size bytes, dx_size floor) {
  * so a mapping each is no threat to the mapping limit; a freed one gives
  * its pages back and stays mapped for the next of its size, up to
  * DX_BIG_POOL of them. */
+/* A task's launch allocates its task, the record of its closure and,
+ * now and then, a slab of stacks, from the C library: a test build
+ * refuses them in turn with the rest (-DDX_TEST_ALLOC_FAIL,
+ * TestAllocFailure's spawn.dx, #2100). */
+#ifdef DX_TEST_ALLOC_FAIL
+#define DX_LAUNCH_REFUSED() dx_test_alloc_refused()
+#else
+#define DX_LAUNCH_REFUSED() false
+#endif
+
 static void *dx_big_stack_alloc(dx_size size) {
 	pthread_mutex_lock(&dx_sched.mu);
 	for (int i = 0; i < dx_sched.nbig; i++) {
@@ -2133,7 +2143,7 @@ static void *dx_stack_alloc(dx_size size) {
 	}
 	if (dx_sched.nfree == 0) {
 		/* A slab is aligned to the stack size, so every stack in it is. */
-		char *m = size > SIZE_MAX / (DX_STACK_SLAB + 1) ? NULL : dx_os_stack_map(size * DX_STACK_SLAB, size);
+		char *m = DX_LAUNCH_REFUSED() || size > SIZE_MAX / (DX_STACK_SLAB + 1) ? NULL : dx_os_stack_map(size * DX_STACK_SLAB, size);
 		if (m == NULL) {
 			pthread_mutex_unlock(&dx_sched.mu);
 			dx_panic_cstr("cannot allocate a task stack");
@@ -2338,7 +2348,7 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
 	/* It would be readied on the simulator's queue (dx_sim_push). */
 	DX_SIM_OFF("start a task");
 #endif
-	dx_task *t = calloc(1, sizeof *t);
+	dx_task *t = DX_LAUNCH_REFUSED() ? NULL : calloc(1, sizeof *t);
 	if (t == NULL) dx_panic_cstr("out of memory");
 	t->gc.threshold = 64;
 	t->fn = fn;
@@ -2542,7 +2552,7 @@ static void dx_task_closure_run(void *p) {
 }
 
 void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
-	dx_scoped *p = malloc(sizeof *p);
+	dx_scoped *p = DX_LAUNCH_REFUSED() ? NULL : malloc(sizeof *p);
 	if (p == NULL) dx_panic_cstr("out of memory");
 	p->f = f;
 	p->running = running;
@@ -11470,6 +11480,11 @@ __attribute__((noinline)) void dx_memprof_free(void *p) {
  * then the variable's number, or INT64_MAX without one. getenv
  * allocates nothing. */
 static int64_t dx_test_alloc_left = -1;
+/* With $DEOX_TEST_ALLOC_ONLY set, the allocation numbered
+ * $DEOX_TEST_ALLOC_FAIL alone is refused and every later one made: what
+ * a refusal leaves is then seen by code that can allocate, a report the
+ * runtime makes after it among them (TestAllocFailure's spawn.dx, #2100). */
+static bool dx_test_alloc_only;
 bool dx_test_alloc_refused(void) {
 	int64_t left = __atomic_load_n(&dx_test_alloc_left, __ATOMIC_RELAXED);
 	if (left == -1) {
@@ -11480,11 +11495,18 @@ bool dx_test_alloc_refused(void) {
 #endif
 		const char *v = getenv("DEOX_TEST_ALLOC_FAIL");
 		int64_t n = v != NULL ? strtoll(v, NULL, 10) : INT64_MAX;
-		__atomic_compare_exchange_n(&dx_test_alloc_left, &left, n < 0 ? INT64_MAX : n, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+		const char *only = getenv("DEOX_TEST_ALLOC_ONLY");
+		__atomic_store_n(&dx_test_alloc_only, only != NULL && only[0] != 0, __ATOMIC_RELEASE);
+		__atomic_compare_exchange_n(&dx_test_alloc_left, &left, n < 0 ? INT64_MAX : n, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 	}
 	for (;;) {
-		left = __atomic_load_n(&dx_test_alloc_left, __ATOMIC_RELAXED);
-		if (left <= 0) return true;
+		left = __atomic_load_n(&dx_test_alloc_left, __ATOMIC_ACQUIRE);
+		if (left <= 0) {
+			if (!__atomic_load_n(&dx_test_alloc_only, __ATOMIC_ACQUIRE)) return true;
+			/* This one refused, and the count past it: every later one made. */
+			if (__atomic_compare_exchange_n(&dx_test_alloc_left, &left, INT64_MAX, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return true;
+			continue;
+		}
 		if (left == INT64_MAX) return false;
 		if (__atomic_compare_exchange_n(&dx_test_alloc_left, &left, left - 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return false;
 	}
