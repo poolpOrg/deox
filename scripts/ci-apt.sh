@@ -55,6 +55,27 @@ if [ -n "$archives" ]; then
 fi
 export DEBIAN_FRONTEND=noninteractive
 
+# One deadline on the whole of it, every step's bound cut to what is left
+# of it: the steps' own bounds (an eight-minute download, three
+# four-minute updates, an eight-minute install and its retry) added up to
+# 40 minutes when each stalled in turn, past a job's 30 (main's review of
+# #2077). Past it the next step gets a second, fails, and says so.
+deadline=$(($(date +%s) + ${CI_APT_MINUTES:-20} * 60))
+# bound SECONDS: SECONDS, or what is left of the deadline when less, a
+# second at least.
+bound() {
+	local left=$((deadline - $(date +%s)))
+	if [ "$left" -lt "$1" ]; then
+		[ "$left" -gt 1 ] || {
+			echo "ci-apt: past its ${CI_APT_MINUTES:-20}-minute deadline" >&2
+			left=1
+		}
+		echo "$left"
+	else
+		echo "$1"
+	fi
+}
+
 # A self-hosted runner keeps its system between jobs, and a job
 # cancelled while apt was unpacking leaves dpkg half-configured: every
 # apt-get after it fails with "dpkg was interrupted" until someone runs
@@ -87,7 +108,10 @@ leave_mirror() {
 	if [ -f /etc/apt/apt-mirrors.txt ]; then
 		local kept
 		kept=$(grep -E '^https?://(archive|security|ports)\.ubuntu\.com/' /etc/apt/apt-mirrors.txt || true)
-		printf '%s\n' "${kept:-$own}" | $sudo tee /etc/apt/apt-mirrors.txt > /dev/null
+		# security.ubuntu.com alone serves the -security pocket only: the
+		# archive's own server goes after it (main's review of #2077).
+		grep -qE '^https?://(archive|ports)\.ubuntu\.com/' <<< "$kept" || kept=$(printf '%s\n%s' "$kept" "$own" | sed '/^$/d')
+		printf '%s\n' "$kept" | $sudo tee /etc/apt/apt-mirrors.txt > /dev/null
 	fi
 }
 
@@ -95,7 +119,7 @@ leave_mirror() {
 # minutes it stops (124), and the half-unpacked packages are configured.
 install() {
 	local rc=0
-	$sudo timeout 480 apt-get "${opts[@]}" install -y -q "$@" || rc=$?
+	$sudo timeout "$(bound 480)" apt-get "${opts[@]}" install -y -q "$@" || rc=$?
 	if [ "$rc" -eq 124 ]; then
 		echo "apt-get install took over eight minutes" >&2
 		$sudo dpkg --configure -a || true
@@ -110,7 +134,7 @@ install() {
 # server, and the lists are fetched again from it below.
 download() {
 	local rc=0
-	$sudo timeout 480 apt-get "${opts[@]}" install -y -q "$@" || rc=$?
+	$sudo timeout "$(bound 480)" apt-get "${opts[@]}" install -y -q "$@" || rc=$?
 	if [ "$rc" -eq 124 ]; then
 		echo "the download took over eight minutes; leaving the mirror for the archive's own server" >&2
 		leave_mirror
@@ -139,7 +163,7 @@ if [ -z "$how" ]; then
 	how="after apt-get update"
 	updated=0
 	for attempt in 1 2 3; do
-		if $sudo timeout 240 apt-get "${opts[@]}" update -q; then
+		if $sudo timeout "$(bound 240)" apt-get "${opts[@]}" update -q; then
 			updated=1
 			break
 		fi
@@ -151,7 +175,7 @@ if [ -z "$how" ]; then
 	install "$@" || {
 		echo "apt-get install failed or took over eight minutes; once more, from the archive's own server" >&2
 		leave_mirror
-		$sudo timeout 240 apt-get "${opts[@]}" update -q || echo "apt-get update from the archive's own server failed; installing with the lists there are" >&2
+		$sudo timeout "$(bound 240)" apt-get "${opts[@]}" update -q || echo "apt-get update from the archive's own server failed; installing with the lists there are" >&2
 		install "$@"
 	}
 	if [ -n "$marker" ]; then
