@@ -445,7 +445,8 @@ panic), and <code>examples/callbacks.dx</code> given a context.</p>
 <p><em>Done.</em> <code>std/ffi/handle.dx</code> is the handle and its table,
 <code>sync.Mutex[Map[u64, (u64, size)]]</code>, as the amendment above says.
 Since #2074 the table is the runtime's (<code>dx_ffi_handle_*</code>,
-<code>deox_core.c</code>), through four builtins, so that every unit of a
+<code>deox_core.c</code>), through three builtins, and a handle's number is
+<code>std/internal/ids</code>' (the runtime's counter), so that every unit of a
 REPL session reaches one table rather than a copy each.
 <code>ffi.type_key</code>, <code>into_raw</code> and <code>from_raw</code> are cgen builtins:
 <code>type_key</code> is FNV-1a of <code>types.KeyString</code> at compile time;

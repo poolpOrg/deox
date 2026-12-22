@@ -74,8 +74,11 @@ after it have no value, and backward and step_sgd return it. On the
 host nothing fails.</p>
 <p>The operations are meant for f32 and f64: their rules divide, and
 the element functions compute as std/tensor&#39;s do. A tape&#39;s identity
-comes from a counter in sync, so the package is not built for a
-target without a system (os = &#34;none&#34;).</p>
+is the runtime&#39;s next number (std/internal/ids), unique in the
+process, so that tapes made in two REPL inputs differ too (#2075).
+The package is built only for a target with a system (os != &#34;none&#34;);
+the identity no longer needs one, so whether it could build for none
+is std/tensor&#39;s own build line&#39;s to say.</p>
 <p>Optimisers beyond step_sgd (docs/tensors.md, step 22): the rules
 that keep something from one step to the next.</p>
 <pre><code>let mut g = grad.host[f32]()
