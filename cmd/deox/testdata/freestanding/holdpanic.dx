@@ -1,0 +1,52 @@
+// A hold a panic left, on a host that goes on after the panic (#2118):
+// main panics inside a mut method called through a shared handle, the
+// object held exclusively for the call, and h is in a cycle with p.
+// The unwind releases main's h, and the host then calls after_panic,
+// which closes enough cycles that the collector's threshold collects:
+// h and p, garbage, are dropped with them. Before, the hold stayed set,
+// the collector kept h as held, and the cycle was never dropped.
+let mut hp = 0
+
+struct P {
+    back: Option[shared H]
+}
+
+fn (p: own P) drop() => hp += 1
+
+struct H {
+    left: int
+    partner: Option[shared P]
+}
+
+fn (h: own H) drop() => hp += 1
+
+fn (h: mut H) bump(f: fn()) {
+    h.left += 1
+    f()
+}
+
+struct C {
+    me: Option[shared C]
+}
+
+fn cycles(n: int) {
+    for _ in 0..n {
+        let c = shared C{ me: None }
+        c.me = Some(c.copy())
+    }
+}
+
+fn main() {
+    let h = shared H{ left: 0, partner: None }
+    let p = shared P{ back: Some(h.copy()) }
+    h.partner = Some(p)
+    h.bump(fn() { panic("boom") })
+    println("not reached")
+}
+
+/// What the host calls once the panic has reached it.
+@export("after_panic")
+fn after_panic() {
+    cycles(1000)
+    println(f"after the panic: h and p, {hp} dropped")
+}

@@ -257,3 +257,59 @@ func TestNodeLayersShareCache(t *testing.T) {
 		t.Errorf("output:\n%s\nwant a line %q", stdout.String(), want)
 	}
 }
+
+// TestPanicReleasesHolds runs testdata/cycledrop/holds.dx once per
+// shape, on both backends, plain and under AddressSanitizer (#2118): a
+// panic inside an operation that holds a handle's object, exclusively
+// or by a counted borrow, leaves no hold behind. The unwind gives it
+// back, so the cycle the object is in is garbage to the collection the
+// report runs in the panic's cleanup: h and p dropped, "live 0".
+func TestPanicReleasesHolds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := filepath.Abs(filepath.Join("testdata", "cycledrop", "holds.dx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shapes := []string{"control", "method", "field", "upsert", "sort", "temp", "forloop", "operand", "mutarg", "iface", "ifaceread"}
+	backends := []string{"c"}
+	if _, err := llvmClang(); err == nil {
+		backends = append(backends, "llvm")
+	}
+	for _, backend := range backends {
+		for _, mode := range []string{"asan", "plain"} {
+			t.Run(backend+"/"+mode, func(t *testing.T) {
+				bin := filepath.Join(t.TempDir(), "holds")
+				build := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, src)
+				build.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
+				if mode == "asan" {
+					build.Env = append(build.Env, "DEOX_CFLAGS=-fsanitize=address -g")
+				}
+				if out, err := build.CombinedOutput(); err != nil {
+					if strings.Contains(string(out), "asan") || strings.Contains(string(out), "sanitize") {
+						t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", out)
+					}
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				for _, shape := range shapes {
+					cmd := exec.Command(bin, shape)
+					var stdout, stderr strings.Builder
+					cmd.Stdout, cmd.Stderr = &stdout, &stderr
+					err := cmd.Run()
+					got := stdout.String()
+					if err == nil || !strings.Contains(stderr.String(), "panic: boom") || strings.Contains(stderr.String(), "AddressSanitizer") {
+						t.Errorf("%s: want the panic and no sanitizer report, got exit %v:\n%s", shape, err, stderr.String())
+					}
+					if !strings.Contains(got, "drop h\n") || !strings.Contains(got, "drop p\n") || !strings.HasSuffix(got, "report: live 0\n") {
+						t.Errorf("%s: a hold the panic left kept the cycle:\n%s", shape, got)
+					}
+				}
+			})
+		}
+	}
+}

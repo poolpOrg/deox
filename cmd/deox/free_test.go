@@ -132,6 +132,7 @@ func TestFreestanding(t *testing.T) {
 	fnValues, _ := filepath.Abs("testdata/freestanding/fnvalues.dx")
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	collectAgain, _ := filepath.Abs("testdata/freestanding/collectagain.dx")
+	holdPanic, _ := filepath.Abs("testdata/freestanding/holdpanic.dx")
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
 	lentShapes, _ := filepath.Abs("testdata/freestanding/lentshapes.dx")
 	ifaceCycles, _ := filepath.Abs("testdata/freestanding/ifacecycles.dx")
@@ -405,6 +406,20 @@ func TestFreestanding(t *testing.T) {
 						t.Errorf("collectagain.dx ended with %v and printed:\n%s\nwant the panic, then cycles dropped after it", err, out)
 					default:
 						t.Logf("collectagain.dx: %s dropped after the panic", m[1])
+					}
+				}
+				if c.name == runtime.GOARCH {
+					// A hold a panic left, on a host that goes on with
+					// the cleanups run: the unwind gave it back, so the
+					// collections after_panic's cycles start drop the
+					// cycle h and p (#2118). Before, the collector kept h
+					// as held, and neither was ever dropped.
+					out, err := build(holdPanic, c.name+"-holdpanic", hooks)
+					switch {
+					case strings.Contains(out, "host: this compiler cannot go on after a panic"):
+						t.Logf("holdpanic.dx: %s", strings.TrimSpace(out))
+					case err != nil || !strings.Contains(out, "host: panic: boom") || !strings.Contains(out, "after the panic: h and p, 2 dropped\n") || strings.Contains(out, "not reached"):
+						t.Errorf("holdpanic.dx ended with %v and printed:\n%s\nwant the panic, then the cycle h and p dropped", err, out)
 					}
 				}
 				if c.name == "no-cleanup" {
