@@ -444,6 +444,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      # A warning, never a failure: this run's merge was made with an
+      # older main whose CI files have changed since (#2091's ready run
+      # tested a main from before #2089's guard row).
+      - name: Whether main changed CI files since this run's merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: scripts/ci-stale-merge.sh
       - name: The slow list of main's latest run
         env:
           GH_TOKEN: ${{ github.token }}
