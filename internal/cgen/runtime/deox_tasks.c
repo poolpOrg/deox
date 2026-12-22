@@ -1126,6 +1126,10 @@ int32_t dx_jspi_run(int32_t task) {
 	dx_roots_cur = dx_host_roots();
 	t->done = true;
 	if (t == dx_wasm_main) return 1;
+	/* Empty: the task's end collected it (dx_wasm_enter) until no root
+	 * was left, and only a held box is buffered again by a collection,
+	 * while no hold outlives the task's frames (#2052): no box is left
+	 * flagged in a list freed here. */
 	if (t->roots.roots != NULL) free(t->roots.roots);
 	free(t->stack);
 	free(t);
@@ -1224,6 +1228,9 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		/* Ended. The main task's end is the program's. */
 		t->done = true;
 		if (t == dx_wasm_main) return DX_WASM_ENDED;
+		/* Empty, as at dx_jspi_run's end: dx_wasm_enter collected the
+		 * task's roots until none was left, and no hold outlives its
+		 * frames (#2052). */
 		if (t->roots.roots != NULL) free(t->roots.roots);
 		free(t->stack);
 		free(t);
