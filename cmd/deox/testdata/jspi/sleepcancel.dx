@@ -1,0 +1,18 @@
+// A sleep that watches its group's stop ends when the group is
+// cancelled, at once, not at its deadline (#2130): the task sleeps ten
+// seconds and main cancels the group after 50 ms.
+import "task"
+import "time"
+
+fn main() {
+    let g = task.group()
+    let start = time.now()
+    g.start(fn() {
+        time.sleep(time.seconds(10))
+        println(f"woke at the cancel: {time.since(start) < time.seconds(1)}")
+    })
+    time.sleep(time.milliseconds(50))
+    g.cancel()
+    g.wait()
+    println("waited")
+}
