@@ -117,6 +117,11 @@ func TestWebJSPI(t *testing.T) {
 		// panic's cleanup drops the other member too, through the
 		// collection's pad (#2121; gpu's row). Before, "drop b" alone.
 		{"collectpanic.dx", "drop b\ndrop a\n"},
+		// Sleepers that watch their group's stop wake in deadline order
+		// after the page stalls past several deadlines, and a cancel
+		// still ends such a sleep at once (#2130).
+		{"sleeporder.dx", "woke in order 43210\ncode 0 jspi "},
+		{"sleepcancel.dx", "woke at the cancel: true\nwaited\ncode 0 jspi "},
 		// A call from the page runs in no task between two runs (#2079):
 		// a group it opens is no child of the task that ran last, so
 		// cancelling that task's group leaves it alone; and a group whose
