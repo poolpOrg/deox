@@ -5016,12 +5016,15 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
 				if ok {
-					// A literal typed from what was wanted of it, the
-					// result's T among it, says nothing of that T: it
-					// counts only for what it binds itself.
-					lit := adaptingLit(ops[i].expr)
+					// An argument fixes T on its own when it has its type
+					// without a wanted one (selfTyped, #2073), when it is
+					// a constant for a bare T whose default type T is, or
+					// when T was open until it bound it. One typed from
+					// what was wanted of it, the result's T among it,
+					// says nothing of that T.
+					own := c.selfTyped(bound[i])
 					mentionsParam(p.Type, func(tp *types.TypeParam) bool {
-						if !lit || !pre[tp] {
+						if own || !pre[tp] || constFixes(ops[i], p.Type, tp, binds) {
 							argFixed[tp] = true
 						}
 						return false
