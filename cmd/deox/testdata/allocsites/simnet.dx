@@ -1,0 +1,36 @@
+// A capacity (#2103), under simulation (-DDX_SIM, DEOX_SCHED): the
+// simulated network's heap of events in flight doubled its size before
+// the realloc that grows it. A client writes 200 messages without
+// waiting, each an event 5 ms away; refused where the heap grows, the
+// run panics "out of memory", and the connections closed on the panic's
+// way out put their events in the heap it kept, not past its end
+// (TestAllocSiteRows, ASan).
+import "net"
+import "runtime/sim"
+import "task"
+import "time"
+
+fn serve(l: mut net.Listener) {
+    let c = l.accept() or panic("accept")
+    let mut n = 0
+    loop {
+        let msg = c.read(64) or break
+        if msg.len() == 0 { break }
+        n += msg.len()
+    }
+    println(f"served {n}")
+}
+
+fn main() -> Result[(), Error] {
+    sim.network().latency(5 * time.millisecond, 5 * time.millisecond)
+    let l = net.listen("a:7000")?
+    let server = task.group()
+    let mut listener = l
+    server.start(fn() { serve(&listener) })
+    let c = net.dial("a:7000")?
+    for _ in 0..200 {
+        c.write("x")?
+    }
+    println("written")
+    return Ok
+}

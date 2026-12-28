@@ -70,12 +70,21 @@ func TestAllocSiteRows(t *testing.T) {
 	rows := []struct {
 		src, site, kind string
 		asan            bool     // built under ASan (box.dx cannot be: ASan's boxes are the C library's)
+		sim             bool     // built with -DDX_SIM and run under DEOX_SCHED=1
 		absent          string   // in no run's output
 		want            []string // lines the output has, in order
 	}{
 		{src: "timer.dx", site: "dx_timer_push@1", kind: "a lock held"},
 		{src: "pollwait.dx", site: "dx_fd_grow@1", kind: "the poller's lock held", asan: true, absent: "accepted"},
 		{src: "box.dx", site: "dx_box_mem@2", kind: "a pointer left NULL"},
+		// The simulator's run queue: refused when full, a readied task was
+		// on no queue, and the group counted it waited for it, a second
+		// panic, "a deadlock". Its room is now taken at the task's making.
+		{src: "simqueue.dx", site: "dx_sim_reserve@2", kind: "a task readied on no queue", asan: true, sim: true, absent: "a deadlock"},
+		// The simulated network's events in flight: refused where the heap
+		// grows, it claimed room it had not, and the cleanup's events went
+		// past its end (heap-buffer-overflow).
+		{src: "simnet.dx", site: "dx_simev_reserve@2!", kind: "a capacity claimed, the network's", asan: true, sim: true, want: []string{"served "}},
 		{src: "roots.dx", site: "dx_roots_push@1", kind: "a capacity claimed"},
 		{src: "roots.dx", site: "dx_roots_push@2", kind: "a capacity claimed, on growth"},
 		{src: "scanheld.dx", site: "dx_scan@1", kind: "counts left decremented", asan: true, absent: "drop g"},
@@ -96,13 +105,20 @@ func TestAllocSiteRows(t *testing.T) {
 					src, _ := filepath.Abs(filepath.Join("testdata/allocsites", r.src))
 					bin = filepath.Join(dir, backend+"-"+strings.TrimSuffix(r.src, ".dx"))
 					cflags := "-DDX_TEST_ALLOC_FAIL"
+					if r.sim {
+						cflags = "-DDX_SIM " + cflags
+					}
 					if r.asan {
 						cflags = "-fsanitize=address -g " + cflags
 					}
 					allocBuild(t, cache, dir, cflags, "-backend="+backend, "-o", bin, src)
 					built[r.src] = bin
 				}
-				out, aborted, code := siteRun(t, bin, r.site, "ASAN_OPTIONS=detect_leaks=0")
+				env := []string{"ASAN_OPTIONS=detect_leaks=0"}
+				if r.sim {
+					env = append(env, "DEOX_SCHED=1")
+				}
+				out, aborted, code := siteRun(t, bin, r.site, env...)
 				if strings.Contains(out, "AddressSanitizer") || r.absent != "" && strings.Contains(out, r.absent) {
 					t.Errorf("%s at %s (%s): a sanitizer reports, or %q is printed:\n%s", r.src, r.site, r.kind, r.absent, out)
 				}
