@@ -205,7 +205,9 @@ export.</p>
 <li><code>js.func(f)</code> makes a JS function of a deox closure, for an API that
 takes a callback (<code>requestAnimationFrame</code>, <code>addEventListener</code>). It is
 <code>@noblock</code>, as an export is, and lives until its <code>js.Func</code> is
-dropped.</li>
+dropped. While one lives, or the program exports a function to
+JavaScript, the page reports no deadlock: a call may come at any time
+and wake a task, as for C's ways in (SPEC §11.16).</li>
 <li>
 <p><strong>Events as channels.</strong> <code>js.events(target, "click", cap)</code> returns a
 receiver that the host feeds, <code>cap</code> deep, dropping the oldest when
