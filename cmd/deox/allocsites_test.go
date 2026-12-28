@@ -73,7 +73,8 @@ func TestAllocSiteRows(t *testing.T) {
 		absent          string   // in no run's output
 		want            []string // lines the output has, in order
 	}{
-		{src: "timer.dx", site: "dx_timer_push@1", kind: "a lock held"},
+		{src: "timer.dx", site: "dx_timer_try_push@1", kind: "a lock held"},
+		{src: "sleepor.dx", site: "dx_timer_try_push@1", kind: "a channel's lock held, its waiter queued", asan: true, absent: "slept", want: []string{"closed\n"}},
 		{src: "box.dx", site: "dx_box_mem@2", kind: "a pointer left NULL"},
 		{src: "roots.dx", site: "dx_roots_push@1", kind: "a capacity claimed"},
 		{src: "roots.dx", site: "dx_roots_push@2", kind: "a capacity claimed, on growth"},
