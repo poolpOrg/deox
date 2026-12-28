@@ -35,6 +35,7 @@ library cmd/deox/cshared_test.go buildShared
 library cmd/deox/cshared_test.go TestCSharedRefused
 library cmd/deox/cycledrop_test.go TestCycleDropPhases
 library cmd/deox/cycledrop_test.go TestNodeLayersShareCache
+library cmd/deox/cycledrop_test.go TestPanicKeepsHolds
 library cmd/deox/dbgniche_test.go TestGDBNiche
 library cmd/deox/deadlockdump_test.go TestDeadlockDumpASan
 library cmd/deox/debugger_test.go typesProgram
@@ -314,6 +315,7 @@ library internal/modget/modget_test.go TestTidy
 library internal/modget/more_test.go builds
 data internal/parser/parser_test.go TestExamples
 data internal/refeval/refeval_test.go var stdRoot
+library internal/repl/packages_test.go runSessionIn
 library internal/repl/repl_test.go newSession
 library internal/repl/repl_test.go TestSave
 library internal/testrun/bindnow_test.go TestBindNow

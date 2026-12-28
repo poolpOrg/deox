@@ -9,7 +9,7 @@ unit kg
 unit N = kg * m / s**2
 unit cycle = cycle * m                              // ERROR "unit cycle is defined in terms of itself; a unit is declared on its own, unit cycle, or over other units"
 
-fn mean[T: numeric](x: T, y: T) -> T {
+pub fn mean[T: numeric](x: T, y: T) -> T {
     return x + y
 }
 

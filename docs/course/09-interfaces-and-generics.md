@@ -36,17 +36,18 @@ fn (r: Rect) name() -> string => "rectangle"
 fn describe[T: Shape](s: T) -> string => f"a {s.name()} of area {s.area()}"
 
 /// position is written once, for a list of any type whose values can be
-/// compared with ==, which the bound equatable says.
-fn position[T: equatable](xs: []T, wanted: T) -> int? {
+/// compared with ==. Its body's == asks that of T, and the compiler
+/// reads it there: a function that is not pub writes no such bound.
+fn position[T](xs: []T, wanted: T) -> int? {
     for i in 0..xs.len() {
         if xs[i] == wanted { return Some(i) }
     }
     return None
 }
 
-/// largest compares with >, so it asks for an order. It hands back a
-/// value of its own, so it asks that a T can be copied, and copies it.
-fn largest[T: ordered + copyable](xs: []T) -> T? {
+/// largest is pub, so it says what it asks of T in its brackets: an
+/// order, for >, and a copy, for the value of its own it hands back.
+pub fn largest[T: ordered + copyable](xs: []T) -> T? {
     if xs.len() == 0 { return None }
     let mut best = xs[0]
     for x in xs {
@@ -76,16 +77,20 @@ fn main() {
 - `fn describe[T: Shape](s: T)` has a type parameter, `T`, and a bound
   on it: `T` may be any type that is a `Shape`. Inside, the function
   may call the methods the bound promises and nothing else.
-- `fn position[T: equatable]` asks for a type whose values can be
-  compared with `==`, and `ordered` asks for `<` and `>`. Numbers and
-  strings are both; a struct is `equatable` when its fields are.
+- `fn position[T]` writes no bound, yet asks for a type whose values
+  can be compared with `==`: the compiler reads that from its body,
+  the bound `equatable`, and a call with a type that has no `==` is
+  refused at the call. `deox explain` lists what a body asks.
+  `ordered` is the bound for `<` and `>`. Numbers and strings have
+  both; a struct is `equatable` when its fields are.
 - A call does not name the type: `position([7, 8, 9], 9)` is a call
   with `T` as `int`, which the compiler works out from the arguments.
-- `largest` returns one of the values of the list, as a value of its
-  own. A generic function does not know whether a `T` is cheap to
-  copy, so it says both things: the bound `copyable` asks for a type
-  that can be copied, and `.copy()` copies. The exercises below avoid
-  the question by returning a position or a `bool`.
+- `largest` is `pub`, and a `pub` function states its bounds, as a
+  promise to the packages that call it: `ordered` for `>`, and
+  `copyable` because it hands back one of the list's values as a value
+  of its own. A function that is not `pub` leaves them to its body,
+  as `position` does. The exercises below return a position or a
+  `bool`, and write no bound.
 - `[Shape][]` is a list whose values are shapes of any type. Which
   `area` runs is decided for each value as the program runs.
 
@@ -177,13 +182,13 @@ the last place instead of the first.
 ```dx exercise=code/09_position
 /// position returns where wanted first is in xs, counting from 0, and
 /// None when it is not there.
-fn position[T: equatable](xs: []T, wanted: T) -> int? {
+fn position[T](xs: []T, wanted: T) -> int? {
     panic("todo: position")
 }
 
 /// last_position returns where wanted last is in xs, and None when it
 /// is not there.
-fn last_position[T: equatable](xs: []T, wanted: T) -> int? {
+fn last_position[T](xs: []T, wanted: T) -> int? {
     panic("todo: last_position")
 }
 ```
@@ -221,13 +226,13 @@ equal. One can be written with the other.
 
 ```dx exercise=code/09_count
 /// count returns how many values of xs are equal to wanted.
-fn count[T: equatable](xs: []T, wanted: T) -> int {
+fn count[T](xs: []T, wanted: T) -> int {
     panic("todo: count")
 }
 
 /// all_same says whether every value of xs is equal to the others. An
 /// empty list has no two that differ.
-fn all_same[T: equatable](xs: []T) -> bool {
+fn all_same[T](xs: []T) -> bool {
     panic("todo: all_same")
 }
 ```
@@ -265,12 +270,12 @@ dictionary's.
 ```dx exercise=code/09_order
 /// largest_at returns where the largest value of xs is, the first of
 /// them when several are as large, and None when xs is empty.
-fn largest_at[T: ordered](xs: []T) -> int? {
+fn largest_at[T](xs: []T) -> int? {
     panic("todo: largest_at")
 }
 
 /// in_order says whether each value of xs is at least the one before.
-fn in_order[T: ordered](xs: []T) -> bool {
+fn in_order[T](xs: []T) -> bool {
     panic("todo: in_order")
 }
 ```

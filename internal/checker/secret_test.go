@@ -21,8 +21,8 @@ extern "c" fn c_use(p: *Secret[u8], n: int) -> u64
 extern "c" fn c_bytes(p: *u8, n: int)
 let mask44: u64 = 0xfffffffffff
 let ks: Secret[u64] = 5
-fn widen[T: numeric](a: T) -> bool { return true }
-fn same[T: equatable](a: T, b: T) -> bool { return a == b }
+pub fn widen[T: numeric](a: T) -> bool { return true }
+pub fn same[T: equatable](a: T, b: T) -> bool { return a == b }
 fn take(s: Secret[u64]) -> Secret[u64] { return s }
 fn fill(b: mut [4]Secret[u8]) { b[0] = 1 }
 fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: int, x: Secret[i32], k: [2]Secret[u8], j: [2]Secret[u8], tab: [4]u8, fe: Fe, ge: Fe) {

@@ -37,7 +37,7 @@ fn sorts(xs: mut List[int]) {
 // An effect is a marker bound: dropping a T, comparing two, keeps what
 // the bounds name.
 @noalloc
-fn keep[T: noalloc](x: T) -> int {
+pub fn keep[T: noalloc](x: T) -> int {
     drop(x)
     return 1
 }

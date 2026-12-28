@@ -98,7 +98,8 @@ var siteRows = []siteRow{
 	// The K-th call alone refused: the report's collection, in the
 	// panic's cleanup, runs, and finds the graph as one with no
 	// refusal would after the same panic (a panic inside the upsert's
-	// function keeps its hold of t, and t and u with it: live 4).
+	// function keeps its hold of t, and t and u with it: live 4; SPEC
+	// §11.14, #2118, TestPanicKeepsHolds).
 	{src: "scanheld.dx", site: "dx_scan@1!", kind: "a collection after the panic", asan: true, absent: "drop g",
 		want: []string{"report: keep is g2\n", "report: after a collection, keep is g2, live 4\n"}},
 }

@@ -982,6 +982,9 @@ func (c *Checker) checkPackage(p *pkg) {
 	c.checkRecursive()
 	// A written borrow the body says (lies.go, part 3b).
 	c.writtenLies(p)
+	// A marker bound written on a function that is not pub
+	// (writtenbounds.go, #608 step 14b).
+	c.checkWrittenMarkers(p)
 	// A slice or a resource with no parameter to view (lies.go, part 7).
 	c.sayUnlent(p)
 	// A local that hides another (hides.go).

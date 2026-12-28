@@ -13,7 +13,7 @@ func TestFloatMarker(t *testing.T) {
 	const head = `type Ratio = f64
 type Count = int
 unit m
-fn half[T: floating](x: T) -> T {
+pub fn half[T: floating](x: T) -> T {
     let h: T = 0.5
     let mut acc = T()
     acc += x * h
@@ -21,8 +21,8 @@ fn half[T: floating](x: T) -> T {
     println(f"{acc}")
     return acc
 }
-fn sum[T: numeric](a: T, b: T) -> T { return a + b }
-fn via[T: floating](x: T) -> T { return sum(x, x) }
+pub fn sum[T: numeric](a: T, b: T) -> T { return a + b }
+pub fn via[T: floating](x: T) -> T { return sum(x, x) }
 pub fn widen[T: numeric](x: T) -> T { return half(x) }
 fn f(a: f32, b: f64, c: f16, d: bf16, r: Ratio, n: int, k: Count, m: f64[m], g: float) {
 `

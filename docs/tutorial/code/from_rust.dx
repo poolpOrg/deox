@@ -60,7 +60,7 @@ fn total[T: Area](xs: []T) -> float {
     return sum
 }
 
-fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
+pub fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
     let mut m = xs[0]
     for x in xs {

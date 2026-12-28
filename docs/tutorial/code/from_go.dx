@@ -44,7 +44,7 @@ fn divide(a: int, b: int) -> Result[int, MathError] {
     return Ok(a / b)
 }
 
-fn first[T: copyable](xs: []T) -> Option[T] {
+pub fn first[T: copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
     return Some(xs[0])
 }

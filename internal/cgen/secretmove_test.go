@@ -23,15 +23,15 @@ import (
 // generic, so that both backends emit them in C, where the test puts
 // its own bodies in.
 const secretMoveSource = `
-fn seed[T: numeric](x: T) -> T {
+pub fn seed[T: numeric](x: T) -> T {
     return x
 }
 
-fn scan[T: numeric](x: T) -> T {
+pub fn scan[T: numeric](x: T) -> T {
     return x
 }
 
-fn left[T: numeric](x: T) -> T {
+pub fn left[T: numeric](x: T) -> T {
     return x
 }
 

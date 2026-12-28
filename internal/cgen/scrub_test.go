@@ -24,8 +24,8 @@ const scrubChainLen = 48
 // fold, probe a scan of the stack below the caller's frame.
 func scrubSource() string {
 	var b strings.Builder
-	b.WriteString("fn seed[T: numeric](x: T) -> T {\n    return x\n}\n\n")
-	b.WriteString("fn probe[T: numeric](x: T) -> T {\n    return x\n}\n\n")
+	b.WriteString("pub fn seed[T: numeric](x: T) -> T {\n    return x\n}\n\n")
+	b.WriteString("pub fn probe[T: numeric](x: T) -> T {\n    return x\n}\n\n")
 	b.WriteString("fn step(k: Secret[u64]) -> Secret[u64] {\n    return u64.wrapping_add(u64.wrapping_mul(k, 0x9e3779b97f4a7c15), 1)\n}\n\n")
 	b.WriteString("fn chain(s: u64) -> Secret[u64] {\n    let k0: Secret[u64] = s ^ 0x5ca1ab1e0ddba11\n")
 	for i := 1; i < scrubChainLen; i++ {

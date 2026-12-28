@@ -14,7 +14,7 @@ fn reuse_after_transfer() {
     let _ = a.qubits()  // ERROR "moved"
 }
 
-fn duplicate[T: copyable](value: T) -> (T, T) => (value, value)
+pub fn duplicate[T: copyable](value: T) -> (T, T) => (value, value)
 fn copy_bound() {
     let r = owned.zero(1, 0, 32)
     let _ = duplicate(r)  // ERROR "copyable"
