@@ -52,6 +52,7 @@ var bracketValues = []string{
 	"f(1)", "g[int](1)", "v.m(1)", "xs.len() - 1",
 	"(1, k)", "(1, *p)", "(*p, 2)", "((1, 2), 3)", "(1, (fn() => 2)())", "(1, [])",
 	"[3]int{1, 2, 3}", "[1, 2][0]", "chan int()", "ref x", "shared N{ v: 1 }",
+	"*[2]*int{p, q}[0]", "(1, *[2]*int{p, q}[0])", "(1, *[p][0])",
 }
 
 // bracketPlaces are the statements with the brackets, ARG where the
