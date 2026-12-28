@@ -30,7 +30,7 @@ fn (p: Point) name() -> string {
     return f"{p.x}"
 }
 
-fn first[T: copyable](xs: List[T]) -> Option[T] {
+fn first[T](xs: List[T]) -> Option[T] {
     return match xs.get(0) {
         Some(x) => Some(x)
         None    => None

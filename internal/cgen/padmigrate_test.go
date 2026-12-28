@@ -32,16 +32,16 @@ import (
 const padMigrateSource = `import "crypto/subtle"
 import "task"
 
-fn mark[T: numeric](x: T) -> T {
+pub fn mark[T: numeric](x: T) -> T {
     return x
 }
 
-fn thread[T: numeric](x: T) -> T {
+pub fn thread[T: numeric](x: T) -> T {
     return x
 }
 
 // 1 when the C took the inline push and pop, 0 for the calls.
-fn form[T: numeric](x: T) -> T {
+pub fn form[T: numeric](x: T) -> T {
     return x
 }
 
