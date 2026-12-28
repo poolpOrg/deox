@@ -1,7 +1,9 @@
 // A kernel's buffer is written []T or mut []T: a named type over a
 // slice is refused with the conversion that gives the buffer, and one
 // over a slice of secrets with the secret's refusal, as the plain
-// buffer is (#2153).
+// buffer is (#2153). A value of a named buffer type in the kernel's
+// body, or in a function it reaches, is refused with the buffer it
+// names.
 type Floats = []f32
 type Keys = []Secret[u32]
 
@@ -17,6 +19,19 @@ fn keys(i: int, ks: Keys) {  // ERROR "ks is a Keys, which holds a secret, and a
     if i >= 0 {
         return
     }
+}
+
+@kernel
+fn local(i: int, p: []f32, q: mut []f32) {
+    let xs: Floats = p as Floats  // ERROR "a kernel cannot hold a value of type Floats, a named type over []f32: a kernel's buffer is written []T or mut []T, so keep the value a []f32"
+    q[i] = xs[i]                  // ERROR "a kernel cannot hold a value of type Floats, a named type over []f32"
+}
+
+fn twice(xs: Floats, i: int) -> f32 => xs[i] * 2.0  // ERROR "a kernel cannot hold a value of type Floats, a named type over []f32: a kernel's buffer is written []T or mut []T, so keep the value a []f32 (twice is reached from the kernel reached)"
+
+@kernel
+fn reached(i: int, p: []f32, q: mut []f32) {
+    q[i] = twice(p as Floats, i)  // ERROR "a kernel cannot hold a value of type Floats, a named type over []f32"
 }
 
 fn main() {
