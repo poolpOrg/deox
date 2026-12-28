@@ -1239,7 +1239,7 @@ fn main() {
 		{"twice(x)", "Asks `T: copyable` (line 1): read from the body, and a call's type must meet it.", "[T: copyable]"},
 		{"both(1", "Asks `T: equatable` (line 4), `T: copyable` (line 4): read from the body", "[T: "},
 		{"two(1)", "pub fn two[T: copyable]", "Asks"},
-		{"keys([", "Asks `K: hashable` (line 10), `K: equatable` (line 10)", "[K: "},
+		{"keys([", "Asks `K: hashable` (line 10), `K: equatable` (line 10): read from the declaration", "[K: "},
 	} {
 		var h *Hover
 		c.must("textDocument/hover", where(path, at(t, src, tc.marker, 0, 0)), &h)

@@ -1051,6 +1051,10 @@ fn main() {
 	if full := items(t, p, p.Find("twice")); !strings.Contains(full, "    Two of x.\n\n    Asks T: copyable: read from the body, and a call's type must meet it.\n") {
 		t.Errorf("deox doc -all twice:\n%s", full)
 	}
+	// Asked by a parameter's type, so read from the declaration.
+	if full := items(t, p, p.Find("keys")); !strings.Contains(full, "    How many keys m has.\n\n    Asks K: hashable + equatable: read from the declaration, and a call's type must meet it.\n") {
+		t.Errorf("deox doc -all keys:\n%s", full)
+	}
 	var sb strings.Builder
 	if err := WriteBrief(&sb, p, []string{"has", "two"}); err != nil || !strings.Contains(sb.String(), "-> bool  // Whether xs has x. Asks T: equatable.\n") || strings.Contains(sb.String(), "Stated. Asks") {
 		t.Errorf("deox doc -brief has two: %v\n%s", err, sb.String())
