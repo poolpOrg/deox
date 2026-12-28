@@ -4587,6 +4587,14 @@
           "type": "PREC",
           "value": -1,
           "content": {
+            "type": "SYMBOL",
+            "name": "slice_type"
+          }
+        },
+        {
+          "type": "PREC",
+          "value": -1,
+          "content": {
             "type": "ALIAS",
             "content": {
               "type": "SYMBOL",
@@ -4630,6 +4638,10 @@
               {
                 "type": "SYMBOL",
                 "name": "array_type"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "slice_type"
               }
             ]
           }

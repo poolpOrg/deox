@@ -768,13 +768,16 @@ module.exports = grammar({
       $._expression,
       prec(-1, $.function_type),
       prec(-1, $.array_type),
+      // G[(int, []u8)]: the checker refuses the slice in a tuple, and
+      // says so at the element (typeargtuple.dx, #2165).
+      prec(-1, $.slice_type),
       prec(-1, alias($._tuple_pointer_type, $.pointer_type)),
     ),
 
-    // *fn(int) -> int or *[4]u8 in such a tuple: a pointer to what no
-    // expression spells. Not *T at large, which would take (*p as U)'s
-    // dereference for a type.
-    _tuple_pointer_type: $ => seq('*', optional('mut'), field('element', choice($.function_type, $.array_type))),
+    // *fn(int) -> int, *[4]u8 or *[]u8 in such a tuple: a pointer to
+    // what no expression spells. Not *T at large, which would take
+    // (*p as U)'s dereference for a type.
+    _tuple_pointer_type: $ => seq('*', optional('mut'), field('element', choice($.function_type, $.array_type, $.slice_type))),
 
     array_literal: $ => seq('[', commaSep($._expression), ']'),
 
