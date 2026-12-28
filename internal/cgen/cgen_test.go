@@ -888,6 +888,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "through a handle 7\nthrough a tuple's handle 8\nthrough a struct's handle 9\nthrough a list's handle 12\nthrough an option's handle 13\nmethod through a handle 2\nmethod through a tuple's handle 2\npush through a handle 3\nthe one object 10\npassed 11\nkept 2 3\n",
 		},
 		{
+			// A borrowed parameter of a named fn type under @noalloc and
+			// @noblock, called with the closures passed, and an own one
+			// handed over (#2153).
+			file:    "namedfneffects.dx",
+			wantOut: "named fn 6 5 4\n",
+		},
+		{
 			file:      "onexitborrow.dx",
 			wantOut:   "work noisy-2-with-a-long-name\ndefer sees noisy-1-with-a-long-name 2\ndefer item item-1-with-a-long-name\ndefer first item-1-with-a-long-name\n0\nwork noisy-1-with-a-long-name\ndefer sees noisy-1-with-a-long-name 1\ndefer item item-1-with-a-long-name\ndefer first item-1-with-a-long-name\n0\nwork noisy-2-with-a-long-name\ndefer sees noisy-1-with-a-long-name 2\ndefer item item-1-with-a-long-name\ndefer first item-1-with-a-long-name\ndrop noisy-2-with-a-long-name\ndrop noisy-1-with-a-long-name\n",
 			wantExit:  -1,
@@ -2991,6 +2998,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/onexitorder.dx", must: true},
 		{file: "../checker/testdata/ok/closuremut.dx", must: true},
 		{file: "../checker/testdata/ok/closurehandle.dx", must: true},
+		{file: "../checker/testdata/ok/namedfneffects.dx", must: true},
 		{file: "../checker/testdata/ok/namednum.dx", must: true},
 		{file: "../checker/testdata/ok/sliceborrow.dx", must: true},
 		{file: "../checker/testdata/ok/unitclosure.dx", must: true},

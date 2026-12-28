@@ -1,0 +1,39 @@
+// A borrowed parameter of a named fn type is checked at each call with
+// what is passed, as one of the fn type it names (#2153): a closure
+// that allocates or sleeps, passed for it under the effect, is refused
+// at the caller, directly or through a function that passes it on.
+// ok/namedfneffects.dx has what keeps the effect.
+import "time"
+
+type Step = fn(int) -> int
+
+@noalloc
+fn apply(f: Step, x: int) -> int => f(x)
+
+@noalloc
+fn forward(f: Step) -> int => apply(f, 1)
+
+@noalloc
+fn allocs() -> int => apply(fn(x: int) -> int => f"{x}".len(), 1)  // ERROR "allocs is @noalloc, but it"
+
+@noblock
+fn wait(f: Step) -> int => f(1)
+
+@noblock
+fn sleeps() -> int {
+    return wait(fn(x: int) -> int {
+        time.sleep(time.milliseconds(1))  // ERROR "sleeps is @noblock, but it calls time.sleep"
+        return x
+    })
+}
+
+@noalloc
+fn through() -> int => forward(fn(x: int) -> int => f"{x}".len())  // ERROR "through is @noalloc, but it"
+
+@noalloc
+fn local() -> int {
+    let g: Step = fn(x: int) -> int => x
+    return apply(g, 1)  // ERROR "local is @noalloc, but it passes a function value, which it calls, whose effects are not known"
+}
+
+fn main() => println(f"{allocs()} {sleeps()} {through()} {local()}")
