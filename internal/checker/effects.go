@@ -872,6 +872,13 @@ func opaqueDrop1(t types.Type, seen map[types.Type]bool) (types.Type, string, Ef
 					}
 				}
 			}
+		case *types.Opaque:
+			// The prelude's List, Map and the rest: their elements are
+			// its arguments, looked into above.
+		default:
+			// A named handle, channel, array, tuple or function type
+			// drops as what it is declared over (#2157).
+			return opaqueDrop1(u, seen)
 		}
 	case *types.Ref:
 		return opaqueDrop1(x.Elem, seen)
@@ -957,6 +964,14 @@ func (e *effectsPass) dropsOf(t types.Type) []*types.Func {
 					add(e.dropsOf(f.Type))
 				}
 			}
+		case *types.Opaque, *types.Interface:
+			// The prelude's List, Map and the rest, whose elements are
+			// its arguments, counted above; an interface's drop is
+			// opaqueDrop's.
+		default:
+			// A named handle, channel, array or tuple type drops as
+			// what it is declared over (#2157).
+			add(e.dropsOf(u))
 		}
 	case *types.Ref:
 		add(e.dropsOf(x.Elem))

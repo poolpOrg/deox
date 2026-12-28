@@ -1,0 +1,62 @@
+// What stays accepted now a drop's effects reach through a named type
+// (#2157): a named handle, channel, tuple or array type over what has
+// no drop, or a drop that keeps the effect, and a named C function
+// pointer, which has no environment. err/nameddrops.dx has the drops
+// that break it.
+import "ffi"
+
+struct Quiet {
+    n: int
+}
+
+struct Kept {
+    n: int
+}
+
+@noblock @noalloc @realtime
+fn (k: own Kept) drop() {
+}
+
+type QuietRef = shared Quiet
+type KeptRef = shared Kept
+type QuietPipe = chan Quiet
+type KeptPipe = chan Kept
+type QuietPair = (Quiet, int)
+type KeptPair = (Kept, int)
+type QuietTwo = [2]Quiet
+type KeptTwo = [2]Kept
+type KeptNest = (KeptRef, int)
+type Callback = extern "c" fn(ffi.c_int) -> ffi.c_int
+
+@noblock
+fn nb_handles(a: QuietRef, b: KeptRef, c: KeptNest) {
+    drop(a)
+    drop(b)
+    drop(c)
+}
+
+@noblock
+fn nb_pipes(a: QuietPipe, b: KeptPipe) {
+    drop(a)
+    drop(b)
+}
+
+@noblock @noalloc @realtime
+fn values(a: QuietPair, b: KeptPair, c: QuietTwo, d: KeptTwo) {
+    drop(a)
+    drop(b)
+    drop(c)
+    drop(d)
+}
+
+@noblock @noalloc @realtime
+fn callbacks(f: Callback) => drop(f)
+
+fn main() {
+    nb_handles(shared Quiet{ n: 1 } as QuietRef, shared Kept{ n: 2 } as KeptRef, (shared Kept{ n: 3 } as KeptRef, 4))
+    nb_pipes(chan Quiet(1) as QuietPipe, chan Kept(1) as KeptPipe)
+    values((Quiet{ n: 1 }, 2), (Kept{ n: 3 }, 4), [Quiet{ n: 5 }, Quiet{ n: 6 }], [
+        Kept{ n: 7 },
+        Kept{ n: 8 },
+    ])
+}
