@@ -50,6 +50,7 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	// The slots the host entered the input with, which Next passes on
 	// for the values of earlier inputs (emitREPLNext).
 	g.pre.WriteString("static void **dx_repl_in_;\nvoid dx_repl_take(void *p);\n")
+	g.pre.WriteString("void *dx_repl_global(const char *key, size_t size);\nint dx_repl_package(const char *path);\n")
 	inst := g.instance(r.Input, nil)
 	// Every function of the session is in every unit, so that loading
 	// the unit after a redefinition sets the function's slot, which
@@ -85,6 +86,15 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	for _, sl := range g.replSlots {
 		fmt.Fprintf(&out, "\t\t%s__slot = dx_repl_slot(%q);\n\t\t*%s__slot = (void *)%s;\n", sl.name, sl.key, sl.name, sl.name)
 	}
+	// The imported packages' values are the session's (replGlobal):
+	// the unit points at them, and runs a package's initialiser only
+	// when it is the first unit of the session to load the package.
+	for _, gl := range g.replGlobals {
+		fmt.Fprintf(&out, "\t\t%s = dx_repl_global(%q, sizeof *%s);\n", gl.ptr, gl.key, gl.ptr)
+	}
+	for _, p := range g.replPkgs {
+		fmt.Fprintf(&out, "\t\t%s = dx_repl_package(%q);\n", replFresh(p), p.Path)
+	}
 	g.callInits(&inits)
 	out.WriteString(strings.ReplaceAll(inits.String(), "\t", "\t\t"))
 	out.WriteString("\t}\n")
@@ -111,6 +121,31 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 // replFn is a function of the session's package in an input's unit,
 // and the key of its slot.
 type replFn struct{ name, key string }
+
+// replGlobal is a package-level value of an imported package in an
+// input's unit: ptr names the unit's pointer to it, and key the host's
+// storage for it, the package's path, the value's name and its type.
+// Each unit had a copy of its own, so that a package's state set in one
+// input was not seen by the next: log.set_level, ffi's handle table and
+// grad's tape counter before they became the runtime's (#2074, #2075).
+// Now one storage serves the session, the host's (dx_repl_global), and
+// the package's initialiser runs in the first unit to load it
+// (dx_repl_package). A compiled program is as it was: a REPL unit only.
+// What a value holds lives until the host exits, as a package's values
+// live until the process does, and no destructor runs for it, in a
+// session as in a program.
+type replGlobal struct{ ptr, key string }
+
+// replShares reports whether an input's unit keeps p's package-level
+// values in the host's storage: every imported package's, in a REPL
+// unit. The session's own package declares no package-level value.
+func (g *Gen) replShares(p *types.Package) bool {
+	return g.repl != nil && p != nil && p != g.main
+}
+
+// replFresh is the unit's flag that says it is the first of the
+// session to load p, and so runs p's initialiser.
+func replFresh(p *types.Package) string { return "dx_repl_fresh_" + pkgTag(p) }
 
 // replSlot returns the prologue of a function of the session's package
 // in an input's unit, or nothing for any other. Every input's unit is
