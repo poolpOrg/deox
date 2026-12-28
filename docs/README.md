@@ -45,7 +45,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 <!-- generated: sketches, by go run ./internal/lists; do not edit -->
 | Sketch | Issue | Status | Steps done |
 |---|---|---|---|
-| [A reference for agents](agent-reference.md) | [#68](https://github.com/poolpOrg/deox/issues/68) | a sketch, being built step by step. | 3 of 6 |
+| [A reference for agents](agent-reference.md) | [#68](https://github.com/poolpOrg/deox/issues/68) | a sketch, being built step by step. | 4 of 6 |
 | [Arenas](arenas.md) | [#7](https://github.com/poolpOrg/deox/issues/7) | built, whose four steps are in (below, "How it would be built"), with `@arena enum` and a rule for functions that the building called for. | 4 of 4 |
 | [Inline assembly](asm.md) | [#64](https://github.com/poolpOrg/deox/issues/64) | done. | 10 of 10 |
 | [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
