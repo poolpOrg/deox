@@ -483,5 +483,44 @@ grep -q 'retry: ./internal/tutorial TestOutputs' <<< "$got" || { echo "FAIL: edi
 grep -q 'ran: .*TestOutputs' <<< "$got" && { echo "FAIL: edited_first ran TestOutputs before the fast list: $got" >&2; status=1; }
 grep -q 'ran: .*TestBlocks' <<< "$got" || { echo "FAIL: edited_first did not run TestBlocks: $got" >&2; status=1; }
 
+# The grammar's rows (editors-any): editors/ runs ./editors whole; a
+# changed .dx under each of the grammar's corpus directories is parsed;
+# one under internal/checker/testdata/err, one outside the corpus, a
+# deleted one and none are not.
+editors_any() { printf '%s' "$1" | scripts/ci-quick.sh editors-any - 2> /dev/null | paste -sd' '; }
+for d in std examples bench docs/tutorial/code internal/checker/testdata/ok; do
+	f=$(git ls-files -- "$d/*.dx" | head -1)
+	[ -n "$f" ] || { echo "FAIL: no .dx under $d to try the parse row with" >&2; status=1; continue; }
+	got=$(editors_any "$f")
+	[ "$got" = 'editors=false parse=true' ] || { echo "FAIL: editors-any on $f: '$got', want 'editors=false parse=true'" >&2; status=1; }
+done
+f=$(git ls-files -- 'internal/checker/testdata/err/*.dx' | head -1)
+for c in "$f" internal/cgen/testdata/x.dx std/no-such-file.dx docs/chapters/x.md ''; do
+	got=$(editors_any "$c")
+	[ "$got" = 'editors=false parse=false' ] || { echo "FAIL: editors-any on '$c': '$got', want 'editors=false parse=false'" >&2; status=1; }
+done
+got=$(editors_any 'editors/tree-sitter-deox/grammar.js')
+[ "$got" = 'editors=true parse=false' ] || { echo "FAIL: editors-any on grammar.js: '$got', want 'editors=true parse=false'" >&2; status=1; }
+# The corpus is editors_test.go's.
+want=$(sed -n '/^var corpus = \[\]string{/,/^}/p' editors/editors_test.go | grep -oE '"[^"]+"' | tr -d '"' | paste -sd' ')
+# shellcheck disable=SC2154 # editors_corpus is set by the eval of ci-quick.sh's line
+got=$(eval "$(grep -E '^editors_corpus=' scripts/ci-quick.sh)"; echo "$editors_corpus")
+{ [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "FAIL: ci-quick.sh's editors_corpus '$got' is not editors_test.go's corpus '$want'" >&2; status=1; }
+# The parse row fails on a .dx the grammar refuses (a stub tree-sitter
+# that refuses every file), and only warns without tree-sitter.
+mkdir -p "$tmp/ts-refuses"
+printf '#!/bin/sh\necho "x.dx\tParse: 0.1 ms\t(ERROR [1, 0] - [1, 4])"\nexit 1\n' > "$tmp/ts-refuses/tree-sitter"
+chmod +x "$tmp/ts-refuses/tree-sitter"
+f=$(git ls-files -- 'std/*.dx' | head -1)
+if echo "$f" | PATH="$tmp/ts-refuses:$PATH" scripts/ci-quick.sh editors - > "$tmp/out" 2>&1; then
+	fail "the parse row passed with a grammar that refuses $f"
+fi
+nots=$(tr ':' '\n' <<< "$PATH" | while IFS= read -r d; do [ -x "$d/tree-sitter" ] || printf '%s:' "$d"; done)
+if ! echo "$f" | PATH="${nots%:}" scripts/ci-quick.sh editors - > "$tmp/out" 2>&1; then
+	fail "the parse row failed without tree-sitter"
+elif ! grep -q '^::warning title=tree-sitter::' "$tmp/out"; then
+	fail "the parse row did not warn without tree-sitter"
+fi
+
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"

@@ -15,6 +15,11 @@
 #   GH_TOKEN, REPO (owner/name)   for the API
 #   CI_MERGE_BASE                 the merge's main parent (default: HEAD^1,
 #                                 which the checkout's depth of 2 holds)
+#   CI_STALE_ANY=1                warn when main has moved at all, CI files
+#                                 or not: for a job that reads the whole
+#                                 tree (prose.yml's: ./editors parses every
+#                                 .dx; #2156's ready run tested a merge
+#                                 from before #2158's fix, and went red)
 set -uo pipefail
 
 base=${CI_MERGE_BASE:-$(git rev-parse -q --verify 'HEAD^1')} || base=
@@ -28,6 +33,10 @@ if ! head=$(gh api "repos/$REPO/commits/main" --jq .sha 2> /dev/null) || [ -z "$
 fi
 if [ "$base" = "$head" ]; then
 	echo "this run's merge is with main's head ($head)"
+	exit 0
+fi
+if [ "${CI_STALE_ANY:-0}" = 1 ]; then
+	echo "::warning title=Stale merge::this run tests a merge with main at ${base:0:9}; main has moved to $(printf '%.9s' "$head") since, and this job reads the whole tree: a re-run tests the same merge; push to the pull request, or merge main into it, for a run on main's head"
 	exit 0
 fi
 # The compare lists at most 300 files: a main that changed more since

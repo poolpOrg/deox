@@ -302,7 +302,9 @@ job_workflows() {
 	local f
 	check_paths || return 1
 	if python3 -c 'import yaml' 2> /dev/null; then
-		for f in .github/workflows/*.yml; do
+		# The local actions too: #2163's first push broke
+		# actions/tree-sitter's YAML, which only a run then said.
+		for f in .github/workflows/*.yml .github/actions/*/action.yml; do
 			python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))' "$f" || {
 				echo "$f: not YAML" >&2
 				return 1
