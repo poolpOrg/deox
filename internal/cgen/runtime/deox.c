@@ -5012,8 +5012,14 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	 * before the first lock: out of memory after it would panic with
 	 * every channel locked and waiters of a dead frame on them (#2103,
 	 * TestAllocSiteRows' selectwide.dx). */
-	pthread_mutex_t **mus = small ? mbuf : dx_xmalloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
-	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
+	pthread_mutex_t **mus = small ? mbuf : dx_malloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
+	dx_waiter *ws = small ? wbuf : dx_calloc((dx_size)nc, sizeof *ws);
+	if (mus == NULL || ws == NULL) {
+		/* Nothing locked yet: all three given back (values' review). */
+		free(locks), free(mus), free(ws);
+		if (sbuf != tmp) free(sbuf);
+		dx_panic_cstr("out of memory");
+	}
 	for (int i = 0; i < nl; i++) pthread_mutex_lock(&locks[i]->mu);
 
 #ifdef DX_SIM
