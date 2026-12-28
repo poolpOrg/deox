@@ -515,10 +515,11 @@ edited() {
 #   deadlock report's dump under AddressSanitizer, both backends
 #   (TestDeadlockDumpASan, #2053, about 10 s), and the allocation sweep:
 #   each runtime allocation site a program reaches refused in turn under
-#   ASan and UBSan, C and LLVM (TestAllocSites, 26 s), and a program per
-#   kind of state a refusal leaves behind (TestAllocSiteRows, 16 s;
-#   #2108, #2117); the simulator's rows (TestAllocSiteRowsSim, -DDX_SIM,
-#   runtime C only) run on this row and not the code generator's.
+#   ASan and UBSan, C and LLVM (TestAllocSites, 21 s), and a program per
+#   kind of state a refusal leaves behind (TestAllocSiteRows, 21 s;
+#   #2108, #2117); the simulator's rows (TestAllocSiteRowsSim, 13 s,
+#   -DDX_SIM, runtime C only) run on this row and not the code
+#   generator's. Figures from main's run 52296338563.
 #   The other runtime readers (TestDropCompletes, TestDropOrder,
 #   TestDropsInDrops) run with the package (runtime_pkgs).
 #   The code generator, the packages it imports (go list -deps: the
@@ -839,6 +840,30 @@ sys.exit(1 if bad else 0)
 PY
 }
 
+# quick_deox: sets deox_bin to a deox built from this tree, built once
+# a run of this script and never taken from an earlier one. A local run
+# reused ${RUNNER_TEMP:-/tmp}/deox-quick when it was there, whichever
+# checkout built it last: every lane's lint ran one branch's checker,
+# failing on refusals its own change did not make, or passing on a stale
+# one (#2136). The binary goes in RUNNER_TEMP in CI, the job's own (the
+# runner empties it before each job), and locally, with no RUNNER_TEMP,
+# under this checkout's own git directory (.git/worktrees/NAME for a
+# worktree), never a path two checkouts share. QUICK_DEOX names a binary
+# to use instead, built by no one (ci-quick-test.sh's stubs).
+quick_deox() {
+	if [ -n "${QUICK_DEOX:-}" ]; then
+		deox_bin=$QUICK_DEOX
+		return 0
+	fi
+	[ -z "${deox_bin:-}" ] || return 0
+	local dir
+	dir=${RUNNER_TEMP:-$(git rev-parse --absolute-git-dir)/ci-quick} || return 1
+	mkdir -p "$dir" || return 1
+	echo "+ go build -o $dir/deox-quick ./cmd/deox" >&2
+	go build -o "$dir/deox-quick" ./cmd/deox || return 1
+	deox_bin=$dir/deox-quick
+}
+
 # checker_trees: the .dx no test of the front end's packages compiles,
 # checked as their own tests would read them, for a change to the
 # front end's code (the lexer, the parser, the types, the checker: a
@@ -856,8 +881,9 @@ PY
 # such a change.
 # shellcheck disable=SC2317,SC2016 # called through run, from lint; the backquotes are a markdown fence, not a command
 checker_trees() {
-	local deox=${RUNNER_TEMP:-/tmp}/deox-quick tree out bad expected n rc files pkg listed line
-	[ -x "$deox" ] || go build -o "$deox" ./cmd/deox || return 1
+	local deox tree out bad expected n rc files pkg listed line
+	quick_deox || return 1
+	deox=$deox_bin
 	# fails=FILE is relative to its page: ./x.dx and ../code/x.dx
 	# resolved, as the tutorial's test reads them.
 	expected=$(grep -rlE '^```dx[^`]*fails=' docs --include='*.md' | while read -r md; do
@@ -952,11 +978,14 @@ lint() {
 	fi
 	dx=$(grep -E '\.dx$' <<< "$changed" | grep -v '/testdata/' | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 	if [ -n "$dx" ]; then
-		run go build -o "${RUNNER_TEMP:-/tmp}/deox-quick" ./cmd/deox
-		echo "+ deox fmt -l (the changed .dx files)" >&2
-		# shellcheck disable=SC2086 # one word a file
-		bad=$("${RUNNER_TEMP:-/tmp}/deox-quick" fmt -l $dx)
-		[ -z "$bad" ] || { echo "not deox fmt'd: $bad" >&2; status=1; }
+		if quick_deox; then
+			echo "+ deox fmt -l (the changed .dx files)" >&2
+			# shellcheck disable=SC2086 # one word a file
+			bad=$("$deox_bin" fmt -l $dx)
+			[ -z "$bad" ] || { echo "not deox fmt'd: $bad" >&2; status=1; }
+		else
+			status=1
+		fi
 	fi
 }
 
@@ -1303,10 +1332,13 @@ unit() {
 	# the edited step).
 	std=$(std_share)
 	if [ -n "$std" ]; then
-		run go build -o "${RUNNER_TEMP:-/tmp}/deox-quick" ./cmd/deox
-		for p in $std; do
-			run "${RUNNER_TEMP:-/tmp}/deox-quick" test "$p"
-		done
+		if quick_deox; then
+			for p in $std; do
+				run "$deox_bin" test "$p"
+			done
+		else
+			status=1
+		fi
 	fi
 }
 
