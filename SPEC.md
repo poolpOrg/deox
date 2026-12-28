@@ -1291,6 +1291,14 @@ array length is still a literal or a parameter, not an expression:
 **Inference.** Type arguments are inferred from the value arguments and from
 the expected type when there is one, so a constructor assigned to an
 annotated variable needs none. When neither suffices they are written.
+A literal written where a named type is wanted is of that type (§3.3)
+whether the type arguments are written or inferred: with `type Step =
+fn(int) -> int`, `apply(fn(x: int) -> int => x + 1, true)` for
+`apply[T](f: Step, x: T)` compiles as `apply[bool](...)` does (#2169).
+A literal says nothing of a type parameter its parameter's named type
+mentions: for `first[T](p: PairOf[T])`, `first((7, 8))` does not infer
+`T`. Only a literal adapts: a value of the declared-over type is
+refused, inferred or not, and is written with `as`.
 An expected interface does not say what a result that is a bare type
 parameter is, when the arguments that mention it have their types
 already: in `keep(first(cs))`, with `keep` taking a `Named` and `cs`

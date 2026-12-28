@@ -1,0 +1,54 @@
+// A literal written where a parameter of a named type is wanted takes
+// that type in a generic call whose type arguments are inferred, as it
+// does where they are written and in a call that is not generic (SPEC
+// §3.3): a closure, a string, an f-string, a bool, a number, a tuple and
+// an array, for a named type that mentions none of the call's type
+// parameters (#2169); and, for one that does, the forms main accepts.
+// Both backends print the same (TestLLVMBackend).
+type Step = fn(int) -> int
+type Name = string
+type Flag = bool
+type Port = int
+type Pair = (int, string)
+type Trio = [3]int
+
+type StepOf[T] = fn(T) -> T
+type PairOf[T] = (T, int)
+type TrioOf[T] = [3]T
+
+fn apply[T](f: Step, x: T) -> int => f(1)
+
+fn greet[T](n: Name, x: T) -> string => f"hello {n as string}"
+
+fn flag[T](b: Flag, x: T) -> bool => b as bool
+
+fn port[T](p: Port, x: T) -> int => (p as int) + 1
+
+fn pair[T](p: Pair, x: T) -> string => f"{p.0} {p.1}"
+
+fn trio[T](t: Trio, x: T) -> int => t[0] + t[1] + t[2]
+
+fn last[T](x: T, f: Step) -> int => f(10)
+
+// The named type mentions T: T is written, or another argument before
+// the literal says it.
+fn run[T](f: StepOf[T], x: T) -> T => f(x)
+
+fn first[T](x: T, p: PairOf[T]) -> T => p.0
+
+fn mid[T](x: T, t: TrioOf[T]) -> T => t[1]
+
+// A generic caller passes its own type parameter on.
+fn outer[U](u: U) -> int => apply(fn(x: int) -> int => x * 3, u)
+
+fn main() {
+    println(f"{apply(fn(x: int) -> int => x + 1, true)}")
+    println(greet("deox", 1))
+    println(greet(f"de{1 + 1}ox", 1))
+    println(f"{flag(true, 0)} {port(8079, "p")}")
+    println(pair((1, "one"), 2.5))
+    println(f"{trio([1, 2, 3], false)} {last(true, fn(x: int) -> int => x - 1)}")
+    println(f"{run[int](fn(x: int) -> int => x * 2, 21)}")
+    println(f"{first(0, (7, 8))} {mid("z", ["a", "b", "c"])}")
+    println(f"{outer(1)}")
+}
