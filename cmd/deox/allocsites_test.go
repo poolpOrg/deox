@@ -75,6 +75,11 @@ func TestAllocSiteRows(t *testing.T) {
 	}{
 		{src: "timer.dx", site: "dx_timer_push@1", kind: "a lock held"},
 		{src: "box.dx", site: "dx_box_mem@2", kind: "a pointer left NULL"},
+		// ffi.Handle's table at its second growth, that refusal alone
+		// (a get's re-put on the way out may grow it again): #2107's fix
+		// held by name, as TestAllocFailure's handles.dx holds it by
+		// number. Every handle made is found, naming its own value.
+		{src: "handles.dx", site: "dx_ffi_handle_put@2!", kind: "a capacity claimed, the handle table's", asan: true, want: []string{"found 12 of 12\n"}},
 		{src: "roots.dx", site: "dx_roots_push@1", kind: "a capacity claimed"},
 		{src: "roots.dx", site: "dx_roots_push@2", kind: "a capacity claimed, on growth"},
 		{src: "scanheld.dx", site: "dx_scan@1", kind: "counts left decremented", asan: true, absent: "drop g"},
