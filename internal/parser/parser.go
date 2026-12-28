@@ -2145,12 +2145,12 @@ func (p *Parser) parseBracketArg() ast.Expr {
 // parseStarArg parses an argument that begins with * or **: a pointer
 // type, or a dereference, xs[*p]. What follows the stars decides. Where
 // no operand of a dereference can begin, it is the type: mut, chan, a
-// handle's word, `[]T`, and a function type (no => or { after its
-// signature), *fn(int) -> int. Otherwise it is an expression, which the
-// checker reads as the pointer type where a type is wanted; after a (
-// or a [ its primary is read as in a type argument, so that
-// *(int, fn(int) -> int) and *[4]u8 spell types there, while
-// *[2]*int{p, q}[0] dereferences an element.
+// handle's word, `[]T` (not `[]{...}`, a literal), and a function type
+// (no => or { after its signature), *fn(int) -> int. Otherwise it is an
+// expression, which the checker reads as the pointer type where a type
+// is wanted; after a ( or a [ its primary is read as in a type
+// argument, so that *(int, fn(int) -> int) and *[4]u8 spell types
+// there, while *[2]*int{p, q}[0] dereferences an element.
 func (p *Parser) parseStarArg() ast.Expr {
 	i := 1
 	for k := p.kindAt(i); k == token.MUL || k == token.POW; k = p.kindAt(i) {
@@ -2158,7 +2158,7 @@ func (p *Parser) parseStarArg() ast.Expr {
 	}
 	switch k := p.kindAt(i); {
 	case k == token.MUT, k == token.CHAN, k == token.REF, k == token.SHARED, k == token.WEAK, k == token.EXTERN, k == token.AT,
-		k == token.LBRACK && p.kindAt(i+1) == token.RBRACK,
+		k == token.LBRACK && p.kindAt(i+1) == token.RBRACK && startsType(p.kindAt(i+2)),
 		k == token.FN && p.funcTypeAt(i):
 		return &ast.TypeExpr{T: p.parseType()}
 	}
