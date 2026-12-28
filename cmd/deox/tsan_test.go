@@ -145,6 +145,10 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 		// (#2078), with four workers: a release resumed on another
 		// thread raced with the one it left, and read its freed block.
 		{"cellthreads", cellThreadsOut, "4"}, {"cellend", cellEndOut, "4"}, {"cellnested", cellNestedOut, "4"},
+		// Cycles through closures' captures collected in four tasks at
+		// once, each tracing its environments through their descriptors
+		// (#1995).
+		{"closuretasks", "live 0\n", "4"},
 	} {
 		src, err := os.ReadFile(filepath.Join("testdata", "cycledrop", tc.name+".dx"))
 		if err != nil {

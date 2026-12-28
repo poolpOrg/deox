@@ -615,6 +615,48 @@ ballast.len()
 	}
 }
 
+// TestClosureCycles collects cycles through a closure's captures in a
+// session (#1995). Under the session's open map every closure that
+// captures can be traced from the first input: a holder made by an
+// input before the closure that closes its cycle keeps its layout, and
+// the cycle a later input closes through it is collected. A cycle closed
+// and dropped inside one input is taken at once; one whose last outside
+// handle is a session value, when the session ends.
+func TestClosureCycles(t *testing.T) {
+	slow(t, "cycles through a closure's captures")
+	t.Parallel()
+	in := `import "runtime"
+struct Holder { name: string, f: Option[fn() -> string] }
+fn (h: own Holder) drop() => println(f"drop holder {h.name}")
+let base = runtime.live_boxes()
+let early = shared Holder{ name: "early", f: None }
+fn close(name: string) { let h = shared Holder{ name: name, f: None }; let g = h.copy(); h.f = Some(fn() -> string { return g.name }) }
+close("first")
+runtime.collect_cycles()
+runtime.live_boxes() - base
+let e = early.copy()
+early.f = Some(fn() -> string { return e.name })
+match early.f { Some(f) => f(), None => "none" }
+runtime.collect_cycles()
+runtime.live_boxes() - base
+`
+	out, errs := runSession(t, in)
+	if errs != "" {
+		t.Errorf("errors:\n%s", errs)
+	}
+	// early stays a session value to the end, when its cycle is taken.
+	want := []string{"drop holder first", "int = 1", `string = "early"`, "int = 1", "drop holder early"}
+	var got []string
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		if strings.HasPrefix(l, "drop holder ") || strings.HasPrefix(l, "int = ") || strings.HasPrefix(l, "string = ") {
+			got = append(got, l)
+		}
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("printed\n%s\nwant\n%s\nsession:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), out)
+	}
+}
+
 // TestForwardingCycles collects cycles through forwarding boxes and
 // wrap's boxes in a session (#2042). Under the session's open map every
 // such box is a node from the first input: one made by an input before

@@ -132,7 +132,47 @@ func IfaceImpls(info *Info) *types.IfaceImpls {
 			}
 		}
 	}
-	return types.NewIfaceImpls(m)
+	return types.NewIfaceImpls(m).WithCaptures(closureCaptures(info, binds))
+}
+
+// closureCaptures is, for each signature by its KeyString, the types the
+// program's closures of that signature own in their environments
+// (#1995): an escaping closure's captures that its environment's drop
+// drops, not a borrow it reads from the caller's frame nor a task's
+// capture by reference. A type parameter in a capture or in the
+// signature counts as each type it is bound to, as for an interface.
+func closureCaptures(info *Info, binds map[*types.TypeParam]map[types.Type]bool) map[string][]types.Type {
+	fns := map[string][]types.Type{}
+	seen := map[string]map[string]bool{}
+	for _, ci := range info.Closures {
+		if ci == nil || ci.Sig == nil || !ci.Escapes || len(ci.Captures) == 0 {
+			continue
+		}
+		var owned []types.Type
+		for _, v := range ci.Captures {
+			if ci.ByRef[v] || (v.Borrowed && !ci.Copies[v]) {
+				continue
+			}
+			owned = append(owned, concretes(v.Type, binds)...)
+		}
+		if len(owned) == 0 {
+			continue
+		}
+		for _, sig := range concretes(ci.Sig, binds) {
+			k := types.KeyString(sig)
+			if seen[k] == nil {
+				seen[k] = map[string]bool{}
+			}
+			for _, c := range owned {
+				ck := types.KeyString(c)
+				if !seen[k][ck] {
+					seen[k][ck] = true
+					fns[k] = append(fns[k], c)
+				}
+			}
+		}
+	}
+	return fns
 }
 
 // concretes is t with each type parameter in it replaced by each type it

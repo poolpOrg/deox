@@ -1,0 +1,29 @@
+// A drop that panics while a cycle through a closure's captures is
+// collected (#1995): the program ends in the panic once its cleanup has
+// dropped the other member, as panic.dx's plain cycle (#2121). The
+// closure's environment is freed in the white pass by its descriptor's
+// shallow drop, and its handle to the panicking member is not released
+// twice.
+import "runtime"
+
+struct Node {
+    id: string
+    f: Option[fn() -> string]
+}
+
+fn (n: own Node) drop() {
+    println(f"drop {n.id}")
+    if n.id == "b" { panic("drop b") }
+}
+
+fn main() {
+    {
+        let a = shared Node{ id: "a", f: None }
+        let b = shared Node{ id: "b", f: None }
+        let (ra, rb) = (a, b)
+        a.f = Some(fn() -> string { return rb.id })
+        b.f = Some(fn() -> string { return ra.id })
+    }
+    runtime.collect_cycles()
+    println("after")
+}
