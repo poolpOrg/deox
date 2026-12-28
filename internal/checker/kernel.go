@@ -727,6 +727,11 @@ func (k *kernelPass) walk(fn *types.Func) {
 				if _, isFn := t.(*types.Signature); !isFn && !kernelValue(t) {
 					if kernelHeap(t) {
 						refuse(e.Pos(), "a kernel cannot allocate: %s", kernelTypeWhy(t))
+					} else if isNamedSlice(t) {
+						// A buffer by another name, as a parameter of it is
+						// refused (#2153).
+						u := types.Underlying(t)
+						refuse(e.Pos(), "a kernel cannot hold a value of type %s, a named type over %s: a kernel's buffer is written []T or mut []T, so keep the value a %s", t, u, u)
 					} else {
 						refuse(e.Pos(), "a kernel cannot hold a value of type %s: %s", t, kernelTypeWhy(t))
 					}
