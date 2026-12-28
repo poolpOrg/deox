@@ -881,10 +881,11 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			// A stored closure's change through a captured handle, plain
-			// or held in a tuple or a struct, is the one object's, which
-			// the code outside sees (SPEC §2.9, #2155).
+			// or held in a tuple, a struct, a List or an Option, a mut
+			// method's among them, is the one object's, which the code
+			// outside sees (SPEC §2.9, #2155).
 			file:    "closurehandle.dx",
-			wantOut: "through a handle 7\nthrough a tuple's handle 8\nthrough a struct's handle 9\nthe one object 10\npassed 11\nkept 2 3\n",
+			wantOut: "through a handle 7\nthrough a tuple's handle 8\nthrough a struct's handle 9\nthrough a list's handle 12\nthrough an option's handle 13\nmethod through a handle 2\nmethod through a tuple's handle 2\npush through a handle 3\nthe one object 10\npassed 11\nkept 2 3\n",
 		},
 		{
 			file:      "onexitborrow.dx",

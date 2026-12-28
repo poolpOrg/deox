@@ -3,12 +3,18 @@
 // no change of the closure's copy, and the code outside sees it (SPEC
 // §2.9, "Closures": "keep the state in a shared value both read";
 // #2155). So for a handle held in a tuple or a struct the closure
-// captures, which main refused as a change of the copy. Assigning the
-// handle itself is refused (err/closurehandle.dx), unless the closure
-// is passed where it is called, or nothing reads the variable after.
+// captures, or in a List or an Option, which main refused as a change
+// of the copy; and so for a mut method called through the handle, its
+// receiver the object. Assigning the handle itself is refused
+// (err/closurehandle.dx), unless the closure is passed where it is
+// called, or nothing reads the variable after.
 
 struct Cell {
     n: int
+}
+
+fn (c: mut Cell) bump() {
+    c.n += 1
 }
 
 struct Box {
@@ -35,6 +41,31 @@ fn main() {
     let bp = fn() { b.h.n = 9 }
     bp()
     println(f"through a struct's handle {b.h.n}")
+
+    // Through a handle in a List capture, and in an Option capture:
+    // main refused both.
+    let ls = [shared Cell{ n: 1 }]
+    let lp = fn() { ls[0].n = 12 }
+    lp()
+    println(f"through a list's handle {ls[0].n}")
+    let o = Some(shared Cell{ n: 1 })
+    let op = fn() { if let Some(c) = o => c.n = 13 }
+    op()
+    if let Some(c) = o => println(f"through an option's handle {c.n}")
+
+    // A mut method through the handle: its receiver is the object.
+    let m = shared Cell{ n: 1 }
+    let mp = fn() { m.bump() }
+    mp()
+    println(f"method through a handle {m.n}")
+    let mt = (1, shared Cell{ n: 1 })
+    let mtp = fn() { mt.1.bump() }
+    mtp()
+    println(f"method through a tuple's handle {mt.1.n}")
+    let xs = shared [1, 2]
+    let push = fn() { xs.push(3) }
+    push()
+    println(f"push through a handle {xs.len()}")
 
     // The one object: a handle kept outside, never captured, reads what
     // the closure changed through its copy of the tuple.

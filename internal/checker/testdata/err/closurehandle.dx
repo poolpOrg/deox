@@ -17,13 +17,17 @@ struct Box {
     h: shared Cell
 }
 
+fn (c: mut Cell) bump() {
+    c.n += 1
+}
+
 fn run(f: fn()) => f()
 
 fn main() {
     // The handle itself, assigned in the stored closure (#2155's own
     // program).
     let mut h = shared Cell{ n: 1 }
-    let swap_in = fn() { h = shared Cell{ n: 9 } }  // ERROR "h is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 28 after it"
+    let swap_in = fn() { h = shared Cell{ n: 9 } }  // ERROR "h is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 32 after it"
     swap_in()
     println(f"stored {h.n}")
 
@@ -61,4 +65,16 @@ fn main() {
     let on = fn() { o = None }  // ERROR "o is changed inside this closure, which keeps its own copy of it"
     on()
     println(f"option {o.is_some()}")
+
+    // A List of handles grown: the List is the copy.
+    let mut ls = [shared Cell{ n: 1 }]
+    let lg = fn() { ls.push(shared Cell{ n: 2 }) }  // ERROR "ls is changed inside this closure, which keeps its own copy of it"
+    lg()
+    println(f"list {ls.len()}")
+
+    // A mut method on a value, not a handle: the receiver is the copy.
+    let mut v = Cell{ n: 1 }
+    let vb = fn() { v.bump() }  // ERROR "v is changed inside this closure, which keeps its own copy of it"
+    vb()
+    println(f"value {v.n}")
 }
