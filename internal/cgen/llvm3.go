@@ -36,7 +36,7 @@ func (l *llGen) boxValOff(elem types.Type) int64 {
 	// dx_hdr: a count of a pointer's width and two u16, then the
 	// descriptor's pointer of a cycle candidate (dx_box_desc).
 	hdr := l.hdrSize()
-	if types.CanCycle(elem) {
+	if l.g.canCycle(elem) {
 		hdr += l.ptrBytes()
 	}
 	off := roundUp(hdr, l.memberAlign(elem))
@@ -105,7 +105,7 @@ func (l *llGen) boxNewBridge(elem types.Type) string {
 	l.bridges[key] = name
 	box := l.g.boxName(elem)
 	desc := ""
-	if types.CanCycle(elem) {
+	if l.g.canCycle(elem) {
 		desc = fmt.Sprintf(" b->desc = &%s;", l.g.boxDesc(elem))
 	}
 	fmt.Fprintf(&l.g.funcs, "void *%s(%s const *v) { %s *b = (%s *)dx_box_new(sizeof *b);%s b->val = *v; return b; }\n",
@@ -345,6 +345,9 @@ func (l *llGen) handleRecv(recv *types.Param, e ast.Expr, call *ast.CallExpr) (a
 // orNiche is `x or fallback` over an Option of a handle.
 func (l *llGen) orNiche(x *ast.OrExpr, xv llVal, inner types.Type) llVal {
 	owned := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
+	if !isTrivial(inner) {
+		l.noteOwn(x, "or", ownedOrLent(owned), inner)
+	}
 	if owned {
 		xv = l.consume(xv, x.X)
 	}
@@ -561,7 +564,7 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 		if given {
 			return llVal{t: rt, v: out}
 		}
-		return l.callResult(ci, sig, rt, out)
+		return l.callResult(x, ci, sig, rt, out)
 	}
 	if !hasResult {
 		l.emit("call void @%s(%s)", name, joinComma(args))
@@ -599,6 +602,9 @@ func (l *llGen) tryNiche(x *ast.TryExpr, xv llVal, xt *types.Named) llVal {
 		return llVal{t: types.Typ[types.Invalid], v: "undef"}
 	}
 	moved := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
+	if in := l.g.subst(xt.Args[0]); !isTrivial(in) {
+		l.noteOwn(x, "try", ownedOrLent(moved), in)
+	}
 	if moved {
 		xv = l.consume(xv, x.X)
 	}
@@ -1225,11 +1231,16 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 			args[1+i] = "ptr " + l.place(stripAnd(e))
 			continue
 		}
+		own := p.Mode == ast.Own && !isTrivial(pt)
+		if own {
+			l.g.offerDepth++ // a handle the callee keeps (noteMoved)
+		}
 		v := l.coerce(l.expr(e, pt), pt)
-		if p.Mode == ast.Own && !isTrivial(pt) {
+		if own {
 			saved := l.fn.holdArg
 			l.fn.holdArg = leaves[i]
 			v = l.consumeHeld(v, e)
+			l.g.offerDepth--
 			l.fn.holdArg = saved
 		}
 		args[1+i] = l.scalar(pt) + " " + v.v

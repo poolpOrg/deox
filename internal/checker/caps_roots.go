@@ -188,6 +188,9 @@ var stdRoots = map[string]map[Cap]string{
 		// the two nodes it is given, which came through it too.
 		0: `next_frame path_to`,
 	},
+	"internal/ids": {
+		0: `next`,
+	},
 	"internal/strbuf": {
 		0: `end free grew`,
 	},
@@ -200,7 +203,8 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"ffi": {
 		0: `address as_ptr as_void cstring.ptr from_cstring from_raw
-			into_raw ptr_at string_data string_from to_cstring type_key`,
+			handle_get handle_put handle_take into_raw ptr_at
+			string_data string_from to_cstring type_key`,
 	},
 	"gpu": {
 		// Opening a device names no file and no address: the loader's

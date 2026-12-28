@@ -1,0 +1,20 @@
+// A task readied on no queue (#2103), under simulation (-DDX_SIM,
+// DEOX_SCHED): the simulator's run queue grew when a push found it
+// full, and a refused growth panicked with the task readied and on no
+// queue; the group that counted it waited for it, and the panic came
+// out as a deadlock. Each task's room is now taken when it is made
+// (dx_sim_reserve): refused at its second growth, the run panics "out
+// of memory" once (TestAllocSiteRows, ASan).
+import "task"
+
+fn main() {
+    let done = chan int(200)
+    let g = task.group()
+    for i in 0..200 {
+        let d = done
+        g.start(fn() { d <- i })
+    }
+    let mut sum = 0
+    for _ in 0..200 { sum += <-done or 0 }
+    println(f"{sum}")
+}

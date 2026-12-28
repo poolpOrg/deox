@@ -1,0 +1,180 @@
+// Every kind of site that gives up a count of an interface value's box
+// (#2010, values' review): a copy of the value shares its box by its
+// count (dx_iface_copy), so the copy given up last leaves the count above
+// zero, and the box must enter the root buffer then, through the method
+// table's release, or the cycle the stored value closed is never found.
+// Each shape closes a cycle with the value and gives up the last copy
+// from outside at a site of its own kind: a local's drop, a List's
+// element, a struct's field, the old box of a mut method's call through a
+// shared copy (the unique helper), a conversion between two interfaces
+// that gives a layer's value back counted once more and drops the layer
+// (its copy given up last),
+// and the cause of an error wrap wrapped (whose plain decrement left the
+// box out of the buffer). Each shape drops the holder's own handle and
+// collects after the store, the copy still held, so that neither the
+// store's offer nor the holder's decrement finds the cycle for the site. The boxes held to the end show a box counted
+// out that was never counted in. Both backends (TestLLVMBackend).
+import "runtime"
+
+interface Named {
+    fn name() -> string
+}
+
+interface Alias {
+    fn name() -> string
+}
+
+interface Counter {
+    fn name() -> string
+    fn bump(mut)
+}
+
+struct Holder {
+    name: string
+    item: Option[Named]
+    alias: Option[Alias]
+    counter: Option[Counter]
+    err: Option[Error]
+}
+
+fn (h: own Holder) drop() => println(f"drop holder {h.name}")
+
+struct Back {
+    label: string
+    n: int
+    owner: Option[shared Holder]
+}
+
+fn (b: Back) name() -> string => b.label
+
+fn (b: mut Back) bump() => b.n += 1
+
+fn (b: Back) message() -> string => b.label
+
+struct Pair {
+    first: Named
+    n: int
+}
+
+struct Tag {
+    n: int
+}
+
+fn holder(name: string) -> shared Holder {
+    return shared Holder{ name: name, item: None, alias: None, counter: None, err: None }
+}
+
+fn back(name: string, h: shared Holder) -> Back => Back{ label: name, n: 0, owner: Some(h) }
+
+fn local_copy() {
+    let h = holder("local")
+    let n: Named = back("local", h.copy())
+    let c = n.copy()
+    h.item = Some(n)
+    // The holder's own handle gone and collected while a copy still
+    // holds the box: both kept and out of the buffer, so only this
+    // site's release can offer the cycle again.
+    drop(h)
+    runtime.collect_cycles()
+    drop(c)
+}
+
+fn list_element() {
+    let h = holder("element")
+    let n: Named = back("element", h.copy())
+    let l = [n.copy(), n.copy()]
+    h.item = Some(n)
+    // The holder's own handle gone and collected while a copy still
+    // holds the box: both kept and out of the buffer, so only this
+    // site's release can offer the cycle again.
+    drop(h)
+    runtime.collect_cycles()
+    drop(l)
+}
+
+fn struct_field() {
+    let h = holder("field")
+    let n: Named = back("field", h.copy())
+    let p = Pair{ first: n.copy(), n: 1 }
+    h.item = Some(n)
+    // The holder's own handle gone and collected while a copy still
+    // holds the box: both kept and out of the buffer, so only this
+    // site's release can offer the cycle again.
+    drop(h)
+    runtime.collect_cycles()
+    drop(p)
+}
+
+fn unique_on_mut() {
+    let h = holder("unique")
+    let c: Counter = back("unique", h.copy())
+    let mut d = c.copy()
+    h.counter = Some(c)
+    // The holder's own handle gone and collected while a copy still
+    // holds the box: both kept and out of the buffer, so only this
+    // site's release can offer the cycle again.
+    drop(h)
+    runtime.collect_cycles()
+    d.bump()
+    println(f"bumped {d.name()}")
+}
+
+fn to_alias(n: Named) -> Alias => n
+
+fn to_named(a: Alias) -> Named => a
+
+fn converted_back() {
+    let h = holder("converted")
+    let n: Named = back("converted", h.copy())
+    let a = to_alias(n)
+    let k = a.copy()
+    let again = to_named(a)
+    h.item = Some(again)
+    drop(h)
+    runtime.collect_cycles()
+    drop(k)
+}
+
+fn fails(e: Error) -> Result[int, Error] => Err(e)
+
+fn wrapped_cause() {
+    let h = holder("wrapped")
+    let e: Error = back("wrapped", h.copy())
+    let c = e.copy()
+    h.err = Some(e)
+    // The holder's own handle gone and collected while a copy still
+    // holds the box: both kept and out of the buffer, so only this
+    // site's release can offer the cycle again.
+    drop(h)
+    runtime.collect_cycles()
+    match fails(c).wrap("context") {
+        Ok(_)  => println("ok")
+        Err(w) => println(f"wrapped: {w.message()}")
+    }
+}
+
+fn check(name: string, before: int) {
+    runtime.collect_cycles()
+    println(f"{name}: {runtime.live_boxes() - before} left")
+}
+
+fn main() {
+    let mut ballast: List[shared Tag] = []
+    for i in 0..16 {
+        ballast.push(shared Tag{ n: i })
+    }
+    let before = runtime.live_boxes()
+    local_copy()
+    check("local", before)
+    list_element()
+    check("element", before)
+    struct_field()
+    check("field", before)
+    unique_on_mut()
+    check("unique", before)
+    converted_back()
+    check("converted", before)
+    wrapped_cause()
+    check("wrapped", before)
+    println(f"end, ballast {ballast.len()}")
+}

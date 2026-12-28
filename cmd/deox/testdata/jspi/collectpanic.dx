@@ -1,0 +1,25 @@
+// A page's task whose end collects a cycle, a member's drop panicking:
+// the panic's cleanup drops the other member too (#2121).
+import "task"
+
+struct Node {
+    id: string
+    next: Option[shared Node]
+}
+
+fn (n: own Node) drop() {
+    println(f"drop {n.id}")
+    if n.id == "b" { panic("drop b") }
+}
+
+fn main() {
+    let g = task.group()
+    g.start(fn() {
+        let a = shared Node{ id: "a", next: None }
+        let b = shared Node{ id: "b", next: None }
+        a.next = Some(b)
+        b.next = Some(a)
+    })
+    g.wait()
+    println("after")
+}

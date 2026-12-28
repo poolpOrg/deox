@@ -1,0 +1,53 @@
+// A mut method called through a type parameter bounded by an interface
+// that has it, the type parameter given a shared handle: the method
+// takes the object behind the handle, and changes it for every handle
+// (#2012). Given a value, the same function changes its own copy.
+
+interface Grow {
+    fn grow(mut)
+    fn size() -> int
+}
+
+struct Node {
+    items: List[int]
+}
+
+fn (n: mut Node) grow() {
+    for i in 0..1000 { n.items.push(i) }
+}
+
+fn (n: Node) size() -> int => n.items.len()
+
+fn poke[T: Grow](x: T) -> int {
+    let mut y = x
+    y.grow()
+    return y.size()
+}
+
+// The neighbour of the refused shape (err/boundmuthandle.dx): a method
+// that consumes its receiver, through a bound, on a plain value.
+interface Use {
+    fn use(own) -> int
+}
+
+struct Res {
+    n: int
+}
+
+fn (r: own Res) drop() { }
+
+fn (r: Res) use() -> int {
+    let n = r.n
+    drop(r)
+    return n
+}
+
+fn spend[T: Use](x: T) -> int => x.use()
+
+fn main() {
+    let x = shared Node{ items: [1] }
+    println(f"{poke(x)} {x.items.len()}")
+    let v = Node{ items: [] }
+    println(f"{poke(v)} {v.items.len()}")
+    println(f"{spend(Res{ n: 7 })}")
+}

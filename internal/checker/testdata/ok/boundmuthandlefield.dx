@@ -1,0 +1,33 @@
+// The limit of the static check of #2012: a handle read from a field
+// and given to a type parameter with a mut-method bound, beside a view
+// into its object, is not seen by checkCallConflicts (only a bare
+// variable is), and is accepted here; the runtime's exclusivity count
+// traps a change made through it while the view lives (boundmutxl.dx).
+// Checked, not run.
+
+interface Grow {
+    fn grow(mut)
+}
+
+struct Node {
+    items: List[int]
+}
+
+fn (n: mut Node) grow() {
+    for i in 0..1000 { n.items.push(i) }
+}
+
+struct Holder {
+    h: shared Node
+}
+
+fn poke[T: Grow](xs: []int, x: T) -> int {
+    let mut y = x
+    y.grow()
+    return xs[0]
+}
+
+fn main() {
+    let s = Holder{ h: shared Node{ items: [1] } }
+    println(f"{poke(s.h.items[..], s.h)}")
+}

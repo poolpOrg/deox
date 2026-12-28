@@ -1,0 +1,233 @@
+// Cycles closed by a variable's last use moving a handle into the object
+// (#1992): the move carries the count, nothing decrements, and the box
+// was never offered to the collector. Each shape is closed by such a
+// move: into a field, pushed onto a list the object holds, stored in its
+// map, inside a value that only contains the handle, through a function
+// that returns a struct holding it, in one branch of an if, whose other
+// branch drops the handle instead, through a pattern's binding, inside a
+// local array that is then stored whole; and a tuple box moved into a
+// struct it holds by value, tuplecycles.dx's shapes with no read after
+// the move (#1981): either field order, through an Option, and a generic
+// struct; the other builtins that keep an own argument (extend,
+// replace, upsert, push_within); and a std container written in deox,
+// OrderedMap, whose insert offers at its own store. Moves into a local, a return or a literal are not offered:
+// their value is, when it is stored or passed to an own parameter in
+// turn; offerpoll.dx has an offer passing the collector's threshold. runtime.collect_cycles() frees each, its destructor running
+// once, and live_boxes() comes back to where it was, each shape
+// collected on its own. Both backends give this output (TestLLVMBackend).
+import "runtime"
+
+struct Link {
+    name: string
+    next: Option[shared Link]
+}
+
+fn (l: own Link) drop() => println(f"drop link {l.name}")
+
+struct Tree {
+    name: string
+    kids: List[shared Tree]
+    index: Map[string, shared Tree]
+}
+
+fn (t: own Tree) drop() => println(f"drop tree {t.name}")
+
+struct Cell {
+    name: string
+    held: Option[Wrap]
+}
+
+fn (c: own Cell) drop() => println(f"drop cell {c.name}")
+
+struct Wrap {
+    cell: shared Cell
+}
+
+struct Ring {
+    name: string
+    items: Option[[1]shared Ring]
+}
+
+fn (r: own Ring) drop() => println(f"drop ring {r.name}")
+
+struct TFirst {
+    name: string
+    s: Option[shared (TFirst, int)]
+    r: Option[ref (TFirst, int)]
+}
+
+fn (f: own TFirst) drop() => println(f"drop tuple {f.name}")
+
+struct TSecond {
+    name: string
+    r: Option[ref (TSecond, int)]
+    s: Option[shared (TSecond, int)]
+}
+
+fn (s: own TSecond) drop() => println(f"drop tuple {s.name}")
+
+struct TThird {
+    name: string
+    s: Option[shared (Option[TThird], int)]
+}
+
+fn (t: own TThird) drop() => println(f"drop tuple {t.name}")
+
+struct TP[T] {
+    v: T
+    back: Option[shared (TP[T], int)]
+}
+
+fn (p: own TP[T]) drop() => println("drop tuple generic")
+
+struct Grove {
+    name: string
+    map: OrderedMap[string, shared Grove]
+}
+
+fn (g: own Grove) drop() => println(f"drop grove {g.name}")
+
+fn wrap(c: shared Cell) -> Wrap => Wrap{ cell: c }
+
+fn field() {
+    let a = shared Link{ name: "field", next: None }
+    a.next = Some(a)
+}
+
+fn pushed() {
+    let t = shared Tree{ name: "pushed", kids: [], index: [string, shared Tree]{} }
+    t.kids.push(t)
+}
+
+fn stored() {
+    let t = shared Tree{ name: "stored", kids: [], index: [string, shared Tree]{} }
+    t.index["self"] = t
+}
+
+fn in_a_value() {
+    let c = shared Cell{ name: "in a value", held: None }
+    let w = Wrap{ cell: c }
+    w.cell.held = Some(w)
+}
+
+fn returned() {
+    let c = shared Cell{ name: "returned", held: None }
+    let w = wrap(c)
+    w.cell.held = Some(w)
+}
+
+fn branch(close: bool) {
+    let a = shared Link{ name: f"branch {close}", next: None }
+    if close {
+        a.next = Some(a)
+    }
+}
+
+fn pattern() {
+    let a = shared Link{ name: "pattern", next: None }
+    let o = Some(a)
+    if let Some(x) = o {
+        x.next = Some(x)
+    }
+}
+
+fn array() {
+    let a = shared Ring{ name: "array a", items: None }
+    let b = shared Ring{ name: "array b", items: Some([a]) }
+    let arr: [1]shared Ring = [b]
+    a.items = Some(arr)
+}
+
+fn tuple_shared_first() {
+    let t = shared (TFirst{ name: "shared first", s: None, r: None }, 1)
+    t.0.s = Some(t)
+}
+
+fn tuple_ref_first() {
+    let t = shared (TSecond{ name: "ref first", r: None, s: None }, 2)
+    t.0.s = Some(t)
+}
+
+fn tuple_through_option() {
+    let t: shared (Option[TThird], int) = shared (None, 3)
+    t.0 = Some(TThird{ name: "through an option", s: Some(t) })
+}
+
+fn tuple_generic() {
+    let t = shared (TP[int]{ v: 4, back: None }, 4)
+    t.0.back = Some(t)
+}
+
+fn extended() {
+    let t = shared Tree{ name: "extended", kids: [], index: [string, shared Tree]{} }
+    t.kids.extend([t])
+}
+
+fn replaced() {
+    let a = shared Link{ name: "replaced", next: None }
+    let old = replace(&a.next, Some(a))
+}
+
+fn upserted() {
+    let t = shared Tree{ name: "upserted", kids: [], index: [string, shared Tree]{} }
+    t.index.upsert("self", t, fn(v) { })
+}
+
+fn within() {
+    let t = shared Tree{ name: "within", kids: List[shared Tree].with_capacity(1), index: [string, shared Tree]{} }
+    if let Err(v) = t.kids.push_within(t) {
+        println("refused")
+    }
+}
+
+// OrderedMap is written in deox: its insert offers at its own store.
+fn ordered() {
+    let g = shared Grove{ name: "ordered", map: ordered_map() }
+    g.map.insert("self", g)
+}
+
+fn check(name: string, before: int) {
+    runtime.collect_cycles()
+    println(f"{name}: {runtime.live_boxes() - before} left")
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    field()
+    check("field", before)
+    pushed()
+    check("pushed", before)
+    stored()
+    check("stored", before)
+    in_a_value()
+    check("in a value", before)
+    returned()
+    check("returned", before)
+    branch(true)
+    check("branch true", before)
+    branch(false)
+    check("branch false", before)
+    pattern()
+    check("pattern", before)
+    array()
+    check("array", before)
+    tuple_shared_first()
+    check("tuple, shared first", before)
+    tuple_ref_first()
+    check("tuple, ref first", before)
+    tuple_through_option()
+    check("tuple through an option", before)
+    tuple_generic()
+    check("tuple, generic", before)
+    extended()
+    check("extended", before)
+    replaced()
+    check("replaced", before)
+    upserted()
+    check("upserted", before)
+    within()
+    check("within", before)
+    ordered()
+    check("ordered", before)
+    println("end")
+}

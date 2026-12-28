@@ -1,10 +1,12 @@
 package testrun
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -70,6 +72,11 @@ func TestSimLostUpdate(t *testing.T) {
 	sm := regexp.MustCompile(`(?m)^     shrunk to ([12]) switch(es)? and 0 faults: ` + regexp.QuoteMeta(kept) + `$`).FindStringSubmatch(out)
 	if sm == nil {
 		t.Errorf("under the seeds 1 to 200: the report lacks the shrunk run, %s:\n%s", kept, out)
+	}
+	// A failure the schedule decides is shrunk; only one on a thread of
+	// C's own is not (TestSimForeignThread).
+	if strings.Contains(out, notShrunkLine) {
+		t.Errorf("under the seeds 1 to 200: a failure of the schedule's was not shrunk:\n%s", out)
 	}
 	file := filepath.Join(dir, kept)
 	ds, err := readTrace(file)
@@ -246,6 +253,200 @@ func TestSimForeign(t *testing.T) {
 	}
 	if res.Passed != 1 || res.Failed != 1 {
 		t.Errorf("under strict: want 1 passed, 1 failed; got %d, %d", res.Passed, res.Failed)
+	}
+}
+
+// TestSimForeignThread holds a call into a simulated test from a thread
+// of C's own (#2092). Under -sched such a call runs outside the
+// simulation, with no task: the cycle it leaves is collected before the
+// call returns, a wait in it is refused as a callback's, as without
+// -sched, where the call runs as a guest, and a foreign call it makes
+// runs; a task it would wake is refused under -sched, the simulator's
+// queue being its thread's alone, and woken by a guest without. Before,
+// the cycle's release read the running task and the process died
+// without a word.
+func TestSimForeignThread(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	t.Setenv("DEOX_SCHED_SAVE", "0")
+	legs := []struct {
+		name string
+		opts Options
+	}{
+		{"plain", Options{}},
+		{"sched", Options{Sched: seedRange(2)}},
+	}
+	if runtime.GOOS == "linux" {
+		// A C thread's calls and its panic run beside the simulator's
+		// thread: neither may touch the simulator's state (its log of
+		// foreign calls), which ThreadSanitizer would report.
+		legs = append(legs, struct {
+			name string
+			opts Options
+		}{"sched under tsan", Options{Sched: seedRange(2), CFlags: []string{"-fsanitize=thread", "-g"}}})
+	}
+	for _, leg := range legs {
+		var out strings.Builder
+		opts := leg.opts
+		opts.StdRoot, opts.Timeout = "../../std", 2*time.Minute
+		opts.Verbose = true
+		res, err := Run(opts, "testdata/foreignthread", &out)
+		if err != nil {
+			if opts.CFlags != nil && (strings.Contains(err.Error(), "fsanitize") || strings.Contains(err.Error(), "libtsan")) {
+				t.Logf("%s: no ThreadSanitizer runtime here: %v", leg.name, err)
+				continue
+			}
+			t.Fatalf("%s: %v\n%s", leg.name, err, out.String())
+		}
+		got := out.String()
+		want := []string{
+			"ok   cycle_on_c_thread (",
+			"     C's thread made a cycle\n     drop a cycle made on C's thread\n     joined\n",
+			// The same on a thread whose stack lies where the prologue
+			// check reads a task stack's end: the call's collection runs
+			// on the call's task's stack, not the thread's.
+			"ok   cycle_on_low_c_stack (",
+			"FAIL wait_on_c_thread (",
+			"     panic: a callback from C cannot wait: no channel, timer or socket operation inside it\n",
+			"FAIL offered_to_c_thread (",
+			"FAIL start_on_c_thread (",
+			"ok   foreign_call_on_c_thread (",
+			"     C's thread called C: 42\n     joined\n",
+		}
+		passed, failed, waits := 3, 3, 2
+		if opts.Sched == nil {
+			// A guest wakes a task as any thread may, and reads the clock.
+			want = append(want,
+				"ok   wake_from_c_thread (", "     the parked task got 7\n",
+				"ok   busy_c_thread (", "     C's thread: 1999 from C, a case of true\n     the parked task got 9\n",
+				"ok   clock_on_c_thread (", "     C's thread read the clock: true\n     joined\n")
+			passed += 3
+			// A guest starts its task; its wait, then its group's drop
+			// in the cleanup, are a callback's, refused.
+			waits += 2
+		} else {
+			// The simulator's queue and clock are its thread's alone.
+			want = append(want,
+				"FAIL wake_from_c_thread (", "     panic: a callback from a thread that is not the program's cannot wake a task under simulation\n",
+				"FAIL busy_c_thread (", "     C's thread: 1999 from C, a case of true\n     panic: a callback from a thread that is not the program's cannot wake a task under simulation\n",
+				"FAIL clock_on_c_thread (", "     panic: a callback from a thread that is not the program's cannot read the simulated clock under simulation\n",
+				"     panic: a callback from a thread that is not the program's cannot start a task under simulation\n")
+			failed += 3
+			// The launch refused gave its count back: the group's drop
+			// waits for nothing, and the row ends in its one panic (#2100).
+			if n := strings.Count(got, "cannot start a task under simulation"); n != 1 {
+				t.Errorf("%s: want the launch refused once; got %d:\n%s", leg.name, n, got)
+			}
+		}
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: the output lacks %q:\n%s", leg.name, w, got)
+			}
+		}
+		// The refused wait's waiter was never queued.
+		if strings.Contains(got, "a task handed the call a value") || strings.Contains(got, "C's thread got") {
+			t.Errorf("%s: a task handed a refused wait a value:\n%s", leg.name, got)
+		}
+		if n := strings.Count(got, "panic: a callback from C cannot wait"); n != waits {
+			t.Errorf("%s: want the callback's wait refused %d times; got %d:\n%s", leg.name, waits, n, got)
+		}
+		if strings.Contains(got, "ThreadSanitizer") {
+			t.Errorf("%s: ThreadSanitizer reports:\n%s", leg.name, got)
+		}
+		// A panic on a thread of C's own is no schedule's: it is not
+		// shrunk, which replayed each such failure 300 times and took
+		// minutes (#2104's run 51017271742).
+		if opts.Sched != nil {
+			if n := strings.Count(got, notShrunkLine); n != failed {
+				t.Errorf("%s: want %d failures not shrunk, saying so; got %d:\n%s", leg.name, failed, n, got)
+			}
+		}
+		if res.Passed != passed || res.Failed != failed {
+			t.Errorf("%s: want %d passed, %d failed; got %d, %d:\n%s", leg.name, passed, failed, res.Passed, res.Failed, got)
+		}
+	}
+}
+
+// TestSimCThreadLine pins runSimulated's cThreadLine to the runtime
+// that prints it (deox.c, dx_sim_report): reworded there, a panic on a
+// thread of C's own would be shrunk again, replay after replay, as it
+// was before (#2104's run 51017271742).
+func TestSimCThreadLine(t *testing.T) {
+	src, err := os.ReadFile("../cgen/runtime/deox.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := cThreadPrefix + "%llu, " + cThreadLine + "\\n"; !strings.Contains(string(src), want) {
+		t.Errorf("deox.c no longer prints %q: change cThreadPrefix and cThreadLine with it", want)
+	}
+}
+
+// TestSimCThreadSentence: a failure the schedule decides is shrunk
+// even when the test prints, itself, the sentence the runtime puts in
+// a C thread's report: only the runtime's own line, which begins
+// "simulation: DEOX_SCHED=", says the panic was on a thread of C's own.
+// testdata/lostupdate's test, printing the sentence first.
+func TestSimCThreadSentence(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	t.Setenv("DEOX_WORKERS", "1")
+	t.Setenv("DEOX_SCHED_SAVE", "0")
+	dir := filepath.Join(t.TempDir(), "sentence")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("testdata/lostupdate/bank_test.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const head = "@test fn keeps_every_deposit() {\n"
+	if !bytes.Contains(src, []byte(head)) {
+		t.Fatalf("testdata/lostupdate/bank_test.dx has no %q", head)
+	}
+	src = bytes.Replace(src, []byte(head), []byte(head+"    println(\""+cThreadLine+"\")\n"), 1)
+	if err := os.WriteFile(filepath.Join(dir, "bank_test.dx"), src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Sched: seedRange(200)}, dir, &out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	got := out.String()
+	if res.Failed != 1 || !strings.Contains(got, cThreadLine) {
+		t.Fatalf("want the test failed under one seed, its output printing the sentence:\n%s", got)
+	}
+	if strings.Contains(got, notShrunkLine) {
+		t.Errorf("a failure of the schedule's, which printed the sentence, was not shrunk:\n%s", got)
+	}
+}
+
+// TestSimCoverClock: under -sched and -cover, a panic that reads the
+// clock (testdata/coverclock, past the 10000 reads a task may make
+// without parking) fails, saying why, and does not hang: the coverage
+// flush names its profile by the system's clock, not the simulated one,
+// whose read could panic again while the flush held its lock (#2113).
+func TestSimCoverClock(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	t.Setenv("DEOX_SCHED_SAVE", "0")
+	var out strings.Builder
+	res, err := Run(Options{StdRoot: "../../std", Timeout: 20 * time.Second, Sched: seedRange(1), Cover: true}, "testdata/coverclock", &out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	got := out.String()
+	if strings.Contains(got, "timed out") {
+		t.Fatalf("the panic's coverage flush hung:\n%s", got)
+	}
+	if res.Failed != 1 || !strings.Contains(got, "panic: this task reads the clock 10000 times without parking") {
+		t.Errorf("want the test failed with the clock's refusal, once:\n%s", got)
+	}
+	if n := strings.Count(got, "panic: "); n != 1 {
+		t.Errorf("want one panic, got %d:\n%s", n, got)
 	}
 }
 

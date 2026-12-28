@@ -1,0 +1,6 @@
+// Under -sched a task that reads the clock 10000 times without parking
+// is refused with a panic (dx_sim_clock_read). With -cover the panic's
+// coverage flush names its profile while it holds its lock: by the
+// simulated clock, it read the clock again, and the panic that read
+// raised waited on that lock for ever (#2113).
+@test fn reads_the_clock() => println(f"read {read_often(20000) > 0}")

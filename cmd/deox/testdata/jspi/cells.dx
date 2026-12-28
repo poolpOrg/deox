@@ -1,0 +1,87 @@
+// Recursive values release their cells from a list, one after another
+// (dx_cell_release, the running dx_cells), the running task's on
+// WebAssembly too (#2078; gpu's probe). Task A releases a recursive
+// chain whose items' drops park, mid-release; while it is parked, task
+// B and a page call-in release chains of their own. Each says how much
+// of its chain was gone when its release returned: with one list for
+// the program, 1 of 3000 and 1 of 1000, the rest left on A's list.
+import "js"
+import "task"
+import "time"
+
+let mut dropped: [3]int = [3]int{}
+
+struct Item {
+    owner: int
+    park: bool
+    ch: chan int
+    parked: chan int
+}
+
+fn (i: own Item) drop() {
+    if i.park {
+        i.parked <- 1
+        discard <-i.ch or 0
+    }
+    unsafe { dropped[i.owner] += 1 }
+}
+
+struct Node {
+    item: ref Item
+    next: Option[Node]
+}
+
+fn release(owner: int, n: int, parks: bool, ch: chan int, parked: chan int) {
+    let mut head: Option[Node] = None
+    for i in 0..n {
+        head = Some(Node{ item: ref Item{ owner: owner, park: parks && i % 500 == 250, ch: ch, parked: parked }, next: head })
+    }
+}
+
+fn count(owner: int) -> int {
+    let mut d = 0
+    unsafe { d = dropped[owner] }
+    return d
+}
+
+fn main() {
+    let ch = chan int(8)
+    let parked = chan int(8)
+    let bdone = chan int(1)
+    let cdone = chan int(1)
+    let cb = js.func(fn(v: js.Value) -> js.Value {
+        release(2, 1000, false, ch, parked)
+        println(f"C, a call-in, released its chain: {count(2)} of 1000 dropped")
+        select {
+            cdone <- 1 => {}
+            _          => {}
+        }
+        return js.undefined()
+    })
+    let call = cb.value()
+    let g = task.group()
+    g.start(fn() {
+        release(0, 3000, true, ch, parked)
+        println(f"A released its chain: {count(0)} of 3000 dropped")
+    })
+    g.start(fn() {
+        discard <-parked
+        release(1, 3000, false, ch, parked)
+        println(f"B released its chain: {count(1)} of 3000 dropped")
+        discard js.global().call("queueMicrotask", [call.copy()])
+        bdone <- 1
+    })
+    g.start(fn() {
+        discard <-bdone
+        let mut got = false
+        while !got {
+            select {
+                <-cdone => got = true
+                _       => time.sleep(time.millisecond)
+            }
+        }
+        for _ in 0..6 { ch <- 1 }
+    })
+    g.wait()
+    println(f"at the end: A {count(0)}, B {count(1)}, C {count(2)}")
+}

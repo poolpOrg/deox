@@ -1,0 +1,36 @@
+// Cycles closed by moving the last handle in (#1992), past the
+// collector's threshold. The offer is made after the store and never
+// collects: the statement may still use the object without a count.
+// b.items.push(b) holds b's object until the push returns, and the
+// trace helper is still walking the place a store wrote; a collection
+// from the offer freed the cycle under both, which AddressSanitizer
+// reports (an intermediate version of #2000).
+import "runtime"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct Bag {
+    items: List[shared Bag]
+}
+
+fn closed_by_store() {
+    let n = shared Node{ next: None }
+    n.next = Some(n)
+}
+
+fn closed_by_push() {
+    let b = shared Bag{ items: [] }
+    b.items.push(b)
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    for _ in 0..200 {
+        closed_by_store()
+        closed_by_push()
+    }
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}

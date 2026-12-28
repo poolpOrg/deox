@@ -1,0 +1,45 @@
+// A tuple subject that reads through a shared handle is copied (#2013):
+// the bindings own their parts of the copy, so the handle may move, and
+// the list it reaches may change, while they are bound. The same tuple
+// of a plain struct's list is a view of borrows, and its bindings
+// borrow.
+
+struct T {
+    items: List[string]
+}
+
+fn moved_after(t: shared T) -> string {
+    match (t.items.get(0), 1) {
+        (Some(x), _) => {
+            let u = t
+            return f"{x} {u.items.len()}"
+        }
+        _            => { return "" }
+    }
+}
+
+fn changed_inside(t: shared T) -> string {
+    match (t.items.get(0), 1) {
+        (Some(x), _) => {
+            t.items.clear()
+            return x
+        }
+        _            => { return "" }
+    }
+}
+
+struct P {
+    items: List[string]
+}
+
+fn plain(p: P) -> string {
+    match (p.items.get(0), 1) {
+        (Some(x), _) => { return x }
+        _            => { return "" }
+    }
+}
+
+fn main() {
+    let t = shared T{ items: ["a", "b"] }
+    println(f"{moved_after(t)} {changed_inside(t)} {plain(P{ items: ["c"] })}")
+}

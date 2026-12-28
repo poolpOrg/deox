@@ -1,0 +1,46 @@
+// Two tasks at once, each closing cycles while a call holds their
+// objects, past its own collector's threshold (#2009, values' review):
+// the list of what a hold kept is each task's own, as its roots are,
+// since tasks collect on several threads at the same time. Every cycle
+// is taken in the end.
+import "runtime"
+import "task"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct Tree {
+    name: string
+    index: Map[string, shared Tree]
+}
+
+fn churn(n: int) -> int {
+    for _ in 0..n {
+        let p = shared Node{ next: None }
+        let q = p.copy()
+    }
+    return 0
+}
+
+fn held() {
+    for _ in 0..30 {
+        let t = shared Tree{ name: "t", index: [string, shared Tree]{} }
+        let c = t.copy()
+        drop(c)
+        t.index.upsert("self", t, fn(v) {
+            let k = churn(100)
+        })
+    }
+    runtime.collect_cycles()
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    let g = task.group()
+    g.start(fn() { held() })
+    g.start(fn() { held() })
+    g.wait()
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}

@@ -1,0 +1,27 @@
+// A pointer (#2103): a box cache's next chunk refused, and a drop on
+// the panic's way out that boxes again. Refused at dx_box_mem's second
+// chunk, the run panics "out of memory"; the cache it leaves does not
+// hand out a box at NULL (TestAllocSiteRows).
+
+struct Keep {
+    n: int
+}
+
+fn (k: own Keep) drop() {
+    let again = shared Cell{ v: k.n + 1 }
+    println(f"kept {again.v}")
+}
+
+struct Cell {
+    v: int
+}
+
+fn main() {
+    let mut cells: List[shared Cell] = []
+    // Dropped first, before the cells free boxes it could reuse.
+    let k = Keep{ n: 1 }
+    for i in 0..10000 {
+        cells.push(shared Cell{ v: i })
+    }
+    println(f"cells {cells.len()} {k.n}")
+}

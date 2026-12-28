@@ -227,23 +227,49 @@ cannot hold itself, since holding is copying. The compiler determines,
 per type, whether a shared object can reach its own type through
 handles. Only those types carry a cycle bit in their header and are
 candidates for the collector. A string, a list of strings, a struct of
-numbers: none of these are ever traced. (Implementation status,
-2026-12-21: a cycle closed by moving an object's last handle into it,
-`a.next = Some(a)` as `a`'s last use, is not collected yet: no count
-drops, so the object is never offered to the collector, #1992; and a
-cycle through a closure's captures, `h.f = Some(fn() { ... h ... })`,
-is not either, since the compiler does not look through a function
-value for the handles it holds, #1995.)
+numbers: none of these are ever traced. An interface value holds what
+the program converts into that interface: its handles are those of
+every such concrete type, which the compiler knows from the whole
+program, so a struct holding an interface value is a candidate when
+one of those types can reach back, and the box of a value of such a
+type is traced through the interface's method table. (Implementation
+status, 2026-12-21: a cycle through a closure's captures, `h.f =
+Some(fn() { ... h ... })`, is not collected yet, since the compiler
+does not look through a function value for the handles it holds,
+#1995; nor one through a value of one interface given where another
+is wanted, or through an error `wrap` wrapped, whose box holding the
+value is not traced, #2042.)
 
 **Trigger.** The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible
-cycle root and enters a root buffer if not already there. Collection
-runs when the buffer exceeds a threshold, traces only from those roots
-and only through cycle-capable objects, so its cost is bounded by the
-candidate subgraph, never the heap. The threshold adapts: it doubles
+cycle root and enters a root buffer if not already there; so is one
+whose handle a variable's last use moves into a place (a field, an
+element, a map entry) or an own parameter, `a.next = Some(a)` or
+`t.kids.push(t)` as the last use, since that move closes a cycle with
+no count dropping. Such an object is offered as it is, its count
+unchanged, as is every cycle-capable object inside a moved value that
+holds it, once the value is stored: a collection that runs before the
+store, in the same statement, cannot see the cycle the store closes.
+An offer does not collect; one past the threshold has the collection
+run after the statement.
+Collection runs when the buffer exceeds a threshold, traces only from
+those roots and only through cycle-capable objects, so its cost is
+bounded by the candidate subgraph, never the heap. The threshold adapts: it doubles
 after a collection that freed little and shrinks after one that freed a
 lot. `runtime.collect_cycles()` collects at a known quiet point, and the
-collector runs when a task ends.
+collector runs when a task ends, main's included, in a hosted, a
+freestanding and a WebAssembly build alike:
+again until no cycle is left, since the destructors it runs may close
+cycles of their own, and the task's group or scope counts it out only
+after, so that a `wait` that returns has seen every destructor of the
+task run. Destructors that still close a new cycle after 1000
+collections at a task's end are a fault of the program, which traps.
+An object that a borrow or a call in
+progress still uses through a handle, without a count of its own, is
+kept by a collection with everything it reaches, as if held from
+outside, and looked at again by the next one: a cycle closed while a
+call holds its object, as `upsert`'s function runs after its store, is
+taken once the hold has ended.
 
 **The collector is per task.** Shared objects never cross a task, so
 each task collects its own cycles synchronously, with no
@@ -1228,7 +1254,14 @@ array length is still a literal or a parameter, not an expression:
 
 **Inference.** Type arguments are inferred from the value arguments and from
 the expected type when there is one, so a constructor assigned to an
-annotated variable needs none. When neither suffices they are written. No
+annotated variable needs none. When neither suffices they are written.
+An expected interface does not say what a result that is a bare type
+parameter is, when the arguments that mention it are places, which
+have their types already: in `keep(first(cs))`, with `keep` taking a
+`Named` and `cs` a `List[Circle]`, `first`'s `E` is `Circle`, read
+from `cs`, and the `Circle` it returns is boxed into the `Named`
+(#2029). Any other argument, a call or a literal among them, leaves
+`E` to the expected type, as before; write `first[Circle](...)` there. No
 inference across statements: `let x = Err("e")` and `let y = None` are
 errors, since nothing in the statement says the `T` they leave open; annotate
 the variable, `let x: Result[int, string] = Err("e")`. So is such a value as
@@ -3311,7 +3344,8 @@ downcast, of one box (`as?`) or through the chain (`errors.find`, §7.2).
 Panics are for bugs: a failed bounds check, an overflow, a forced unwrap of
 nothing, an explicit assertion. A panic unwinds the stack running
 destructors, and an uncaught panic in any task aborts the process. There is
-no catching a panic as control flow.
+no catching a panic as control flow. A value whose drop panics is never
+dropped again; what of it the unwind still drops is §11.14's.
 
 A panic **never unwinds into a foreign frame**. If one reaches the boundary
 of a callback invoked from C, the runtime aborts there rather than unwinding
@@ -6724,7 +6758,12 @@ interface's method declares an effect, `@realtime fn run(...)`, the
 drop keeps it, or
 the type is not used as the interface. The same holds for a function
 an interface asks of `Self`. The reverse does not fit: an interface that lends a value
-is not met by a method that keeps it. A method that
+is not met by a method that keeps it. A handle, `shared T` or `ref
+T`, satisfies an interface through the methods of `T` it can call on
+the object behind it: not through one that consumes its receiver,
+which would move the object out of its box, nor through a `mut` one on
+a `ref T`, whose object never changes; a direct call through the
+handle is refused the same way (#2012). A method that
 is not `pub` belongs to its package: it satisfies interfaces declared
 in that package and no other, so that a private method cannot be
 called from outside through an interface.
@@ -6898,7 +6937,10 @@ waits for its tasks. Written before it, it runs after that wait.
   the order they were declared in. So `fn() => use(c) + use(a)` drops
   `c`, then `a`.
 - An assignment drops the value it replaces when the assignment
-  happens, after the right side is evaluated.
+  happens, after the right side is evaluated. The new value is in place
+  when the replaced one's drop runs: a drop that panics leaves the
+  place holding the new value, which is then dropped as its owner's is
+  (#2080).
 - `let _ = e` and a `_` in a destructuring pattern drop what they match
   at once.
 - A temporary is dropped at the end of its statement (§2.9).
@@ -6926,7 +6968,18 @@ waits for its tasks. Written before it, it runs after that wait.
   tree's drop may allocate; one that cannot panics for out of memory.
   A panic in a drop leaves the drops that wait: the panic's cleanup
   drops them first, then runs the frames' cleanups, whose drops
-  complete as any drop does (#1377).
+  complete as any drop does (#1377). So with a cycle collection's
+  members: a panic in one member's drop leaves the others, and the
+  panic's cleanup drops each of them once, then the fields of all,
+  the panicking member's among them, before the frames' cleanups
+  (#2121).
+  When a value's own drop body panics, the unwind still drops the
+  value's fields, once; it never runs that drop body again. When the
+  drop of one of a value's fields panics, the unwind drops nothing more
+  of that value: its fields not yet reached are not dropped. What a
+  drop does not reach is not wiped: its heap-held secrets stay in
+  memory until the process ends, as a secret held inline in a frame
+  does after any panic (docs/secrets.md, #2080).
 
 An `onexit` or `onerror` statement is run as it is written when the
 scope exits: its operands are read then, not when the `onexit` is

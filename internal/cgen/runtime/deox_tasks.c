@@ -73,6 +73,14 @@ struct dx_task {
 	/* Its drops in progress and those deferred (deox_core.h, #1377),
 	 * made the running ones while it runs: a drop may park. */
 	dx_drops drops;
+	/* The list of its release of a recursive value's cells, on that
+	 * release's stack, NULL otherwise; the running slot while it runs
+	 * (dx_cells_slot): a release may park in a drop (#2078). */
+	dx_cells *cells;
+	/* Its cycle roots, the running ones while it runs (dx_roots_cur):
+	 * the collector is per task, as in a hosted build (SPEC §2.4,
+	 * #2047), and a task's end collects its own. */
+	dx_roots roots;
 	char *stack;            /* DX_WASM_STACK bytes */
 	dx_wasm_frames *frames; /* and DX_WASM_FRAMES after it */
 	uintptr_t sp;           /* where its stack pointer was when it parked */
@@ -84,12 +92,83 @@ struct dx_task {
 	 * its own task and never joins itself (deox.c, #1855, #1851). */
 	bool cleaning_captures;
 	int64_t wake;           /* a sleeper's deadline */
-	dx_task *next;          /* in the run queue or among the sleepers */
+	dx_task *next;          /* in the run queue */
+	/* Among the sleepers, a link of its own: a sleep that also waits on
+	 * a stop channel (dx_sleep_on) is readied by the channel while it is
+	 * still among them, and leaves them when it runs (#2130). */
+	dx_task *sleep_next;
+	/* That sleep's claim, shared with its waiters on the stop channels:
+	 * its deadline wakes it only by claiming it first, or NULL. */
+	struct dx_sel *sleep_sel;
 	dx_scope *scope;        /* the task scope's node, or NULL (deox.h) */
 	dx_chan *stop;          /* and its stop channel */
 };
 
 static dx_task *dx_wasm_cur, *dx_wasm_main;
+
+/* The running task between two runs (#2079): none. The page calls in
+ * then, a js.Func from a microtask or an event, an export, and such a
+ * call runs in no task: the last task run, or the one just picked, is
+ * not its own. A scope or a group it opens is no child of that task's,
+ * task.cancelled() is that task's no more, and a group whose last
+ * handle it drops is not taken for its own. A task, not NULL, with no
+ * scope and no stop, so that what reads the running task finds the
+ * program's, and a call that would wait, a sleep, a lock or a
+ * channel's, is refused where it parks (dx_wasm_park) as before. Before
+ * the first run it stays NULL, on purpose: that is "not in a task",
+ * package initialization, which the simulator's yield points
+ * (dx_sim_yield_point) skip; none from the start would park init as a
+ * task. */
+static dx_task dx_wasm_none;
+
+#ifdef DX_WASM_JSPI
+/* What a task's run makes its own, and the program's between two runs
+ * (#2062, #2047, #2068, #2078, #2079): the running task itself
+ * (dx_wasm_cur, dx_wasm_none between runs), the cleanups a panic would
+ * run (dx_pads), the stack scrub's mark, the bound of the stack, the
+ * cycle roots, the running drop list and the cells waiting to be
+ * freed. The page calls in between two runs, a js.Func from a
+ * microtask, an export, dx_jspi_wait's deadlock, on the module's own
+ * stack: with the parked task's, a panic there ran that task's
+ * cleanups, a closure there took that task's mark for an entry above
+ * it and skipped its scrub, code there was checked against that
+ * task's stack, a cycle it left was buffered into that task's roots,
+ * a deep release there, the parked task inside a drop, was put on
+ * that task's list, or a recursive value's cell on its cell list, and
+ * ran later on its stack, after the release had returned, and a group
+ * opened there was a child of that task's scope. They are
+ * the task's from where it resumes, or starts, to where it parks or
+ * ends, not from dx_jspi_pick on: the page may call in from a
+ * microtask queued before the resume. The Asyncify scheduler switches
+ * the same around each run. */
+static void dx_jspi_give_back(void) {
+	dx_wasm_cur = &dx_wasm_none;
+	dx_pads = NULL;
+	dx_scrub_low = 0;
+	dx_stack_limit = (uintptr_t)&__stack_low;
+	dx_roots_cur = dx_host_roots();
+	dx_drops_cur = dx_host_drops();
+	dx_cells_slot = dx_host_cells();
+}
+
+static void dx_jspi_take(dx_task *t) {
+	dx_wasm_cur = t;
+	dx_pads = t->pads;
+	dx_scrub_low = t->scrub;
+	dx_stack_limit = (uintptr_t)t->stack;
+	dx_roots_cur = &t->roots;
+	dx_drops_cur = &t->drops;
+	dx_cells_slot = &t->cells;
+}
+#endif
+
+/* A task's end collection (#2047): most tasks end with no root, one
+ * load. A direct call: Asyncify instruments an indirect one, the end
+ * rounds' pointer, more heavily (pingpong's 100,000 tasks: +1.7%
+ * instructions against +0.6%). */
+static inline void dx_wasm_end_collect(void) {
+	if (dx_roots_cur->nroots > 0) dx_collect_end();
+}
 static dx_task *dx_wasm_runq, *dx_wasm_runq_tail, *dx_wasm_sleepers;
 static volatile int dx_wasm_unwinding, dx_wasm_rewinding;
 static uint32_t dx_rand_state = 2463534242u;
@@ -131,6 +210,7 @@ static dx_task *dx_task_try_new(void (*fn)(void *), void *arg) {
 	}
 	t->fn = fn;
 	t->arg = arg;
+	t->roots.threshold = 64;
 	t->stack = mem;
 	t->frames = (dx_wasm_frames *)(mem + DX_WASM_STACK);
 	t->frames->start = (char *)t->frames + sizeof(dx_wasm_frames);
@@ -144,24 +224,34 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg) {
 	return t;
 }
 
+/* JavaScript called in, through an export or a js.Func, and its frames
+ * are below: no unwind can save them, and nothing parks (docs/js.md).
+ * Refused by dx_wasm_park, and by what parks before it queues anything
+ * for its wake: dx_web_park, whose waiter, left on dx_web_waits and
+ * counted on the page, a later settle would find (#2113). */
+static void dx_wasm_refuse_js_park(void) {
+	if (dx_js_depth > 0) dx_panic_cstr("a function JavaScript called would park, which it cannot: JavaScript is below it on the stack; start a task, with js.promise, for what waits");
+}
+
 /* Gives up the thread until something readies the task: the frames go
  * into the task's buffer and the scheduler runs another. Under
  * Asyncify, the code before the import does not run again on the
  * rewind: what is after it does. */
 static __attribute__((noinline)) void dx_wasm_park(void) {
-	/* JavaScript called in, through an export or a js.Func, and its
-	 * frames are below: no unwind can save them (docs/js.md). */
-	if (dx_js_depth > 0) dx_panic_cstr("a function JavaScript called would park, which it cannot: JavaScript is below it on the stack; start a task, with js.promise, for what waits");
+	dx_wasm_refuse_js_park();
 	dx_task *t = dx_wasm_cur;
 	t->sp = dx_wasm_get_sp();
 #ifdef DX_WASM_JSPI
 	t->pads = dx_pads;
 	t->scrub = dx_scrub_low;
+	dx_jspi_give_back();
 	dx_wasm_set_sp(dx_jspi_sp);
 	dx_jspi_park_import((int32_t)(uintptr_t)t);
-	/* Resumed: dx_jspi_pick made it the running task again; its stack
-	 * pointer is its own once more. */
+	/* Resumed, the page having picked it (dx_jspi_pick): its stack
+	 * pointer, then, by dx_jspi_take, the running task, its cleanups,
+	 * mark, bound, roots, drops and cells are its own once more. */
 	dx_wasm_set_sp(t->sp);
+	dx_jspi_take(t);
 #else
 	dx_wasm_unwinding = 1;
 	dx_wasm_park_import(t->frames);
@@ -330,6 +420,8 @@ static void dx_task_closure_run(void *p) {
 	free(p);
 	s.f.fn(s.f.env);
 	dx_task *t = dx_wasm_cur;
+	/* What the task left, collected before its captures go (deox.c). */
+	dx_wasm_end_collect();
 	dx_scope *scope = t->scope;
 	/* The captures are destroyed outside cancellation, the task still
 	 * in its scope: a group whose last handle they hold must see that
@@ -337,6 +429,10 @@ static void dx_task_closure_run(void *p) {
 	t->cleaning_captures = true;
 	t->stop = NULL;
 	if (s.f.drop) s.f.drop(s.f.env);
+	/* What the captures' drops left; the task is counted out of its
+	 * group or scope only after, so that a wait that returns has seen
+	 * every destructor of the task run (#2045, #2047). */
+	dx_wasm_end_collect();
 	t->scope = NULL;
 	t->cleaning_captures = false;
 	dx_scope_drop(scope);
@@ -388,13 +484,16 @@ static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b);
 /* A sleeper waits in deadline order; the scheduler wakes it when the
  * clock has passed its deadline and sleeps the thread when nothing else
  * can run. */
-static void dx_wasm_sleep(int64_t ns) {
-	dx_task *t = dx_wasm_cur;
-	t->wake = dx_now_ns() + ns;
+static void dx_wasm_sleeper(dx_task *t, int64_t wake) {
+	t->wake = wake;
 	dx_task **p = &dx_wasm_sleepers;
-	while (*p && (*p)->wake <= t->wake) p = &(*p)->next;
-	t->next = *p;
+	while (*p && (*p)->wake <= wake) p = &(*p)->sleep_next;
+	t->sleep_next = *p;
 	*p = t;
+}
+
+static void dx_wasm_sleep(int64_t ns) {
+	dx_wasm_sleeper(dx_wasm_cur, dx_now_ns() + ns);
 	dx_wasm_park();
 }
 
@@ -513,28 +612,6 @@ bool dx_sleep_or(int64_t ns, dx_chan *stop) {
 	return dx_sleep_on(ns, stop, own == stop ? NULL : own);
 }
 
-/* The stop channels are looked at between sleeps of at most a
- * millisecond, which on one thread costs a wake-up a millisecond while
- * it waits. */
-static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
-	int64_t end = dx_now_ns() + ns;
-	dx_chan *chs[2] = { a, b };
-	for (;;) {
-		for (int i = 0; i < 2; i++) {
-			dx_chan *stop = chs[i];
-			if (stop == NULL) continue;
-			char tmp[64];
-			void *p = stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
-			int r = dx_chan_try_recv(stop, p);
-			if (r > 0 && stop->drop_elem) stop->drop_elem(p);
-			if (p != (void *)tmp) free(p);
-			if (r != 0) return false;
-		}
-		int64_t left = end - dx_now_ns();
-		if (left <= 0) return true;
-		dx_wasm_sleep(left < 1000000 ? left : 1000000);
-	}
-}
 
 
 /* A waiter is a parked task's place in a channel queue. For a select,
@@ -591,6 +668,86 @@ static dx_waiter *dx_wq_claim(dx_waiter **head, dx_waiter **tail) {
 		return w;
 	}
 	return NULL;
+}
+
+/* Sleeps for ns, or until a or b (when not NULL) is closed or has a
+ * value, which is taken: true when the time passed. One wait on both,
+ * as the hosted runtime's (deox.c): a waiter on each channel and the
+ * task among the sleepers at its deadline, sharing one claim. Whichever
+ * fires first claims it and readies the task, which takes the other
+ * down. Before #2130 the channels were looked at between sleeps of at
+ * most a millisecond: a sleep was due at its last look, not its
+ * deadline, so sleepers the page had stalled past woke in the order
+ * they had last looked, and a sleeping task woke every millisecond. */
+static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
+	dx_chan *chs[2] = { a, b };
+	int nc = b != NULL ? 2 : 1;
+	char tmp[2][64];
+	void *buf[2] = { NULL, NULL };
+	for (int i = 0; i < nc; i++) buf[i] = chs[i]->elem <= sizeof tmp[i] ? (void *)tmp[i] : dx_xmalloc(chs[i]->elem);
+	int fired = -1, r = 0;
+	for (int i = 0; i < nc && fired < 0; i++)
+		if ((r = dx_chan_try_recv(chs[i], buf[i])) != 0) fired = i;
+	if (fired >= 0 || ns <= 0 || dx_js_depth > 0) {
+		if (r > 0 && chs[fired]->drop_elem) chs[fired]->drop_elem(buf[fired]);
+		for (int i = 0; i < nc; i++)
+			if (buf[i] != tmp[i]) free(buf[i]);
+		/* A call from the page cannot wait: refused before anything is
+		 * queued (dx_wasm_refuse_js_park, #2113). */
+		if (fired < 0 && ns > 0) dx_wasm_refuse_js_park();
+		return fired < 0;
+	}
+	dx_task *t = dx_wasm_cur;
+	dx_sel sel = { 0, -1 };
+	dx_waiter cw[2];
+	__builtin_memset(cw, 0, sizeof cw);
+	for (int i = 0; i < nc; i++) {
+		cw[i].task = t;
+		cw[i].elem = buf[i];
+		cw[i].sel = &sel;
+		cw[i].index = i + 1;
+		dx_wq_push(&chs[i]->recvq, &chs[i]->recvq_tail, &cw[i]);
+	}
+	t->sleep_sel = &sel;
+	dx_wasm_sleeper(t, dx_now_ns() + ns);
+	dx_wasm_park();
+	/* Woken by one side: take the other down. A channel that fired
+	 * leaves the task among the sleepers, which its deadline would find
+	 * claimed; it leaves them now, before its claim leaves this frame. */
+	t->sleep_sel = NULL;
+	for (dx_task **p = &dx_wasm_sleepers; *p != NULL; p = &(*p)->sleep_next) {
+		if (*p == t) {
+			*p = t->sleep_next;
+			break;
+		}
+	}
+	for (int i = 0; i < nc; i++)
+		if (sel.index != i + 1) dx_wq_remove(&chs[i]->recvq, &chs[i]->recvq_tail, &cw[i]);
+	bool passed = sel.index == 0;
+	if (!passed) {
+		int i = sel.index - 1;
+		if (cw[i].ok && chs[i]->drop_elem) chs[i]->drop_elem(buf[i]);
+	}
+	for (int i = 0; i < nc; i++)
+		if (buf[i] != tmp[i]) free(buf[i]);
+	return passed;
+}
+
+/* Readies the sleepers whose deadline is past, in deadline order. A
+ * sleep that also waits on a channel is readied by its deadline only if
+ * that claims it first: a channel that fired has readied it already. */
+static void dx_wasm_wake_sleepers(int64_t now) {
+	while (dx_wasm_sleepers && dx_wasm_sleepers->wake <= now) {
+		dx_task *s = dx_wasm_sleepers;
+		dx_wasm_sleepers = s->sleep_next;
+		dx_sel *sel = s->sleep_sel;
+		if (sel != NULL) {
+			if (sel->fired) continue;
+			sel->fired = 1;
+			sel->index = 0;
+		}
+		dx_ready(s);
+	}
 }
 
 dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *)) {
@@ -852,7 +1009,11 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	}
 	/* Nothing ready: wait on all of them. */
 	dx_sel sel = { 0, -1 };
+	/* Both taken before the first waiter is queued: out of memory after
+	 * it would panic with waiters of a dead frame on the channels, as
+	 * the hosted select did (#2103). */
 	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
+	dx_lock_t **mus = small ? mbuf : dx_xmalloc(sizeof(dx_lock_t *) * (dx_size)nl);
 	if (small) memset(wbuf, 0, sizeof wbuf);
 	dx_task *t = dx_current();
 	for (int i = 0; i < nc; i++) {
@@ -864,7 +1025,6 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		if (i < n && cases[i].dir == 1) dx_wq_push(&c->sendq, &c->sendq_tail, &ws[i]);
 		else dx_wq_push(&c->recvq, &c->recvq_tail, &ws[i]);
 	}
-	dx_lock_t **mus = small ? mbuf : dx_xmalloc(sizeof(dx_lock_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
 	dx_park(DX_WAIT_SELECT, (void *)(uintptr_t)n, mus, nl);
 	/* Woken: one case fired. Withdraw the other waiters. */
@@ -922,13 +1082,14 @@ dx_wg *dx_wg_new(void) {
 	return w;
 }
 
+/* Refused before it changes anything, as deox.c's (#2102). */
 void dx_wg_add(dx_wg *w, dx_int n) {
 	dx_lock_nop(&w->mu);
-	w->count += n;
-	if (w->count < 0) {
+	if (w->count + n < 0) {
 		dx_lock_nop(&w->mu);
 		dx_panic_cstr("wait group count went negative");
 	}
+	w->count += n;
 	if (w->count == 0) {
 		dx_waiter *x;
 		while ((x = dx_wq_claim(&w->head, &w->tail)) != NULL) dx_ready(x->task);
@@ -994,6 +1155,11 @@ void dx_mutex_destroy(dx_mutex *m) { (void)m; }
 static void __attribute__((noinline)) dx_wasm_enter(dx_task *t) {
 	void (*volatile fn)(void *) = t->fn;
 	fn(t->arg);
+	/* Whatever cycles the task left are its own to collect, with those
+	 * their destructors close in turn, here, where a destructor may
+	 * still park (#2047): the main task's too, before the program's
+	 * end. */
+	dx_wasm_end_collect();
 }
 
 /* In a page (dx_web_start, deox_wasi.c) the scheduler never sleeps:
@@ -1040,9 +1206,10 @@ static __attribute__((noreturn)) void dx_wasm_deadlock(void) {
 #error "-jspi is for a page, which the simulator does not run"
 #endif
 /* The scheduler of a -jspi build, which the page drives (deox_host.js):
- * dx_jspi_pick makes the next ready task the running one and gives it,
+ * dx_jspi_pick takes the next ready task off the run queue and gives it,
  * or 0 when none is ready; the page then resumes its park, or starts it
- * with dx_jspi_run, and waits until it parks again or ends. With none
+ * with dx_jspi_run, either of which makes it the running task
+ * (dx_jspi_take), and waits until it parks again or ends. With none
  * ready, dx_jspi_wait says how long to wait: as dx_web_resume does, the
  * nanoseconds until the first sleeper's deadline, or -1 when tasks wait
  * on the page alone. When the main task ends, dx_jspi_run says so, and
@@ -1055,20 +1222,16 @@ int32_t dx_jspi_pick(void) {
 	uintptr_t here = dx_wasm_get_sp();
 	if (here < (uintptr_t)&__stack_low || here > (uintptr_t)&__stack_high) dx_panic_cstr("the page called into the module on a task's stack, not its own: the stack pointer was not given back between two tasks' runs");
 	int64_t now = dx_wasm_sleepers || dx_wasm_ctimers ? dx_now_ns() : 0;
-	while (dx_wasm_sleepers && dx_wasm_sleepers->wake <= now) {
-		dx_task *s = dx_wasm_sleepers;
-		dx_wasm_sleepers = s->next;
-		dx_ready(s);
-	}
+	dx_wasm_wake_sleepers(now);
 	dx_wasm_fire_ctimers(now);
 	dx_task *t = dx_wasm_runq;
 	if (t == NULL) return 0;
 	dx_wasm_runq = t->next;
 	if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
-	dx_wasm_cur = t;
-	dx_pads = t->pads;
-	dx_scrub_low = t->scrub;
-	dx_stack_limit = (uintptr_t)t->stack;
+	/* Not the running task yet, nor its cleanups, mark, bound, roots,
+	 * drops or cells (dx_jspi_take, where it resumes or starts): the
+	 * program's until then, for the page may call in from a microtask
+	 * queued before the resume. */
 	return (int32_t)(uintptr_t)t;
 }
 
@@ -1091,12 +1254,19 @@ int32_t dx_jspi_run(int32_t task) {
 	dx_task *t = (dx_task *)(uintptr_t)task;
 	t->started = true;
 	dx_wasm_set_sp(((uintptr_t)t->stack + DX_WASM_STACK) & ~(uintptr_t)15);
+	dx_jspi_take(t);
 	dx_wasm_enter(t);
 	/* The module's own, not what was current when this run began: that
 	 * may be another task's, since ended. */
 	dx_wasm_set_sp(dx_jspi_sp);
+	dx_jspi_give_back();
 	t->done = true;
 	if (t == dx_wasm_main) return 1;
+	/* Empty: the task's end collected it (dx_wasm_enter) until no root
+	 * was left, and only a held box is buffered again by a collection,
+	 * while no hold outlives the task's frames (#2052): no box is left
+	 * flagged in a list freed here. */
+	if (t->roots.roots != NULL) free(t->roots.roots);
 	free(t->stack);
 	free(t);
 	return 0;
@@ -1115,11 +1285,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 	uintptr_t sp = dx_wasm_get_sp();
 	for (;;) {
 		int64_t now = dx_wasm_sleepers || dx_wasm_ctimers ? dx_now_ns() : 0;
-		while (dx_wasm_sleepers && dx_wasm_sleepers->wake <= now) {
-			dx_task *s = dx_wasm_sleepers;
-			dx_wasm_sleepers = s->next;
-			dx_ready(s);
-		}
+		dx_wasm_wake_sleepers(now);
 		dx_wasm_fire_ctimers(now);
 		dx_task *t = dx_wasm_runq;
 		if (t == NULL) {
@@ -1163,10 +1329,19 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 			if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
 		}
 		dx_wasm_cur = t;
+		/* The task's cleanups and bound for its run, and the caller's
+		 * again after it, parked or ended (#2062): the page calls in
+		 * between two runs on the module's own stack. */
+		dx_pad *pads_before = dx_pads;
+		uintptr_t limit_before = dx_stack_limit;
 		dx_pads = t->pads;
 		dx_scrub_low = t->scrub;
 		dx_drops *drops_before = dx_drops_cur;
 		dx_drops_cur = &t->drops;
+		dx_cells **cells_before = dx_cells_slot;
+		dx_cells_slot = &t->cells;
+		dx_roots *roots_before = dx_roots_cur;
+		dx_roots_cur = &t->roots;
 		dx_stack_limit = (uintptr_t)t->stack;
 		if (t->started) {
 			dx_wasm_set_sp(t->sp);
@@ -1179,18 +1354,28 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		dx_wasm_enter(t);
 		dx_wasm_set_sp(sp);
 		dx_drops_cur = drops_before;
+		dx_cells_slot = cells_before;
+		dx_wasm_cur = &dx_wasm_none;
+		dx_stack_limit = limit_before;
+		dx_roots_cur = roots_before;
 		if (dx_wasm_unwinding) {
 			dx_asyncify_stop_unwind();
 			dx_wasm_unwinding = 0;
 			t->pads = dx_pads;
 			t->scrub = dx_scrub_low;
+			dx_pads = pads_before;
 			dx_scrub_low = 0;
 			continue;
 		}
+		dx_pads = pads_before;
 		dx_scrub_low = 0;
 		/* Ended. The main task's end is the program's. */
 		t->done = true;
 		if (t == dx_wasm_main) return DX_WASM_ENDED;
+		/* Empty, as at dx_jspi_run's end: dx_wasm_enter collected the
+		 * task's roots until none was left, and no hold outlives its
+		 * frames (#2052). */
+		if (t->roots.roots != NULL) free(t->roots.roots);
 		free(t->stack);
 		free(t);
 	}

@@ -1036,6 +1036,10 @@ func (c *Checker) expr(e ast.Expr, want types.Type) *operand {
 		c.info.Types[e] = op.typ
 		if op.borrowed {
 			c.info.Borrowed[e] = true
+			c.info.Lent[e] = LentYes
+			if op.mixed {
+				c.info.Lent[e] = LentMaybe
+			}
 		}
 	} else if op.mode == novalue {
 		c.info.Types[e] = types.Unit
@@ -4850,7 +4854,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	generic := len(sig.TypeParams) > 0
 	ops := make([]*operand, len(params))
 	opChg := make([][2]int, len(params))
-	if generic && want != nil && sig.Result != nil {
+	if generic && want != nil && sig.Result != nil && !c.resultBoxedInto(sig, want, params, bound) {
 		types.Unify(sig.Result, want, binds)
 	}
 	unmatched := false
@@ -5405,9 +5409,27 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 				trivial, copied = false, false
 			}
 		}
+		// A shared handle given to a parameter whose type is a type
+		// parameter bounded by an interface with a mut method: the
+		// callee can change the object through it, as through a
+		// shared T parameter (#2012). The operand was converted to
+		// the parameter's type and carries no place of its own; a
+		// variable passed as it is lends its own. Only a bare variable
+		// is seen here: a handle read from a field (s.h) is not, and the
+		// runtime's exclusivity count traps a change made through it
+		// while a borrow lives (boundmutxl.dx).
+		throughBound := false
+		if ps == nil && op.mode == value && isMutHandle(op.typ) && callee.fn != nil && callee.fn.Sig != nil && i < len(callee.fn.Sig.Params) {
+			if tp, ok := callee.fn.Sig.Params[i].Type.(*types.TypeParam); ok && boundHasMutMethod(tp) {
+				if v := c.boundVar(bound[i]); v != nil {
+					ps = c.resolve(borrowPlace{root: v})
+					throughBound = ps != nil
+				}
+			}
+		}
 		borrows := ps != nil && (!copied || op.mutRef)
 		if borrows {
-			moved := i < len(sig.Params) && sig.Params[i].Mode == ast.Own && !op.borrowed && !trivial
+			moved := !throughBound && i < len(sig.Params) && sig.Params[i].Mode == ast.Own && !op.borrowed && !trivial
 			uses = append(uses, use{pos: op.pos, places: ps, mut: op.mutRef || moved, moved: moved, handle: isMutHandle(op.typ) && !op.mutRef})
 		}
 		// Every argument is looked into; only one that borrows from a
@@ -5488,6 +5510,108 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 }
 
 // isMutHandle reports whether t is a ref mut handle.
+// boundHasMutMethod reports whether one of tp's interface bounds has
+// a method that takes its receiver by mut.
+func boundHasMutMethod(tp *types.TypeParam) bool {
+	for _, b := range tp.Bounds {
+		n, ok := b.(*types.Named)
+		if !ok {
+			continue
+		}
+		it, ok := n.Underlying().(*types.Interface)
+		if !ok {
+			continue
+		}
+		for _, m := range it.Methods {
+			if m.Sig != nil && m.Sig.Recv != nil && m.Sig.Recv.Mode == ast.Mut {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// boundVar is the variable an argument names, through parentheses,
+// or nil.
+func (c *Checker) boundVar(e ast.Expr) *types.Var {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	id, ok := e.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v, _ := c.info.Uses[id].(*types.Var)
+	return v
+}
+
+// selfTyped reports whether e is a place rooted at a variable, whose
+// type does not depend on the type wanted of it: not None, a variant
+// or a function named alone, which take theirs from what is wanted.
+func (c *Checker) selfTyped(e ast.Expr) bool {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	switch x := e.(type) {
+	case *ast.Ident:
+		if c.fn == nil || c.fn.scope == nil {
+			return false
+		}
+		_, ok := c.fn.scope.Lookup(x.Name).(*types.Var)
+		return ok
+	case *ast.SelectorExpr:
+		return c.selfTyped(x.X)
+	case *ast.IndexExpr:
+		return c.selfTyped(x.X)
+	}
+	return false
+}
+
+// resultBoxedInto reports whether a call's result, a bare type parameter,
+// goes where an interface is wanted: the result is boxed into the
+// interface, and the parameter is what the arguments say, not the
+// interface (#2029). Binding it from the wanted type first would make
+// first(cs), a List[Circle], a List[Named]. A parameter no argument
+// mentions is still bound from the wanted type.
+func (c *Checker) resultBoxedInto(sig *types.Signature, want types.Type, params []*types.Param, bound []ast.Expr) bool {
+	tp, ok := sig.Result.(*types.TypeParam)
+	if !ok {
+		return false
+	}
+	// Only where the arguments say what it is: each argument given to
+	// a parameter that mentions it is a place, a variable, a field or
+	// an element, whose type it has without a wanted one. An empty
+	// literal or a generic call types itself from what is wanted, so
+	// there the wanted type still binds it, as it did (#2031's review).
+	inArgs := false
+	for i, p := range params {
+		if !holdsParam(p.Type, tp) {
+			continue
+		}
+		if i >= len(bound) || !c.selfTyped(bound[i]) {
+			return false
+		}
+		inArgs = true
+	}
+	if !inArgs {
+		return false
+	}
+	n, ok := want.(*types.Named)
+	if !ok {
+		return false
+	}
+	it, ok := n.Underlying().(*types.Interface)
+	return ok && it.Marker == ""
+}
+
 func isMutHandle(t types.Type) bool {
 	r, ok := t.(*types.Ref)
 	return ok && r.Mut
@@ -6043,6 +6167,8 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 				c.checkHeldAcross(op, "an earlier element of the tuple", e.Elems[i+1:]...)
 			}
 			view := &operand{mode: value, typ: tt, pos: e.At, borrowed: true, roots: roots}
+			c.info.TupleViews[e] = true
+			c.info.Lent[e] = LentYes
 			for _, op := range ops {
 				// Every element is read: what binds the tuple holds
 				// the boxes each was read through.

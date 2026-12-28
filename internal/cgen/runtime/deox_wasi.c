@@ -989,6 +989,8 @@ static dx_web_wait *dx_web_waits;
 /* Parks the task until the page settles id, and returns what
  * dx_web_settle was given. */
 static int32_t dx_web_park(int32_t id) {
+	/* Refused before the waiter is on the list or counted (#2113). */
+	dx_wasm_refuse_js_park();
 	dx_web_wait w = { id, 0, dx_wasm_cur, dx_web_waits };
 	dx_web_waits = &w;
 	dx_wasm_on_page++;

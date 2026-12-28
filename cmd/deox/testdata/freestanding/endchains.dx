@@ -1,0 +1,44 @@
+// The cycles main leaves are collected before dx_start returns to the
+// host, as a hosted main task's end collects them (#2047): a chain of
+// drops three deep, each closing the next cycle, and destructors that
+// close a new cycle for exactly 1000 collections and then stop, which
+// end without the trap (DX_END_COLLECTIONS). Before, dx_start returned
+// with every cycle left and no drop run.
+struct C {
+    name: string
+    depth: int
+    me: Option[shared C]
+}
+
+fn (c: own C) drop() {
+    if c.depth < 3 {
+        chain(c.name, c.depth + 1)
+    }
+    println(f"drop {c.name} {c.depth}")
+}
+
+fn chain(name: string, depth: int) {
+    let c = shared C{ name: name, depth: depth, me: None }
+    c.me = Some(c.copy())
+}
+
+struct R {
+    n: int
+    me: Option[shared R]
+}
+
+fn (r: own R) drop() {
+    if r.n >= 999 { println(f"drop round {r.n}") }
+    if r.n < 1000 { again(r.n + 1) }
+}
+
+fn again(n: int) {
+    let r = shared R{ n: n, me: None }
+    r.me = Some(r.copy())
+}
+
+fn main() {
+    chain("main", 1)
+    again(1)
+    println("main returns")
+}

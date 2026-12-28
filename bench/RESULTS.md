@@ -13,6 +13,61 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-28, a page's budget: a panicked collection's drain (#2121)
+
+#2121 (#2123) drains a cycle collection's members after one member's
+drop panics, through a pad of the collection's own (SPEC §11.14). A
+page that has cycle candidates links the collection, and with it the
+pad and its phases. TestWebPageBudget's figures in CI, gzipped: main's
+run 51054561345 at 4542d7dc0 (43e1b11ac's are the same, byte for byte)
+against #2123's ready run 52276077015, a merge of 31e727884 with
+4542d7dc0. Before the runtime PRs of 2026-12-22, fac92b508's run
+50983904910:
+
+| page | fac92b508 | main, 4542d7dc0 | #2123 |
+|---|---:|---:|---:|
+| uibench page | 107,891 | 108,029 | 108,749 (+720) |
+| uibench page, with JSPI | 69,519 | 69,691 | 70,059 (+368) |
+| examples/todo's module | 131,520 | 131,779 | 132,436 (+657) |
+| examples/todo's module, with JSPI | 76,290 | 76,553 | 76,926 (+373) |
+
+The JSPI page's growth is the collection's pad: its function,
+dx_collect_pad, is 857 bytes of code, the members' phases inlined into
+it, and dx_keep_child, dx_unwind and dx_count_child grow by 112 bytes
+between them; nothing else changes (code sizes per function, the
+uibench page built with `deox web -names` at both heads). The phases
+made one out-of-line copy, shared by the collection and its pad, cut
+nothing gzipped (-12, -2, +24 and -7 bytes here): gzip folds the
+copy. The uibench budgets are #2123's figures times 1.01, rounded up
+to the hundred: 109,900 and 70,800. todo's stay at 133,300 and 77,500,
+under which #2123 is.
+
+## 2026-12-21, cycles closed by a moved last handle collected (#1992)
+
+#1992's fix offers a box to the collector when a variable's last use
+moves its handle into a place or an own parameter (`a.next = Some(a)`,
+`t.kids.push(t)`), a move that closes a cycle with no count dropping.
+Main 19c7e6265 against #1992's head, both backends, on the AMD machine
+(gcc 16.2.1). User-mode instructions (`perf stat`), 2 runs each, the
+same to a few thousand. Two rules were measured: offering at every
+last-use move of a cycle-capable value, and offering only at a move
+into a place or an own parameter, which is what #1992 does. Moves into
+a local, a return or a literal store nothing a box reaches; the value
+is offered when it is stored in turn.
+
+| program | backend | main | every last-use move | into a place or own parameter (#1992) |
+|---|---|---|---|---|
+| binarytrees 18 | C | 8,416.53M | unchanged | 8,416.53M, +0.00% |
+| binarytrees 18 | LLVM | 9,035.02M | unchanged | 9,035.02M, +0.00% |
+| lisp 25 | C | 2,079.54M | 2,221.74M, +6.84% | 2,100.76M, +1.02% |
+| lisp 25 | LLVM | 2,064.61M | 2,199.78M, +6.55% | 2,085.84M, +1.03% |
+
+binarytrees has no cycle-capable type, so its code is the same. With
+#1978's entry below, the day's collector work on lisp 25 is, from the
+merge-base before it (b0d951889): 2,039.45M → 2,100.76M, +3.01%, on
+the C backend and 1,993.24M → 2,085.84M, +4.65%, on LLVM. No timing
+window was run for this one.
+
 ## 2026-12-21, cycles through a `ref` collected: bench/lisp (#1978)
 
 #1978's fix makes a cycle through an immutable `ref T`, closed by a

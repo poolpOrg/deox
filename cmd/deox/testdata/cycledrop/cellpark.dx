@@ -1,0 +1,66 @@
+// A recursive value's cells are freed from a list, the running task's
+// (#2078). Task A parks inside the release of its chain (an item's
+// drop waits on a channel) and does not resume until main has looked;
+// B's release runs meanwhile. With one list per thread, B's release put
+// its cells on the list A was draining and returned with 1 of its 3000
+// items dropped, the rest live until A resumed: never, had A not. Each
+// release now ends its own chain before it returns.
+import "runtime"
+import "task"
+
+let mut dropped: [2]int = [2]int{}
+
+struct Item {
+    owner: int
+    park: bool
+    ch: chan int
+    parked: chan int
+}
+
+fn (i: own Item) drop() {
+    if i.park {
+        i.parked <- 1
+        discard <-i.ch or 0
+    }
+    unsafe { dropped[i.owner] += 1 }
+}
+
+struct Node {
+    item: ref Item
+    next: Option[Node]
+}
+
+fn release(owner: int, n: int, parks: bool, ch: chan int, parked: chan int) {
+    let mut head: Option[Node] = None
+    for i in 0..n {
+        head = Some(Node{ item: ref Item{ owner: owner, park: parks && i == 1500, ch: ch, parked: parked }, next: head })
+    }
+}
+
+fn count(owner: int) -> int {
+    let mut d = 0
+    unsafe { d = dropped[owner] }
+    return d
+}
+
+fn main() {
+    let base = runtime.live_boxes()
+    let ch = chan int(1)
+    let parked = chan int(1)
+    let bdone = chan int(1)
+    let g = task.group()
+    g.start(fn() {
+        release(0, 3000, true, ch, parked)
+    })
+    g.start(fn() {
+        discard <-parked
+        release(1, 3000, false, ch, parked)
+        bdone <- 1
+    })
+    discard <-bdone
+    println(f"B's release returned: B {count(1)} of 3000 dropped")
+    ch <- 1
+    g.wait()
+    println(f"after A resumed: A {count(0)}, B {count(1)}; live boxes {runtime.live_boxes() - base}")
+    println("end")
+}

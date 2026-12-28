@@ -260,7 +260,7 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 	case *types.Ref:
 		// A box that may be part of a cycle is one the collector
 		// visits, and an immortal one must never be.
-		if u.Mut || val.Ref == nil || types.CanCycle(u.Elem) {
+		if u.Mut || val.Ref == nil || g.canCycle(u.Elem) {
 			return nil
 		}
 		c := &constVal{kind: constBox, elem: u.Elem}
@@ -879,7 +879,17 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 		g.writeConst(&val, c.elems[0], depth+1)
 		g.staticN++
 		name := fmt.Sprintf("dxk_%d", g.staticN)
-		fmt.Fprintf(&g.lits, "static %s %s = { { 1, DX_IMMORTAL, 0 }, %s };\n", g.cellName(c.elem), name, val.String())
+		desc := ""
+		if g.cellCounted(c.elem) {
+			// Laid out as a candidate box (#2036); immortal, so never
+			// traced or released.
+			d := g.boxDesc(c.elem)
+			// Static data comes before the prototypes: the descriptor
+			// declared ahead of it, which C allows.
+			fmt.Fprintf(&g.lits, "static const dx_box_desc %s;\n", d)
+			desc = fmt.Sprintf(".desc = &%s, ", d)
+		}
+		fmt.Fprintf(&g.lits, "static %s %s = { .hdr = { 1, DX_IMMORTAL, 0 }, %s.val = %s };\n", g.cellName(c.elem), name, desc, val.String())
 		fmt.Fprintf(sb, "&%s", name)
 	case constBox:
 		// Immortal, so never counted or freed; writable, since a

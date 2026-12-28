@@ -1,0 +1,20 @@
+// What #2029 still refuses: a type parameter the arguments say is
+// still checked where its result is used: a Square, which is no
+// Named, is refused at keep_named, not inside first (SPEC Inference).
+
+interface Named {
+    fn name() -> string
+}
+
+struct Square {
+    s: int
+}
+
+fn first[E](xs: List[E]) -> E => xs[0]
+
+fn keep_named(v: Named) -> string => v.name()
+
+fn main() {
+    let sq = [Square{ s: 1 }]
+    discard keep_named(first(sq))  // ERROR "cannot use a value of type Square as Named in argument v of keep_named"
+}

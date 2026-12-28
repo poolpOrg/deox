@@ -1,0 +1,61 @@
+// cycledrop/cellqueued.dx for WebAssembly, which has no runtime.live_boxes:
+// the counts alone (TestWasmEndCollect, TestWebJSPI).
+//
+// The cells already queued on a release's list when one of its drops
+// panics (#2101). Node holds its next before its item, so a node's
+// next is reached, its cell queued on the release's list, before its
+// item's drop runs; item 25's drop panics. The queued cell, and the
+// rest of the chain behind it (items 24 to 0), were reached: the
+// panic's cleanup drops them, as it drops the drops that wait (SPEC
+// §11.14, #1377). Before, the list was left with them on it. The head
+// node lives in release's frame, not in a cell, and its item comes
+// after its next, whose release panicked: item 49 is not reached, and
+// item 25's drop panicked, so 48 of the 50 are dropped (23 before),
+// and three boxes stay live: item 49, item 25 and its node's cell.
+// main's keep, released by the cleanups after, is whole too. The
+// report, dropped last, prints the counts and the boxes left live.
+let mut counts: [2]int = [2]int{}
+
+struct Item {
+    owner: int
+    bad: bool
+}
+
+fn (i: own Item) drop() {
+    if i.bad { panic("an item's drop panics") }
+    unsafe { counts[i.owner] += 1 }
+}
+
+struct Node {
+    next: Option[Node]
+    item: ref Item
+}
+
+fn chain(owner: int, n: int, bad_at: int) -> Option[Node] {
+    let mut head: Option[Node] = None
+    for i in 0..n {
+        head = Some(Node{ next: head, item: ref Item{ owner: owner, bad: i == bad_at } })
+    }
+    return head
+}
+
+struct Report { }
+
+fn (r: own Report) drop() {
+    let mut c: [2]int = [2]int{}
+    unsafe { c = counts }
+    println(f"keep {c[1]} of 100; the panicking chain {c[0]} of 50")
+}
+
+fn release() {
+    let c = chain(0, 50, 25)
+    discard c
+}
+
+fn main() {
+    let report = Report{}
+    let keep = chain(1, 100, -1)
+    release()
+    discard keep
+    println("not reached")
+}

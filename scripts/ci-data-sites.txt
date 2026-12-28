@@ -34,9 +34,12 @@ library cmd/deox/crossobj_test.go TestCrossObjects
 library cmd/deox/cshared_test.go buildShared
 library cmd/deox/cshared_test.go TestCSharedRefused
 library cmd/deox/cycledrop_test.go TestCycleDropPhases
+library cmd/deox/cycledrop_test.go TestNodeLayersShareCache
 library cmd/deox/dbgniche_test.go TestGDBNiche
+library cmd/deox/deadlockdump_test.go TestDeadlockDumpASan
 library cmd/deox/debugger_test.go typesProgram
 library cmd/deox/debugger_test.go typesProgramLLVM
+library cmd/deox/droppanic_test.go TestDropPanicOnce
 library cmd/deox/errno_test.go buildFile
 library cmd/deox/fast_test.go TestFastTCC
 library cmd/deox/fmtfloat_test.go TestFloatTextInBounds
@@ -92,6 +95,7 @@ library cmd/deox/ui_browser_test.go TestWebPageLoadsItsJS
 library cmd/deox/valgrind_test.go TestValgrindClean
 library cmd/deox/wasmlibc_test.go TestWebPageBudget
 left cmd/deox/webjspi_test.go TestWebJSPIBrowser
+library cmd/deox/wgrefusal_test.go TestWaitGroupRefusal
 left cmd/deox/windows_test.go TestWindowsExamples
 left cmd/deox/windows_test.go TestWindowsExecutableIsRead
 left cmd/deox/windows_test.go TestWindowsStdTests
@@ -205,6 +209,8 @@ library internal/cgen/operands_test.go TestOperandsEvaluated
 library internal/cgen/optniche_test.go TestOptionNicheHandles
 library internal/cgen/order_test.go TestEvalOrderCompilers
 library internal/cgen/orfallback_test.go TestOrFallbackDropped
+library internal/cgen/own_test.go TestOwnershipAgrees
+data internal/cgen/ownbuiltins_test.go TestOwnBuiltinsClassified
 library internal/cgen/padasm_test.go TestPadAsmAssembles
 library internal/cgen/padmigrate_test.go TestPadMigration
 library internal/cgen/placement_test.go TestLayoutCode
@@ -283,6 +289,7 @@ data internal/checker/checker_test.go TestOK
 library internal/checker/checker_test.go var stdRoot
 left internal/checker/concurrent_test.go TestConcurrent
 library internal/checker/freshhint_test.go TestFreshHintOnlyWhereFresh
+library internal/checker/lent_test.go TestLentAgrees
 library internal/checker/littypes_test.go TestLiteralTypes
 library internal/doc/doc_test.go TestCommand
 data internal/doc/doc_test.go TestDocAsks
@@ -293,7 +300,7 @@ data internal/doc/doc_test.go TestDocLies
 data internal/doc/doc_test.go TestDocUses
 data internal/doc/doc_test.go var stdDir
 left internal/format/format_test.go TestRoundTrip
-left internal/format/format_test.go treeRoots
+data internal/format/format_test.go treeRoots
 library internal/gpugen/gpugen_test.go kernels
 library internal/gpugen/secret_test.go TestGenerateRefusesSecretParameter
 library internal/gpugen/secret_test.go TestGenerateRefusesSecretValue
@@ -333,8 +340,11 @@ library internal/testrun/sanitize_test.go TestSanitizerProbeRequired
 library internal/testrun/sanitize_test.go TestSanitizersReachTheIR
 library internal/testrun/sde_test.go TestSha512UnderSDE
 library internal/testrun/sim_test.go TestSimAtomicRace
+library internal/testrun/sim_test.go TestSimCThreadSentence
+library internal/testrun/sim_test.go TestSimCoverClock
 library internal/testrun/sim_test.go TestSimDiskFaults
 library internal/testrun/sim_test.go TestSimForeign
+library internal/testrun/sim_test.go TestSimForeignThread
 library internal/testrun/sim_test.go TestSimLostUpdate
 library internal/testrun/sim_test.go TestSimSeedsAttr
 library internal/testrun/skip_test.go TestErrorsAreNotSkips

@@ -15,7 +15,12 @@ import (
 // cellValOff is the offset of a cell's value: after its header, at the
 // value's alignment. The C unit checks it.
 func (l *llGen) cellValOff(elem types.Type) int64 {
-	off := roundUp(l.hdrSize(), l.layoutOf(elem).align)
+	hdr := l.hdrSize()
+	if l.g.cellCounted(elem) {
+		// The descriptor follows the header (boxed.go, #2036).
+		hdr += l.ptrBytes()
+	}
+	off := roundUp(hdr, l.layoutOf(elem).align)
 	key := "cellval:" + l.g.typeKey(elem)
 	if _, ok := l.bridges[key]; !ok {
 		l.bridges[key] = ""

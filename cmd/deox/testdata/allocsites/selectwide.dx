@@ -1,0 +1,30 @@
+// Locks held (#2103): a select of five cases, more than its frame
+// holds, allocates its waiters and the list of its locks with every
+// channel locked. Refused there, the run panics "out of memory"; the
+// closer's drop, on the panic's way out, closes one of the channels: it
+// finds it unlocked (TestAllocSiteRows).
+struct Closer {
+    ch: chan int
+}
+
+fn (c: own Closer) drop() {
+    close(c.ch)
+    println("closed")
+}
+
+fn main() {
+    let a = chan int()
+    let b = chan int()
+    let c = chan int()
+    let d = chan int()
+    let e = chan int()
+    let closer = Closer{ ch: a }
+    select {
+        v = <-a => println(f"a {v or 0}")
+        v = <-b => println(f"b {v or 0}")
+        v = <-c => println(f"c {v or 0}")
+        v = <-d => println(f"d {v or 0}")
+        v = <-e => println(f"e {v or 0}")
+    }
+    println("selected")
+}

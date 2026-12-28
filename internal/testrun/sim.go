@@ -122,7 +122,8 @@ type simRun struct {
 // depend on which run ended first. A passing test whose runs called
 // foreign code says so, from the run of its last seed. runOne, when it
 // is not nil, runs one seed instead of bin itself, as under wasmtime,
-// and the failure is not shrunk: only a native run keeps a trace.
+// and the failure is not shrunk: only a native run keeps a trace. Nor
+// is a panic on a thread of C's own, which no schedule decides.
 func runSimulated(bin, dir, name string, seeds []uint64, strict bool, env []string, timeout time.Duration, verbose bool, runOne func(seed uint64) simRun, res *Result, out io.Writer) {
 	start := time.Now()
 	var (
@@ -197,7 +198,11 @@ func runSimulated(bin, dir, name string, seeds []uint64, strict bool, env []stri
 			mode = ",strict"
 		}
 		fmt.Fprintf(out, "     rerun: deox test -sched=seed:%d%s %s\n", first.seed, mode, dir)
-		if !first.timedOut && runOne == nil {
+		if panickedOnCThread(first.output) {
+			// What C's thread did is outside the simulation: no trace of
+			// its decisions explains it, and each replay is a whole run.
+			fmt.Fprintf(out, "     %s\n", notShrunkLine)
+		} else if !first.timedOut && runOne == nil {
 			if file, sw, faults := shrink(bin, dir, name, first.seed, strict, env, timeout); file != "" {
 				rel, err := filepath.Rel(dir, file)
 				if err != nil {
@@ -214,6 +219,33 @@ func plural(n int, suffix string) string {
 		return ""
 	}
 	return suffix
+}
+
+// A simulated run that panicked on a thread of C's own ends its report
+// with a line of the runtime's own, cThreadPrefix, the seed, ", " and
+// cThreadLine (deox.c, dx_sim_report); notShrunkLine is what
+// runSimulated says of such a failure instead of shrinking it.
+const (
+	cThreadPrefix = "simulation: DEOX_SCHED="
+	cThreadLine   = "the panic on a thread of C's own, outside the simulation"
+	notShrunkLine = "not shrunk: the panic was on a thread of C's own, which no schedule decides"
+)
+
+// panickedOnCThread reports whether output has the runtime's line for a
+// panic on a thread of C's own, whole: a test that prints the sentence
+// itself is still shrunk (TestSimCThreadSentence).
+func panickedOnCThread(output string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), cThreadPrefix)
+		if !ok {
+			continue
+		}
+		seed, tail, ok := strings.Cut(rest, ", ")
+		if ok && seed != "" && strings.Trim(seed, "0123456789") == "" && tail == cThreadLine {
+			return true
+		}
+	}
+	return false
 }
 
 // foreignLine begins what a simulated run prints when it called foreign

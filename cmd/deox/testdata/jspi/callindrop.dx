@@ -1,0 +1,46 @@
+// A call from the page drops the last handle of a group whose task is
+// parked (#2079). The call runs in no task, so it is not one of the
+// group's own: the drop cancels the task and waits for it, which a call
+// from the page cannot do, and says so, rather than taking itself for
+// the parked task, the one that ran last, and leaving the group ended
+// with its task still in it.
+import "js"
+import "task"
+import "time"
+
+struct Holder {
+    g: Option[task.Group]
+}
+
+fn main() {
+    let holder = shared Holder{ g: None }
+    let h = holder.copy()
+    let dropped = chan int(1)
+    let cb = js.func(fn(v: js.Value) -> js.Value {
+        h.g = None
+        println("the call-in dropped the group without waiting")
+        select {
+            dropped <- 1 => {}
+            _            => {}
+        }
+        return js.undefined()
+    })
+    let call = cb.value()
+    let wake = chan int(1)
+    let g = task.group()
+    g.start(fn() {
+        discard js.global().call("queueMicrotask", [call.copy()])
+        discard <-wake
+        println(f"T: cancelled {task.cancelled()}")
+    })
+    holder.g = Some(g)
+    // A sleeper while the call-in runs, which the runtime counts.
+    let mut got = false
+    while !got {
+        select {
+            <-dropped => got = true
+            _         => time.sleep(time.millisecond)
+        }
+    }
+    wake <- 1
+}

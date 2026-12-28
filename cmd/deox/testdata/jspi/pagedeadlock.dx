@@ -1,0 +1,16 @@
+// A deadlock in a page, found while main is parked with a local to drop
+// (#2062): the report is a deadlock, made on the module's own stack,
+// whose unwind runs no cleanup of main's, which is parked and never
+// resumes, and is checked against no task's stack.
+struct Guard {
+    name: string
+}
+
+fn (g: own Guard) drop() => println(f"drop {g.name}")
+
+fn main() {
+    let held = Guard{ name: "main's local" }
+    let c = chan int(0)
+    discard <-c
+    println(held.name)
+}

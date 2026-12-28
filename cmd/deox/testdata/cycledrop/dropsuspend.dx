@@ -1,0 +1,48 @@
+// A member's drop that suspends its task, a sleep, while another task
+// keeps closing cycles and collecting (#2017's fix): with two workers
+// the first task resumes where it may, and the thread it left runs the
+// other's collections. A collection's lists are the thread's only up to
+// its members' drops, so no other collection on that thread finds them
+// in use. Every cycle is taken in the end.
+import "runtime"
+import "task"
+import "time"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct Sleepy {
+    name: string
+    me: Option[shared Sleepy]
+}
+
+fn (s: own Sleepy) drop() => time.sleep(time.millisecond)
+
+fn sleepers() {
+    for i in 0..20 {
+        let s = shared Sleepy{ name: f"sleepy {i}", me: None }
+        s.me = Some(s.copy())
+    }
+    runtime.collect_cycles()
+}
+
+fn busy() {
+    for _ in 0..3000 {
+        let p = shared Node{ next: None }
+        p.next = Some(p.copy())
+    }
+    runtime.collect_cycles()
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    let g = task.group()
+    g.start(fn() { sleepers() })
+    g.start(fn() { busy() })
+    g.start(fn() { sleepers() })
+    g.start(fn() { busy() })
+    g.wait()
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}

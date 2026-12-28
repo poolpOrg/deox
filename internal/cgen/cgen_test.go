@@ -210,6 +210,66 @@ func TestPrograms(t *testing.T) {
 			wantErr: "to standard error\na line for standard error\nand two eprints on one\n",
 		},
 		{
+			// A mut method called through a bounded type parameter
+			// given a shared handle changes the object behind it
+			// (#2012).
+			file:    "boundmuthandle.dx",
+			wantOut: "1001 1001\n1000 0\n7\n",
+		},
+		{
+			// The same through a borrow that lives: the change panics
+			// (#2012).
+			file:      "boundmutxl.dx",
+			dir:       "testdata",
+			wantOut:   "drop 120\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			// A handle boxed into an interface value: its methods reach
+			// the object behind it, a mut one changing it for every
+			// handle (#2044).
+			file:    "ifacefromhandle.dx",
+			wantOut: "shared\nref\nshared\n2 2\nspent shared\nshared still\n",
+		},
+		{
+			// The same, changed while a borrow through another handle
+			// lives: the change panics (#2044).
+			file:      "ifacefromhandlexl.dx",
+			dir:       "testdata",
+			wantOut:   "drop 120\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			// A method that reads its object, through an interface value
+			// over a shared handle, changing it through another handle:
+			// the forwarder's borrow traps it (#2044, values' review).
+			file:      "ifacelookxl.dx",
+			dir:       "testdata",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			// A read method through an interface value over a shared
+			// handle whose closure changes the object through another
+			// handle: the forwarder's borrow traps it (#2044, asm's
+			// review).
+			file:      "ifacewalkxl.dx",
+			dir:       "testdata",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			// A shared handle boxed into an interface that can cycle,
+			// read and changed through it, and taken out of a candidate
+			// box by the lends path: each cycle collected (#2044 with
+			// #2041).
+			file:    "ifacehandlecycles.dx",
+			dir:     "testdata",
+			wantOut: "named read\ndrop holder read\nread: 0 left\nrenamed after after\ndrop holder mut\nmut: 0 left\ntook taken\ndrop holder taken\ntaken: 0 left\nballast 32\n",
+		},
+		{
 			file:    "guards.dx",
 			wantOut: "zero\nnegative\ndigit 7\nround 20\neven\nodd\nempty\n!bang-with-a-long-tail\ntext plain\ndrop second\ndrop first\nfirst\ndrop one\ndrop a-long-name\nlong a-long-name\ndrop y\ndrop x\nx+y\nbig\nnum 5\nstop\n42 99 4 0\nnone\ndrop made-1\ngot made-1\ndrop made-2\nanother\nmade-7\n6\nend\ndrop made-7\n",
 		},
@@ -1137,6 +1197,141 @@ func TestPrograms(t *testing.T) {
 			wantOut: "docs is in root, root has 1\nring of three\n2 observers\nalive before the collection: 8\ndrop folder root\ndrop folder docs\ndrop link a\ndrop link c\ndrop link b\ndrop subject s\ndrop observer o0\ndrop observer o1\nalive after: 0\nend\n",
 		},
 		{
+			// A List and a Map of candidate handles and the collector's
+			// shallow drop of them are jobs of their own (#2022): the
+			// C build ran the shallow one for every drop, leaking the
+			// local list's and map's elements and the outside box; the
+			// LLVM build's white pass ran the ordinary one and freed the
+			// outside box while main held it.
+			file:    "listjobs.dx",
+			dir:     "testdata",
+			wantOut: "drop tree cycle\ncycle: 0 left\ndrop tree local list\nlocal list: 0 left\ndrop tree local map\nlocal map: 0 left\ndrop tree holds outside\noutside, held: 1 left\ndrop tree outside\noutside, dropped: 0 left\ndrop tree map holds outside\noutside map, held: 1 left\ndrop tree outside map\noutside map, dropped: 0 left\nend\n",
+		},
+		{
+			file:    "cellnodes.dx",
+			dir:     "testdata",
+			wantOut: "kept after\ndrop after\nkept before\ndrop before\nshared_with_a_copy: live 0\nkept contained contained contained\ndrop contained\nin_containers: live 0\ndrop two members\ntwo_members: live 0\ndrop old\nkept written\ndrop written\ncopy_on_write: live 0\ndrop moved in\nkept replaced\ndrop replaced\nreplaced_while_offered: live 0\nthrough_a_cell: live 0\nkept generic\ndrop generic\ngeneric: live 0\ndrop tail\nlong_chain: live 0\nend\n",
+		},
+		{
+			// A cell's release and the collector's shallow one are
+			// helpers of their own (#2022, values' review): the shallow
+			// drop of Holder released the handle Node.next's cell held,
+			// and the collection freed outside while it was held.
+			file:    "cellmodes.dx",
+			dir:     "testdata",
+			wantOut: "outside still outside\ndrop outside\nafter cycle 0\ndrop local\nafter local 0\nend\n",
+		},
+		{
+			// Cycles through an interface value (#2010): the box of a
+			// candidate concrete type is a candidate, traced and released
+			// through the method table, in a field closed by a store and
+			// by a move, in a List, a Map and a tuple, a generic
+			// implementation, a copy kept and dropped last, through as?,
+			// a copy in an escaping closure's environment, a box offered,
+			// taken back and ended by a method that takes its receiver, a
+			// boxed field's cell holding such a value shared by a copy
+			// with a cycle's member (#2036's fault through an interface),
+			// and a cycle through such a cell, which leaks if the cell is
+			// counted without the program's map. Before, no
+			// edge crossed the interface and every shape stayed. The 32
+			// boxes held to the end show an interface value's box, never
+			// counted in, counted out at its end; the last shape, a
+			// Greeter given as a Named, did not compile while a
+			// forwarding box took the candidate layout.
+			file:    "ifacecycles.dx",
+			dir:     "testdata",
+			wantOut: "drop holder store\nstore: 0 left\ndrop holder move\nmove: 0 left\ndrop holder list\nlist: 0 left\ndrop holder map\nmap: 0 left\ndrop holder tuple\ntuple: 0 left\ndrop holder generic\ngeneric: 0 left\ncopy kept, held: 1 left\ndrop holder copy kept\ncopy kept, dropped: 0 left\nas? downcast\ndrop holder downcast\ndowncast: 0 left\nlent forwarded\nas? through forwarded\ndrop holder forwarded\nforwarded: 0 left\ncalled captured\ndrop holder captured\ncaptured: 0 left\ntook taken\ndrop holder taken\ntaken: 0 left\ndrop ring\ncell kept in the cell\ncell shared: 0 left\ndrop ring\ncell cycle: 0 left\nend, ballast 32\n",
+		},
+		{
+			// Cycles through interface values in turn (asm's review of
+			// #2010): two interfaces, a List of one inside an Option, and
+			// the prelude's Error, collected; an error of such a type
+			// wrapped, whose cause's box lacked its descriptor (a SEGV in
+			// its drop under ASan); and last a cycle through a forwarding
+			// box, now a node of the graph, collected (#2042; 1 left
+			// before).
+			file:    "ifacechains.dx",
+			dir:     "testdata",
+			wantOut: "drop a two\ntwo interfaces: 0 left\ndrop b list\noption of list: 0 left\nplain 45\nplain: 0 left\ndrop eh error\nerror: 0 left\nwrapped: context: bad\ndrop eh wrapped\nwrapped: 0 left\ndrop a forwarded\nforwarded: 0 left\nend, ballast 16\n",
+		},
+		{
+			// Every kind of site that gives up a copy of an interface
+			// value's box, the last outside handle to its cycle (#2010,
+			// values' review): a local, a List's element, a struct's field,
+			// the unique helper of a mut call, a conversion back through
+			// another interface, and wrap's cause, whose plain decrement
+			// left the box out of the root buffer (1 left before).
+			file:    "ifacereleases.dx",
+			dir:     "testdata",
+			wantOut: "drop holder local\nlocal: 0 left\ndrop holder element\nelement: 0 left\ndrop holder field\nfield: 0 left\nbumped unique\ndrop holder unique\nunique: 0 left\ndrop holder converted\nconverted: 0 left\nwrapped: context: wrapped\ndrop holder wrapped\nwrapped: 0 left\nend, ballast 16\n",
+		},
+		{
+			// Forwarding boxes and wrap's boxes as nodes of the
+			// collector's graph (#2042): a cycle through a wrapped error
+			// and a wrap of a wrap; a chain of three conversions, as? to
+			// the concrete type and to an interface through every layer
+			// after the collection; conversions kept in an Option and a
+			// List; a layer's value given back out by a conversion; a
+			// value lent through a layer to a call that collects; a plain
+			// layer inside a node one; and a method that takes its
+			// receiver through a node layer, served by one that takes it
+			// and by one that borrows (a use after free before).
+			file:    "ifacenodes.dx",
+			dir:     "testdata",
+			wantOut: "cause read: true\ndrop holder wrapped\nwrapped: 0 left\ntwice: outer: inner: bad\ndrop holder twice\nwrapped twice: 0 left\nchain held: chain\nas? through three layers: HEY chain\nas? Greeter through the layers: hello chain\ndrop holder chain\nchain: 0 left\ndrop holder containers\noption and list: 0 left\ngiven back: given back\ndrop holder given back\ngiven back: 0 left\nlent: held\ndrop holder held\nheld: 0 left\nas? through a plain layer: word\ndrop holder plain inside\nplain inside: 0 left\nclosed taken\nlooked at lent\ndrop holder taken through\ntaken through: 0 left\nend, ballast 16\n",
+		},
+		{
+			// Forwarding chains of two and three layers whose middle
+			// value only as? gives (#2042): Greeter holds Back only
+			// through the finder's entry of the map, and both cycles are
+			// collected; without that entry they leave 1 and 2 boxes.
+			file:    "ifacefinder.dx",
+			dir:     "testdata",
+			wantOut: "found: hello two\ndrop holder two\nchain of two: 0 left\nfound: hello three\ndrop holder three\nchain of three: 0 left\nend, ballast 16\n",
+		},
+		{
+			// A method that takes its receiver through a node layer,
+			// served by an inner method that takes it and by one that
+			// borrows (values' review of #2042): each W dropped once,
+			// where the layer was once read after its end.
+			file:    "ifacetake.dx",
+			dir:     "testdata",
+			wantOut: "drop W1 first, a heap string long enough\nclosed own first, a heap string long enough\ndrop W2 second, a heap string long enough\nclosed by borrow second, a heap string long enough\nend\n",
+		},
+
+		{
+			// Cycles closed by a variable's last use moving a handle
+			// into the object (#1992): into a field, a list, a map, a
+			// value that holds it, through a returned struct, in one
+			// branch of an if, by a pattern's binding and inside a local
+			// array stored whole; and tuplecycles.dx's four tuple shapes
+			// with the last handle moved in. The move carried the count,
+			// nothing decremented, and the boxes were never offered: on
+			// main, field, pushed, stored, in a value, branch true and
+			// the four tuple shapes stay. Then the other builtins that
+			// keep an own argument: extend, replace (which leaked under
+			// LLVM, its argument's move not counted), upsert and
+			// push_within.
+			file:    "movedcycles.dx",
+			dir:     "testdata",
+			wantOut: "drop link field\nfield: 0 left\ndrop tree pushed\npushed: 0 left\ndrop tree stored\nstored: 0 left\ndrop cell in a value\nin a value: 0 left\ndrop cell returned\nreturned: 0 left\ndrop link branch true\nbranch true: 0 left\ndrop link branch false\nbranch false: 0 left\ndrop link pattern\npattern: 0 left\ndrop ring array a\ndrop ring array b\narray: 0 left\ndrop tuple shared first\ntuple, shared first: 0 left\ndrop tuple ref first\ntuple, ref first: 0 left\ndrop tuple through an option\ntuple through an option: 0 left\ndrop tuple generic\ntuple, generic: 0 left\ndrop tree extended\nextended: 0 left\ndrop link replaced\nreplaced: 0 left\ndrop tree upserted\nupserted: 0 left\ndrop tree within\nwithin: 0 left\ndrop grove ordered\nordered: 0 left\nend\n",
+		},
+		{
+			// A moved handle is offered after its store, so that no
+			// collection before it in the statement can keep the box
+			// out of the buffer, and the collection the offer asks for
+			// runs after the statement, which may still use the object
+			// (#1992, values', asm's and the leader's review): at a
+			// store and at a push the 65th box is collected with the
+			// other 64, a loop closing its cycles only by moves stays
+			// bounded, and collections before the store (an old
+			// value's drop, a right side's, churn's one or several, a
+			// callee's own poll) leak nothing.
+			file:    "offerstore.dx",
+			dir:     "testdata",
+			wantOut: "at the threshold: 64 alive\npast it at a store: 0 alive\nat the threshold: 64 alive\npast it at a push: 0 alive\n20000 cycles closed by moves: at most 64 alive\nafter the loop: 0 alive\ndrop held old value\nan old value's drop past it: 1 alive\ndrop held right side\na right side's drop past it: 1 alive\ndrop held churned\na collection in the right side: 1 alive\ndrop held churned twice\ncollections in the right side: 1 alive\ndrop held closed inside\na callee's own offer and poll: 1 alive\ndrop held kept\n",
+		},
+		{
 			// A cycle of tuple boxes alone (#1981): a shared tuple whose
 			// struct holds the tuple again, either field order, one held
 			// through an Option, and a generic struct (its origin the node,
@@ -1156,6 +1351,36 @@ func TestPrograms(t *testing.T) {
 			file:    "refcycles.dx",
 			dir:     "testdata",
 			wantOut: "node and holder\na function bound in its own environment\ndrop stem first\na tuple behind a ref and a shared\ndrop twig first\nthe same, the shared field first\ndrop loop l\na struct that reaches itself through a tuple\nalive before the collection: 9\ndrop node a\ndrop holder h\ndrop env global\ndrop binding f\ndrop leaf l\ndrop bud b\ndrop stem second\ndrop twig second\nalive after: 0\nend\n",
+		},
+		{
+			file:    "trylent.dx",
+			dir:     "testdata",
+			wantOut: "opt_handle a opt, a heap string long enough\nres_handle ok a ok, a heap string long enough\nres_handle err b err, a heap string long enough\nafter err b err, a heap string long enough\ncall_get c first, a heap string long enough\ncall_opt d second, a heap string long enough\ncall_res ok e ok, a heap string long enough\nafter ok e ok, a heap string long enough\ncall_res err g err, a heap string long enough\nafter err g err, a heap string long enough\nopt_param 36\nres_param ok 35\nres_param err param err, a heap string long enough\nstill ok param ok, a heap string long enough err param err, a heap string long enough\nstill param opt, a heap string long enough\nopt_mut mut opt, a heap string long enough\nres_lift text param err, a heap string long enough\nres_box err failed, a heap string long enough\nstill err failed, a heap string long enough\nres_code err 42\nres_plain err 7 3\nres_plain ok 35\nstill plain ok, a heap string long enough\nopt_len 32\nend\ndrop d\ndrop c\ndrop b\ndrop a\n",
+		},
+		{
+			file:    "blockborrow.dx",
+			dir:     "testdata",
+			wantOut: "read handle_field, a heap string long enough\ndrop replaced\nread handle_index first, a heap string long enough\ndrop handle_index, a heap string long enough\nread handle_call first, a heap string long enough\ndrop handle_call, a heap string long enough\nread handle_opt opt, a heap string long enough\ndrop handle_opt, a heap string long enough\nread handle_get second, a heap string long enough\ndrop handle_get, a heap string long enough\nread local first, a heap string long enough 0\nread as_argument, a heap string long enough\ndrop replaced\ninside 2\nread statements_before, a heap string long enough\ndrop replaced\nread made inside, a heap string long enough\nread block local, a heap string long enough\nread if_tail, a heap string long enough\nread made 1, a heap string long enough\ndrop replaced\nread returned, a heap string long enough\ndrop replaced\nread nested, a heap string long enough\ndrop replaced\nread block_in_if_arm, a heap string long enough\nread made 1, a heap string long enough\ndrop replaced\nread if_in_tail, a heap string long enough\nread if_in_tail first, a heap string long enough\ndrop replaced\nread assigned, a heap string long enough\ndrop replaced\nread in_struct, a heap string long enough\ndrop replaced\nread in_tuple, a heap string long enough\ndrop replaced\nread in_list, a heap string long enough in_list first, a heap string long enough\ndrop replaced\nread in_some, a heap string long enough\ndrop replaced\nread pushed, a heap string long enough pushed first, a heap string long enough\ndrop replaced\nend\n",
+		},
+		{
+			file:    "ownlies.dx",
+			dir:     "testdata",
+			wantOut: "tag 1, a heap string long enough | tag 1, a heap string long enough | replaced 2, a heap string long enough\n37 37 44\nend\n",
+		},
+		{
+			// A value lent through a shared handle, taken apart by a
+			// pattern (#2013): match, if let and while let over l.get(i),
+			// a let ... or return, a tuple subject, a struct, an enum and
+			// a Result field, each element dropped once, by its owner;
+			// the tuple on a plain struct and a local list; and a tuple
+			// subject whose list is cleared while its binding is bound,
+			// which reads its own copy; and a call of the program's own as
+			// the subject, its result lent or owned. Under
+			// AddressSanitizer the LLVM backend freed the element twice
+			// for a call's subject, and both freed it for the tuple.
+			file:    "lentmatch.dx",
+			dir:     "testdata",
+			wantOut: "read match_get second, a heap string long enough\ndrop match_get\nread if_let_get first, a heap string long enough\ndrop if_let_get\nread while_let_get first, a heap string long enough\nread while_let_get second, a heap string long enough\ndrop while_let_get\nread let_or_get second, a heap string long enough\ndrop let_or_get\nread tuple_subject first, a heap string long enough\ndrop tuple_subject\nread struct_field pair a, a heap string long enough struct_field pair b, a heap string long enough\ndrop struct_field\nread enum_field payload a, a heap string long enough\ndrop enum_field\nread result_field result ok, a heap string long enough\ndrop result_field\nread 1 plain, a heap string long enough\nread 1 local, a heap string long enough\nread changed_inside first, a heap string long enough after the list was cleared\ndrop changed_inside\nread lent_opt second, a heap string long enough\ndrop lent_opt\nread lent_some first, a heap string long enough\ndrop lent_some\nread fresh owned_method, a heap string long enough\ndrop owned_method\nread 2 fresh, a heap string long enough\ndrop owned_fn\nend\n",
 		},
 		{
 			// A shared T copied where it is taken, as a value is (#608
@@ -2561,6 +2786,12 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.dx", must: true},
 		{file: "../checker/testdata/ok/noinline.dx", must: true},
 		{file: "../checker/testdata/ok/guards.dx", must: true},
+		{file: "../checker/testdata/ok/ifacefromhandle.dx", must: true},
+		{file: "testdata/ifacefromhandlexl.dx", must: true},
+		{file: "testdata/ifacelookxl.dx", must: true},
+		{file: "testdata/ifacewalkxl.dx", must: true},
+		{file: "testdata/ifacehandlecycles.dx", must: true},
+		{file: "../checker/testdata/ok/boundmuthandle.dx", must: true},
 		{file: "../checker/testdata/ok/cowlists.dx", must: true},
 		{file: "../checker/testdata/ok/liesresult.dx", must: true},
 		{file: "../checker/testdata/ok/values.dx", must: true},
@@ -2599,11 +2830,27 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedbindxl.dx", must: true},
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refcycles.dx", must: true},
+		{file: "testdata/lentmatch.dx", must: true},
+		{file: "testdata/ownlies.dx", must: true},
+		{file: "testdata/trylent.dx", must: true},
+		{file: "testdata/blockborrow.dx", must: true},
+		{file: "testdata/movedcycles.dx", must: true},
+		{file: "testdata/listjobs.dx", must: true},
+		{file: "testdata/cellmodes.dx", must: true},
+		{file: "testdata/cellnodes.dx", must: true},
+		{file: "testdata/ifacecycles.dx", must: true},
+		{file: "testdata/ifacechains.dx", must: true},
+		{file: "testdata/ifacereleases.dx", must: true},
+		{file: "testdata/ifacenodes.dx", must: true},
+		{file: "testdata/ifacefinder.dx", must: true},
+		{file: "testdata/ifacetake.dx", must: true},
+		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/letinplace.dx", must: true},
 		{file: "testdata/listgetinplace.dx", must: true},
+		{file: "testdata/boundmutxl.dx", must: true},
 		{file: "testdata/backlinkdrop.dx", must: true},
 		{file: "testdata/indexinplace.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
