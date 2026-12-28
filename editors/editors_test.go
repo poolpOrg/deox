@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/poolpOrg/deox/internal/parser"
 	"github.com/poolpOrg/deox/internal/token"
 )
 
@@ -37,6 +38,61 @@ var corpus = []string{
 	"bench",
 	"docs/tutorial/code",
 	"internal/checker/testdata/ok",
+}
+
+// errCorpus is the fixtures a compiler stage refuses: the checker's,
+// refused for their types, and the parser's. Each that the Go parser
+// takes still has to parse here, since an editor shows it as written
+// (#2165); errSyntax names those that cannot.
+var errCorpus = []string{
+	"internal/checker/testdata/err",
+	"internal/parser/testdata/errors",
+}
+
+// errSyntax is the fixtures of errCorpus that tree-sitter does not
+// parse: each is a deliberate syntax error, which the Go parser refuses
+// too (TestTreeSitterParsesTheTree checks that both ways).
+var errSyntax = map[string]bool{
+	"internal/checker/testdata/err/borrowmut.dx":     true,
+	"internal/checker/testdata/err/fnptrattr.dx":     true,
+	"internal/checker/testdata/err/secretvariant.dx": true,
+	"internal/checker/testdata/err/selectdiscard.dx": true,
+	"internal/checker/testdata/err/toplevelimpl.dx":  true,
+	"internal/checker/testdata/err/typeconst.dx":     true,
+	"internal/parser/testdata/errors/message01.dx":   true,
+	"internal/parser/testdata/errors/message02.dx":   true,
+	"internal/parser/testdata/errors/message03.dx":   true,
+	"internal/parser/testdata/errors/message06.dx":   true,
+	"internal/parser/testdata/errors/message07.dx":   true,
+	"internal/parser/testdata/errors/message08.dx":   true,
+	"internal/parser/testdata/errors/message09.dx":   true,
+	"internal/parser/testdata/errors/message10.dx":   true,
+	"internal/parser/testdata/errors/message11.dx":   true,
+	"internal/parser/testdata/errors/message12.dx":   true,
+	"internal/parser/testdata/errors/message13.dx":   true,
+	"internal/parser/testdata/errors/message14.dx":   true,
+	"internal/parser/testdata/errors/message15.dx":   true,
+	"internal/parser/testdata/errors/message20.dx":   true,
+	"internal/parser/testdata/errors/message21.dx":   true,
+	"internal/parser/testdata/errors/message23.dx":   true,
+	"internal/parser/testdata/errors/message27.dx":   true,
+	"internal/parser/testdata/errors/message28.dx":   true,
+	"internal/parser/testdata/errors/message30.dx":   true,
+	"internal/parser/testdata/errors/message31.dx":   true,
+	"internal/parser/testdata/errors/message32.dx":   true,
+	"internal/parser/testdata/errors/message33.dx":   true,
+	"internal/parser/testdata/errors/message34.dx":   true,
+	"internal/parser/testdata/errors/message35.dx":   true,
+	"internal/parser/testdata/errors/message36.dx":   true,
+	"internal/parser/testdata/errors/message37.dx":   true,
+	"internal/parser/testdata/errors/message38.dx":   true,
+	"internal/parser/testdata/errors/message39.dx":   true,
+	"internal/parser/testdata/errors/message40.dx":   true,
+	"internal/parser/testdata/errors/message41.dx":   true,
+	"internal/parser/testdata/errors/message42.dx":   true,
+	"internal/parser/testdata/errors/message45.dx":   true,
+	"internal/parser/testdata/errors/message46.dx":   true,
+	"internal/parser/testdata/errors/recovery.dx":    true,
 }
 
 func readSmall(t *testing.T, path string) string {
@@ -324,6 +380,47 @@ func TestTreeSitterParsesTheTree(t *testing.T) {
 		}
 		t.Logf("%s: %d files", dir, n)
 	}
+	// The err fixtures: each the Go parser takes joins the list; each
+	// in errSyntax must be one the Go parser refuses (a fixture fixed,
+	// or a new grammar that parses it, leaves the list), and must exist.
+	listed := map[string]bool{}
+	for _, dir := range errCorpus {
+		n := 0
+		paths, err := filepath.Glob(filepath.Join("..", dir, "*.dx"))
+		if err != nil {
+			t.Fatalf("%v", err)
+		}
+		for _, path := range paths {
+			rel := filepath.ToSlash(filepath.Join(dir, filepath.Base(path)))
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("%v", err)
+			}
+			_, perr := parser.ParseFile(path, src)
+			if errSyntax[rel] {
+				listed[rel] = true
+				if perr == nil {
+					t.Errorf("%s is in errSyntax, but the Go parser takes it: remove it there, and tree-sitter must parse it", rel)
+				}
+				continue
+			}
+			abs, err := filepath.Abs(path)
+			if err != nil {
+				t.Fatalf("%v", err)
+			}
+			files = append(files, abs)
+			n++
+		}
+		if n == 0 {
+			t.Errorf("%s: no .dx files: has the directory moved?", dir)
+		}
+		t.Logf("%s: %d files, %d left out as syntax errors", dir, n, len(paths)-n)
+	}
+	for rel := range errSyntax {
+		if !listed[rel] {
+			t.Errorf("errSyntax names %s, which is no .dx file of errCorpus", rel)
+		}
+	}
 	list := filepath.Join(t.TempDir(), "paths")
 	if err := os.WriteFile(list, []byte(strings.Join(files, "\n")+"\n"), 0o644); err != nil {
 		t.Fatalf("%v", err)
@@ -336,7 +433,7 @@ func TestTreeSitterParsesTheTree(t *testing.T) {
 		if len(out) > 8000 {
 			out = out[:8000] + "\n..."
 		}
-		t.Fatalf("tree-sitter parse (%v): expected %q, got:\n%s", err, want, out)
+		t.Fatalf("tree-sitter parse (%v): expected %q, got:\n%s\n(an err fixture that is a deliberate syntax error, which the Go parser refuses, goes in errSyntax)", err, want, out)
 	}
 	t.Logf("%d files parse with no ERROR and no MISSING node", len(files))
 }
