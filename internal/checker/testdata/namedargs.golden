@@ -9,6 +9,7 @@ fn lit tinferred	refused cannot use a value of type fn(int) -> int as KT[int] fo
 fn lit tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn lit tonly	refused cannot infer T for use_; write use_[...](...)
 fn lit twant	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn lit twant-closure	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn lit tclosures	refused cannot use a value of type fn(int) -> int as KT[T] for parameter f of use_
 fn under plain	refused cannot use a value of type fn(int) -> int as K in argument f of use_
 fn under explicit	refused cannot use a value of type fn(int) -> int as K in argument f of use_
@@ -21,6 +22,7 @@ fn under tinferred	refused cannot use a value of type fn(int) -> int as KT[T] fo
 fn under tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn under tonly	refused cannot infer T for use_; write use_[...](...)
 fn under twant	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn under twant-closure	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn under tclosures	refused cannot use a value of type fn(int) -> int as KT[T] for parameter f of use_
 fn named plain	ok
 fn named explicit	ok
@@ -33,6 +35,7 @@ fn named tinferred	ok
 fn named tinferred-last	ok
 fn named tonly	ok
 fn named twant	ok
+fn named twant-closure	ok
 fn named tclosures	ok
 fn-untyped lit plain	ok
 fn-untyped lit explicit	ok
@@ -45,6 +48,7 @@ fn-untyped lit tinferred	refused cannot use a value of type fn(int) -> int as KT
 fn-untyped lit tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn-untyped lit tonly	refused cannot infer T for use_; write use_[...](...)
 fn-untyped lit twant	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped lit twant-closure	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn-untyped lit tclosures	refused cannot use a value of type fn(T) as KT[T] for parameter f of use_
 fn-untyped under plain	refused cannot use a value of type fn(int) -> int as K in argument f of use_
 fn-untyped under explicit	refused cannot use a value of type fn(int) -> int as K in argument f of use_
@@ -57,6 +61,7 @@ fn-untyped under tinferred	refused cannot use a value of type fn(int) -> int as 
 fn-untyped under tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn-untyped under tonly	refused cannot infer T for use_; write use_[...](...)
 fn-untyped under twant	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped under twant-closure	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn-untyped under tclosures	refused cannot use a value of type fn(int) -> int as KT[T] for parameter f of use_
 fn-untyped named plain	ok
 fn-untyped named explicit	ok
@@ -69,6 +74,7 @@ fn-untyped named tinferred	ok
 fn-untyped named tinferred-last	ok
 fn-untyped named tonly	ok
 fn-untyped named twant	ok
+fn-untyped named twant-closure	ok
 fn-untyped named tclosures	ok
 tuple lit plain	ok
 tuple lit explicit	ok
@@ -81,6 +87,7 @@ tuple lit tinferred	refused cannot use a value of type (int, int) as KT[T] for p
 tuple lit tinferred-last	ok
 tuple lit tonly	refused cannot infer T for use_; write use_[...](...)
 tuple lit twant	ok
+tuple lit twant-closure	ok
 tuple lit tclosures	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
 tuple under plain	refused cannot use a value of type (int, int) as K in argument f of use_
 tuple under explicit	refused cannot use a value of type (int, int) as K in argument f of use_
@@ -93,6 +100,7 @@ tuple under tinferred	refused cannot use a value of type (int, int) as KT[T] for
 tuple under tinferred-last	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
 tuple under tonly	refused cannot infer T for use_; write use_[...](...)
 tuple under twant	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
+tuple under twant-closure	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
 tuple under tclosures	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
 tuple named plain	ok
 tuple named explicit	ok
@@ -105,6 +113,7 @@ tuple named tinferred	ok
 tuple named tinferred-last	ok
 tuple named tonly	ok
 tuple named twant	ok
+tuple named twant-closure	ok
 tuple named tclosures	ok
 tuple-u8 lit plain	ok
 tuple-u8 lit explicit	ok
@@ -117,6 +126,7 @@ tuple-u8 lit tinferred	refused cannot use a value of type (int, int) as KT[T] fo
 tuple-u8 lit tinferred-last	ok
 tuple-u8 lit tonly	refused cannot infer T for use_; write use_[...](...)
 tuple-u8 lit twant	ok
+tuple-u8 lit twant-closure	ok
 tuple-u8 lit tclosures	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
 tuple-u8 under plain	refused cannot use a value of type (int, u8) as K in argument f of use_
 tuple-u8 under explicit	refused cannot use a value of type (int, u8) as K in argument f of use_
@@ -129,6 +139,7 @@ tuple-u8 under tinferred	refused cannot use a value of type (int, u8) as KT[T] f
 tuple-u8 under tinferred-last	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
 tuple-u8 under tonly	refused cannot infer T for use_; write use_[...](...)
 tuple-u8 under twant	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
+tuple-u8 under twant-closure	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
 tuple-u8 under tclosures	refused cannot use a value of type (int, u8) as KT[T] for parameter f of use_
 tuple-u8 named plain	ok
 tuple-u8 named explicit	ok
@@ -141,6 +152,7 @@ tuple-u8 named tinferred	ok
 tuple-u8 named tinferred-last	ok
 tuple-u8 named tonly	ok
 tuple-u8 named twant	ok
+tuple-u8 named twant-closure	ok
 tuple-u8 named tclosures	ok
 array lit plain	ok
 array lit explicit	ok
@@ -153,6 +165,7 @@ array lit tinferred	refused cannot use a value of type [2]int as KT[T] for param
 array lit tinferred-last	ok
 array lit tonly	refused cannot infer T for use_; write use_[...](...)
 array lit twant	ok
+array lit twant-closure	ok
 array lit tclosures	refused cannot use a value of type [2]int as KT[T] for parameter f of use_
 array under plain	refused cannot use a value of type [2]int as K in argument f of use_
 array under explicit	refused cannot use a value of type [2]int as K in argument f of use_
@@ -165,6 +178,7 @@ array under tinferred	refused cannot use a value of type [2]int as KT[T] for par
 array under tinferred-last	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
 array under tonly	refused cannot infer T for use_; write use_[...](...)
 array under twant	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
+array under twant-closure	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
 array under tclosures	refused cannot use a value of type [2]int as KT[T] for parameter f of use_
 array named plain	ok
 array named explicit	ok
@@ -177,6 +191,7 @@ array named tinferred	ok
 array named tinferred-last	ok
 array named tonly	ok
 array named twant	ok
+array named twant-closure	ok
 array named tclosures	ok
 string lit plain	ok
 string lit explicit	ok
@@ -279,6 +294,7 @@ handle lit tinferred	refused cannot use a value of type shared Box[int] as KT[T]
 handle lit tinferred-last	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
 handle lit tonly	refused cannot infer T for use_; write use_[...](...)
 handle lit twant	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle lit twant-closure	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
 handle lit tclosures	refused cannot use a value of type shared Box[int] as KT[T] for parameter f of use_
 handle under plain	refused cannot use a value of type shared Cell as K in argument f of use_
 handle under explicit	refused cannot use a value of type shared Cell as K in argument f of use_
@@ -291,6 +307,7 @@ handle under tinferred	refused cannot use a value of type shared Box[int] as KT[
 handle under tinferred-last	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
 handle under tonly	refused cannot infer T for use_; write use_[...](...)
 handle under twant	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle under twant-closure	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
 handle under tclosures	refused cannot use a value of type shared Box[int] as KT[T] for parameter f of use_
 handle named plain	ok
 handle named explicit	ok
@@ -303,4 +320,5 @@ handle named tinferred	ok
 handle named tinferred-last	ok
 handle named tonly	ok
 handle named twant	ok
+handle named twant-closure	ok
 handle named tclosures	ok

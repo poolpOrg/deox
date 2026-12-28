@@ -73,6 +73,7 @@ var namedArgForms = []struct{ name, decl, call string }{
 	{"tinferred-last", "fn use_[T](x: T, f: KT[T]) -> int => 7", "use_(1, A)"},
 	{"tonly", "fn use_[T](f: KT[T]) -> int => 7", "use_(A)"},
 	{"twant", "fn use_[T](f: KT[T]) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A))"},
+	{"twant-closure", "fn use_[T](f: KT[T], g: fn(T) -> T) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, fn(x) => x))"},
 	{"tclosures", "fn use_[T](f: KT[T], g: fn(T) -> T) -> int => 7", "use_(A, fn(x: int) -> int => x)"},
 }
 
@@ -145,6 +146,9 @@ var namedArgPinned = map[string]bool{
 	// and arrays on main, which take the type wanted of them, refused
 	// for a closure.
 	"fn twant": true, "fn-untyped twant": true,
+	// The same, beside an untyped closure whose parameter types come
+	// from the result's T: it says nothing of T either.
+	"twant-closure": true,
 }
 
 // namedArgOutcome is "ok", or "refused" and the first error.
@@ -205,7 +209,7 @@ func TestNamedArgs(t *testing.T) {
 		case w == "ok" && got != "ok":
 			t.Errorf("%s: main accepted it, now %s\n%s", c.name, got, c.src)
 		case (namedArgPinned[form] || namedArgPinned[kind+" "+form]) && got != w:
-			t.Errorf("%s: pinned to main's outcome: the literal is all that says T\n\tmain: %s\n\tnow:  %s\n%s", c.name, w, got, c.src)
+			t.Errorf("%s: pinned to main's outcome, which waits on the user\n\tmain: %s\n\tnow:  %s\n%s", c.name, w, got, c.src)
 		case arg == "lit" && !namedArgUnadapted[kind] && !namedArgUnadapted[kind+" "+form] && !namedArgPinned[form] && !namedArgPinned[kind+" "+form] && got != "ok":
 			t.Errorf("%s: a literal adapts in every call form, but %s\n%s", c.name, got, c.src)
 		case arg == "under" && got == "ok":
