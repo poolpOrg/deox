@@ -1297,7 +1297,8 @@ fn(int) -> int`, `apply(fn(x: int) -> int => x + 1, true)` for
 `apply[T](f: Step, x: T)` compiles as `apply[bool](...)` does (#2169).
 A literal says nothing of a type parameter its parameter's named type
 mentions: for `first[T](p: PairOf[T])`, `first((7, 8))` does not infer
-`T`. A value of the declared-over type is converted, inferred or not.
+`T`. Only a literal adapts: a value of the declared-over type is
+refused, inferred or not, and is written with `as`.
 An expected interface does not say what a result that is a bare type
 parameter is, when the arguments that mention it have their types
 already: in `keep(first(cs))`, with `keep` taking a `Named` and `cs`
