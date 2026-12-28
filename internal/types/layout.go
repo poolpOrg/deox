@@ -262,7 +262,7 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 	case *Slice:
 		return l.record(lo, []nf{{"ptr", ptrT}, {"len", sizeT}})
 	case *Signature:
-		return l.record(lo, []nf{{"env", ptrT}, {"fn", ptrT}, {"drop", ptrT}})
+		return l.record(lo, []nf{{"env", ptrT}, {"fn", ptrT}, {"desc", ptrT}})
 	case *Named:
 		switch u := x.Underlying().(type) {
 		case *Struct:

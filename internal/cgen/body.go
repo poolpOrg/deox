@@ -6421,9 +6421,9 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			g.w("%s(&%s->%s);", fn, e, c.name)
 		}
 	}
-	dropName := "NULL"
+	desc := "NULL"
 	if ci.Escapes && len(caps) > 0 {
-		dropName = env + "_drop"
+		dropName := env + "_drop"
 		var d strings.Builder
 		fmt.Fprintf(&d, "static void %s(void *p) { struct %s *env = p;", dropName, env)
 		for _, c := range caps {
@@ -6453,6 +6453,10 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		}
 		d.WriteString(" free(env); }\n")
 		fmt.Fprintf(&g.protos, "static void %s(void *p);\n", dropName)
+		// The value's third word (#1995): the environment's descriptor,
+		// its drop alone until the collector traces environments.
+		fmt.Fprintf(&g.protos, "static const dx_fn_desc %s_desc = { %s, NULL, NULL };\n", env, dropName)
+		desc = "&" + env + "_desc"
 		g.funcs.WriteString(d.String())
 	}
 
@@ -6584,7 +6588,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		g.funcs.WriteString(g.assemble(header, fs, thunk))
 	}
 	g.lastThunk = thunk
-	return g.ownedTemp(sig, fmt.Sprintf("(%s){ %s, %s, %s }", fnT, e, thunk, dropName), consume)
+	return g.ownedTemp(sig, fmt.Sprintf("(%s){ %s, %s, %s }", fnT, e, thunk, desc), consume)
 }
 
 // ---------------------------------------------------------------------------
