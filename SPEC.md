@@ -6992,9 +6992,9 @@ waits for its tasks. Written before it, it runs after that wait.
   panic's own cleanups (a destructor that collects or reads it) and on
   a freestanding host that goes on after the panic. A borrow bound to a
   name by a `let`, a `for` or a `match` arm is given back, and an
-  argument passed to a call is not held across it. Giving every hold
-  back would put a cleanup on every such operation, and a panic ends a
-  hosted process (#2118).
+  argument other than the receiver is not held across its call. Giving
+  every hold back would put a cleanup on every such operation, and a
+  panic ends a hosted process (#2118).
 
 An `onexit` or `onerror` statement is run as it is written when the
 scope exits: its operands are read then, not when the `onexit` is
