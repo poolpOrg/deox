@@ -381,9 +381,11 @@ func TestTreeSitterParsesTheTree(t *testing.T) {
 		t.Logf("%s: %d files", dir, n)
 	}
 	// The err fixtures: each the Go parser takes joins the list; each
-	// in errSyntax must be one the Go parser refuses (a fixture fixed,
-	// or a new grammar that parses it, leaves the list), and must exist.
+	// in errSyntax must exist, and both parsers must refuse it: a
+	// fixture fixed, or a grammar that comes to parse it, leaves the
+	// list.
 	listed := map[string]bool{}
+	var syntax []string
 	for _, dir := range errCorpus {
 		n := 0
 		paths, err := filepath.Glob(filepath.Join("..", dir, "*.dx"))
@@ -402,6 +404,11 @@ func TestTreeSitterParsesTheTree(t *testing.T) {
 				if perr == nil {
 					t.Errorf("%s is in errSyntax, but the Go parser takes it: remove it there, and tree-sitter must parse it", rel)
 				}
+				abs, err := filepath.Abs(path)
+				if err != nil {
+					t.Fatalf("%v", err)
+				}
+				syntax = append(syntax, abs)
 				continue
 			}
 			abs, err := filepath.Abs(path)
@@ -436,6 +443,33 @@ func TestTreeSitterParsesTheTree(t *testing.T) {
 		t.Fatalf("tree-sitter parse (%v): expected %q, got:\n%s\n(an err fixture that is a deliberate syntax error, which the Go parser refuses, goes in errSyntax)", err, want, out)
 	}
 	t.Logf("%d files parse with no ERROR and no MISSING node", len(files))
+
+	// Each errSyntax file must give tree-sitter an ERROR or MISSING
+	// node too; --quiet names each such file, so one it does not name
+	// parsed.
+	list = filepath.Join(t.TempDir(), "syntax")
+	if err := os.WriteFile(list, []byte(strings.Join(syntax, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("%v", err)
+	}
+	out, _ = run(t, ts, "parse", "--quiet", "--stat", "--paths", list)
+	want = fmt.Sprintf("Total parses: %d; successful parses: 0; failed parses: %d;", len(syntax), len(syntax))
+	if !strings.Contains(out, want) {
+		top, err := filepath.Abs("..")
+		if err != nil {
+			t.Fatalf("%v", err)
+		}
+		for _, abs := range syntax {
+			if !strings.Contains(out, abs) {
+				rel, err := filepath.Rel(top, abs)
+				if err != nil {
+					rel = abs
+				}
+				t.Errorf("%s is in errSyntax, but tree-sitter parses it: remove it there", filepath.ToSlash(rel))
+			}
+		}
+		t.Fatalf("tree-sitter parse of errSyntax: expected %q, got:\n%s", want, out)
+	}
+	t.Logf("%d errSyntax files give an ERROR or MISSING node", len(syntax))
 }
 
 // TestTreeSitterQueries compiles every query file against the grammar,
