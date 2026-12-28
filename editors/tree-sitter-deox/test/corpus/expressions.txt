@@ -772,13 +772,14 @@ fn f() {
               (type_identifier))))))))
 
 ====================
-type arguments in a literal and a call: a tuple holding a function type, an array type, and a tuple key
+type arguments in a literal and a call: a tuple holding a function type, an array type, a tuple key, and a closure called in brackets
 ====================
 
 fn main() {
     let a = Gs[(int, fn(int) -> int)]{ x: None }
     let b = none[[3]int]()
     let c = m[(1, *p + 1)]
+    let d = xs[(fn(x: int) -> int => x + 1)(0)]
 }
 
 ---
@@ -821,6 +822,23 @@ fn main() {
             (binary_expression
               (unary_expression
                 (identifier))
+              (integer_literal)))))
+      (let_declaration
+        (binding_pattern)
+        (index_expression
+          (identifier)
+          (call_expression
+            (parenthesized_expression
+              (closure_expression
+                (closure_parameters
+                  (closure_parameter
+                    (identifier)
+                    (type_identifier)))
+                (type_identifier)
+                (binary_expression
+                  (identifier)
+                  (integer_literal))))
+            (arguments
               (integer_literal))))))))
 
 ====================

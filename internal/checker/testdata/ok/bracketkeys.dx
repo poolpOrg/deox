@@ -1,8 +1,6 @@
 // Values between the brackets after an expression which a type argument
 // could be read as (#2151): a dereference in a tuple key, and a closure
-// called there, in a tuple or alone. Each must stay the value. (Here and
-// not under internal/checker/testdata/ok: tree-sitter does not parse a
-// closure with typed parameters called in parentheses.)
+// called there, in a tuple or alone. Each must stay the value.
 
 fn main() {
     let xs = [10, 20, 30]
