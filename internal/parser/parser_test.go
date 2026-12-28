@@ -1143,6 +1143,7 @@ func TestTypeArgTypes(t *testing.T) {
 		"let x = xs[**q]",
 		"let x = m[([3]int{1, 2, 3}, 1)]",
 		"let x = m[[2]u8{1, 2}]",
+		"let x = m[([], 1)]",
 		"let x = xs[(fn(i: int) -> int => i + 1)(0)]",
 		"let x = m[(1, (fn() -> int { return 2 })())]",
 	} {
