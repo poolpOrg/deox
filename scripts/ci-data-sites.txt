@@ -313,6 +313,7 @@ library internal/modget/modget_test.go TestTidy
 library internal/modget/more_test.go builds
 data internal/parser/parser_test.go TestExamples
 data internal/refeval/refeval_test.go var stdRoot
+library internal/repl/packages_test.go runSessionIn
 library internal/repl/repl_test.go newSession
 library internal/repl/repl_test.go TestSave
 library internal/testrun/bindnow_test.go TestBindNow

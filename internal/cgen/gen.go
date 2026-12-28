@@ -3920,7 +3920,7 @@ func (g *Gen) emitGlobals() {
 			fmt.Fprintf(&g.vars, "static %s *%s__p;\n", ct, name)
 			cv.name = "(*" + name + "__p)"
 			name = cv.name
-			g.replGlobals = append(g.replGlobals, replGlobal{ptr: cv.name[2:len(cv.name)-1], key: v.Pkg.Path + "." + v.Name() + "|" + v.Type.String()})
+			g.replGlobals = append(g.replGlobals, replGlobal{ptr: cv.name[2 : len(cv.name)-1], key: v.Pkg.Path + "." + v.Name() + "|" + v.Type.String()})
 		} else {
 			// Not among the forward declarations: a variable of a struct
 			// type that is not complete yet is an error in ISO C when its
