@@ -582,11 +582,18 @@ pub fn private_from_der(der: string) -> Key! {
     }
 }
 
+// Whether s holds a zero byte, in time that depends on its length
+// alone (#1901): no branch and no early exit on a byte, since s is a
+// passphrase. A byte x is nonzero exactly when x | -x has its sign bit
+// set; the bits of every byte are folded into one, and only the
+// verdict, which the caller refuses on and is public, is compared.
 fn has_zero(s: string) -> bool {
+    let mut all = 1
     for i in 0..s.len() {
-        if s[i] == 0 { return true }
+        let x = s[i] as int
+        all = all & (((x | -x) >> 63) & 1)
     }
-    return false
+    return all == 0
 }
 
 /// The private key of an encrypted PKCS #8 structure in DER

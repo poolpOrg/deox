@@ -91,3 +91,25 @@ fn raw(h: string) -> string => hex.decode(h) or panic(f"not hex: {h}")
     assert(Error.Hash(name: "x").message() == "no hash named x in the system's libcrypto", "the message")
     assert(Error.Decryption.message() == "decryption failed", "the message")
 }
+
+// has_zero finds a zero byte wherever it is, and none in text without
+// one: the refusal of a passphrase that C would cut short (#1901).
+@test fn has_zero_finds_a_zero_anywhere() {
+    assert(!has_zero(""), "empty")
+    assert(!has_zero("pass phrase"), "none")
+    assert(has_zero("\x00pass"), "first")
+    assert(has_zero("pa\x00ss"), "middle")
+    assert(has_zero("pass\x00"), "last")
+    assert(!has_zero("\xff\x80\x01"), "high bytes")
+}
+
+// The time of has_zero does not depend on where, or whether, the
+// passphrase holds a zero (deox test -ct): the zeros class is all
+// zeros, where the old code left at the first byte; the random class
+// holds a zero in about one input in five ((255/256)^64 is about 0.78
+// with none).
+@ct_test(64)
+fn has_zero_takes_the_same_time(s: string) -> ()! {
+    discard has_zero(s)
+    return Ok
+}
