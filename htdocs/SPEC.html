@@ -855,7 +855,7 @@ one <code>floating</code>, a send asks
 <code>T</code> whose drop or comparison, or an <code>F</code> whose call, would break it, and
 the checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
-message naming the line of the body that asks for it. Two things stay
+message naming the line of the body that asks for it. Three things stay
 written on a private function. A method called on a <code>T</code> needs an
 interface bound, <code>[T: Named]</code>: a bound with no name could not be shown
 or written out, and which methods a function needs of <code>T</code> is what an
@@ -869,10 +869,22 @@ the <code>2</code> asks <code>numeric</code>, which <code>/</code> takes, so no 
 each instance divides as its type does:
 <code>fn half[T](x: T) -&gt; T =&gt; x / 2</code> gives 3 for 7 and 3.5 for 7.0 (a
 float constant, <code>x / 0.5</code>, asks <code>floating</code>, whose <code>/</code> is the float's).
-<code>deox explain</code>
-and the language server show the inferred bounds, and the language
-server writes them out as an edit, which is how a function becomes
-<code>pub</code>.</p>
+And a function whose body holds an <code>unsafe</code> block keeps a written
+<code>trivial</code> bound: what unsafe code relies on of a <code>T</code>, such as a raw copy
+or an address taken from its layout, is no operation the checker can
+see, so it cannot read the bound from the body, and the bound that makes
+the block sound stays written. The same function with no <code>unsafe</code> in its
+body is refused like the rest. Any other marker bound written on a
+function or a method that is not <code>pub</code>, in its brackets or in a <code>where</code>
+on one of its own type parameters, is an error whose fix removes it
+(#608 step 14b), <code>copyable</code> included: a written <code>copyable</code> would fix how
+a <code>T</code> parameter is passed (§2.9), which is a <code>pub</code> function's to state.
+A <code>where</code> on a method's receiver type's parameter is not on one of the
+method's own: it says which instances have the method (§11.8). A
+function on a type, <code>fn Stack[T].repeat</code>, has the type's parameters as
+its own, so its <code>where</code> is. <code>deox explain</code> and the language server show
+the inferred bounds, and the language server writes them out as an edit,
+which is how a function becomes <code>pub</code>.</p>
 <p><strong>Marker properties are bounds.</strong> Trivial, copyable (a value, §2.1),
 and shareable across tasks are nameable as bounds. A channel of <code>T</code>
 requires <code>T</code> shareable; a function that copies its argument requires
@@ -1216,9 +1228,12 @@ makes a <code>Point</code> is found under <code>Point</code> and two types may e
 parameters, under the names the declaration writes, <code>fn List[T].filled</code>,
 and then in its own, <code>fn Stack[T].mapped[U]</code>. The parameters are the
 function's own, with the bounds the type declares: a <code>where</code> clause
-narrows one for this function alone (<code>where T: copyable</code>), which a
-method cannot do, since a method's receiver already is a value of the
-type as declared. At a call the type's arguments are written,
+narrows one for this function alone, with an interface bound,
+<code>where T: Named</code>, or with a marker bound on a <code>pub</code> one,
+<code>where T: copyable</code>; one that is not <code>pub</code> leaves a marker to its body
+(§3.1). A method's <code>where</code> narrows the receiver type's parameters too,
+and says which instances have the method (§11.8). At a call the type's
+arguments are written,
 <code>List[int].with_capacity(8)</code>, or inferred like any type argument, from
 the value arguments and from the type wanted. Like a method it is
 declared only in the package of its type (below, on methods of foreign

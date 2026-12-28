@@ -60,17 +60,18 @@ fn (r: Rect) name() -&gt; string =&gt; "rectangle"
 fn describe[T: Shape](s: T) -&gt; string =&gt; f"a {s.name()} of area {s.area()}"
 
 /// position is written once, for a list of any type whose values can be
-/// compared with ==, which the bound equatable says.
-fn position[T: equatable](xs: []T, wanted: T) -&gt; int? {
+/// compared with ==. Its body's == asks that of T, and the compiler
+/// reads it there: a function that is not pub writes no such bound.
+fn position[T](xs: []T, wanted: T) -&gt; int? {
     for i in 0..xs.len() {
         if xs[i] == wanted { return Some(i) }
     }
     return None
 }
 
-/// largest compares with &gt;, so it asks for an order. It hands back a
-/// value of its own, so it asks that a T can be copied, and copies it.
-fn largest[T: ordered + copyable](xs: []T) -&gt; T? {
+/// largest is pub, so it says what it asks of T in its brackets: an
+/// order, for &gt;, and a copy, for the value of its own it hands back.
+pub fn largest[T: ordered + copyable](xs: []T) -&gt; T? {
     if xs.len() == 0 { return None }
     let mut best = xs[0]
     for x in xs {

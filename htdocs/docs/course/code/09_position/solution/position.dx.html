@@ -35,7 +35,7 @@
 <main>
 <pre class="code source" data-lang="dx">/// position returns where wanted first is in xs, counting from 0, and
 /// None when it is not there.
-fn position[T: equatable](xs: []T, wanted: T) -&gt; int? {
+fn position[T](xs: []T, wanted: T) -&gt; int? {
     for i in 0..xs.len() {
         if xs[i] == wanted { return Some(i) }
     }
@@ -44,7 +44,7 @@ fn position[T: equatable](xs: []T, wanted: T) -&gt; int? {
 
 /// last_position returns where wanted last is in xs, and None when it
 /// is not there.
-fn last_position[T: equatable](xs: []T, wanted: T) -&gt; int? {
+fn last_position[T](xs: []T, wanted: T) -&gt; int? {
     let mut found: int? = None
     for i in 0..xs.len() {
         if xs[i] == wanted { found = Some(i) }

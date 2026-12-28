@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../../../../../index.html">deox</a> › docs › course › code › 09_count › solution › <b>count.dx</b></nav>
 <main>
 <pre class="code source" data-lang="dx">/// count returns how many values of xs are equal to wanted.
-fn count[T: equatable](xs: []T, wanted: T) -&gt; int {
+fn count[T](xs: []T, wanted: T) -&gt; int {
     let mut n = 0
     for x in xs {
         if x == wanted { n += 1 }
@@ -44,7 +44,7 @@ fn count[T: equatable](xs: []T, wanted: T) -&gt; int {
 
 /// all_same says whether every value of xs is equal to the others. An
 /// empty list has no two that differ.
-fn all_same[T: equatable](xs: []T) -&gt; bool =&gt; xs.len() == 0 || count(xs, xs[0]) == xs.len()
+fn all_same[T](xs: []T) -&gt; bool =&gt; xs.len() == 0 || count(xs, xs[0]) == xs.len()
 </pre>
 </main>
 </div>

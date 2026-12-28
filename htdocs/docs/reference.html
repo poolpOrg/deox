@@ -90,7 +90,7 @@ fn (s: Shape) name() -&gt; string {
 
 fn shout(x: Named) -&gt; string =&gt; strings.to_upper(x.name())
 
-fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T] {
+pub fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T] {
     if xs.len() == 0 { return None }
     let mut best = xs[0]
     for x in xs {
@@ -361,11 +361,14 @@ hello hello
 ada
 2
 job true</pre>
-<p>Generics are monomorphised. A bare <code>T</code> can only be moved: a function
-that copies, compares, orders, hashes or shares one says so in its
-bound, <code>[T: copyable]</code>, <code>[T: ordered + copyable]</code>; the markers are
-<code>copyable shareable trivial equatable hashable ordered numeric
-formattable</code>, and a type has them when its fields do. A <code>Map</code> key is
+<p>Generics are monomorphised. In a <code>pub</code> function a bare <code>T</code> can only be
+moved: one that copies, compares, orders, hashes or shares it says so
+in its bound, <code>pub fn largest[T: ordered + copyable]</code>; a function that
+is not <code>pub</code> writes no such bound, the compiler reading it from the
+body (one written is refused, with a fix that removes it; an interface
+bound is written either way). The markers are <code>copyable shareable
+trivial equatable hashable ordered numeric formattable</code>, and a type has
+them when its fields do. A <code>Map</code> key is
 <code>hashable + equatable</code>. An interface is also a type of a value,
 <code>fn show(x: Named)</code>; <code>where</code> clauses follow the result. SYNTAX §7.</p>
 <h2 id="3-collections-and-strings"><a href="#3-collections-and-strings">3. Collections and strings</a></h2>

@@ -65,7 +65,7 @@ which the test suite compiles.</p>
 <tr><td><code>trait Area { fn area(&amp;self) -&gt; f64; }</code></td><td><code>interface Area {</code> with <code>fn area() -&gt; float</code> inside</td></tr>
 <tr><td><code>impl Area for Shape</code></td><td>nothing: having <code>fn (s: Shape) area() -&gt; float</code> is enough</td></tr>
 <tr><td><code>fn total&lt;T: Area&gt;(xs: &amp;[T]) -&gt; f64</code></td><td><code>fn total[T: Area](xs: []T) -&gt; float</code></td></tr>
-<tr><td><code>T: PartialOrd + Clone</code></td><td><code>fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T]</code></td></tr>
+<tr><td><code>T: PartialOrd + Clone</code></td><td><code>pub fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T]</code></td></tr>
 <tr><td><code>Result&lt;i32, ParseError&gt;</code></td><td><code>Result[int, ParseError]</code></td></tr>
 <tr><td><code>let x = digits(a)?;</code></td><td><code>let x = digits(a)?</code></td></tr>
 <tr><td><code>digits("42").unwrap_or(0)</code></td><td><code>let n = digits("42") or 0</code></td></tr>

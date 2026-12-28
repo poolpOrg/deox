@@ -67,17 +67,18 @@ fn (r: Rect) name() -&gt; string =&gt; "rectangle"
 fn describe[T: Shape](s: T) -&gt; string =&gt; f"a {s.name()} of area {s.area()}"
 
 /// position is written once, for a list of any type whose values can be
-/// compared with ==, which the bound equatable says.
-fn position[T: equatable](xs: []T, wanted: T) -&gt; int? {
+/// compared with ==. Its body's == asks that of T, and the compiler
+/// reads it there: a function that is not pub writes no such bound.
+fn position[T](xs: []T, wanted: T) -&gt; int? {
     for i in 0..xs.len() {
         if xs[i] == wanted { return Some(i) }
     }
     return None
 }
 
-/// largest compares with &gt;, so it asks for an order. It hands back a
-/// value of its own, so it asks that a T can be copied, and copies it.
-fn largest[T: ordered + copyable](xs: []T) -&gt; T? {
+/// largest is pub, so it says what it asks of T in its brackets: an
+/// order, for &gt;, and a copy, for the value of its own it hands back.
+pub fn largest[T: ordered + copyable](xs: []T) -&gt; T? {
     if xs.len() == 0 { return None }
     let mut best = xs[0]
     for x in xs {
@@ -107,16 +108,20 @@ shapes because they have those methods; neither says so.</li>
 <li><code>fn describe[T: Shape](s: T)</code> has a type parameter, <code>T</code>, and a bound
 on it: <code>T</code> may be any type that is a <code>Shape</code>. Inside, the function
 may call the methods the bound promises and nothing else.</li>
-<li><code>fn position[T: equatable]</code> asks for a type whose values can be
-compared with <code>==</code>, and <code>ordered</code> asks for <code>&lt;</code> and <code>&gt;</code>. Numbers and
-strings are both; a struct is <code>equatable</code> when its fields are.</li>
+<li><code>fn position[T]</code> writes no bound, yet asks for a type whose values
+can be compared with <code>==</code>: the compiler reads that from its body,
+the bound <code>equatable</code>, and a call with a type that has no <code>==</code> is
+refused at the call. <code>deox explain</code> lists what a body asks.
+<code>ordered</code> is the bound for <code>&lt;</code> and <code>&gt;</code>. Numbers and strings have
+both; a struct is <code>equatable</code> when its fields are.</li>
 <li>A call does not name the type: <code>position([7, 8, 9], 9)</code> is a call
 with <code>T</code> as <code>int</code>, which the compiler works out from the arguments.</li>
-<li><code>largest</code> returns one of the values of the list, as a value of its
-own. A generic function does not know whether a <code>T</code> is cheap to
-copy, so it says both things: the bound <code>copyable</code> asks for a type
-that can be copied, and <code>.copy()</code> copies. The exercises below avoid
-the question by returning a position or a <code>bool</code>.</li>
+<li><code>largest</code> is <code>pub</code>, and a <code>pub</code> function states its bounds, as a
+promise to the packages that call it: <code>ordered</code> for <code>&gt;</code>, and
+<code>copyable</code> because it hands back one of the list's values as a value
+of its own. A function that is not <code>pub</code> leaves them to its body,
+as <code>position</code> does. The exercises below return a position or a
+<code>bool</code>, and write no bound.</li>
 <li><code>[Shape][]</code> is a list whose values are shapes of any type. Which
 <code>area</code> runs is decided for each value as the program runs.</li>
 </ul>
@@ -192,13 +197,13 @@ a list of any type that has <code>==</code>, and <code>last_position</code>, whi
 the last place instead of the first.</p>
 <pre class="code" data-lang="dx">/// position returns where wanted first is in xs, counting from 0, and
 /// None when it is not there.
-fn position[T: equatable](xs: []T, wanted: T) -&gt; int? {
+fn position[T](xs: []T, wanted: T) -&gt; int? {
     panic("todo: position")
 }
 
 /// last_position returns where wanted last is in xs, and None when it
 /// is not there.
-fn last_position[T: equatable](xs: []T, wanted: T) -&gt; int? {
+fn last_position[T](xs: []T, wanted: T) -&gt; int? {
     panic("todo: last_position")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/09_position/position.dx">Do this exercise in the playground</a></p>
@@ -228,13 +233,13 @@ fn last_position[T: equatable](xs: []T, wanted: T) -&gt; int? {
 given, and <code>all_same</code>, which says whether the values of a list are all
 equal. One can be written with the other.</p>
 <pre class="code" data-lang="dx">/// count returns how many values of xs are equal to wanted.
-fn count[T: equatable](xs: []T, wanted: T) -&gt; int {
+fn count[T](xs: []T, wanted: T) -&gt; int {
     panic("todo: count")
 }
 
 /// all_same says whether every value of xs is equal to the others. An
 /// empty list has no two that differ.
-fn all_same[T: equatable](xs: []T) -&gt; bool {
+fn all_same[T](xs: []T) -&gt; bool {
     panic("todo: all_same")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/09_count/count.dx">Do this exercise in the playground</a></p>
@@ -264,12 +269,12 @@ says whether the list is sorted. For strings, the order is the
 dictionary's.</p>
 <pre class="code" data-lang="dx">/// largest_at returns where the largest value of xs is, the first of
 /// them when several are as large, and None when xs is empty.
-fn largest_at[T: ordered](xs: []T) -&gt; int? {
+fn largest_at[T](xs: []T) -&gt; int? {
     panic("todo: largest_at")
 }
 
 /// in_order says whether each value of xs is at least the one before.
-fn in_order[T: ordered](xs: []T) -&gt; bool {
+fn in_order[T](xs: []T) -&gt; bool {
     panic("todo: in_order")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/09_order/order.dx">Do this exercise in the playground</a></p>

@@ -54,7 +54,7 @@ suite compiles.</p>
 <tr><td><code>func Area(...)</code> (capital exports)</td><td><code>pub fn area(s: Shape) -&gt; int</code></td></tr>
 <tr><td><code>type Named interface { Name() string }</code></td><td><code>interface Named {</code> with <code>fn name() -&gt; string</code> inside</td></tr>
 <tr><td>an interface and a type switch, for a closed set</td><td><code>enum Shape {</code> and <code>match s {</code></td></tr>
-<tr><td><code>func First[T any](xs []T)</code></td><td><code>fn first[T: copyable](xs: []T) -&gt; Option[T]</code></td></tr>
+<tr><td><code>func First[T any](xs []T)</code></td><td><code>pub fn first[T: copyable](xs: []T) -&gt; Option[T]</code></td></tr>
 <tr><td><code>func Join(parts ...string) string</code>, <code>Join(xs...)</code></td><td><code>fn join(parts: ..string) -&gt; string</code>, <code>join(..xs)</code></td></tr>
 <tr><td>a second function or an options struct for one option</td><td><code>fn dial(addr: string, timeout: int = 30)</code></td></tr>
 <tr><td><code>xs := []int{}</code></td><td><code>let mut xs = [int][]</code></td></tr>

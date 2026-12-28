@@ -226,7 +226,7 @@ types them:</p>
 }
 
 // generated
-fn greeter_service[G: Greeter + shareable + copyable](g: G) -&gt; grpc.Service {
+pub fn greeter_service[G: Greeter + shareable + copyable](g: G) -&gt; grpc.Service {
     let mut s = grpc.service("helloworld.Greeter")
     s.unary("SayHello", fn(c: grpc.Call, req: HelloRequest) -&gt; Result[HelloReply, grpc.Status] { return g.say_hello(c, req) })
     s.server_stream("Lots", ...)
