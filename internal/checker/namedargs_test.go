@@ -74,6 +74,12 @@ var namedArgForms = []struct{ name, decl, call string }{
 	{"tonly", "fn use_[T](f: KT[T]) -> int => 7", "use_(A)"},
 	{"twant", "fn use_[T](f: KT[T]) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A))"},
 	{"twant-closure", "fn use_[T](f: KT[T], g: fn(T) -> T) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, fn(x) => x))"},
+	{"twant-none", "fn use_[T](f: KT[T], o: Option[T]) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, None))"},
+	{"twant-call", "fn use_[T](f: KT[T], o: Option[T]) -> Option[T] => None\n\nfn mk[U]() -> Option[U] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, mk()))"},
+	{"twant-lit", "fn use_[T](f: KT[T], p: (T, int)) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, (1, 2)))"},
+	{"twant-float", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn wantsf(o: Option[float]) -> int => 7", "wantsf(use_(A, 2))"},
+	{"twant-const", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, 2))"},
+	{"twant-fixed", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn two() -> int => 2\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, two()))"},
 	{"tclosures", "fn use_[T](f: KT[T], g: fn(T) -> T) -> int => 7", "use_(A, fn(x: int) -> int => x)"},
 }
 
@@ -149,6 +155,10 @@ var namedArgPinned = map[string]bool{
 	// The same, beside an untyped closure whose parameter types come
 	// from the result's T: it says nothing of T either.
 	"twant-closure": true,
+	// Beside an argument whose T, too, only the result says: None, a
+	// generic call, a literal, and a constant whose default type is not
+	// the result's T.
+	"twant-none": true, "twant-call": true, "twant-lit": true, "twant-float": true,
 }
 
 // namedArgOutcome is "ok", or "refused" and the first error.
