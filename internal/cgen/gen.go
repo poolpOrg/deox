@@ -3912,11 +3912,15 @@ func (g *Gen) emitGlobals() {
 		if shared {
 			// The value is the session's, in the host's storage, which
 			// dx_repl_enter points the unit at before any initialiser.
+			// The key spells the deox type, not the C one: a C type's
+			// name can take a suffix in one unit and not in another
+			// (uniqueName), which would give that unit storage of its
+			// own, zeroed, with no initialiser to fill it.
 			ct := g.cType(v.Type)
 			fmt.Fprintf(&g.vars, "static %s *%s__p;\n", ct, name)
 			cv.name = "(*" + name + "__p)"
 			name = cv.name
-			g.replGlobals = append(g.replGlobals, replGlobal{ptr: cv.name[2:len(cv.name)-1], key: v.Pkg.Path + "." + v.Name() + "|" + ct})
+			g.replGlobals = append(g.replGlobals, replGlobal{ptr: cv.name[2:len(cv.name)-1], key: v.Pkg.Path + "." + v.Name() + "|" + v.Type.String()})
 		} else {
 			// Not among the forward declarations: a variable of a struct
 			// type that is not complete yet is an error in ISO C when its

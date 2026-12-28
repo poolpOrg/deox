@@ -423,7 +423,7 @@ In order, each step shipping on its own:
    is in the first unit that needs it and every later one. An imported
    package's values are the session's, not each unit's: the host keeps
    one storage for each (`dx_repl_global`, keyed by the package, the
-   value's name and its C type), every unit points at it before its
+   value's name and its type), every unit points at it before its
    initialisers run, and a package's initialiser runs once a session,
    in the first unit that loads the package (`dx_repl_package`). So
    `log.set_level` in one input is seen by the next, as are a package's

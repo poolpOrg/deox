@@ -124,7 +124,7 @@ type replFn struct{ name, key string }
 
 // replGlobal is a package-level value of an imported package in an
 // input's unit: ptr names the unit's pointer to it, and key the host's
-// storage for it, the package's path, the value's name and its C type.
+// storage for it, the package's path, the value's name and its type.
 // Each unit had a copy of its own, so that a package's state set in one
 // input was not seen by the next: log.set_level, ffi's handle table and
 // grad's tape counter before they became the runtime's (#2074, #2075).

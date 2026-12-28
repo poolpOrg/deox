@@ -218,7 +218,7 @@ void dx_repl_take(void *p) {
  * is the first unit to load that package. The storage lives until the
  * host exits: what it holds is never dropped, as a program's package
  * values are not. The key is the package's path, the value's name and
- * its C type; a key asked for with another size is a fault of the
+ * its type; a key asked for with another size is a fault of the
  * generator's, which stops the host rather than share a wrong layout. */
 struct dx_repl_global {
 	char *key;
@@ -240,7 +240,12 @@ void *dx_repl_global(const char *key, size_t size) {
 	struct dx_repl_global *g = malloc(sizeof *g);
 	char *k = strdup(key);
 	void *p = calloc(1, size == 0 ? 1 : size);
-	if (g == NULL || k == NULL || p == NULL) dx_panic_cstr("out of memory");
+	if (g == NULL || k == NULL || p == NULL) {
+		free(g);
+		free(k);
+		free(p);
+		dx_panic_cstr("out of memory");
+	}
 	*g = (struct dx_repl_global){ k, size, p, dx_repl_globals };
 	dx_repl_globals = g;
 	return p;
@@ -260,7 +265,11 @@ int dx_repl_package(const char *path) {
 	}
 	struct dx_repl_package *p = malloc(sizeof *p);
 	char *s = strdup(path);
-	if (p == NULL || s == NULL) dx_panic_cstr("out of memory");
+	if (p == NULL || s == NULL) {
+		free(p);
+		free(s);
+		dx_panic_cstr("out of memory");
+	}
 	*p = (struct dx_repl_package){ s, dx_repl_packages };
 	dx_repl_packages = p;
 	return 1;
