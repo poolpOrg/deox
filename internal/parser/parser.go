@@ -2119,36 +2119,55 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 // can only begin a type is read as one. Otherwise it is an expression,
 // which the checker reads as a type where a type is wanted (typeArg),
 // since only it knows whether the brackets follow a generic name or a
-// value. So is `*T`, which may be a dereference, xs[*p]; `*mut T` is no
-// expression. A ( or a [ here may hold what no expression spells: in a
-// tuple, a function type (parseTupleArg); and `[N]T` without its
-// elements, the array type (#2151).
+// value. So is `*T`, which may be a dereference, xs[*p] (parseStarArg).
+// A ( or a [ here may hold what no expression spells: in a tuple, a
+// function type (parseTupleArg); and `[N]T` without its elements, the
+// array type (#2151).
 func (p *Parser) parseBracketArg() ast.Expr {
-	if p.startsTypeOnly() && !p.derefAhead() {
+	if p.is(token.MUL) || p.is(token.POW) {
+		return p.parseStarArg()
+	}
+	if p.startsTypeOnly() {
 		return &ast.TypeExpr{T: p.parseType()}
 	}
 	p.typeArg = p.is(token.LPAREN) || p.is(token.LBRACK)
 	return p.fallibleArg(p.parseExprAllowLit())
 }
 
-// derefAhead reports whether the * or ** here may be a dereference
-// rather than a pointer type: it is not followed by mut.
-func (p *Parser) derefAhead() bool {
-	return (p.is(token.MUL) || p.is(token.POW)) && p.peek(1).Kind != token.MUT
+// parseStarArg parses an argument that begins with * or **: a pointer
+// type, or a dereference, xs[*p]. What follows the stars decides. Where
+// no operand of a dereference can begin, as with mut, [, fn, chan or a
+// handle's word, it is the type, *[4]u8 or *fn(int) -> int; otherwise
+// an expression, which the checker reads as the pointer type where a
+// type is wanted, and after a ( one whose tuple's elements are type
+// arguments, *(int, fn(int) -> int).
+func (p *Parser) parseStarArg() ast.Expr {
+	i := 1
+	for k := p.kindAt(i); k == token.MUL || k == token.POW; k = p.kindAt(i) {
+		i++
+	}
+	switch p.kindAt(i) {
+	case token.MUT, token.LBRACK, token.FN, token.CHAN, token.REF, token.SHARED, token.WEAK, token.EXTERN, token.AT:
+		return &ast.TypeExpr{T: p.parseType()}
+	}
+	p.typeArg = p.kindAt(i) == token.LPAREN
+	return p.fallibleArg(p.parseExprAllowLit())
 }
 
 // parseTupleArg parses an element of a tuple in a type argument. It is
 // an expression, as an argument is (parseBracketArg), `shared N` and
 // `*T` among them, which the checker reads as types where the tuple is a
-// type argument, and as values where it is a key, m[(1, *p)]; but a type
-// no expression spells is read as one: a function type, `*mut T`, `[]T`
-// (not `[]` alone, the empty literal), and `[N]T` without its elements.
-// `chan T` is a type unless parentheses follow it, `chan T()` or
-// `chan T(n)`, the channel made: a value is written so, deox fmt writes
-// a bare one so.
+// type argument, and as values where it is a key, m[(1, *p)]
+// (parseStarArg); but a type no expression spells is read as one: a
+// function type, `[]T` (not `[]` alone, the empty literal), and `[N]T`
+// without its elements. `chan T` is a type unless parentheses follow
+// it, `chan T()` or `chan T(n)`, the channel made: a value is written
+// so, deox fmt writes a bare one so.
 func (p *Parser) parseTupleArg() ast.Expr {
+	if p.is(token.MUL) || p.is(token.POW) {
+		return p.parseStarArg()
+	}
 	if p.is(token.FN) && p.funcTypeAhead() ||
-		(p.is(token.MUL) || p.is(token.POW)) && p.peek(1).Kind == token.MUT ||
 		p.is(token.LBRACK) && p.peek(1).Kind == token.RBRACK && startsType(p.peek(2).Kind) {
 		return &ast.TypeExpr{T: p.parseType()}
 	}

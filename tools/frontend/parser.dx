@@ -2091,34 +2091,48 @@ fn (p: mut Parser) parse_expr_allow_lit() -> Result[Expr, Bail] {
 // One of the arguments between the brackets after an expression, which
 // are types or values: what can only begin a type is read as one, and
 // otherwise an expression, which the checker reads as a type where one
-// is wanted. So is *T, which may be a dereference, xs[*p]; *mut T is no
-// expression. A ( or a [ here may hold what no expression spells: in a
-// tuple, a function type (parse_tuple_arg); and [N]T without its
+// is wanted. So is *T, which may be a dereference, xs[*p]
+// (parse_star_arg). A ( or a [ here may hold what no expression spells:
+// in a tuple, a function type (parse_tuple_arg); and [N]T without its
 // elements, the array type (#2151).
 fn (p: mut Parser) parse_bracket_arg() -> Result[Expr, Bail] {
-    if p.starts_type_only() && !p.deref_ahead() { return Ok(Expr.TypeExpr(TypeExpr{ t: Some(p.parse_type()?) })) }
+    if p.is(Kind.Mul) || p.is(Kind.Pow) { return p.parse_star_arg() }
+    if p.starts_type_only() { return Ok(Expr.TypeExpr(TypeExpr{ t: Some(p.parse_type()?) })) }
     p.type_arg = p.is(Kind.Lparen) || p.is(Kind.Lbrack)
     let a = p.parse_expr_allow_lit()?
     return p.fallible_arg(a)
 }
 
-// Whether the * or ** here may be a dereference rather than a pointer
-// type: it is not followed by mut.
-fn (p: mut Parser) deref_ahead() -> bool {
-    return (p.is(Kind.Mul) || p.is(Kind.Pow)) && p.peek(1).kind != Kind.Mut
+// An argument that begins with * or **: a pointer type, or a
+// dereference, xs[*p]. What follows the stars decides. Where no operand
+// of a dereference can begin, as with mut, [, fn, chan or a handle's
+// word, it is the type, *[4]u8 or *fn(int) -> int; otherwise an
+// expression, which the checker reads as the pointer type where a type
+// is wanted, and after a ( one whose tuple's elements are type
+// arguments, *(int, fn(int) -> int).
+fn (p: mut Parser) parse_star_arg() -> Result[Expr, Bail] {
+    let mut i = 1
+    while p.kind_at(i) == Kind.Mul || p.kind_at(i) == Kind.Pow { i += 1 }
+    let k = p.kind_at(i)
+    if k == Kind.Mut || k == Kind.Lbrack || k == Kind.Fn || k == Kind.Chan || k == Kind.Ref || k == Kind.Shared || k == Kind.Weak || k == Kind.Extern || k == Kind.At {
+        return Ok(Expr.TypeExpr(TypeExpr{ t: Some(p.parse_type()?) }))
+    }
+    p.type_arg = k == Kind.Lparen
+    let a = p.parse_expr_allow_lit()?
+    return p.fallible_arg(a)
 }
 
 // An element of a tuple in a type argument: an expression, as an
 // argument is, shared N and *T among them, which the checker reads as
 // types where the tuple is a type argument and as values where it is a
-// key, m[(1, *p)]; but a type no expression spells is read as one: a
-// function type, *mut T, []T (not [] alone, the empty literal), and
-// [N]T without its elements. chan T is a type unless parentheses follow
-// it, the channel made.
+// key, m[(1, *p)] (parse_star_arg); but a type no expression spells is
+// read as one: a function type, []T (not [] alone, the empty literal),
+// and [N]T without its elements. chan T is a type unless parentheses
+// follow it, the channel made.
 fn (p: mut Parser) parse_tuple_arg() -> Result[Expr, Bail] {
-    let star_mut = (p.is(Kind.Mul) || p.is(Kind.Pow)) && p.peek(1).kind == Kind.Mut
+    if p.is(Kind.Mul) || p.is(Kind.Pow) { return p.parse_star_arg() }
     let empty = p.is(Kind.Lbrack) && p.peek(1).kind == Kind.Rbrack && starts_type(p.peek(2).kind)
-    if p.is(Kind.Fn) && p.func_type_ahead() || star_mut || empty {
+    if p.is(Kind.Fn) && p.func_type_ahead() || empty {
         return Ok(Expr.TypeExpr(TypeExpr{ t: Some(p.parse_type()?) }))
     }
     if p.is(Kind.Chan) {
