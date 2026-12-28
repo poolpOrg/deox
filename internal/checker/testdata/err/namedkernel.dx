@@ -3,9 +3,11 @@
 // over a slice of secrets with the secret's refusal, as the plain
 // buffer is (#2153). A value of a named buffer type in the kernel's
 // body, or in a function it reaches, is refused with the buffer it
-// names.
+// names. A named slice of what no buffer holds is refused for its
+// element, as the plain slice is.
 type Floats = []f32
 type Keys = []Secret[u32]
+type Strs = []string
 
 @kernel
 fn scale(i: int, xs: Floats, out: mut Floats) {  // ERROR "xs is a Floats, a named type over []f32, and a kernel's buffer is written []T or mut []T: write xs: []f32, and pass the value as []f32" // ERROR "out is a mut Floats, a named type over []f32, and a kernel's buffer is written []T or mut []T: write out: mut []f32, and pass the value as []f32"
@@ -33,6 +35,22 @@ fn twice(xs: Floats, i: int) -> f32 => xs[i] * 2.0  // ERROR "a kernel cannot ho
 fn reached(i: int, p: []f32, q: mut []f32) {
     q[i] = twice(p as Floats, i)  // ERROR "a kernel cannot hold a value of type Floats, a named type over []f32"
 }
+
+@kernel
+fn strs(i: int, ss: Strs) {  // ERROR "ss is a Strs, a named type over []string, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: a string is a heap value"
+    if i >= 0 {
+        return
+    }
+}
+
+fn count(n: int) -> int {
+    let a = ["a", "b"]     // ERROR "a kernel cannot allocate: List[string] is a heap value"
+    let s = a[..] as Strs  // ERROR "a kernel cannot hold a value of type Strs, a named type over []string, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: a string is a heap value"
+    return s.len() + n     // ERROR "a kernel cannot hold a value of type Strs, a named type over []string, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: a string is a heap value"
+}
+
+@kernel
+fn counts(i: int, q: mut []int) => q[i] = count(i)
 
 fn main() {
 }
