@@ -1,0 +1,6 @@
+// Probe for #2163, not to merge: a map literal keyed by Option[[4]u8],
+// which the checker accepts and the grammar refuses.
+fn main() {
+    let m = [Option[[4]u8], int]{}
+    println(m.len())
+}
