@@ -63,6 +63,9 @@ fn (c: Conn) close() -> int => c.id
 
 fn shut(x: Closer) -> int => x.close()
 
+// Asks K: hashable + equatable by its parameter's type.
+fn keys[K, V](m: Map[K, V]) -> int => m.len()
+
 fn main() {
     let mut p = Pool{ held: [] }
     p.add(Conn{ id: 1, name: f"a{1}" })
@@ -72,5 +75,5 @@ fn main() {
     let zs = Cell{ v: 7 }.pair()
     let n = apply(reads, Conn{ id: 4, name: f"d{4}" })
     let m = shut(Conn{ id: 5, name: f"e{5}" })
-    println(f"{p.held.len()} {xs.len()} {ys.len()} {zs.len()} {n} {m}")
+    println(f"{p.held.len()} {xs.len()} {ys.len()} {zs.len()} {n} {m} {keys([int, int]{})}")
 }

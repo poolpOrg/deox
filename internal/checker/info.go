@@ -732,14 +732,18 @@ type Kept struct {
 // changed in one place.
 const AsksWord = "asks"
 
-// AskedBound is a marker bound read from a function's body: the type
-// parameter, the marker, and where the body asks for it.
+// AskedBound is a marker bound read from a function's body, or from its
+// signature: the type parameter, the marker, and where it is asked.
 type AskedBound struct {
 	Param  string
 	Marker string
 	// Recv is set for a parameter of a method's receiver type: the
 	// bound narrows the method, not the type.
 	Recv bool
+	// Sig is set for a bound a parameter's or the result's type asks,
+	// `m: Map[K, V]` asking K: hashable: read from the signature, at
+	// Line, not from the body.
+	Sig  bool
 	File string
 	Line int
 }
@@ -760,6 +764,22 @@ func (info *Info) Asks(fn *types.Func) []string {
 		out = append(out, p+": "+strings.Join(by[p], " + "))
 	}
 	return out
+}
+
+// AsksFrom says where fn's asked bounds were read: "the body", or "the
+// declaration" when its signature asks one of them.
+func (info *Info) AsksFrom(fn *types.Func) string {
+	return AsksFrom(info.Asked[fn])
+}
+
+// AsksFrom is Info.AsksFrom for a list of asked bounds.
+func AsksFrom(asked []AskedBound) string {
+	for _, a := range asked {
+		if a.Sig {
+			return "the declaration"
+		}
+	}
+	return "the body"
 }
 
 // KeptParam is a parameter a function keeps with no mode written: the

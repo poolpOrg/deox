@@ -1204,8 +1204,9 @@ fn main() {
 
 // TestHoverAsks checks that hovering a function that is not pub says
 // which marker bounds its body asks of its type parameters, with the
-// line that asks for each, beside a declaration shown as written; and
-// that a pub function, which states its bounds, has nothing added.
+// line that asks for each, beside a declaration shown as written, a
+// bound its signature asks included; and that a pub function, which
+// states its bounds, has nothing added.
 func TestHoverAsks(t *testing.T) {
 	const src = `fn twice[T](x: T) -> (T, T) => (x, x)
 
@@ -1216,8 +1217,10 @@ fn both[T](x: T, y: T) -> (T, T) {
 
 pub fn two[T: copyable](x: T) -> (T, T) => twice(x)
 
+fn keys[K, V](m: Map[K, V]) -> int => m.len()
+
 fn main() {
-    println(f"{two(1).0} {both(1, 2).0}")
+    println(f"{two(1).0} {both(1, 2).0} {keys([int, int]{})}")
 }
 `
 	dir := write(t, map[string]string{"main.dx": src})
@@ -1236,6 +1239,7 @@ fn main() {
 		{"twice(x)", "Asks `T: copyable` (line 1): read from the body, and a call's type must meet it.", "[T: copyable]"},
 		{"both(1", "Asks `T: equatable` (line 4), `T: copyable` (line 4): read from the body", "[T: "},
 		{"two(1)", "pub fn two[T: copyable]", "Asks"},
+		{"keys([", "Asks `K: hashable` (line 10), `K: equatable` (line 10): read from the declaration", "[K: "},
 	} {
 		var h *Hover
 		c.must("textDocument/hover", where(path, at(t, src, tc.marker, 0, 0)), &h)

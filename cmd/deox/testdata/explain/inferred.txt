@@ -12,5 +12,7 @@ inferred.dx:47:16: y, a T, is copied to build a list
 inferred.dx:50:23: Tag.show returns a part of its receiver t, read from line 50 of its body: -> borrow string from t, with no count taken; a caller reads it where it lies
 inferred.dx:55:37: apply keeps c, read from line 55 of its body: a caller's value moves into the call
 inferred.dx:64:12: shut keeps x, read from line 64 of its body: a caller's value moves into the call
-inferred.dx:73:19: reads lends c, a Conn, where fn(own Conn) -> int keeps it: an adapter takes it and drops it after each call
-inferred.dx:74:22: Conn.close lends its receiver, a Conn, where Closer keeps it: an adapter drops it after each call through Closer
+inferred.dx:67:10: keys asks K: hashable, read from its signature, line 67: a call's type must meet it
+inferred.dx:67:10: keys asks K: equatable, read from its signature, line 67: a call's type must meet it
+inferred.dx:76:19: reads lends c, a Conn, where fn(own Conn) -> int keeps it: an adapter takes it and drops it after each call
+inferred.dx:77:22: Conn.close lends its receiver, a Conn, where Closer keeps it: an adapter drops it after each call through Closer
