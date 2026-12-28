@@ -153,7 +153,9 @@ var closureKinds = []closureKind{
 type closureOp struct{ name, tmpl string }
 
 // The ways to change something through a capture, written on P; assign
-// and drop act on the whole of c.
+// and drop act on the whole of c. nested goes through a second handle,
+// P.inner, a shared Inner; valuenested through a value field, P.vin, an
+// Inner held by value.
 var closureOps = []closureOp{
 	{"field", "P.n = 9"},
 	{"compound", "P.n += 4"},
@@ -163,6 +165,7 @@ var closureOps = []closureOp{
 	{"mutparam", "bumpit(&P)"},
 	{"mutfield", "bumpn(&P.n)"},
 	{"nested", "P.inner.m = 3"},
+	{"valuenested", "P.vin.m = 3"},
 	{"take", "discard P.slot.take()"},
 	{"consume", "discard P.eat()"},
 	{"drop", "drop(c)"},
@@ -212,6 +215,7 @@ struct Cell {
     n: int
     xs: List[int]
     inner: shared Inner
+    vin: Inner
     slot: Option[int]
 }
 
@@ -245,6 +249,6 @@ struct Pair {
 
 fn run(f: fn()) => f()
 
-fn mk() -> Cell => Cell{ n: 1, xs: [1], inner: shared Inner{ m: 1 }, slot: Some(1) }
+fn mk() -> Cell => Cell{ n: 1, xs: [1], inner: shared Inner{ m: 1 }, vin: Inner{ m: 1 }, slot: Some(1) }
 
 `
