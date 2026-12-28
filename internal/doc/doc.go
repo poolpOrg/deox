@@ -118,6 +118,9 @@ type Func struct {
 	// each: read from the body, since such a function writes none
 	// (SPEC §3.1). Empty when the package was not checked.
 	Asks []string
+	// AsksFrom says where Asks were read: "the body", or "the
+	// declaration" when a parameter's or the result's type asks one.
+	AsksFrom string
 	// Lies names the parameter, the receiver among them, whose part the
 	// function's value result is, by its body with nothing written
 	// (#608 step 11): a caller reads it where it lies, with no copy
@@ -289,6 +292,7 @@ func (b *builder) uses(dir string) {
 	sets := map[string]checker.Cap{}
 	keeps := map[string][]string{}
 	asks := map[string][]string{}
+	asksFrom := map[string]string{}
 	lies := map[string]string{}
 	lent := map[string]bool{}
 	unwritten := map[string]bool{}
@@ -312,6 +316,7 @@ func (b *builder) uses(dir string) {
 		}
 		keeps[key] = names
 		asks[key] = info.Asks(fn)
+		asksFrom[key] = info.AsksFrom(fn)
 		if in, ok := info.Lies[fn]; ok && (fn.LiesInferred || fn.LiesLent) && fn.Sig != nil && in.Param == fn.Sig.From {
 			lies[key] = in.Param
 			lent[key] = fn.LiesLent
@@ -331,6 +336,7 @@ func (b *builder) uses(dir string) {
 		}
 		f.Keeps = keeps[key]
 		f.Asks = asks[key]
+		f.AsksFrom = asksFrom[key]
 		f.Lies = lies[key]
 		f.Lent = lent[key]
 		if unwritten[key] {
