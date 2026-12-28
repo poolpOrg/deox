@@ -5008,6 +5008,12 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	for (int i = 0; i < nl; i++)
 		if (m == 0 || locks[m - 1] != locks[i]) locks[m++] = locks[i];
 	nl = m;
+	/* What a wait needs, its waiters and the list of its locks, is taken
+	 * before the first lock: out of memory after it would panic with
+	 * every channel locked and waiters of a dead frame on them (#2103,
+	 * TestAllocSiteRows' selectwide.dx). */
+	pthread_mutex_t **mus = small ? mbuf : dx_xmalloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
+	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
 	for (int i = 0; i < nl; i++) pthread_mutex_lock(&locks[i]->mu);
 
 #ifdef DX_SIM
@@ -5023,13 +5029,13 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		if (sc->dir == 1) {
 			if (sc->c->closed) {
 				for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
-				if (!small) free(locks);
+				if (!small) free(locks), free(mus), free(ws);
 				if (sbuf != tmp) free(sbuf);
 				dx_panic_cstr("send on closed channel");
 			}
 			if (dx_send_now(sc->c, sc->elem)) {
 				for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
-				if (!small) free(locks);
+				if (!small) free(locks), free(mus), free(ws);
 				if (sbuf != tmp) free(sbuf);
 				return i;
 			}
@@ -5038,7 +5044,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 			if (r != 0) {
 				sc->ok = r > 0;
 				for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
-				if (!small) free(locks);
+				if (!small) free(locks), free(mus), free(ws);
 				if (sbuf != tmp) free(sbuf);
 				return i;
 			}
@@ -5047,18 +5053,16 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	int r = stop != NULL ? dx_recv_now(stop, sbuf) : 0;
 	if (r != 0 || has_default) {
 		for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
-		if (!small) free(locks);
+		if (!small) free(locks), free(mus), free(ws);
 		if (r > 0 && stop->drop_elem) stop->drop_elem(sbuf);
 		if (sbuf != tmp) free(sbuf);
 		return r != 0 ? n : -1;
 	}
 	/* Nothing ready: wait on all of them. */
-	pthread_mutex_t **mus = small ? mbuf : dx_xmalloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
 	dx_task *t = dx_current();
 	dx_callback_no_wait(t, mus, nl);
 	dx_sel sel = { 0, -1 };
-	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
 	if (small) memset(wbuf, 0, sizeof wbuf);
 	for (int i = 0; i < nc; i++) {
 		dx_chan *c = i < n ? cases[i].c : stop;
