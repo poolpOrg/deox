@@ -3057,6 +3057,13 @@ __attribute__((import_module("deox_js"), import_name("func_drop"))) void dx_js_f
  * js.Funcs, in which nothing parks; and the string result of an export,
  * held until the host has read it. */
 extern int dx_js_depth;
+/* A page's ways in from JavaScript, as an export is C's (SPEC §11.16):
+ * the live js.Funcs, counted by std/js's func_value and func_free; and
+ * whether a unit exports a function to JavaScript, a symbol such a
+ * unit defines, whose address is 0 when none does. While either is
+ * there, a page waits for a call rather than report a deadlock. */
+extern int dx_js_ways_in;
+extern const char dx_js_exports __attribute__((weak));
 char *dx_js_ret(dx_string s);
 uintptr_t dx_js_enter(void);
 void dx_js_leave(uintptr_t old);

@@ -181,6 +181,7 @@ char *dx_js_alloc(int32_t n) __attribute__((export_name("dx_js_alloc")));
 char *dx_js_alloc(int32_t n) { return dx_strbuf_alloc((dx_size)n)->data; }
 
 int dx_js_depth;
+int dx_js_ways_in;
 
 /* A page runs one thread (docs/js.md): the one string handed back to
  * JavaScript, which reads it before the next call hands another. */

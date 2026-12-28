@@ -1172,6 +1172,18 @@ static bool dx_wasm_in_page;
  * deadlock. */
 static int dx_wasm_on_page;
 
+/* Whether the scheduler with nothing to run waits for the page: a task
+ * waits on it, or JavaScript has a way in (dx_js_ways_in), a live
+ * js.Func or an export, which may call at any time and wake one, as C's
+ * way in suppresses the report on a system (SPEC §11.16, #2064). A
+ * panic's cleanup that waits is the exception: the hosted runtime waits
+ * there for good, while a page that did would show nothing of the
+ * panic, so it is reported (dx_wasm_deadlock). */
+static bool dx_wasm_waits_page(void) {
+	if (dx_wasm_on_page > 0) return true;
+	return dx_panic_unwinding_len == 0 && (dx_js_ways_in > 0 || &dx_js_exports != NULL);
+}
+
 /* What the scheduler returns: the main task has ended, or, in a page,
  * no task is ready and none sleeps, and some wait on the page. Any
  * other value is the nanoseconds until the first sleeper's deadline. */
@@ -1238,7 +1250,7 @@ int32_t dx_jspi_pick(void) {
 int64_t dx_jspi_wait(void) __attribute__((export_name("dx_jspi_wait")));
 int64_t dx_jspi_wait(void) {
 	if (dx_wasm_sleepers == NULL && dx_wasm_ctimers == NULL) {
-		if (dx_wasm_on_page > 0) return -1;
+		if (dx_wasm_waits_page()) return -1;
 		dx_wasm_deadlock();
 	}
 	int64_t d = dx_wasm_next_wake() - dx_now_ns();
@@ -1290,7 +1302,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		dx_task *t = dx_wasm_runq;
 		if (t == NULL) {
 			if (dx_wasm_sleepers == NULL && dx_wasm_ctimers == NULL) {
-				if (dx_wasm_in_page && dx_wasm_on_page > 0) return DX_WASM_PAGE;
+				if (dx_wasm_in_page && dx_wasm_waits_page()) return DX_WASM_PAGE;
 				dx_wasm_deadlock();
 			}
 #ifdef DX_SIM

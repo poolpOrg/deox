@@ -1,0 +1,27 @@
+// main waits on a channel that only a click listener feeds: a js.Func
+// added with addEventListener("click") on an EventTarget, which the
+// page clicks 20 ms in through a function of its own (#2064). The
+// listener's live js.Func keeps the page waiting for the click.
+import "js"
+
+fn main() {
+    let c = chan int(1)
+    let f = js.func(fn(v: js.Value) -> js.Value {
+        println("click heard")
+        select {
+            c <- 1 => {}
+            _      => {}
+        }
+        return js.undefined()
+    })
+    let button = js.global().get("EventTarget").new([]) or panic("no EventTarget")
+    js.global().set("button", button.copy())
+    discard button.call("addEventListener", [js.Value.from_string("click"), f.value()])
+    let click = js.global().get("Function").new([
+        js.Value.from_string("button.dispatchEvent(new Event('click'))"),
+    ]) or panic("no Function")
+    discard js.global().call("setTimeout", [click, js.Value.from_f64(20.0)])
+    println("main waits for a click")
+    let v = <-c or -1
+    println(f"woke with {v}")
+}

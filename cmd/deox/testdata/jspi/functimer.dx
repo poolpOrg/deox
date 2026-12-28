@@ -1,0 +1,20 @@
+// main waits on a channel that only a js.Func feeds, a callback the
+// page's setTimeout calls 10 ms in: no sleeper, no fetch, no task on a
+// js.Promise or a js.events receiver. The live js.Func is a way in, as
+// an export is for C (SPEC §11.16, #2064): the page waits for it, where
+// it was a deadlock before the callback came.
+import "js"
+
+fn main() {
+    let c = chan int(1)
+    let f = js.func(fn(v: js.Value) -> js.Value {
+        select {
+            c <- 1 => {}
+            _      => {}
+        }
+        return js.undefined()
+    })
+    discard js.global().call("setTimeout", [f.value(), js.Value.from_f64(10.0)])
+    let v = <-c or -1
+    println(f"woke with {v}")
+}

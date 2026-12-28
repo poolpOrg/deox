@@ -1,0 +1,22 @@
+// A page with a live js.Func, whose main panics while a task of its
+// group waits on a wait group nothing ends (a wait a cancel does not
+// stop, as TestWasmPanicNamesItself's wait.dx): the panic's cleanup,
+// the group's drop, waits for that task (#2064). Where C has a way in,
+// the hosted runtime waits there for good; a page ends with the panic,
+// as it would show the user nothing while it waited.
+import "js"
+import "sync"
+import "task"
+import "time"
+
+fn main() {
+    let f = js.func(fn(v: js.Value) -> js.Value => js.undefined())
+    js.global().set("callback", f.value())
+    let g = task.group()
+    let never = sync.wait_group()
+    never.add(1)
+    let w = never
+    g.start(fn() { w.wait() })
+    time.sleep(time.millisecond)
+    panic("main panics")
+}
