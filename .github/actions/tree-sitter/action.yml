@@ -13,6 +13,13 @@ inputs:
   version:
     description: tree-sitter-cli's version
     default: 0.27.2
+  fetch:
+    description: >-
+      'false': from the cache only. A miss is a warning and leaves
+      tree-sitter off PATH, never a download (a pull request's quick
+      lint: a release download's 403 must not turn it red; main's runs
+      save the cache)
+    default: 'true'
 
 runs:
   using: composite
@@ -22,8 +29,14 @@ runs:
       with:
         path: ~/.cache/deox-ci/tree-sitter-${{ inputs.version }}
         key: tree-sitter-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}
+    - name: Not in the cache, and not fetched here
+      if: steps.cache.outputs.cache-hit != 'true' && inputs.fetch == 'false'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: echo "::warning title=tree-sitter::tree-sitter $VERSION is not in the cache (main's runs save it) and is not fetched here: the steps that use it go without"
     - name: Install tree-sitter-cli from npm, not in the cache
-      if: steps.cache.outputs.cache-hit != 'true'
+      if: steps.cache.outputs.cache-hit != 'true' && inputs.fetch != 'false'
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
@@ -41,12 +54,13 @@ runs:
         dir="$HOME/.cache/deox-ci/tree-sitter-$VERSION"
         mkdir -p "$dir"
         cp "$pkg/tree-sitter" "$dir/tree-sitter"
-    - if: steps.cache.outputs.cache-hit != 'true'
+    - if: steps.cache.outputs.cache-hit != 'true' && inputs.fetch != 'false'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/deox-ci/tree-sitter-${{ inputs.version }}
         key: tree-sitter-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}
     - name: tree-sitter on PATH
+      if: steps.cache.outputs.cache-hit == 'true' || inputs.fetch != 'false'
       shell: bash
       env:
         VERSION: ${{ inputs.version }}

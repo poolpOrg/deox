@@ -111,6 +111,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge's main parent, for the stale-merge warning.
+          fetch-depth: 2
+      # A warning, never a failure: this run's merge was made with an
+      # older main, and this job's tests read the whole tree (#2156's
+      # ready run tested a merge from before #2158's fix).
+      - name: Whether main moved since this run's merge
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CI_STALE_ANY: '1'
+        run: scripts/ci-stale-merge.sh
       # As ci.yml's lint job: a pull request's title and commit
       # messages write an at-sign word in backticks.
       - name: At-sign words in backticks (title, commit messages)
@@ -120,9 +132,10 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: scripts/ci-at-words.sh "$PR"
       - name: Is this push ci.yml's?
-        # The changed paths, asked of the API (the checkout is one
-        # commit deep). Where they cannot be had the checks run: they
-        # are short, and ci.yml may not have been started.
+        # The changed paths, asked of the API (the checkout is two
+        # commits deep, too shallow for a diff from the branch point).
+        # Where they cannot be had the checks run: they are short, and
+        # ci.yml may not have been started.
         id: changes
         env:
           GH_TOKEN: ${{ github.token }}

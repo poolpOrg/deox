@@ -40,6 +40,15 @@
 #   heavy-any     run=true when heavy has a test to run in some share,
 #                 run=false when none, for ci.yml, without Go: the heavy
 #                 shares set up nothing on a change with no such package
+#   editors-any   editors=true when the change touches editors/ (the
+#                 grammar, its generated parser, its queries, their
+#                 tests), parse=true when it changes a .dx the grammar's
+#                 corpus holds (editors_corpus), for ci.yml, without Go
+#   editors       go test ./editors whole when editors/ changed, else
+#                 tree-sitter parse over the changed corpus .dx alone;
+#                 no tree-sitter on PATH is a warning, not a failure
+#                 (ci.yml restores it from main's cache, never fetches it
+#                 on a pull request; main's full job runs ./editors)
 #   all           every part, one after another
 # and each prints what it runs and why, and exits non-zero on a failure.
 set -uo pipefail
@@ -1406,6 +1415,77 @@ std_share() {
 	std_pkgs | awk -v k="$k" -v n="$n" 'NR % n == k % n'
 }
 
+# editors_corpus: the directories whose .dx files the grammar must parse,
+# editors/editors_test.go's corpus (ci-quick-test.sh holds the two
+# lists equal). internal/checker/testdata/err is not one: what is
+# refused there may be refused for its syntax.
+editors_corpus='std examples bench docs/tutorial/code internal/checker/testdata/ok'
+
+# editors_grammar: whether the change touches editors/. Its tests then
+# run whole: the grammar or what reads it changed (#2160 changed
+# grammar.js and its parser, and no pull-request job ran ./editors).
+editors_grammar() {
+	grep -q '^editors/' <<< "$changed"
+}
+
+# editors_dx: the changed .dx files under editors_corpus that the tree
+# still has, a path a line.
+editors_dx() {
+	local d f
+	while IFS= read -r f; do
+		case $f in *.dx) ;; *) continue ;; esac
+		for d in $editors_corpus; do
+			case $f in
+			"$d"/*)
+				[ -f "$f" ] && echo "$f"
+				break
+				;;
+			esac
+		done
+	done <<< "$changed"
+}
+
+editors_any() {
+	if editors_grammar; then echo editors=true; else echo editors=false; fi
+	if [ -n "$(editors_dx)" ]; then echo parse=true; else echo parse=false; fi
+}
+
+# editors_part: ./editors whole when editors/ changed; else the changed
+# corpus .dx, parsed by the tree's grammar (#2149's namedkinds.dx, which
+# the grammar refused, reached main through a green pull request). The
+# parser is built into the checkout's git directory, never tree-sitter's
+# shared one, which another checkout's grammar may have built
+# (editors_test.go's libDir).
+editors_part() {
+	local files list out lib
+	if ! command -v tree-sitter > /dev/null 2>&1; then
+		echo "::warning title=tree-sitter::tree-sitter is not installed (not in main's cache): the grammar is not checked against this change here; main's full job runs ./editors"
+	fi
+	if editors_grammar; then
+		run go test -count=1 ./editors
+		return
+	fi
+	files=$(editors_dx)
+	if [ -z "$files" ]; then
+		echo "no editors/ change and no changed .dx under the grammar's corpus: nothing to parse" >&2
+		return
+	fi
+	command -v tree-sitter > /dev/null 2>&1 || return 0
+	lib="$(git rev-parse --absolute-git-dir)/tree-sitter/quick"
+	mkdir -p -- "$lib" || { status=1; return; }
+	list=$(mktemp) || { status=1; return; }
+	sed "s|^|$PWD/|" <<< "$files" > "$list"
+	echo "+ tree-sitter parse --quiet --stat, $(wc -l <<< "$files") changed .dx of the grammar's corpus" >&2
+	if ! out=$(cd editors/tree-sitter-deox && TREE_SITTER_LIBDIR=$lib tree-sitter parse --quiet --stat --paths "$list" 2>&1); then
+		echo "the grammar (editors/tree-sitter-deox) does not parse a changed .dx: fix the grammar, or write the program another way" >&2
+		status=1
+	fi
+	# Less the lines about a configuration file it does not need, as
+	# editors_test.go's run drops them.
+	grep -vE 'You have not configured any parser directories|^Please run `tree-sitter init-config`|^configuration file to indicate|^language grammars\.|^$' <<< "$out"
+	rm -f -- "$list"
+}
+
 fixtures() {
 	if frontend_changed; then
 		run go test -timeout 5m ./internal/checker -run "^$1\$"
@@ -1424,12 +1504,14 @@ lint) lint ;;
 unit) unit ;;
 heavy) heavy_part ;;
 heavy-any) heavy_any ;;
+editors-any) editors_any ;;
+editors) editors_part ;;
 edited) edited_first ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
-all) lint; unit; fixtures TestOK; fixtures TestErrors ;;
+all) lint; unit; fixtures TestOK; fixtures TestErrors; editors_part ;;
 *)
-	echo "the part is lint, edited, unit, heavy, heavy-any, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, edited, unit, heavy, heavy-any, editors, editors-any, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac
