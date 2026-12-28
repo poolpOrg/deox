@@ -4893,10 +4893,17 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		types.Unify(sig.Result, want, binds)
 	}
 	unmatched := false
+	// writtenOnly: the closures pass takes, first, only the closures
+	// whose parameter types are all written, which say the call's type
+	// parameters wherever they stand (#2172).
+	writtenOnly := false
 	pass := func(closures bool) {
 		for i, p := range params {
-			_, isClosure := bound[i].(*ast.FuncLit)
+			lit, isClosure := bound[i].(*ast.FuncLit)
 			if isClosure != closures || ops[i] != nil {
+				continue
+			}
+			if writtenOnly && !paramTypesWritten(lit) {
 				continue
 			}
 			if op := defaulted[i]; op != nil {
@@ -5048,6 +5055,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				}
 			}
 		}
+	}
+	if generic {
+		// A closure that writes its parameter types says T, wherever it
+		// stands: one that does not, before it, is typed after it with
+		// what it said (SPEC: type arguments are inferred from the value
+		// arguments). Typed first against fn(T) -> T with T unknown, it
+		// bound T to itself (#2172).
+		writtenOnly = true
+		pass(true)
+		writtenOnly = false
 	}
 	pass(true)
 	if generic {
@@ -8050,4 +8067,16 @@ func (c *Checker) appendField(end token.Pos, text string) *token.Fix {
 		return c.edit("Write "+text, at, at, " "+text)
 	}
 	return c.edit("Write "+text, at, at, ", "+text)
+}
+
+// paramTypesWritten reports whether lit writes the type of each of its
+// parameters, fn(x: int) -> int => x: the call's type parameters can be
+// read from it before the other closures are typed (#2172).
+func paramTypesWritten(lit *ast.FuncLit) bool {
+	for _, p := range lit.Params {
+		if p.Type == nil {
+			return false
+		}
+	}
+	return true
 }
