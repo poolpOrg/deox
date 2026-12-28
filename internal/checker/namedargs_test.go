@@ -22,10 +22,13 @@ import (
 // from). A cell main accepted must be accepted now; one main refused
 // may be accepted now, which is the fix, and is logged. Every literal
 // cell is accepted now but for the handle, which has no literal, and
-// the inferred calls whose parameter is a KT[T]: inferring T through
-// the name from a literal widens inference, which waits on the user,
-// and those cells are pinned to main's outcome. Every value of the
-// declared-over type is still refused.
+// the call where the literal is the only thing that says the T of its
+// parameter's KT[T]: once another argument fixes T, a literal for a
+// KT[T] is a KT[int] whatever the order of the arguments (the user's
+// answer, 2026-12-28), but the literal itself says nothing of T. That
+// form, and a closure whose T only the type wanted of the result says,
+// are pinned to main's outcome.
+// Every value of the declared-over type is still refused.
 
 const namedArgsGolden = "testdata/namedargs.golden"
 
@@ -69,6 +72,8 @@ var namedArgForms = []struct{ name, decl, call string }{
 	{"tinferred", "fn use_[T](f: KT[T], x: T) -> int => 7", "use_(A, 1)"},
 	{"tinferred-last", "fn use_[T](x: T, f: KT[T]) -> int => 7", "use_(1, A)"},
 	{"tonly", "fn use_[T](f: KT[T]) -> int => 7", "use_(A)"},
+	{"twant", "fn use_[T](f: KT[T]) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A))"},
+	{"tclosures", "fn use_[T](f: KT[T], g: fn(T) -> T) -> int => 7", "use_(A, fn(x: int) -> int => x)"},
 }
 
 type namedArgCell struct{ name, src string }
@@ -119,13 +124,28 @@ func namedArgCells() []namedArgCell {
 	return cells
 }
 
-// namedArgUnadapted are the literal cells that stay refused: a handle
-// has no literal, shared Cell{ n: 1 } is a value.
-var namedArgUnadapted = map[string]bool{"handle": true}
+// namedArgUnadapted are the literal cells that stay refused, by kind or
+// by kind and form.
+var namedArgUnadapted = map[string]bool{
+	// A handle has no literal: shared Cell{ n: 1 } is a value.
+	"handle": true,
+	// fn(x) => x + 1 is checked before the closure after it says T, and
+	// its x is a T then: closures are typed in their order. For a
+	// parameter fn(T) -> T with no name, main's checker overflows its
+	// stack on the same call (#2172).
+	"fn-untyped tclosures": true,
+}
 
-// namedArgPinned are the forms whose outcome is main's, whatever it is:
-// an inferred call whose parameter's named type mentions T (#2169).
-var namedArgPinned = map[string]bool{"tinferred": true, "tinferred-last": true, "tonly": true}
+// namedArgPinned are the forms, or kinds and forms, whose outcome is
+// main's, whatever it is: they wait on the user (#2169).
+var namedArgPinned = map[string]bool{
+	// The literal for a KT[T] is all that says T.
+	"tonly": true,
+	// Only the type wanted of the result says T: accepted for tuples
+	// and arrays on main, which take the type wanted of them, refused
+	// for a closure.
+	"fn twant": true, "fn-untyped twant": true,
+}
 
 // namedArgOutcome is "ok", or "refused" and the first error.
 func namedArgOutcome(t *testing.T, src string) string {
@@ -184,9 +204,9 @@ func TestNamedArgs(t *testing.T) {
 		switch {
 		case w == "ok" && got != "ok":
 			t.Errorf("%s: main accepted it, now %s\n%s", c.name, got, c.src)
-		case namedArgPinned[form] && got != w:
-			t.Errorf("%s: pinned to main's outcome until inference through a named type is decided\n\tmain: %s\n\tnow:  %s\n%s", c.name, w, got, c.src)
-		case arg == "lit" && !namedArgUnadapted[kind] && !namedArgPinned[form] && got != "ok":
+		case (namedArgPinned[form] || namedArgPinned[kind+" "+form]) && got != w:
+			t.Errorf("%s: pinned to main's outcome: the literal is all that says T\n\tmain: %s\n\tnow:  %s\n%s", c.name, w, got, c.src)
+		case arg == "lit" && !namedArgUnadapted[kind] && !namedArgUnadapted[kind+" "+form] && !namedArgPinned[form] && !namedArgPinned[kind+" "+form] && got != "ok":
 			t.Errorf("%s: a literal adapts in every call form, but %s\n%s", c.name, got, c.src)
 		case arg == "under" && got == "ok":
 			t.Errorf("%s: a value of the declared-over type is converted, but it is accepted\n%s", c.name, c.src)

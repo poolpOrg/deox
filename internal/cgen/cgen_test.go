@@ -393,9 +393,10 @@ func TestPrograms(t *testing.T) {
 			// A literal where a parameter of a named type is wanted, in
 			// a generic call whose type arguments are inferred: a
 			// closure, a string, a bool, a number, a tuple and an array,
-			// for a named type without the call's T (#2169).
+			// for a named type without the call's T, and for one with
+			// it once another argument says T (#2169).
 			file:    "namedinfer.dx",
-			wantOut: "2\nhello deox\nhello de2ox\ntrue 8080\n1 one\n6 9\n42\n7 b\n3\n",
+			wantOut: "2\nhello deox\nhello de2ox\ntrue 8080\n1 one\n6 9\n42\n7 b\n42 7 b 200\n3\n",
 		},
 		{
 			// Type arguments after an expression written as in an
