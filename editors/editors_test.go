@@ -6,6 +6,8 @@ package editors
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -110,6 +113,7 @@ func run(t *testing.T, ts string, args ...string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ts, args...)
 	cmd.Dir = grammarDir
+	cmd.Env = append(os.Environ(), "TREE_SITTER_LIBDIR="+libDir(t))
 	out, err := cmd.CombinedOutput()
 	var kept []string
 	for _, line := range strings.Split(string(out), "\n") {
@@ -123,6 +127,51 @@ func run(t *testing.T, ts string, args ...string) (string, error) {
 		kept = append(kept, line)
 	}
 	return strings.TrimSpace(strings.Join(kept, "\n")), err
+}
+
+var (
+	libDirOnce sync.Once
+	libDirPath string
+	libDirErr  error
+)
+
+// libDir is where tree-sitter keeps the parser it builds, keyed by the
+// parser's sources. Its own default, ~/.cache/tree-sitter/lib/deox.so,
+// is keyed by the language's name alone and is rebuilt only when
+// src/parser.c or src/scanner.c is newer than it: a checkout whose
+// sources are older than another checkout's last build would run that
+// other grammar's parser, and pass or fail on it.
+func libDir(t *testing.T) string {
+	t.Helper()
+	libDirOnce.Do(func() {
+		h := sha256.New()
+		names, err := filepath.Glob(filepath.Join(grammarDir, "src", "tree_sitter", "*.h"))
+		if err != nil {
+			libDirErr = err
+			return
+		}
+		names = append([]string{filepath.Join(grammarDir, "src", "parser.c"), filepath.Join(grammarDir, "src", "scanner.c")}, names...)
+		for _, name := range names {
+			b, err := os.ReadFile(name)
+			if err != nil {
+				libDirErr = err
+				return
+			}
+			fmt.Fprintf(h, "%s %d\n", filepath.Base(name), len(b))
+			h.Write(b)
+		}
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			libDirErr = err
+			return
+		}
+		libDirPath = filepath.Join(cache, "deox", "tree-sitter", hex.EncodeToString(h.Sum(nil))[:16])
+		libDirErr = os.MkdirAll(libDirPath, 0o755)
+	})
+	if libDirErr != nil {
+		t.Fatalf("tree-sitter's library directory: %v", libDirErr)
+	}
+	return libDirPath
 }
 
 // TestTreeSitterCorpus runs the grammar's own tests: the trees under
