@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/parser"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
 )
@@ -3412,7 +3413,8 @@ func (c *Checker) typeArgs(e *ast.IndexExpr) []types.Type {
 
 // typeArg reads one explicit type argument, which the parser hands over
 // as an expression: a type, an integer constant, or a parenthesised
-// tuple of types such as List[(u8, u8)].with_capacity(n).
+// tuple of types such as List[(u8, u8)].with_capacity(n), whose
+// elements are read the same way.
 func (c *Checker) typeArg(ix ast.Expr) types.Type {
 	switch a := ix.(type) {
 	case *ast.TypeExpr:
@@ -3440,6 +3442,14 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 			t.Elems = append(t.Elems, c.typeArg(el))
 		}
 		return t
+	case *ast.RefExpr, *ast.UnaryExpr:
+		// G[*T], and in a tuple G[(int, shared N)]: the parser leaves
+		// an expression, which is a value where the brackets index,
+		// xs[*p] or m[(1, *p)] (parseBracketArg), and here is the type
+		// it spells.
+		if t := parser.ExprAsType(ix); t != nil {
+			return c.typeOf(t, c.fn.scope)
+		}
 	}
 	if id, ok := ix.(*ast.Ident); ok {
 		// A type argument is a place where only a type can stand: a

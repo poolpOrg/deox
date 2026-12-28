@@ -735,13 +735,19 @@ module.exports = grammar({
 
     parenthesized_expression: $ => seq('(', $._expression, ')'),
 
+    // A tuple between the brackets of an expression may be a type
+    // argument, G[(int, fn(int) -> int)], whose elements may then be a
+    // function type or an array type, which no expression spells
+    // (#2151); elsewhere the checker refuses a type there.
     tuple_expression: $ => seq(
       '(',
-      $._expression,
+      $._tuple_element,
       ',',
-      commaSep($._expression),
+      commaSep($._tuple_element),
       ')',
     ),
+
+    _tuple_element: $ => choice($._expression, prec(-1, $.function_type), prec(-1, $.array_type)),
 
     array_literal: $ => seq('[', commaSep($._expression), ']'),
 
@@ -1000,7 +1006,8 @@ module.exports = grammar({
       ']',
     )),
 
-    // What can only be a type between the brackets of an expression.
+    // What can only be a type between the brackets of an expression,
+    // [N]T without its elements among them (#2151).
     _type_argument: $ => choice(
       $.slice_type,
       $.ref_type,
@@ -1008,6 +1015,7 @@ module.exports = grammar({
       $.pointer_type,
       $.function_type,
       $.chan_type,
+      $.array_type,
       alias($.fallible_argument, $.fallible_type),
     ),
 

@@ -2185,6 +2185,10 @@
           "named": true
         },
         {
+          "type": "array_type",
+          "named": true
+        },
+        {
           "type": "chan_type",
           "named": true
         },
@@ -3486,6 +3490,14 @@
       "types": [
         {
           "type": "_expression",
+          "named": true
+        },
+        {
+          "type": "array_type",
+          "named": true
+        },
+        {
+          "type": "function_type",
           "named": true
         }
       ]
