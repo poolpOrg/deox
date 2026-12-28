@@ -7975,8 +7975,16 @@ void *dx_timer_chan_start(int64_t ns, int64_t period, dx_chan *ch, bool owned) {
 	t->refs = owned ? 2 : 1;
 	t->deadline = DX_TIMER_NOW() + (ns > 0 ? ns : 0);
 	pthread_mutex_lock(&dx_timer_mu);
-	if (dx_timer_push(t)) pthread_cond_signal(&dx_timer_cv);
+	int first = dx_timer_try_push(t);
+	if (first > 0) pthread_cond_signal(&dx_timer_cv);
 	pthread_mutex_unlock(&dx_timer_mu);
+	if (first < 0) {
+		/* Out of memory: the timer and its count of ch given back
+		 * before the panic (values' review of #2126, #2103). */
+		free(t);
+		dx_chan_drop(ch);
+		dx_panic_cstr("out of memory");
+	}
 	return t;
 }
 
@@ -7996,8 +8004,16 @@ void dx_scope_expire_at(dx_scope *s, int64_t at_ns) {
 	int64_t left = at_ns - dx_unix_ns();
 	t->deadline = DX_TIMER_NOW() + (left > 0 ? left : 0);
 	pthread_mutex_lock(&dx_timer_mu);
-	if (dx_timer_push(t)) pthread_cond_signal(&dx_timer_cv);
+	int first = dx_timer_try_push(t);
+	if (first > 0) pthread_cond_signal(&dx_timer_cv);
 	pthread_mutex_unlock(&dx_timer_mu);
+	if (first < 0) {
+		/* Out of memory: the timer and its count of s given back
+		 * before the panic (values' review of #2126, #2103). */
+		free(t);
+		dx_scope_drop(s);
+		dx_panic_cstr("out of memory");
+	}
 }
 
 /* Calls an owned channel timer off: it fires no more. With release,
