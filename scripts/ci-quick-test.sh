@@ -397,20 +397,20 @@ got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scrip
 # quick_deox builds from this tree each run, never taking a binary that
 # is there (#2136: a shared /tmp/deox-quick ran another checkout's
 # checker), once a run, and locally under this checkout's git directory.
-# go is a stub that counts its builds.
-mkdir -p "$tmp/qd/bin" "$tmp/qd/temp"
-# shellcheck disable=SC2016 # the stub's own $3, read when it runs
-printf '#!/bin/sh\necho build >> "%s"\necho fresh > "$3"\n' "$tmp/qd/builds" > "$tmp/qd/bin/go"
-chmod +x "$tmp/qd/bin/go"
+# go is a stub, a function, that counts its builds.
+mkdir -p "$tmp/qd/temp"
 echo stale > "$tmp/qd/temp/deox-quick"
+# shellcheck disable=SC2154,SC2317 # deox_bin is set by quick_deox, eval'd from ci-quick.sh; go is called by it
 got=$(eval "$(sed -n '/^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"
+	go() { echo build >> "$tmp/qd/builds"; echo fresh > "$3"; }
 	unset QUICK_DEOX deox_bin
-	PATH="$tmp/qd/bin:$PATH" RUNNER_TEMP=$tmp/qd/temp
+	RUNNER_TEMP=$tmp/qd/temp
 	quick_deox 2> /dev/null && quick_deox 2> /dev/null && echo "$deox_bin $(cat "$deox_bin") $(wc -l < "$tmp/qd/builds")")
 [ "$got" = "$tmp/qd/temp/deox-quick fresh 1" ] || { echo "FAIL: quick_deox gave '$got', want a fresh build, once, in RUNNER_TEMP" >&2; status=1; }
+# shellcheck disable=SC2154,SC2317 # deox_bin is set by quick_deox, eval'd from ci-quick.sh; go is called by it
 got=$(eval "$(sed -n '/^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"
+	go() { echo fresh > "$3"; }
 	unset QUICK_DEOX deox_bin RUNNER_TEMP
-	PATH="$tmp/qd/bin:$PATH"
 	quick_deox 2> /dev/null && echo "$deox_bin")
 want="$(git rev-parse --absolute-git-dir)/ci-quick/deox-quick"
 [ "$got" = "$want" ] || { echo "FAIL: quick_deox without RUNNER_TEMP built at '$got', want '$want'" >&2; status=1; }
