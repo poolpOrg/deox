@@ -1,0 +1,24 @@
+// A function that panics under a Mutex's lock (#2105): the panic keeps
+// a copy of its message in the mutex, which it poisons and releases,
+// and the cleanup that locks the mutex again panics with it. With the
+// copy refused, the mutex holds a fixed text instead, and the cleanup
+// panics with that (TestAllocFailure).
+import "sync"
+
+struct Guard {
+    m: sync.Mutex[int]
+}
+
+fn (g: own Guard) drop() {
+    g.m.lock(fn(v) { v += 1 })
+    println("the unwind's cleanup took the lock")
+}
+
+fn main() {
+    let m = sync.mutex(0)
+    let g = Guard{ m: m.copy() }
+    m.lock(fn(v) {
+        v += 1
+        panic("f panics holding the lock")
+    })
+}

@@ -64,6 +64,8 @@ library cmd/deox/optorder_test.go TestOptionOrder
 library cmd/deox/parallel_test.go TestParallelUnits
 library cmd/deox/pathnul_test.go TestPathWithNulIsRefused
 left cmd/deox/playground_browser_test.go TestPlaygroundPage
+library cmd/deox/poison_test.go TestMutexPoison
+library cmd/deox/poison_test.go TestWasmMutexPoison
 library cmd/deox/polyrec_test.go TestPolymorphicRecursion
 library cmd/deox/prof_test.go buildProf
 library cmd/deox/prof_test.go TestTaskDumpClangAliases

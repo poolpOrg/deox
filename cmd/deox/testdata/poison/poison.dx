@@ -1,0 +1,128 @@
+// A function that panics under a Mutex's lock (#2105), one shape per
+// argument. The panic poisons each mutex its task holds through lock or
+// get, with its message, and releases it before the frames' cleanups
+// run; a later lock, get or swap of a poisoned mutex panics naming the
+// first panic. Guard's drop, a cleanup the unwind runs, locks again.
+// Before, the lock stayed held: the cleanup waited for it for ever and
+// the program ended "a deadlock" in place of the first panic
+// (TestMutexPoison). rename's probes of #2102 are relock and once.
+import "os"
+import "sync"
+import "task"
+import "time"
+
+struct Guard {
+    m: sync.Mutex[int]
+    name: string
+}
+
+fn (g: own Guard) drop() {
+    g.m.lock(fn(v) { v += 1 })
+    println(f"the unwind's cleanup took {g.name}")
+}
+
+struct SwapGuard {
+    m: sync.Mutex[int]
+}
+
+fn (g: own SwapGuard) drop() {
+    discard g.m.swap(5)
+    println("the unwind's cleanup swapped")
+}
+
+struct OnceGuard {
+    o: sync.Once
+}
+
+fn (g: own OnceGuard) drop() {
+    g.o.run(fn() { println("second run") })
+    println("the unwind's cleanup got past run")
+}
+
+fn main() {
+    let shape = os.args()[1]
+    let m = sync.mutex(0)
+    match shape {
+        "control"     => {
+            // A panic after the lock returned: nothing is poisoned.
+            let g = Guard{ m: m.copy(), name: "the lock" }
+            m.lock(fn(v) { v += 1 })
+            panic("main panics after the lock")
+        }
+        "relock"      => {
+            let g = Guard{ m: m.copy(), name: "the lock" }
+            m.lock(fn(v) {
+                v += 1
+                panic("f panics holding the lock")
+            })
+        }
+        "get"         => {
+            let g = Guard{ m: m.copy(), name: "the lock" }
+            let n = m.get(fn(v) -> int {
+                v += 1
+                panic("f panics holding the lock")
+            })
+            println(f"{n}")
+        }
+        "swap"        => {
+            let g = SwapGuard{ m: m.copy() }
+            m.lock(fn(v) { panic("f panics holding the lock") })
+        }
+        "once"        => {
+            let o = sync.once()
+            let g = OnceGuard{ o: o.copy() }
+            o.run(fn() { panic("f panics inside Once.run") })
+        }
+        "nestedinner" => {
+            // Both are held at the panic: the inner one is poisoned.
+            let inner = sync.mutex(0)
+            let g = Guard{ m: inner.copy(), name: "the inner lock" }
+            m.lock(fn(v) { inner.lock(fn(w) { panic("f panics holding two locks") }) })
+        }
+        "nestedouter" => {
+            // And the outer one.
+            let inner = sync.mutex(0)
+            let g = Guard{ m: m.copy(), name: "the outer lock" }
+            m.lock(fn(v) { inner.lock(fn(w) { panic("f panics holding two locks") }) })
+        }
+        "popped"      => {
+            // The inner lock returned before the panic: it is off the
+            // task's list, and only the outer one is poisoned. The guards
+            // drop in reverse: the inner one's first.
+            let inner = sync.mutex(0)
+            let go = Guard{ m: m.copy(), name: "the outer lock" }
+            let gi = Guard{ m: inner.copy(), name: "the inner lock" }
+            m.lock(fn(v) {
+                inner.lock(fn(w) { w += 1 })
+                panic("f panics holding the outer lock")
+            })
+        }
+        "parked"      => {
+            // f parks, and may go on on another thread, before it panics:
+            // the list is the task's, not the thread's.
+            let g = Guard{ m: m.copy(), name: "the lock" }
+            m.lock(fn(v) {
+                for _ in 0..20 { time.sleep(time.millisecond) }
+                panic("f panics holding the lock after a sleep")
+            })
+        }
+        "waiter"      => {
+            // A task parked on the lock when it is poisoned wakes with it
+            // and panics naming the first panic; main's cleanup, the
+            // group's drop, waits for it. Before, the waiter waited for
+            // ever and so did the cleanup: "a deadlock".
+            let g = task.group()
+            let w = m.copy()
+            m.lock(fn(v) {
+                let mine = w.copy()
+                g.start(fn() {
+                    mine.lock(fn(x) { x += 1 })
+                    println("the waiter took the lock")
+                })
+                time.sleep(20 * time.millisecond)
+                panic("f panics with a waiter parked")
+            })
+        }
+        _             => panic(f"no shape {shape}")
+    }
+}

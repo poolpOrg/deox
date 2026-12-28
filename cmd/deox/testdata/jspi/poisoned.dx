@@ -1,0 +1,24 @@
+// A function that panics under Mutex.lock in a page (#2105, rename's
+// probe of #2102): the panic poisons the mutex and releases it, and the
+// cleanup that locks it again panics naming the first panic, which ends
+// the page. Before, the cleanup waited for the lock: "f panics holding
+// the lock (and its cleanup waited: ...)".
+import "sync"
+
+struct Guard {
+    m: sync.Mutex[int]
+}
+
+fn (g: own Guard) drop() {
+    g.m.lock(fn(v) { v += 1 })
+    println("the unwind's cleanup took the lock")
+}
+
+fn main() {
+    let m = sync.mutex(0)
+    let g = Guard{ m: m.copy() }
+    m.lock(fn(v) {
+        v += 1
+        panic("f panics holding the lock")
+    })
+}
