@@ -266,3 +266,66 @@ func TestNodeLayersShareCache(t *testing.T) {
 		t.Errorf("output:\n%s\nwant a line %q", stdout.String(), want)
 	}
 }
+
+// TestPanicKeepsHolds runs testdata/cycledrop/holds.dx once per shape,
+// on both backends, plain and under AddressSanitizer: a panic inside an
+// operation that holds a handle's object, exclusively or by a counted
+// borrow, does not give the hold back (SPEC §11.14, #2118), so the
+// collection the report runs in the panic's cleanup keeps the cycle the
+// object is in, "live 2", h and p not dropped. A shape that holds
+// nothing across the panic gives "live 0". Giving the holds back cost a
+// cleanup entry on every such operation (#2124's measurements).
+func TestPanicKeepsHolds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := filepath.Abs(filepath.Join("testdata", "cycledrop", "holds.dx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shapes := []string{"control", "method", "field", "upsert", "sort", "temp", "forloop", "operand", "mutarg", "iface", "ifaceread"}
+	// What holds nothing across the panic.
+	free := map[string]bool{"control": true, "temp": true, "mutarg": true}
+	backends := []string{"c"}
+	if _, err := llvmClang(); err == nil {
+		backends = append(backends, "llvm")
+	}
+	for _, backend := range backends {
+		for _, mode := range []string{"asan", "plain"} {
+			t.Run(backend+"/"+mode, func(t *testing.T) {
+				bin := filepath.Join(t.TempDir(), "holds")
+				build := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, src)
+				build.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
+				if mode == "asan" {
+					build.Env = append(build.Env, "DEOX_CFLAGS=-fsanitize=address -g")
+				}
+				if out, err := build.CombinedOutput(); err != nil {
+					if strings.Contains(string(out), "asan") || strings.Contains(string(out), "sanitize") {
+						t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", out)
+					}
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				for _, shape := range shapes {
+					cmd := exec.Command(bin, shape)
+					var stdout, stderr strings.Builder
+					cmd.Stdout, cmd.Stderr = &stdout, &stderr
+					err := cmd.Run()
+					got := stdout.String()
+					if err == nil || !strings.Contains(stderr.String(), "panic: boom") || strings.Contains(stderr.String(), "AddressSanitizer") {
+						t.Errorf("%s: want the panic and no sanitizer report, got exit %v:\n%s", shape, err, stderr.String())
+					}
+					switch {
+					case free[shape] && (!strings.Contains(got, "drop h\n") || !strings.Contains(got, "drop p\n") || !strings.HasSuffix(got, "report: live 0\n")):
+						t.Errorf("%s: holding nothing across the panic, the cycle should be collected:\n%s", shape, got)
+					case !free[shape] && (strings.Contains(got, "drop h\n") || strings.Contains(got, "drop p\n") || !strings.HasSuffix(got, "report: live 2\n")):
+						t.Errorf("%s: the hold the panic left should keep the cycle (SPEC §11.14); it is given back now:\n%s", shape, got)
+					}
+				}
+			})
+		}
+	}
+}

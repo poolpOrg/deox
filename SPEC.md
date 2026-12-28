@@ -6980,6 +6980,21 @@ waits for its tasks. Written before it, it runs after that wait.
   drop does not reach is not wiped: its heap-held secrets stay in
   memory until the process ends, as a secret held inline in a frame
   does after any panic (docs/secrets.md, #2080).
+  An operation that holds the object behind a handle holds it until it
+  ends, and a panic inside it does not give the hold back: a `mut`
+  method called through the handle or on a field of it (`Map.upsert`,
+  `sort`, `push`, a program's own), the calls a `for` over a `shared`
+  iterator makes of the iterator's `next`, an operand kept while later
+  operands are evaluated, a method called through an interface value
+  that boxes a handle. What the held object reaches is not collected
+  afterwards; a change to it panics with an exclusivity violation, and,
+  where the hold was exclusive, so does a borrow of it. Both are seen in
+  the panic's own cleanups (a destructor that collects or reads it) and
+  on a freestanding host that goes on after the panic. A borrow bound to
+  a name by a `let`, a `for` or a `match` arm is given back, and an
+  argument other than the receiver is not held across its call. Giving
+  every hold back would put a cleanup on every such operation, and a
+  panic ends a hosted process (#2118).
 
 An `onexit` or `onerror` statement is run as it is written when the
 scope exits: its operands are read then, not when the `onexit` is
