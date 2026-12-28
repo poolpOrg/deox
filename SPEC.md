@@ -232,7 +232,10 @@ the program converts into that interface: its handles are those of
 every such concrete type, which the compiler knows from the whole
 program, so a struct holding an interface value is a candidate when
 one of those types can reach back, and the box of a value of such a
-type is traced through the interface's method table. A function value
+type is traced through the interface's method table. A generic
+type's instance is judged with its arguments: `Gs[shared Node]`, whose
+field of the parameter holds a handle to a `Node` that holds the
+`Gs`, is a candidate, and `Gs[int]` is not. A function value
 holds what its closure captures: its handles are those of the
 captures of every closure of its signature the program makes, which
 the compiler knows from the whole program in the same way, so a struct
@@ -246,12 +249,7 @@ interface of a library built on its own (`deox lib`), which is a
 program of its own. (Implementation status, 2026-12-21: a cycle
 through a value of one interface given where another is wanted, or
 through an error `wrap` wrapped, whose box holding the value is not
-traced, is not collected yet, #2042. 2026-12-28: nor one through a
-field of a generic type whose type names the type's parameter, a
-`T` or an `fn() -> T`, closure or not, when the parameter is bound to
-a handle, an interface or a function type: the collector judges such
-a type by its declaration, where the parameter is bound to nothing,
-#2142.)
+traced, is not collected yet, #2042.)
 
 **Trigger.** The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible
@@ -1417,6 +1415,15 @@ of `U`.
   `equals()` or `compare()` is compared through it, and is a map key
   under the pairing rule of §3.1; without them it compares and hashes as
   `U` does.
+- **A named channel, handle or pointer keeps what takes the value
+  whole, not what opens the object it reaches.** A named channel
+  type is sent on, received from, selected on, closed and iterated, a
+  named handle is copied, and a named raw pointer is dereferenced with
+  `*`. The fields and methods of the object behind a handle or a
+  pointer are not reached through the name. A `List`'s, a `Map`'s and
+  a `Set`'s indexing and iteration are their own operations, as their
+  methods are, so a named type over one does neither. `xs as List[int]`
+  and `c as shared Cell` give them back.
 
 Implementation status: in. Both backends give a named type the layout
 of what it is declared over, so a conversion is a move and nothing else.

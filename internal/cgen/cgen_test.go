@@ -233,6 +233,22 @@ func TestPrograms(t *testing.T) {
 			wantOut: "shared\nref\nshared\n2 2\nspent shared\nshared still\n",
 		},
 		{
+			// A named handle, tuple, array and function type as a
+			// struct's field, an enum's payload, a List's element and a
+			// Map's value, an Option of each, a generic's argument and an
+			// indexed element; and a named channel type (#2147; the LLVM
+			// backend's, which panicked the compiler, in TestLLVMBackend).
+			file:    "namedkinds.dx",
+			wantOut: "field 4, option 4\n1 one 3 42\nnone is none: true\ncell 4\npair 2 two\ntrio 15\nstep 30\nempty\ncells 3 sum 23\nindexed 8 7 false 3\ngeneric 8 five 2 3\nb 2 4\nmap cell 8\nmap pair nine\nmap trio 8\nmap step 36\nmap sizes 2 1 1 1\npipe 11\n",
+		},
+		{
+			// The operations a named type keeps from what it is declared
+			// over, a kind at a time; close() on a named channel and *p
+			// through a named pointer were refused (#2150).
+			file:    "namedops.dx",
+			wantOut: "pipe select Some(2)\npipe 1 7 -1\npointer 7\npointee 7\nhandle 10\ntuple match one\ntuple 1 one 1 one true 7 2\narray 20 12 2 true\nslice 1 2 6\nfn 6 8\nstring 101 el true\nnumber 25 true\ngeneric c b 1\n",
+		},
+		{
 			// The same, changed while a borrow through another handle
 			// lives: the change panics (#2044).
 			file:      "ifacefromhandlexl.dx",
@@ -2813,6 +2829,11 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/noinline.dx", must: true},
 		{file: "../checker/testdata/ok/guards.dx", must: true},
 		{file: "../checker/testdata/ok/ifacefromhandle.dx", must: true},
+		// A named handle or channel type laid out and passed as the
+		// handle (#2147), and the other named kinds.
+		{file: "../checker/testdata/ok/namedkinds.dx", must: true},
+		// The operations a named type keeps, on both backends (#2150).
+		{file: "../checker/testdata/ok/namedops.dx", must: true},
 		{file: "testdata/ifacefromhandlexl.dx", must: true},
 		{file: "testdata/ifacelookxl.dx", must: true},
 		{file: "testdata/ifacewalkxl.dx", must: true},

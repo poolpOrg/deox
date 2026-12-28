@@ -1,0 +1,153 @@
+// A named type over each kind that is not a struct, an enum or an
+// interface: a handle, a tuple, an array and a function type, each as a
+// struct's field, an enum's payload, a List's element and a Map's value,
+// and an Option of each; and a named channel type. The LLVM backend had
+// no layout for a named handle or channel type and panicked the
+// compiler on the first (#2147); both backends print the same
+// (TestLLVMBackend).
+type CellRef = shared Cell
+type Pair = (int, string)
+type Trio = [3]int
+type Step = fn(int) -> int
+type Pipe = chan int
+
+struct Cell {
+    n: int
+}
+
+struct Holder {
+    cell: CellRef
+    maybe: Option[CellRef]
+    pair: Pair
+    trio: Trio
+    step: Step
+}
+
+enum Slot {
+    ACell(CellRef)
+    APair(Pair)
+    ATrio(Trio)
+    AStep(Step)
+    Empty
+}
+
+// A named handle's object, read through the handle it names.
+fn n_of(c: CellRef) -> int {
+    let h = c as shared Cell
+    return h.n
+}
+
+fn bump(c: CellRef, by: int) {
+    let h = c as shared Cell
+    h.n += by
+}
+
+fn describe(s: Slot) -> string {
+    match s {
+        ACell(c) => return f"cell {n_of(c)}"
+        APair(p) => return f"pair {p.0} {p.1}"
+        ATrio(t) => return f"trio {t[0] + t[1] + t[2]}"
+        AStep(f) => return f"step {f(10)}"
+        Empty    => return "empty"
+    }
+}
+
+fn twice(c: CellRef) -> CellRef {
+    bump(c.copy(), n_of(c.copy()))
+    return c
+}
+
+// A generic function given each named kind.
+fn same[T](x: T) -> T => x
+
+fn main() {
+    let c = shared Cell{ n: 3 } as CellRef
+    let h = Holder{
+        cell: c.copy(),
+        maybe: Some(c.copy()),
+        pair: (1, "one") as Pair,
+        trio: [1, 2, 3] as Trio,
+        step: fn(x: int) -> int => x + 1,
+    }
+    bump(c.copy(), 1)
+    match h.maybe {
+        Some(m) => println(f"field {n_of(h.cell.copy())}, option {n_of(m)}")
+        None    => println("none")
+    }
+    println(f"{h.pair.0} {h.pair.1} {h.trio[2]} {(h.step)(41)}")
+    let none: Option[CellRef] = None
+    println(f"none is none: {none.is_none()}")
+
+    let slots: List[Slot] = [
+        ACell(c.copy()),
+        APair((2, "two") as Pair),
+        ATrio([4, 5, 6] as Trio),
+        AStep((fn(x: int) -> int => x * 3) as Step),
+        Empty,
+    ]
+    for s in slots {
+        println(describe(s))
+    }
+
+    let mut cells: List[CellRef] = [c.copy(), shared Cell{ n: 7 } as CellRef]
+    cells.push(twice(c.copy()))
+    let mut sum = 0
+    for x in cells {
+        sum += n_of(x)
+    }
+    println(f"cells {cells.len()} sum {sum}")
+    let first = cells[0].copy()
+    let mut flags: List[bool] = [true, false]
+    flags[1] = !flags[0]
+    let mut nums: List[int] = [1, 2]
+    nums[0] += nums[1]
+    println(f"indexed {n_of(first)} {n_of(cells[1].copy())} {flags[1]} {nums[0]}")
+    let g = same(c.copy())
+    let gp = same((5, "five") as Pair)
+    let gt = same([1, 2, 3] as Trio)
+    let gs = same((fn(x: int) -> int => x + 2) as Step)
+    println(f"generic {n_of(g)} {gp.1} {gt[1]} {gs(1)}")
+    let pairs: List[Pair] = [(1, "a") as Pair, (2, "b") as Pair]
+    let trios: List[Trio] = [[1, 1, 1] as Trio, [2, 2, 2] as Trio]
+    let steps: List[Step] = [fn(x: int) -> int => x - 1]
+    println(f"{pairs[1].1} {trios[1][0]} {steps[0](5)}")
+
+    let mut by = [string, CellRef]{}
+    by["c"] = c.copy()
+    by["d"] = shared Cell{ n: 20 } as CellRef
+    let mut pm = [string, Pair]{}
+    pm["p"] = (9, "nine") as Pair
+    let mut tm = [string, Trio]{}
+    tm["t"] = [7, 8, 9] as Trio
+    let mut sm = [string, Step]{}
+    sm["s"] = fn(x: int) -> int => x * x
+    match by.get("c") {
+        Some(x) => println(f"map cell {n_of(x)}")
+        None    => println("map none")
+    }
+    match pm.get("p") {
+        Some(p) => println(f"map pair {p.1}")
+        None    => println("map none")
+    }
+    match tm.get("t") {
+        Some(t) => println(f"map trio {t[1]}")
+        None    => println("map none")
+    }
+    match sm.get("s") {
+        Some(f) => println(f"map step {f(6)}")
+        None    => println("map none")
+    }
+    println(f"map sizes {by.len()} {pm.len()} {tm.len()} {sm.len()}")
+
+    let p = chan int(2) as Pipe
+    let pipes: List[Pipe] = [p]
+    let maybe_pipe: Option[Pipe] = Some(p)
+    pipes[0] <- 11
+    match maybe_pipe {
+        Some(q) => {
+            let v = <-q or -1
+            println(f"pipe {v}")
+        }
+        None    => println("no pipe")
+    }
+}

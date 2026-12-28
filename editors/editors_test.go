@@ -6,6 +6,8 @@ package editors
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -106,11 +109,28 @@ func treeSitter(t *testing.T) string {
 // printed, less the lines about a configuration file it does not need.
 func run(t *testing.T, ts string, args ...string) (string, error) {
 	t.Helper()
+	return runIn(t, ts, grammarDir, args...)
+}
+
+// runIn is run in the grammar directory dir, with the parser built into
+// libDir(dir). A command that loads the parser (test, parse, query)
+// fails the test if no parser is in that directory afterwards: a
+// tree-sitter that ignores TREE_SITTER_LIBDIR would have loaded the
+// shared one, whichever grammar built it.
+func runIn(t *testing.T, ts, dir string, args ...string) (string, error) {
+	t.Helper()
+	lib := libDir(t, ts, dir)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ts, args...)
-	cmd.Dir = grammarDir
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "TREE_SITTER_LIBDIR="+lib)
 	out, err := cmd.CombinedOutput()
+	if len(args) > 0 && (args[0] == "test" || args[0] == "parse" || args[0] == "query") {
+		if _, serr := os.Stat(filepath.Join(lib, "deox.so")); serr != nil {
+			t.Fatalf("tree-sitter %s built no parser in %s: does this tree-sitter ignore TREE_SITTER_LIBDIR? (%v)\n%s", args[0], lib, serr, out)
+		}
+	}
 	var kept []string
 	for _, line := range strings.Split(string(out), "\n") {
 		switch {
@@ -123,6 +143,145 @@ func run(t *testing.T, ts string, args ...string) (string, error) {
 		kept = append(kept, line)
 	}
 	return strings.TrimSpace(strings.Join(kept, "\n")), err
+}
+
+// libKeep is how long a parser directory nobody has used is kept.
+const libKeep = 21 * 24 * time.Hour
+
+// libName is the name of a directory libDir makes: nothing else under
+// its root is ever removed.
+var libName = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+var (
+	libMu   sync.Mutex
+	libDirs = map[string]string{}
+)
+
+// libDir is where tree-sitter keeps the parser it builds from the
+// grammar in dir: <root>/<hash>, the hash of tree-sitter's version and
+// the parser's sources. tree-sitter's own default,
+// ~/.cache/tree-sitter/lib/deox.so, is keyed by the language's name
+// alone and rebuilt only when src/parser.c or src/scanner.c is newer
+// than it: a checkout whose sources are older than another checkout's
+// last build would run that other grammar's parser, and pass or fail
+// on it. Another tree-sitter gets another directory, so the check in
+// runIn sees a fresh one.
+//
+// root is tree-sitter/ in the checkout's own git directory (a worktree
+// has its own, removed with it), else deox/tree-sitter/ in the user's
+// cache. The directory in use is touched, and the others under root
+// that nobody has used for libKeep are removed when it is first asked
+// for.
+func libDir(t *testing.T, ts, dir string) string {
+	t.Helper()
+	libMu.Lock()
+	defer libMu.Unlock()
+	if lib, ok := libDirs[dir]; ok {
+		return lib
+	}
+	version, err := exec.Command(ts, "--version").Output()
+	if err != nil {
+		t.Fatalf("tree-sitter --version: %v", err)
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\n", bytes.TrimSpace(version))
+	names, err := filepath.Glob(filepath.Join(dir, "src", "tree_sitter", "*.h"))
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	names = append([]string{filepath.Join(dir, "src", "parser.c"), filepath.Join(dir, "src", "scanner.c")}, names...)
+	for _, name := range names {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("%v", err)
+		}
+		fmt.Fprintf(h, "%s %d\n", filepath.Base(name), len(b))
+		h.Write(b)
+	}
+	root := libRoot(t)
+	lib := filepath.Join(root, hex.EncodeToString(h.Sum(nil))[:16])
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatalf("%v", err)
+	}
+	now := time.Now()
+	if err := os.Chtimes(lib, now, now); err != nil {
+		t.Fatalf("%v", err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !libName.MatchString(e.Name()) || filepath.Join(root, e.Name()) == lib {
+			continue
+		}
+		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > libKeep {
+			if err := os.RemoveAll(filepath.Join(root, e.Name())); err != nil {
+				t.Logf("%v", err)
+			}
+		}
+	}
+	libDirs[dir] = lib
+	return lib
+}
+
+// libRoot is the directory libDir keeps its parsers under.
+func libRoot(t *testing.T) string {
+	t.Helper()
+	if out, err := exec.Command("git", "rev-parse", "--absolute-git-dir").Output(); err == nil {
+		if gd := strings.TrimSpace(string(out)); gd != "" {
+			return filepath.Join(gd, "tree-sitter")
+		}
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatalf("tree-sitter's library directory: %v", err)
+	}
+	return filepath.Join(cache, "deox", "tree-sitter")
+}
+
+// TestTreeSitterLibDirPerGrammar builds two grammars that differ in
+// src/parser.c alone: each gets its own parser, and running the first
+// again neither rebuilds it nor loads the second's.
+func TestTreeSitterLibDirPerGrammar(t *testing.T) {
+	ts := treeSitter(t)
+	other := filepath.Join(t.TempDir(), grammarDir)
+	if err := os.CopyFS(other, os.DirFS(grammarDir)); err != nil {
+		t.Fatalf("%v", err)
+	}
+	parser := filepath.Join(other, "src", "parser.c")
+	b, err := os.ReadFile(parser)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	if err := os.WriteFile(parser, append(b, "\n// another grammar (editors_test.go)\n"...), 0o644); err != nil {
+		t.Fatalf("%v", err)
+	}
+	sample := filepath.Join(t.TempDir(), "a.dx")
+	if err := os.WriteFile(sample, []byte("fn main() {}\n"), 0o644); err != nil {
+		t.Fatalf("%v", err)
+	}
+	parse := func(dir string) os.FileInfo {
+		t.Helper()
+		if out, err := runIn(t, ts, dir, "parse", "--quiet", sample); err != nil {
+			t.Fatalf("tree-sitter parse in %s: %v\n%s", dir, err, out)
+		}
+		info, err := os.Stat(filepath.Join(libDir(t, ts, dir), "deox.so"))
+		if err != nil {
+			t.Fatalf("%v", err)
+		}
+		return info
+	}
+	first := parse(grammarDir)
+	second := parse(other)
+	if libDir(t, ts, grammarDir) == libDir(t, ts, other) {
+		t.Fatalf("two grammars share %s", libDir(t, ts, other))
+	}
+	again := parse(grammarDir)
+	if !again.ModTime().Equal(first.ModTime()) || again.Size() != first.Size() {
+		t.Errorf("the first grammar's parser changed (%v %d bytes, was %v %d bytes) after the second's was built (%v)",
+			again.ModTime(), again.Size(), first.ModTime(), first.Size(), second.ModTime())
+	}
 }
 
 // TestTreeSitterCorpus runs the grammar's own tests: the trees under

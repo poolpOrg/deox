@@ -1,8 +1,7 @@
 // A named handle type holding a cycle (values' and the leader's ask on
 // #2140: every kind a named type can be over). It leaked before #1995's
-// change, as a named tuple, array or function type did. C backend only:
-// the LLVM backend cannot lay out a struct with a field of a named
-// handle type at all, on main too (cycledrop_test.go's row says so).
+// change, as a named tuple, array or function type did. On both
+// backends: the LLVM backend lays a named handle type out since #2147.
 import "runtime"
 
 type RingRef = shared Ring
