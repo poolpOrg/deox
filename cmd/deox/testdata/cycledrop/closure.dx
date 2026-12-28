@@ -64,16 +64,14 @@ struct Pair {
 
 fn (p: own Pair) drop() => println(f"drop {p.name}")
 
-// A named array type and a named handle type, each holding a handle
-// (values' and the leader's ask: every kind a named type can be over).
+// A named array type holding a handle (values' and the leader's ask:
+// every kind a named type can be over; the named handle type is
+// namedhandle.dx).
 type Twin = [2]Option[shared Ring]
-
-type RingRef = shared Ring
 
 struct Ring {
     name: string
     twin: Option[Twin]
-    link: Option[RingRef]
 }
 
 fn (r: own Ring) drop() => println(f"drop {r.name}")
@@ -149,16 +147,9 @@ fn named_tuple() {
 
 // A named array type in a field, closing the cycle.
 fn named_array() {
-    let r = shared Ring{ name: "named array", twin: None, link: None }
+    let r = shared Ring{ name: "named array", twin: None }
     let q = r
     r.twin = Some([Some(q), None])
-}
-
-// A named handle type in a field, closing the cycle.
-fn named_handle() {
-    let r = shared Ring{ name: "named handle", twin: None, link: None }
-    let q = r
-    r.link = Some(q as RingRef)
 }
 
 // Not a cycle: the closure captures a string. The holder is no
@@ -202,9 +193,6 @@ fn main() {
     before = runtime.live_boxes()
     named_array()
     check("named array", before)
-    before = runtime.live_boxes()
-    named_handle()
-    check("named handle", before)
     before = runtime.live_boxes()
     not_a_cycle()
     println("after not-a-cycle")
