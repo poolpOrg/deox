@@ -51,6 +51,7 @@ cmd/deox TestWebSocket 29
 cmd/deox TestReproducibleBuilds 29 pr
 cmd/deox TestOptionOrder 29
 cmd/deox TestWasmTests 26
+cmd/deox TestPanicKeepsHolds 26
 cmd/deox TestCShared 25 pr
 cmd/deox TestBoot 24
 cmd/deox TestWebPageBudget 24
