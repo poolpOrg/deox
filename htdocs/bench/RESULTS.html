@@ -44,6 +44,36 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-28-a-pages-budget-a-panicked-collections-drain-2121"><a href="#2026-12-28-a-pages-budget-a-panicked-collections-drain-2121">2026-12-28, a page's budget: a panicked collection's drain (#2121)</a></h2>
+<p>#2121 (#2123) drains a cycle collection's members after one member's
+drop panics, through a pad of the collection's own (SPEC §11.14). A
+page that has cycle candidates links the collection, and with it the
+pad and its phases. TestWebPageBudget's figures in CI, gzipped: main's
+run 51054561345 at 4542d7dc0 (43e1b11ac's are the same, byte for byte)
+against #2123's ready run 52276077015, a merge of 31e727884 with
+4542d7dc0. Before the runtime PRs of 2026-12-22, fac92b508's run
+50983904910:</p>
+<table>
+<thead>
+<tr><th>page</th><th style="text-align:right">fac92b508</th><th style="text-align:right">main, 4542d7dc0</th><th style="text-align:right">#2123</th></tr>
+</thead>
+<tbody>
+<tr><td>uibench page</td><td style="text-align:right">107,891</td><td style="text-align:right">108,029</td><td style="text-align:right">108,749 (+720)</td></tr>
+<tr><td>uibench page, with JSPI</td><td style="text-align:right">69,519</td><td style="text-align:right">69,691</td><td style="text-align:right">70,059 (+368)</td></tr>
+<tr><td>examples/todo's module</td><td style="text-align:right">131,520</td><td style="text-align:right">131,779</td><td style="text-align:right">132,436 (+657)</td></tr>
+<tr><td>examples/todo's module, with JSPI</td><td style="text-align:right">76,290</td><td style="text-align:right">76,553</td><td style="text-align:right">76,926 (+373)</td></tr>
+</tbody>
+</table>
+<p>The JSPI page's growth is the collection's pad: its function,
+dx_collect_pad, is 857 bytes of code, the members' phases inlined into
+it, and dx_keep_child, dx_unwind and dx_count_child grow by 112 bytes
+between them; nothing else changes (code sizes per function, the
+uibench page built with <code>deox web -names</code> at both heads). The phases
+made one out-of-line copy, shared by the collection and its pad, cut
+nothing gzipped (-12, -2, +24 and -7 bytes here): gzip folds the
+copy. The uibench budgets are #2123's figures times 1.01, rounded up
+to the hundred: 109,900 and 70,800. todo's stay at 133,300 and 77,500,
+under which #2123 is.</p>
 <h2 id="2026-12-21-cycles-closed-by-a-moved-last-handle-collected-1992"><a href="#2026-12-21-cycles-closed-by-a-moved-last-handle-collected-1992">2026-12-21, cycles closed by a moved last handle collected (#1992)</a></h2>
 <p>#1992's fix offers a box to the collector when a variable's last use
 moves its handle into a place or an own parameter (<code>a.next = Some(a)</code>,
