@@ -336,6 +336,11 @@ context-free. An array literal is not indexed where it is written;
 <p>Square brackets for generics because <code>[N]T</code> and <code>[]T</code> already use them for
 arrays and the two coexist without ambiguity, and because <code>&gt;&gt;</code> never needs
 special lexing.</p>
+<p>After an expression, the brackets hold type arguments or indexes, and a
+type there is written as in an annotation: <code>Gs[(int, shared N)]{...}</code>,
+<code>f[(u8, fn(int) -&gt; int)](x)</code>, <code>none[[3]u8]()</code>. What could also be a value,
+<code>*p</code> or a tuple such as <code>(1, *p)</code>, is read as one where the brackets
+index and as the type it spells where they take type arguments.</p>
 <h2 id="5-parameter-modes"><a href="#5-parameter-modes">5. Parameter modes</a></h2>
 <p>A parameter is borrowed, the default, unmarked, or <code>mut</code>, lent to be
 changed, exclusively. <code>mut</code> is the keyword of <code>let mut x = ...</code> and
