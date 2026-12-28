@@ -1426,13 +1426,14 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			}
 			break
 		}
-		// A closure: an environment, the code, and how to free the
-		// environment (NULL for one that borrows from the caller's frame).
+		// A closure: an environment, the code, and the environment's
+		// descriptor, how to free it (NULL for one that borrows from the
+		// caller's frame, or captures nothing; dx_fn_desc, #1995).
 		fmt.Fprintf(&sb, "struct %s { void *env; %s (*fn)(void *", name, g.resultCType(x))
 		for _, p := range x.Params {
 			fmt.Fprintf(&sb, ", %s", g.paramCType(p))
 		}
-		sb.WriteString("); void (*drop)(void *); };\n")
+		sb.WriteString("); const dx_fn_desc *desc; };\n")
 	case *types.Slice:
 		fmt.Fprintf(&sb, "struct %s { %s *ptr; dx_size len; };\n", name, g.cType(x.Elem))
 	case *types.Array:
@@ -2042,7 +2043,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Chan:
 		fmt.Fprintf(sb, "\tdx_chan_drop(%s);\n", path)
 	case *types.Signature:
-		fmt.Fprintf(sb, "\tif (%s.drop) DX_DROP_PTR(%s.drop, %s.env);\n", path, path, path)
+		fmt.Fprintf(sb, "\tif (%s.desc) DX_DROP_PTR(%s.desc->drop, %s.env);\n", path, path, path)
 	case *types.Ref:
 		if g.canCycle(x.Elem) {
 			if !g.shallow {
