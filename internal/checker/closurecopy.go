@@ -23,16 +23,19 @@ import (
 
 // changedCopies are the captures an escaping closure changes in its
 // own copy, by name: copyable values it neither borrows from the
-// frame (a scope's task) nor moves.
+// frame (a scope's task) nor moves. A shared handle is such a value:
+// its copy is the handle, and assigning it, `h = shared T{...}`, or a
+// tuple or struct holding it, changes the copy (#2155).
 func changedCopies(ci *ClosureInfo) []*types.Var {
 	if ci == nil || !ci.Escapes {
 		return nil
 	}
 	var out []*types.Var
 	for v := range ci.mutated {
-		if ci.ByRef[v] || isSharedHandle(v.Type) {
-			// A change through a shared T reaches the one object, which
-			// every copy of the handle sees.
+		if ci.ByRef[v] || !ci.copyChanged[v] {
+			// A change only through a shared handle, h.n = 9 or
+			// t.1.n = 9, reaches the one object, which every copy of
+			// the handle sees.
 			continue
 		}
 		if ci.Copies[v] || (types.IsTrivial(v.Type) && !isView(v.Type)) {

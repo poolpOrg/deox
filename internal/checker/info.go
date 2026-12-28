@@ -566,8 +566,11 @@ type ClosureInfo struct {
 	// of (#608 step 9c): the variable stays where it was, the
 	// environment holds a copy, and the environment's drop drops it.
 	Copies map[*types.Var]bool
-	// mutated are the captures the body assigns, mutates or moves.
-	mutated map[*types.Var]bool
+	// mutated are the captures the body assigns, mutates or moves;
+	// copyChanged those it changes in its own copy, by a place not
+	// reached through a shared handle (#2155).
+	mutated     map[*types.Var]bool
+	copyChanged map[*types.Var]bool
 }
 
 // ErrConversion records how an error type converts on ? or or.

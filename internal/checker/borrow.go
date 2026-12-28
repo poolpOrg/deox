@@ -452,6 +452,9 @@ func (c *Checker) checkMutableOp(op *operand, what string, pos token.Pos) bool {
 func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos token.Pos) bool {
 	for _, p := range places {
 		c.noteMutated(p.root)
+		if !p.mutHop {
+			c.noteCopyChanged(p.root)
+		}
 		c.noteFirstChange(p, what, pos)
 		if len(c.scopes.holds) > 0 {
 			c.scopeUse(p.root, pos, true)
@@ -535,6 +538,20 @@ func (c *Checker) noteMutated(v *types.Var) {
 		c.fn.mutated = map[*types.Var]bool{}
 	}
 	c.fn.mutated[v] = true
+}
+
+// noteCopyChanged records that the closure being checked changes its
+// own copy of a variable of a function around it: the variable, or a
+// part of it, not a place reached through a shared handle, which is the
+// one object every copy of the handle names (closurecopy.go, #2155).
+func (c *Checker) noteCopyChanged(v *types.Var) {
+	if v == nil || v.Pkg != nil || v.Depth >= c.fn.depth {
+		return
+	}
+	if c.fn.copyChanged == nil {
+		c.fn.copyChanged = map[*types.Var]bool{}
+	}
+	c.fn.copyChanged[v] = true
 }
 
 // checkEscape reports a borrow that leaves scope as the value of a block

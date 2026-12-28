@@ -71,12 +71,15 @@ type funcState struct {
 	borrows     []activeBorrow
 	borrowMarks []int
 	// sources are the places each borrow local of this function holds
-	// (borrow.go); mutated are the outer variables a closure mutates.
+	// (borrow.go); mutated are the outer variables a closure mutates,
+	// and copyChanged those of them it changes in its own copy: not
+	// through a shared handle, whose object every copy names (#2155).
 	// varDerefs are the ref mut boxes each borrow local was read
 	// through (xl.go).
-	sources   map[*types.Var][]borrowPlace
-	varDerefs map[*types.Var][]xlDeref
-	mutated   map[*types.Var]bool
+	sources     map[*types.Var][]borrowPlace
+	varDerefs   map[*types.Var][]xlDeref
+	mutated     map[*types.Var]bool
+	copyChanged map[*types.Var]bool
 	// guardVars are the bindings of the arm whose guard is being
 	// checked: borrows until the guard holds.
 	guardVars map[*types.Var]bool
@@ -6673,7 +6676,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	}
 	c.lastUses(fs)
 	c.fn = outer
-	ci := &ClosureInfo{Sig: sig, Escapes: escaping, Task: spawning, mutated: fs.mutated}
+	ci := &ClosureInfo{Sig: sig, Escapes: escaping, Task: spawning, mutated: fs.mutated, copyChanged: fs.copyChanged}
 	for _, v := range fs.captureOrder {
 		ci.Captures = append(ci.Captures, v)
 		c.capturedVars[v] = true
@@ -6681,6 +6684,9 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	c.settleInPlace(fs)
 	for v := range fs.mutated {
 		c.noteMutated(v) // a closure nested in a closure mutates for both
+	}
+	for v := range fs.copyChanged {
+		c.noteCopyChanged(v) // and changes the outer closure's copy
 	}
 	c.info.Closures[e] = ci
 	// Captures.
