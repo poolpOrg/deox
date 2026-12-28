@@ -1,0 +1,23 @@
+// What #2073 still refuses, and where: a type parameter a call's fixed
+// result says is still checked where the generic call's result is
+// used. A Square, which is no Named, is refused at keep_named, not at
+// id's argument as before #2073, which bound T to Named first and so
+// refused the Square going in (SPEC Inference).
+
+interface Named {
+    fn name() -> string
+}
+
+struct Square {
+    s: int
+}
+
+fn id[T](x: T) -> T => x
+
+fn sq() -> Square => Square{ s: 1 }
+
+fn keep_named(v: Named) -> string => v.name()
+
+fn main() {
+    discard keep_named(id(sq()))  // ERROR "cannot use a value of type Square as Named in argument v of keep_named"
+}

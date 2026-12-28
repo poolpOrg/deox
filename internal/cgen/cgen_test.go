@@ -367,6 +367,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 1\nclose 6\ntake 16\nmeasure 7 7\nclose 8\ndrain 18\nclose 9\ndrain 109\nclose 10\nsink 30\nclose 11\ndrain 211\nclose 12\nsink 312\nclose 13\nopen 26\nclose 14\nafter take\ndrain 14\nclose 15\nclose 16\nsink 315 316\n2 3 4 5\nclose 7\nclose 5\nclose 4\nclose 3\nclose 2\nclose 1\n",
 		},
 		{
+			// A generic call's type parameter read from an argument that
+			// is a call with a fixed result, its result boxed into the
+			// interface wanted (#2073).
+			file:    "infercalls.dx",
+			wantOut: "circle 1; circle 2; circle 14; circle 5; circle 7; circle 8\n",
+		},
+		{
 			// The modes with no resource type to go by: a type
 			// parameter's, a function value's, a closure's parameter
 			// and capture, and a parameter a let names or takes apart.
@@ -2798,6 +2805,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../docs/tutorial/code/10_handles.dx", must: true},
 		{file: "../checker/testdata/ok/tartrunc.dx", must: true},
 		{file: "../checker/testdata/ok/intoinner.dx", must: true},
+		{file: "../checker/testdata/ok/infercalls.dx", must: true},
 		{file: "../checker/testdata/ok/matchmut.dx", must: true},
 		{file: "../checker/testdata/ok/matchmutelem.dx", must: true},
 		{file: "../checker/testdata/ok/params.dx", must: true},
