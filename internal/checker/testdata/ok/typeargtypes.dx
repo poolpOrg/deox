@@ -1,0 +1,47 @@
+// Type arguments written where an expression stands, a literal's or a
+// call's (#2151): a tuple holding a type that cannot be an expression,
+// a nested one, an array type, a function type, each as an annotation
+// spells it.
+
+struct N { v: int }
+
+struct Gs[T] {
+    x: Option[T]
+}
+
+fn none[T]() -> Option[T] => None
+
+fn twice(n: int) -> int => n * 2
+
+fn main() {
+    let n = shared N{ v: 1 }
+
+    let a: Gs[(int, shared N)] = Gs[(int, shared N)]{ x: Some((1, n.copy())) }
+    let b: Gs[(int, ref N)] = Gs[(int, ref N)]{ x: None }
+    let c: Gs[(int, chan int)] = Gs[(int, chan int)]{ x: None }
+    let d: Gs[(int, fn(int) -> int)] = Gs[(int, fn(int) -> int)]{ x: Some((1, twice)) }
+    let e: Gs[(int, (bool, shared N))] = Gs[(int, (bool, shared N))]{ x: None }
+    let f: Gs[(int, shared N)?] = Gs[(int, shared N)?]{ x: Some(None) }
+    let g: Gs[Option[(int, shared N)]] = Gs[Option[(int, shared N)]]{ x: None }
+    let h: Gs[[3]int] = Gs[[3]int]{ x: Some([3]int{ 1, 2, 3 }) }
+    let i: Gs[(int, [2]u8)] = Gs[(int, [2]u8)]{ x: None }
+    let j: Gs[(int, *int)] = Gs[(int, *int)]{ x: None }
+
+    let p: Option[(int, shared N)] = none[(int, shared N)]()
+    let q: Option[(int, fn(int) -> int)] = none[(int, fn(int) -> int)]()
+    let r: Option[[3]int] = none[[3]int]()
+    let s: Option[(bool, [2]u8)] = none[(bool, [2]u8)]()
+    let t: Option[*[4]u8] = none[*[4]u8]()
+    let u: Option[(int, *fn(int) -> int)] = none[(int, *fn(int) -> int)]()
+    let v: Option[*(int, shared N)] = none[*(int, shared N)]()
+
+    // A tuple of values between brackets is still a key.
+    let m = [(int, int), string]{(1, 2): "one two"}
+    let k = 2
+    println(f"{m[(1, k)]}")
+
+    println(f"{a.x.is_some()} {b.x.is_none()} {c.x.is_none()} {d.x.is_some()} {e.x.is_none()}")
+    println(f"{f.x.is_some()} {g.x.is_none()} {h.x.is_some()} {i.x.is_none()} {j.x.is_none()}")
+    println(f"{p.is_none()} {q.is_none()} {r.is_none()} {s.is_none()} {n.v}")
+    println(f"{t.is_none()} {u.is_none()} {v.is_none()}")
+}

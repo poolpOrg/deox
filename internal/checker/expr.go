@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/parser"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
 )
@@ -3419,7 +3420,8 @@ func (c *Checker) typeArgs(e *ast.IndexExpr) []types.Type {
 
 // typeArg reads one explicit type argument, which the parser hands over
 // as an expression: a type, an integer constant, or a parenthesised
-// tuple of types such as List[(u8, u8)].with_capacity(n).
+// tuple of types such as List[(u8, u8)].with_capacity(n), whose
+// elements are read the same way.
 func (c *Checker) typeArg(ix ast.Expr) types.Type {
 	switch a := ix.(type) {
 	case *ast.TypeExpr:
@@ -3442,11 +3444,34 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		// f[int?](x): T? where a type is parsed as an expression.
 		return c.preludeInst(c.optionType, []types.Type{c.typeArg(a.X)}, []token.Pos{a.X.Pos()})
 	case *ast.TupleLit:
+		// As typeOf reads a TupleType: what a tuple may not hold is
+		// refused at the element.
 		t := &types.Tuple{}
 		for _, el := range a.Elems {
-			t.Elems = append(t.Elems, c.typeArg(el))
+			et := c.typeArg(el)
+			c.noViewIn(et, "a tuple", el.Pos())
+			t.Elems = append(t.Elems, et)
 		}
 		return t
+	case *ast.RefExpr, *ast.UnaryExpr:
+		// G[*T], and in a tuple G[(int, shared N)]: the parser leaves
+		// an expression, which is a value where the brackets index,
+		// xs[*p] or m[(1, *p)] (parseBracketArg), and here is the type
+		// it spells.
+		if t := parser.ExprAsType(ix); t != nil {
+			typ := c.typeOf(t, c.fn.scope)
+			if typ != types.Typ[types.Invalid] {
+				// The names in it as the tree has them, for hover and
+				// rename: typeOf saw only the type spelled from them.
+				switch a := ix.(type) {
+				case *ast.RefExpr:
+					c.typeArg(a.X)
+				case *ast.UnaryExpr:
+					c.typeArg(a.X)
+				}
+			}
+			return typ
+		}
 	}
 	if id, ok := ix.(*ast.Ident); ok {
 		// A type argument is a place where only a type can stand: a

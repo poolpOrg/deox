@@ -390,6 +390,24 @@ func TestPrograms(t *testing.T) {
 			wantOut: "circle 1; circle 2; circle 14; circle 5; circle 7; circle 8\n",
 		},
 		{
+			// Type arguments after an expression written as in an
+			// annotation: tuples holding a handle, a channel, a pointer
+			// or a function type, nested, with ?, and array types (#2151).
+			file:    "typeargtypes.dx",
+			wantOut: "one two\ntrue true true true true\ntrue true true true true\ntrue true true true 1\ntrue true true\n",
+		},
+		{
+			// A dereference alone between brackets indexes (#2151).
+			file:    "derefindex.dx",
+			wantOut: "20 30\n",
+		},
+		{
+			// A dereference in a tuple key and a closure called between
+			// brackets stay values (#2151).
+			file:    "bracketkeys.dx",
+			wantOut: "one two two one\none two\n20 30\none two\n",
+		},
+		{
 			// The modes with no resource type to go by: a type
 			// parameter's, a function value's, a closure's parameter
 			// and capture, and a parameter a let names or takes apart.
@@ -2827,6 +2845,9 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/tartrunc.dx", must: true},
 		{file: "../checker/testdata/ok/intoinner.dx", must: true},
 		{file: "../checker/testdata/ok/infercalls.dx", must: true},
+		{file: "../checker/testdata/ok/typeargtypes.dx", must: true},
+		{file: "../checker/testdata/ok/derefindex.dx", must: true},
+		{file: "../checker/testdata/ok/bracketkeys.dx", must: true},
 		{file: "../checker/testdata/ok/matchmut.dx", must: true},
 		{file: "../checker/testdata/ok/matchmutelem.dx", must: true},
 		{file: "../checker/testdata/ok/params.dx", must: true},

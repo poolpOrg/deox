@@ -337,6 +337,12 @@ Square brackets for generics because `[N]T` and `[]T` already use them for
 arrays and the two coexist without ambiguity, and because `>>` never needs
 special lexing.
 
+After an expression, the brackets hold type arguments or indexes, and a
+type there is written as in an annotation: `Gs[(int, shared N)]{...}`,
+`f[(u8, fn(int) -> int)](x)`, `none[[3]u8]()`. What could also be a value,
+`*p` or a tuple such as `(1, *p)`, is read as one where the brackets
+index and as the type it spells where they take type arguments.
+
 ## 5. Parameter modes
 
 A parameter is borrowed, the default, unmarked, or `mut`, lent to be

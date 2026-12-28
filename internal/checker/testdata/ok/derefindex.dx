@@ -1,0 +1,12 @@
+// A dereference alone between brackets indexes (#2151): the parser read
+// *p there as a pointer type, "*invalid is a type, not a value".
+
+fn main() {
+    let xs = [10, 20, 30]
+    let mut i = 1
+    unsafe {
+        let mut p: *mut int = &i
+        let q: *mut *mut int = &p
+        println(f"{xs[*p]} {xs[**q + 1]}")
+    }
+}
