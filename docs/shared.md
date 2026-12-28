@@ -5,10 +5,10 @@ holds (2026-12-28, main at 1177e4d98). Parts 1 to 8, 9's 9a, 9c-1,
 9c-2 and 9c-3A, and 10, the prose, are built; 9b was not needed; 9c-3B
 waits on the user's word ("keep weak for now, remove it later",
 2026-12-20), and with it SPEC's status line and the tick of step 12.
-The collector's last gap, a cycle through a closure's captures
-(#1995), is being closed: its layout is in (#2136), the collection is
-#2140, and a cycle through a generic holder is #2142 (see "How it
-would be built"). Part 1 is built: `shared` is a keyword,
+The collector's open gaps include a cycle through a closure's
+captures (#1995: its layout is in, #2136, and the collection is #2140)
+and one through a generic holder (#2142) (see "How it would be
+built"). Part 1 is built: `shared` is a keyword,
 `shared T` and `shared x` were read as `ref mut T` and `ref mut x`
 until 9c-2 refused the old spelling, a kernel's group memory is written
 `group [N]T`, and std's names `shared` are renamed. Part 2 is built: a shared T, and a struct made of values and
