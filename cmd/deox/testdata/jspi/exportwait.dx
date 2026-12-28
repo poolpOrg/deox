@@ -1,0 +1,16 @@
+// A page whose only way in is a function exported to JavaScript, no
+// js.Func (#2064, asm's probe): main waits on a channel nothing feeds.
+// An export may be called at any time, as a js.Func may, so the page
+// waits for a call rather than report a deadlock: still waiting when
+// TestWebJSPI stops it.
+import "js"
+
+@export("ping")
+fn ping() -> int => 1
+
+fn main() {
+    let c = chan int(0)
+    println("main waits")
+    discard <-c
+    println("woke")
+}

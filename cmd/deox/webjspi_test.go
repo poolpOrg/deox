@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // nodeJSPIRun runs the page's module under node with the page's host,
@@ -66,6 +68,22 @@ func TestWebJSPI(t *testing.T) {
 		cmd.Dir = dir
 		out, _ := cmd.CombinedOutput()
 		return string(out)
+	}
+	// A page that waits on the page alone: node, with no timer or I/O
+	// of the host's left, ends with the host's wait unsettled ("Detected
+	// unsettled top-level await"), where a browser keeps the page open;
+	// d bounds a hang. What it printed, and whether d stopped it.
+	runFor := func(t *testing.T, dir string, d time.Duration) (string, bool) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(nodeJSPIRun), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), d)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "node", "run.mjs")
+		cmd.Dir = dir
+		out, _ := cmd.CombinedOutput()
+		return string(out), ctx.Err() != nil
 	}
 	for _, c := range []struct{ prog, want string }{
 		{"tasks.dx", "sum 96\ncode 0 jspi "},
@@ -139,6 +157,10 @@ func TestWebJSPI(t *testing.T) {
 		{"funcclick.dx", "main waits for a click\nclick heard\nwoke with 1\ncode 0 jspi "},
 		{"funcdropped.dx", "panic: every task is waiting, and nothing can wake one: a deadlock\n"},
 		{"funcpanic.dx", "panic: main panics (and its cleanup waited: every task is waiting, and nothing can wake one)"},
+		// An export alone is a way in too (asm's probe): the page waits
+		// for a call, with no deadlock and no end, until node, holding
+		// nothing else, ends with the host's wait unsettled.
+		{"exportwait.dx", "main waits\n"},
 	} {
 		for _, backend := range wasmBackends {
 			for _, jspi := range []bool{false, true} {
@@ -154,7 +176,16 @@ func TestWebJSPI(t *testing.T) {
 					if o, errs, code := cli(t, cache, wd, "", args...); code != 0 {
 						t.Fatalf("deox %s: exit %d\n%s%s", strings.Join(args, " "), code, o, errs)
 					}
-					got := run(t, out)
+					var got string
+					if c.prog == "exportwait.dx" {
+						var stopped bool
+						got, stopped = runFor(t, out, 30*time.Second)
+						if stopped || !strings.HasPrefix(got, "main waits\n") || !strings.Contains(got, "unsettled top-level await") || strings.Contains(got, "panic:") || strings.Contains(got, "code ") {
+							t.Errorf("want %q, then the host's wait left unsettled, with no report and no end (stopped by the bound: %v):\n%s", c.want, stopped, got)
+						}
+					} else {
+						got = run(t, out)
+					}
 					way := "jspi false"
 					if jspi {
 						way = "jspi true"
