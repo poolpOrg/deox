@@ -1559,9 +1559,24 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		// defined beside its drop in the C unit, as the C backend's; hidden,
 		// as an IR function is (DX_IR_FN): the program's own, never another
 		// module's, reached PC-relative.
+		// With the collector's trace and shallow drop when a capture it
+		// owns can be part of a cycle.
+		var names []string
+		var ts []types.Type
+		for i, c := range caps {
+			if c.ref || (c.v.Borrowed && !ci.Copies[c.v]) {
+				continue
+			}
+			names = append(names, fmt.Sprintf("c%d", i))
+			ts = append(ts, c.t)
+		}
+		trace, shallow := l.g.envCollector(envName, names, ts, llCapsHoldSecret(caps), "static ")
 		descName := envName + "_desc"
-		fmt.Fprintf(&l.g.funcs, "DX_IR_FN const dx_fn_desc %s = { %s, NULL, NULL };\n", descName, dropName)
-		l.declare(descName, fmt.Sprintf("@%s = external hidden constant ptr", descName))
+		fmt.Fprintf(&l.g.funcs, "DX_IR_FN const dx_fn_desc %s = { %s, %s, %s };\n", descName, dropName, trace, shallow)
+		// Its three words as they are (values' review of #2136): only
+		// its address is taken, but a pass that read through it would
+		// see the descriptor's size.
+		l.declare(descName, fmt.Sprintf("@%s = external hidden constant [3 x ptr]", descName))
 		desc = "@" + descName
 	}
 	// The C thunk and the IR body; one that holds a secret marks, and

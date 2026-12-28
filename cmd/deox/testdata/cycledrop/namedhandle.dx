@@ -1,0 +1,28 @@
+// A named handle type holding a cycle (values' and the leader's ask on
+// #2140: every kind a named type can be over). It leaked before #1995's
+// change, as a named tuple, array or function type did. C backend only:
+// the LLVM backend cannot lay out a struct with a field of a named
+// handle type at all, on main too (cycledrop_test.go's row says so).
+import "runtime"
+
+type RingRef = shared Ring
+
+struct Ring {
+    name: string
+    link: Option[RingRef]
+}
+
+fn (r: own Ring) drop() => println(f"drop {r.name}")
+
+fn named_handle() {
+    let r = shared Ring{ name: "named handle", link: None }
+    let q = r
+    r.link = Some(q as RingRef)
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    named_handle()
+    runtime.collect_cycles()
+    println(f"named handle: {runtime.live_boxes() - before} left")
+}

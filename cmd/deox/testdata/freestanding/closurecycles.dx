@@ -1,0 +1,43 @@
+// Cycles through a closure's captures (#1995), on a freestanding build,
+// for the checking host (free_test.go's "checked" case): a store that
+// moves a holder's last handle offers it, and its trace reaches the
+// closure's environment through the descriptor's trace slot, an indirect
+// call passed the visitor's address, as ifacecycles.dx's interface
+// tables are (#2010's GOT find). No runtime.collect_cycles: the cycles
+// close until the threshold collects them, a handle to every tenth
+// holder is kept, and its closure is called back, where an environment
+// freed with a live holder would read the host's fill.
+
+struct Holder {
+    f: Option[fn() -> string]
+}
+
+fn main() {
+    let mut kept: List[shared Holder] = []
+    for i in 0..2000 {
+        let h = shared Holder{ f: None }
+        let g = h.copy()
+        let label = f"closure {i}, a heap string long enough"
+        let f = fn() -> string {
+            discard g
+            return label
+        }
+        h.f = Some(f)
+        if i % 10 == 0 {
+            kept.push(h.copy())
+        }
+    }
+    let mut ok = 0
+    let mut i = 0
+    for h in kept {
+        let got = match h.f {
+            Some(f) => f()
+            None    => "none"
+        }
+        if got == f"closure {i * 10}, a heap string long enough" {
+            ok += 1
+        }
+        i += 1
+    }
+    println(f"kept {kept.len()}, read back {ok}")
+}

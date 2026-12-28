@@ -732,7 +732,11 @@ func (info *Info) askNotes(fd *ast.FuncDecl, fn *types.Func) []Note {
 	var out []Note
 	shown := map[string]bool{}
 	for _, a := range info.Asked[fn] {
-		text := fmt.Sprintf("%s %s %s: %s, read from line %d of its body: a call's type must meet it", funcLabel(fd, fn), AsksWord, a.Param, a.Marker, a.Line)
+		from := fmt.Sprintf("read from line %d of its body", a.Line)
+		if a.Sig {
+			from = fmt.Sprintf("read from its signature, line %d", a.Line)
+		}
+		text := fmt.Sprintf("%s %s %s: %s, %s: a call's type must meet it", funcLabel(fd, fn), AsksWord, a.Param, a.Marker, from)
 		var at token.Pos
 		hint, pad := ": "+a.Marker, false
 		if shown[a.Param] {

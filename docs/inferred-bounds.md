@@ -188,8 +188,9 @@ Each is a PR that only accepts what was refused, until the last two.
    chose for an inferred mode (#1062): a note beside the signature,
    not a bound printed in it, so that it is not read as written. The
    word "asks" is one constant, `checker.AsksWord`, for question 5.
-   Bounds learned while a signature is checked are not recorded in
-   `Info.Asked` yet, so `deox doc` and hovers do not show them.
+   A bound learned while a signature is checked, `K: hashable +
+   equatable` from a parameter `m: Map[K, V]`, is recorded in
+   `Info.Asked` with the signature's line, and shown with the rest.
 
    *The edit, done* (#1975): the language server's action "Make f
    pub, writing its bounds", offered on a private
