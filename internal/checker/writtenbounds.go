@@ -171,8 +171,9 @@ func (c *Checker) keptBound(fd *funcDecl, tp *types.TypeParam, marker string) (s
 			return "the body divides a " + tp.Name, true
 		}
 	case "trivial":
-		// Pending the user's word (Q4): a raw copy in an unsafe body
-		// sound only because T is trivial, which no operation asks.
+		// Decided 2026-12-28: what unsafe code relies on of a T (a
+		// raw copy, an address from its layout) is no operation the
+		// checker sees, so a body holding unsafe keeps the bound.
 		if hasUnsafe(fd.decl.Body) {
 			return "an unsafe body relies on it", true
 		}

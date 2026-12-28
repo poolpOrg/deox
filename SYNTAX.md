@@ -627,9 +627,9 @@ fn dedup[T](xs: []T) -> List[T] {      // inferred: T: hashable + equatable + co
 A call that gives a type without what the body asks is refused at the
 call, the message naming the line of the body that asks for it. A
 marker bound written on a function that is not `pub` is an error,
-whose fix removes it; an interface bound, `[T: Named]`, and a
-`numeric` or `field` bound on a function that divides a `T` stay
-written (SPEC §3.1).
+whose fix removes it; an interface bound, `[T: Named]`, a `numeric`
+or `field` bound on a function that divides a `T`, and a `trivial`
+bound on one whose body holds `unsafe` stay written (SPEC §3.1).
 
 A bound `fields[B]` asks that `T` be a struct each of whose fields
 satisfies `B`, and `for f in fields[T]` walks those fields

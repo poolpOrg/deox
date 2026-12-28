@@ -915,7 +915,7 @@ one `floating`, a send asks
 `T` whose drop or comparison, or an `F` whose call, would break it, and
 the checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
-message naming the line of the body that asks for it. Two things stay
+message naming the line of the body that asks for it. Three things stay
 written on a private function. A method called on a `T` needs an
 interface bound, `[T: Named]`: a bound with no name could not be shown
 or written out, and which methods a function needs of `T` is what an
@@ -929,14 +929,16 @@ the `2` asks `numeric`, which `/` takes, so no `field` is inferred and
 each instance divides as its type does:
 `fn half[T](x: T) -> T => x / 2` gives 3 for 7 and 3.5 for 7.0 (a
 float constant, `x / 0.5`, asks `floating`, whose `/` is the float's).
-Any other marker bound written on a function or a method that is not
+And a function whose body holds an `unsafe` block keeps a written
+`trivial` bound: what unsafe code relies on of a `T`, such as a raw
+copy or an address taken from its layout, is no operation the checker
+can see, so it cannot read the bound from the body, and the bound that
+makes the block sound stays written. The same function with no
+`unsafe` in its body is refused like the rest. Any other marker bound written on a function or a method that is not
 `pub`, in its brackets or in a `where` on one of its own type
 parameters, is an error whose fix removes it (#608 step 14b),
 `copyable` included: a written `copyable` would fix how a `T`
 parameter is passed (§2.9), which is a `pub` function's to state.
-Implementation status, 2026-12-28: a `trivial` bound written on a
-function whose `unsafe` body relies on it, and which no operation of
-the body asks, is accepted for now, pending a decision.
 `deox explain`
 and the language server show the inferred bounds, and the language
 server writes them out as an edit, which is how a function becomes

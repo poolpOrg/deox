@@ -1,15 +1,13 @@
 # Inferred bounds: a plan for #608 step 14
 
-Status: built (2026-12-28), but for one shape. Built: parts 1
+Status: built (2026-12-28). Built: parts 1
 (#1080), 2 (#1096), 5 (#1649) and 6 (#1109, and the language server's
 edit, #1975), seven of the nine gaps the 14b measurement found (#1639,
 #1649, #1682, #1700), the migration (14a, #1979) and the refusal (14b,
 #2001); of the other two gaps, G3 is decided in SPEC (#1790) and G9 is
 not a gap. Not to be built: parts 3 and 4, since questions 1 and 2
-were decided (A) on 2026-12-14 (#1790). Left: a `trivial` bound that
-only an `unsafe` body relies on (audio's `stride` and `slot`) is still
-accepted, pending a decision. Of the questions, 3 is still open; the
-others are decided or settled by what was built.
+were decided (A) on 2026-12-14 (#1790). Of the questions, 3 is still
+open; the others are decided or settled by what was built.
 
 ## What the step is
 
@@ -235,8 +233,10 @@ Each is a PR that only accepts what was refused, until the last two.
    2026-12-28: the chapters teach the rule as the language has it (a
    private function shows no marker bound, a `pub` one writes it), and
    a `copyable` no body asks is refused like the rest, all 17 sites
-   (12 in std by 14a, 5 in the tests). A `trivial` bound an `unsafe`
-   body relies on stays accepted for now.
+   (12 in std by 14a, 5 in the tests). A `trivial` bound stays
+   written on a function whose body holds `unsafe` (audio's `stride`
+   and `slot`), since the checker cannot see what unsafe code relies
+   on; without `unsafe` in the body it is refused like the rest.
 
    *What 14b's measurement found, and where each stands (2026-12-21,
    from the syntax lane):* nine gaps the checker had to close first.

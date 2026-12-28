@@ -27,6 +27,9 @@ fn (b: Box) sum[T: numeric + formattable](xs: []T) -> string {  // ERROR "sum is
     return f"{b.n} {s}"
 }
 
+// trivial stays written only on a body that holds unsafe.
+fn copied[T: trivial](x: T) -> T => x  // ERROR "copied is not pub, so it writes no marker bound: its body says what T needs, and the checker reads it (SPEC §3.1); remove trivial"
+
 struct Box {
     n: int
 }

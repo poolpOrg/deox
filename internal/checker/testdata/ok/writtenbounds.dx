@@ -1,7 +1,11 @@
 // What a function that is not pub may still write (SPEC §3.1, #608
 // step 14b): an interface bound, a marker bound on a pub function, and
 // numeric on a function that divides a T (each instance divides as its
-// own type does, where `/` alone would ask field).
+// own type does, where `/` alone would ask field), and trivial on a
+// function whose body holds unsafe, which relies on it where the
+// checker cannot see.
+
+import "ffi"
 
 interface Shape {
     fn area() -> int
@@ -30,10 +34,18 @@ pub fn largest[T: ordered + copyable](xs: []T) -> T? {
 
 fn half[T: numeric](x: T, two: T) -> T => x / two
 
+// The distance between two Option[T] in an array.
+fn stride[T: trivial]() -> int {
+    let mut two: [2]Option[T] = [None, None]
+    unsafe {
+        return ffi.address[Option[T]](&two[1]) - ffi.address[Option[T]](&two[0])
+    }
+}
+
 // Bare, with what the body asks read from it.
 fn twice[T](x: T) -> (T, T) => (x, x)
 
 fn main() {
     let sq = [Sq{ side: 2 }, Sq{ side: 3 }]
-    println(f"{areas(sq[..])} {largest([3, 9, 4]) or 0} {half(7, 2)} {half(7.0, 2.0)} {twice(1).1}")
+    println(f"{areas(sq[..])} {largest([3, 9, 4]) or 0} {half(7, 2)} {half(7.0, 2.0)} {twice(1).1} {stride[int]() > 0}")
 }
