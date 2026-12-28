@@ -6,8 +6,10 @@ edit, #1975), seven of the nine gaps the 14b measurement found (#1639,
 #1649, #1682, #1700), the migration (14a, #1979) and the refusal (14b,
 #2001); of the other two gaps, G3 is decided in SPEC (#1790) and G9 is
 not a gap. Not to be built: parts 3 and 4, since questions 1 and 2
-were decided (A) on 2026-12-14 (#1790). Of the questions, 3 is still
-open; the others are decided or settled by what was built.
+were decided (A) on 2026-12-14 (#1790). Question 3 was decided (A1) on
+2026-12-28 and built: a private type's parameters have the markers
+its fields ask inferred (internal/checker/typebounds.go). The others
+are decided or settled by what was built.
 
 ## What the step is
 
@@ -292,9 +294,16 @@ Each is a PR that only accepts what was refused, until the last two.
    that is a type parameter because nothing else is called that is
    one typo from an "undefined type" becoming a generic function.
    (B) Yes: part 4.
-3. **A private type's parameters.** *Open (2026-12-21): nothing on
-   main decides it, and infer.go still has a private type write its
-   bounds.* SPEC says "a `pub` function,
+3. **A private type's parameters.** *Decided (A1), 2026-12-28, and
+   built: SPEC §3.1, ok/err privatetypebounds.dx, and the table of
+   TestPrivateTypeCells. What the fields ask is inferred, from each
+   field's, variant's or named type; a marker written where the fields
+   ask it is refused with the fix that removes it (9 sites: lru's two
+   K, fft's Trig, Shared, SharedReal and SharedTrig, blake3's Stream,
+   and the hashbound fixtures' Counter and Half); a marker they do not
+   ask stays written, as which instances the type has, or what an
+   interface it claims needs of a method (lru's V, http2's and http3's
+   handlers).* SPEC says "a `pub` function,
    method or type" states its bounds and "anything else" has them
    inferred; infer.go says a private type writes its bounds. Is
    `struct Cache[K, V]` with a `Map[K, V]` field to have `K: hashable

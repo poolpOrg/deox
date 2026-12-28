@@ -968,7 +968,17 @@ method's own: it says which instances have the method (§11.8). A
 function on a type, `fn Stack[T].repeat`, has the type's parameters as
 its own, so its `where` is. `deox explain` and the language server show
 the inferred bounds, and the language server writes them out as an edit,
-which is how a function becomes `pub`.
+which is how a function becomes `pub`. A type that is not `pub` has the
+markers its fields ask inferred, from each field's and each variant's
+type and from the type a `type` declaration names: `struct Cache[K, V]
+{ m: Map[K, V] }` asks `K: hashable + equatable`, a field of another
+private type that asks a marker passes it on, and `Cache[List[int],
+int]` is refused where it is written, naming the field. A written
+marker its fields ask is an error whose fix removes it. A marker its
+fields do not ask stays written, and says which instances the type has,
+as an interface it claims may need of a method (#608 step 14). A method
+that asks more narrows that method, as a `where` would (§11.8). `deox
+doc` and the language server say what the fields ask.
 
 **Marker properties are bounds.** Trivial, copyable (a value, §2.1),
 and shareable across tasks are nameable as bounds. A channel of `T`
@@ -1072,9 +1082,10 @@ names both.
 others, inferred for a concrete type and written as a bound for a type
 parameter. `Map[K, V]` and `Set[T]` ask it of their key, with
 `equatable`, since a key is hashed and then compared; `hash.of` asks it
-alone. So a generic declaration that puts its own parameter in a key
-position repeats the bound, `struct Cache[K: hashable + equatable, V]`,
-and the error for a bare one says so. No other marker implies it. A
+alone. So a `pub` generic declaration that puts its own parameter in a
+key position repeats the bound, `pub struct Cache[K: hashable +
+equatable, V]`, and the error for a bare one says so; a private one has
+it inferred from the field (§3.1). No other marker implies it. A
 type opts in with a `hash() -> u64` method, and the pairing with
 equality is checked where the type is declared: a type with `hash()`
 must be comparable, and a type with its own `equals()` and no `hash()`
