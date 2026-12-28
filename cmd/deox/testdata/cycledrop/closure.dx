@@ -42,6 +42,28 @@ struct Bag {
 
 fn (b: own Bag) drop() => println(f"drop {b.name}")
 
+// A named function type (values' probe of #2140): its closure's cycle.
+type Callback = fn() -> string
+
+struct Named {
+    name: string
+    f: Option[Callback]
+}
+
+fn (n: own Named) drop() => println(f"drop {n.name}")
+
+// A named tuple type holding a handle (values' probe of #2140): no
+// closure, a cycle the collector missed before #1995's change for the
+// same reason as a named function type.
+type Back = (int, Option[shared Pair])
+
+struct Pair {
+    name: string
+    back: Option[Back]
+}
+
+fn (p: own Pair) drop() => println(f"drop {p.name}")
+
 // The closure captures the box it is stored in.
 fn field() {
     let h = shared Holder{ name: "field", f: None }
@@ -97,6 +119,20 @@ fn generic() {
     h.f = Some(hold(h.copy()))
 }
 
+// The function value under a named type.
+fn named_type() {
+    let n = shared Named{ name: "named type", f: None }
+    let m = n
+    n.f = Some(fn() -> string { return m.name })
+}
+
+// A named tuple type in a field, closing the cycle (no closure).
+fn named_tuple() {
+    let p = shared Pair{ name: "named tuple", back: None }
+    let q = p
+    p.back = Some((1, Some(q)))
+}
+
 // Not a cycle: the closure captures a string. The holder is no
 // candidate and goes when its last handle does, before the line after.
 fn not_a_cycle() {
@@ -129,6 +165,12 @@ fn main() {
     before = runtime.live_boxes()
     generic()
     check("generic", before)
+    before = runtime.live_boxes()
+    named_type()
+    check("named type", before)
+    before = runtime.live_boxes()
+    named_tuple()
+    check("named tuple", before)
     before = runtime.live_boxes()
     not_a_cycle()
     println("after not-a-cycle")
