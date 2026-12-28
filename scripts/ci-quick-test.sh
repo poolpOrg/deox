@@ -233,14 +233,15 @@ td_check TestOwnershipAgrees guard_cgen std/strings/strings.dx
 td_check TestOwnershipAgrees guard_cgen std/strings/strings_test.dx
 td_check '' guard_cgen std/strings/README.md
 # The code generators' Go runs cmd/deox's TestAllocFailure and
-# TestDropPanicOnce whole (#2085's miss), and so does std/prelude, whose
-# deox code holds drop sites (asm's review); other std packages do not.
-td_check 'TestAllocFailure TestDropPanicOnce' guard_cmd internal/cgen/body.go
+# TestDropPanicOnce whole (#2085's miss), and the allocation sweep
+# (TestAllocSites, TestAllocSiteRows; asm's review of #2114), and so does
+# std/prelude, whose deox code holds drop sites; other std packages do not.
+td_check 'TestAllocFailure TestAllocSiteRows TestAllocSites TestDropPanicOnce' guard_cmd internal/cgen/body.go
 td_check '' guard_cmd internal/cgen/testdata/x.dx
-td_check 'TestAllocFailure TestDropPanicOnce' guard_cmd std/prelude/prelude.dx
+td_check 'TestAllocFailure TestAllocSiteRows TestAllocSites TestDropPanicOnce' guard_cmd std/prelude/prelude.dx
 # #2091's exact files: its ready run tested an older main's rows and ran
 # TestDropPanicOnce only for its own edit (ci-stale-merge.sh).
-td_check 'TestAllocFailure TestDropPanicOnce' guard_cmd cmd/deox/droppanic_test.go cmd/deox/testdata/droppanic/droppanic.dx internal/cgen/builtins.go std/prelude/prelude.dx
+td_check 'TestAllocFailure TestAllocSiteRows TestAllocSites TestDropPanicOnce' guard_cmd cmd/deox/droppanic_test.go cmd/deox/testdata/droppanic/droppanic.dx internal/cgen/builtins.go std/prelude/prelude.dx
 td_check '' guard_cmd std/strings/strings.dx
 td_check ./cmd/deox edited_only_pkgs internal/cgen/llvm.go
 # TestLentAgrees (#2038) runs whole for a change to the checker, a

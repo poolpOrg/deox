@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # ci-stale-merge.sh: in a pull request's run, warns when main has changed
 # CI files (scripts/, .github/) since the main this run's merge commit was
-# made with. GitHub makes refs/pull/N/merge when the pull request is
-# pushed and keeps it: a re-run or a ready_for_review runs that same
-# merge, and a CI change that landed on main since is not in it. #2091's
+# made with. A run tests the merge commit it started on: a re-run runs
+# that same commit, and GitHub remakes refs/pull/N/merge after main moves
+# only at its next mergeability check, so a ready_for_review soon after
+# may run the old one too. A CI change on main since is not in it. #2091's
 # ready run tested a merge with main from before #2089, so the guard row
 # #2089 added did not run there.
 #
