@@ -70,20 +70,35 @@ func TestAllocSiteRows(t *testing.T) {
 	rows := []struct {
 		src, site, kind string
 		asan            bool     // built under ASan (box.dx cannot be: ASan's boxes are the C library's)
+		sim             bool     // built with -DDX_SIM and run under DEOX_SCHED=1
 		absent          string   // in no run's output
 		want            []string // lines the output has, in order
 	}{
 		{src: "timer.dx", site: "dx_timer_try_push@1", kind: "a lock held"},
 		{src: "sleepor.dx", site: "dx_timer_try_push@1", kind: "a channel's lock held, its waiter queued", asan: true, absent: "slept", want: []string{"closed\n"}},
+		{src: "pollwait.dx", site: "dx_fd_grow@1", kind: "the poller's lock held", asan: true, absent: "accepted"},
 		{src: "box.dx", site: "dx_box_mem@2", kind: "a pointer left NULL"},
 		// ffi.Handle's table at its second growth, that refusal alone
 		// (a get's re-put on the way out may grow it again): #2107's fix
 		// held by name, as TestAllocFailure's handles.dx holds it by
 		// number. Every handle made is found, naming its own value.
 		{src: "handles.dx", site: "dx_ffi_handle_put@2!", kind: "a capacity claimed, the handle table's", asan: true, want: []string{"found 12 of 12\n"}},
+		// The simulator's run queue: refused when full, a readied task was
+		// on no queue, and the group counted it waited for it, a second
+		// panic, "a deadlock". Its room is now taken at the task's making.
+		{src: "simqueue.dx", site: "dx_sim_reserve@2", kind: "a task readied on no queue", asan: true, sim: true, absent: "a deadlock"},
+		// The simulated network's events in flight: refused where the heap
+		// grows, it claimed room it had not, and the cleanup's events went
+		// past its end (heap-buffer-overflow).
+		{src: "simnet.dx", site: "dx_simev_reserve@2!", kind: "a capacity claimed, the network's", asan: true, sim: true, want: []string{"served "}},
 		{src: "roots.dx", site: "dx_roots_push@1", kind: "a capacity claimed"},
 		{src: "roots.dx", site: "dx_roots_push@2", kind: "a capacity claimed, on growth"},
 		{src: "scanheld.dx", site: "dx_scan@1", kind: "counts left decremented", asan: true, absent: "drop g"},
+		// Every allocation of a select too wide for its frame, each
+		// refused alone in turn (FUNC@each): before, its waiters and the
+		// list of its locks were allocated with every channel locked, and
+		// the closer's drop waited for ever on the lock.
+		{src: "selectwide.dx", site: "dx_select_in@each", kind: "locks held", want: []string{"closed\n"}},
 		// The K-th call alone refused: the report's collection, in the
 		// panic's cleanup, runs, and finds the graph as one with no
 		// refusal would after the same panic (a panic inside the upsert's
@@ -101,31 +116,55 @@ func TestAllocSiteRows(t *testing.T) {
 					src, _ := filepath.Abs(filepath.Join("testdata/allocsites", r.src))
 					bin = filepath.Join(dir, backend+"-"+strings.TrimSuffix(r.src, ".dx"))
 					cflags := "-DDX_TEST_ALLOC_FAIL"
+					if r.sim {
+						cflags = "-DDX_SIM " + cflags
+					}
 					if r.asan {
 						cflags = "-fsanitize=address -g " + cflags
 					}
 					allocBuild(t, cache, dir, cflags, "-backend="+backend, "-o", bin, src)
 					built[r.src] = bin
 				}
-				out, aborted, code := siteRun(t, bin, r.site, "ASAN_OPTIONS=detect_leaks=0")
-				if strings.Contains(out, "AddressSanitizer") || r.absent != "" && strings.Contains(out, r.absent) {
-					t.Errorf("%s at %s (%s): a sanitizer reports, or %q is printed:\n%s", r.src, r.site, r.kind, r.absent, out)
+				env := []string{"ASAN_OPTIONS=detect_leaks=0"}
+				if r.sim {
+					env = append(env, "DEOX_SCHED=1")
 				}
-				if !strings.Contains(out, "dx-asite refused ") {
-					t.Errorf("%s at %s (%s): the site was not reached:\n%s", r.src, r.site, r.kind, out)
-					continue
-				}
-				if !aborted || !strings.Contains(out, "panic: out of memory\n") {
-					t.Errorf("%s at %s (%s): aborted %v, exit %d, want a panic \"out of memory\":\n%s", r.src, r.site, r.kind, aborted, code, out)
-				}
-				rest := out
-				for _, w := range r.want {
-					i := strings.Index(rest, w)
-					if i < 0 {
-						t.Errorf("%s at %s (%s): want %q, in order:\n%s", r.src, r.site, r.kind, w, out)
-						break
+				sites := []string{r.site}
+				if fn, ok := strings.CutSuffix(r.site, "@each"); ok {
+					// Every site of fn the program reaches, each
+					// refused alone at its first call.
+					list, _, _ := siteRun(t, bin, "list", env...)
+					sites = nil
+					for _, l := range parseAsites(list) {
+						if l.what == "hit" && l.fn == fn && l.k == 1 && l.file == "deox.c" {
+							sites = append(sites, fmt.Sprintf("%s:%d@1!", fn, l.line))
+						}
 					}
-					rest = rest[i+len(w):]
+					if len(sites) == 0 {
+						t.Errorf("%s: no site of %s reached:\n%s", r.src, fn, list)
+					}
+				}
+				for _, site := range sites {
+					out, aborted, code := siteRun(t, bin, site, env...)
+					if strings.Contains(out, "AddressSanitizer") || r.absent != "" && strings.Contains(out, r.absent) {
+						t.Errorf("%s at %s (%s): a sanitizer reports, or %q is printed:\n%s", r.src, site, r.kind, r.absent, out)
+					}
+					if !strings.Contains(out, "dx-asite refused ") {
+						t.Errorf("%s at %s (%s): the site was not reached:\n%s", r.src, site, r.kind, out)
+						continue
+					}
+					if !aborted || !strings.Contains(out, "panic: out of memory\n") {
+						t.Errorf("%s at %s (%s): aborted %v, exit %d, want a panic \"out of memory\":\n%s", r.src, site, r.kind, aborted, code, out)
+					}
+					rest := out
+					for _, w := range r.want {
+						i := strings.Index(rest, w)
+						if i < 0 {
+							t.Errorf("%s at %s (%s): want %q, in order:\n%s", r.src, site, r.kind, w, out)
+							break
+						}
+						rest = rest[i+len(w):]
+					}
 				}
 			}
 

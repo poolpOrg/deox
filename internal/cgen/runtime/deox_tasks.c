@@ -941,7 +941,11 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	}
 	/* Nothing ready: wait on all of them. */
 	dx_sel sel = { 0, -1 };
+	/* Both taken before the first waiter is queued: out of memory after
+	 * it would panic with waiters of a dead frame on the channels, as
+	 * the hosted select did (#2103). */
 	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
+	dx_lock_t **mus = small ? mbuf : dx_xmalloc(sizeof(dx_lock_t *) * (dx_size)nl);
 	if (small) memset(wbuf, 0, sizeof wbuf);
 	dx_task *t = dx_current();
 	for (int i = 0; i < nc; i++) {
@@ -953,7 +957,6 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		if (i < n && cases[i].dir == 1) dx_wq_push(&c->sendq, &c->sendq_tail, &ws[i]);
 		else dx_wq_push(&c->recvq, &c->recvq_tail, &ws[i]);
 	}
-	dx_lock_t **mus = small ? mbuf : dx_xmalloc(sizeof(dx_lock_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
 	dx_park(DX_WAIT_SELECT, (void *)(uintptr_t)n, mus, nl);
 	/* Woken: one case fired. Withdraw the other waiters. */

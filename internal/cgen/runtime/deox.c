@@ -306,6 +306,7 @@ static struct {
 	int64_t lat_min, lat_max; /* the bounds of a latency, sim.Network.latency */
 	dx_task **runq;
 	int n, cap;
+	int live; /* the tasks made and not freed: runq has room for each (dx_sim_reserve) */
 	int64_t now; /* the virtual clock, in nanoseconds since the Unix epoch */
 	int reads;   /* the clock reads by tasks since one last parked */
 	bool dump;   /* runtime.dump_tasks asked for a dump */
@@ -1798,17 +1799,31 @@ static dx_task *dx_steal(dx_proc *p, dx_proc *victim) {
  * those readied before it. Only a task can ready a task here: a
  * callback from a thread of C's own has no place in a run that must
  * repeat, and the queue is nobody else's to touch. */
+/* Grows the queue to hold want tasks: false, the queue as it was, when
+ * there is no memory. Before #2103 dx_sim_push grew it when full and
+ * panicked there, its task readied and on no queue: the group the task
+ * was counted in then waited for it, and the panic came out as a
+ * deadlock (TestAllocSiteRows' simqueue.dx). */
+static bool dx_sim_reserve(int want) {
+	if (want <= dx_sim.cap) return true;
+	int cap = dx_sim.cap ? dx_sim.cap * 2 : 64;
+	while (cap < want) cap *= 2;
+	dx_task **grown = realloc(dx_sim.runq, sizeof *grown * (dx_size)cap);
+	if (grown == NULL) return false;
+	dx_sim.runq = grown;
+	dx_sim.cap = cap;
+	return true;
+}
+
 static void dx_sim_push(dx_task *t) {
 	/* No worker, or the worker a thread of C's own calls in under
 	 * (id -1: dx_callback_enter's off_worker, #2092): not the
 	 * simulator's thread, whose queue this is. */
 	if (dx_cur_worker == NULL || dx_cur_worker->id == -1) dx_panic_cstr("a callback from a thread that is not the program's cannot wake a task under simulation");
-	if (dx_sim.n == dx_sim.cap) {
-		dx_sim.cap = dx_sim.cap ? dx_sim.cap * 2 : 64;
-		dx_task **grown = realloc(dx_sim.runq, sizeof *grown * (dx_size)dx_sim.cap);
-		if (grown == NULL) dx_panic_cstr("out of memory");
-		dx_sim.runq = grown;
-	}
+	/* Room for every task made (dx_sim_reserve, at the making): a task
+	 * is on the queue once at most, so a push never grows it, and never
+	 * fails with the task readied and nowhere. */
+	if (dx_sim.n == dx_sim.cap && !dx_sim_reserve(dx_sim.n + 1)) dx_panic_cstr("out of memory");
 	dx_sim.runq[dx_sim.n++] = t;
 }
 
@@ -2411,6 +2426,11 @@ static inline __attribute__((always_inline)) dx_task *dx_task_try_new(void (*fn)
 		*why = "a callback from a thread that is not the program's cannot start a task under simulation";
 		return NULL;
 	}
+	/* Its place on the queue, before anything is taken (dx_sim_reserve). */
+	if (!dx_sim_reserve(dx_sim.live + 1)) {
+		*why = "out of memory";
+		return NULL;
+	}
 #endif
 	dx_task *t = calloc(1, sizeof *t);
 	if (t == NULL) {
@@ -2434,6 +2454,7 @@ static inline __attribute__((always_inline)) dx_task *dx_task_try_new(void (*fn)
 	/* A task runs as the host of the task that spawned it. */
 	dx_worker *w = dx_worker_now();
 	if (w != NULL && w->current != NULL) t->sim_host = w->current->sim_host;
+	dx_sim.live++;
 #endif
 	return t;
 }
@@ -4988,6 +5009,18 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	for (int i = 0; i < nl; i++)
 		if (m == 0 || locks[m - 1] != locks[i]) locks[m++] = locks[i];
 	nl = m;
+	/* What a wait needs, its waiters and the list of its locks, is taken
+	 * before the first lock: out of memory after it would panic with
+	 * every channel locked and waiters of a dead frame on them (#2103,
+	 * TestAllocSiteRows' selectwide.dx). */
+	pthread_mutex_t **mus = small ? mbuf : dx_malloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
+	dx_waiter *ws = small ? wbuf : dx_calloc((dx_size)nc, sizeof *ws);
+	if (mus == NULL || ws == NULL) {
+		/* Nothing locked yet: all three given back (values' review). */
+		free(locks), free(mus), free(ws);
+		if (sbuf != tmp) free(sbuf);
+		dx_panic_cstr("out of memory");
+	}
 	for (int i = 0; i < nl; i++) pthread_mutex_lock(&locks[i]->mu);
 
 #ifdef DX_SIM
@@ -5003,13 +5036,13 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		if (sc->dir == 1) {
 			if (sc->c->closed) {
 				for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
-				if (!small) free(locks);
+				if (!small) free(locks), free(mus), free(ws);
 				if (sbuf != tmp) free(sbuf);
 				dx_panic_cstr("send on closed channel");
 			}
 			if (dx_send_now(sc->c, sc->elem)) {
 				for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
-				if (!small) free(locks);
+				if (!small) free(locks), free(mus), free(ws);
 				if (sbuf != tmp) free(sbuf);
 				return i;
 			}
@@ -5018,7 +5051,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 			if (r != 0) {
 				sc->ok = r > 0;
 				for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
-				if (!small) free(locks);
+				if (!small) free(locks), free(mus), free(ws);
 				if (sbuf != tmp) free(sbuf);
 				return i;
 			}
@@ -5027,18 +5060,16 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	int r = stop != NULL ? dx_recv_now(stop, sbuf) : 0;
 	if (r != 0 || has_default) {
 		for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
-		if (!small) free(locks);
+		if (!small) free(locks), free(mus), free(ws);
 		if (r > 0 && stop->drop_elem) stop->drop_elem(sbuf);
 		if (sbuf != tmp) free(sbuf);
 		return r != 0 ? n : -1;
 	}
 	/* Nothing ready: wait on all of them. */
-	pthread_mutex_t **mus = small ? mbuf : dx_xmalloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
 	dx_task *t = dx_current();
 	dx_callback_no_wait(t, mus, nl);
 	dx_sel sel = { 0, -1 };
-	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
 	if (small) memset(wbuf, 0, sizeof wbuf);
 	for (int i = 0; i < nc; i++) {
 		dx_chan *c = i < n ? cases[i].c : stop;
@@ -5261,18 +5292,23 @@ static int dx_nfds;
 
 /* The record of fd, made if need be; NULL for a number that is no
  * descriptor's. Under dx_poll_mu; good until the lock is released. */
+/* Grows the table to hold fd: false, the table as it was, when there is
+ * no memory, for the caller to give back what it holds before its panic
+ * (dx_poll_register, #2103). */
+static bool dx_fd_grow(int fd) {
+	int n = dx_nfds ? dx_nfds : 64;
+	while (n <= fd) n *= 2;
+	dx_fdrec *p = realloc(dx_fds, (size_t)n * sizeof *p);
+	if (p == NULL) return false;
+	memset(p + dx_nfds, 0, (size_t)(n - dx_nfds) * sizeof *p);
+	dx_fds = p;
+	dx_nfds = n;
+	return true;
+}
+
 static dx_fdrec *dx_fd_rec(int fd, bool make) {
 	if (fd < 0) return NULL;
-	if (fd >= dx_nfds) {
-		if (!make) return NULL;
-		int n = dx_nfds ? dx_nfds : 64;
-		while (n <= fd) n *= 2;
-		dx_fdrec *p = realloc(dx_fds, (size_t)n * sizeof *p);
-		if (p == NULL) dx_panic_cstr("out of memory");
-		memset(p + dx_nfds, 0, (size_t)(n - dx_nfds) * sizeof *p);
-		dx_fds = p;
-		dx_nfds = n;
-	}
+	if (fd >= dx_nfds && !(make && dx_fd_grow(fd))) return NULL;
 	return &dx_fds[fd];
 }
 
@@ -5370,9 +5406,12 @@ static void dx_poll_stop(void) {
 }
 
 /* dx_poll_register puts w among the waits of fd and arms the kernel
- * for it, under dx_poll_mu. */
+ * for it, under dx_poll_mu: 0, an errno, or -1 when the table cannot
+ * grow for fd, nothing registered, for the caller to let its locks go
+ * and panic (#2103, TestAllocSiteRows' pollwait.dx). */
 static int dx_poll_register(int fd, int events, dx_pollwait *w) {
-	dx_fdrec *r = dx_fd_rec(fd, true);
+	if (fd >= 0 && fd >= dx_nfds && !dx_fd_grow(fd)) return -1;
+	dx_fdrec *r = dx_fd_rec(fd, false);
 	if (r == NULL) return EBADF;
 	int d = DX_POLL_DIR(events);
 	w->next = r->q[d];
@@ -5477,6 +5516,7 @@ int dx_wait_fd(int fd, int events) {
 	int e = dx_poll_register(fd, events, &w);
 	if (e) {
 		pthread_mutex_unlock(&dx_poll_mu);
+		if (e < 0) dx_panic_cstr("out of memory");
 		return e;
 	}
 	pthread_mutex_t *mu = &dx_poll_mu;
@@ -5515,6 +5555,7 @@ int dx_wait_fd_or(int fd, int events, dx_chan *stop) {
 		pthread_mutex_unlock(&dx_poll_mu);
 		pthread_mutex_unlock(&stop->mu);
 		if (buf != tmp) free(buf);
+		if (e < 0) dx_panic_cstr("out of memory");
 		return e;
 	}
 	dx_waiter cw;
@@ -6458,9 +6499,28 @@ static bool dx_simev_before(const dx_simev *a, const dx_simev *b) {
 
 static void dx_simev_insert(dx_simev *e);
 
+/* Grows the event heap to hold want events: false, the heap as it was,
+ * when there is no memory. An event's room is taken before the event
+ * and its counts (dx_simev_push), and a heal's before it takes what the
+ * partitions held (dx_sim_heal): an insert never grows the heap. Before
+ * #2103 an insert doubled the heap's size before the realloc, and a
+ * refused one left the heap claiming room it had not, the event and its
+ * counts taken (TestAllocSiteRows' simnet.dx). */
+static bool dx_simev_reserve(int want) {
+	if (want <= dx_simnet.capev) return true;
+	int cap = dx_simnet.capev ? dx_simnet.capev * 2 : 64;
+	while (cap < want) cap *= 2;
+	dx_simev **grown = realloc(dx_simnet.ev, sizeof *grown * (dx_size)cap);
+	if (grown == NULL) return false;
+	dx_simnet.ev = grown;
+	dx_simnet.capev = cap;
+	return true;
+}
+
 /* An event from host src to host dst, which a partition between the
  * two holds back. */
 static dx_simev *dx_simev_push(int64_t at, int kind, dx_simsock *to, dx_simsock *from, const char *src, const char *dst) {
+	if (!dx_simev_reserve(dx_simnet.nev + 1)) dx_panic_cstr("out of memory");
 	dx_simev *e = dx_sim_alloc(sizeof *e);
 	e->at = at;
 	e->kind = kind;
@@ -6476,12 +6536,7 @@ static dx_simev *dx_simev_push(int64_t at, int kind, dx_simsock *to, dx_simsock 
 }
 
 static void dx_simev_insert(dx_simev *e) {
-	if (dx_simnet.nev == dx_simnet.capev) {
-		dx_simnet.capev = dx_simnet.capev ? dx_simnet.capev * 2 : 64;
-		dx_simev **grown = realloc(dx_simnet.ev, sizeof *grown * (dx_size)dx_simnet.capev);
-		if (grown == NULL) dx_panic_cstr("out of memory");
-		dx_simnet.ev = grown;
-	}
+	/* Its room was taken before (dx_simev_reserve). */
 	int i = dx_simnet.nev++;
 	while (i > 0 && dx_simev_before(e, dx_simnet.ev[(i - 1) / 2])) {
 		dx_simnet.ev[i] = dx_simnet.ev[(i - 1) / 2];
@@ -6634,6 +6689,11 @@ static void dx_sim_partition(const char *a, const char *b) {
  * delivered now, in the order it was sent: each keeps its place in
  * the order events were made, which is before anything sent since. */
 static void dx_sim_heal(void) {
+	int n = 0;
+	for (dx_simev *h = dx_simnet.held; h != NULL; h = h->next) n++;
+	/* Room for all of them first: a refusal leaves the partitions and
+	 * what they hold as they were. */
+	if (!dx_simev_reserve(dx_simnet.nev + n)) dx_panic_cstr("out of memory");
 	dx_simnet.ncut = 0;
 	dx_simev *e = dx_simnet.held;
 	dx_simnet.held = dx_simnet.held_tail = NULL;
@@ -7915,8 +7975,16 @@ void *dx_timer_chan_start(int64_t ns, int64_t period, dx_chan *ch, bool owned) {
 	t->refs = owned ? 2 : 1;
 	t->deadline = DX_TIMER_NOW() + (ns > 0 ? ns : 0);
 	pthread_mutex_lock(&dx_timer_mu);
-	if (dx_timer_push(t)) pthread_cond_signal(&dx_timer_cv);
+	int first = dx_timer_try_push(t);
+	if (first > 0) pthread_cond_signal(&dx_timer_cv);
 	pthread_mutex_unlock(&dx_timer_mu);
+	if (first < 0) {
+		/* Out of memory: the timer and its count of ch given back
+		 * before the panic (values' review of #2126, #2103). */
+		free(t);
+		dx_chan_drop(ch);
+		dx_panic_cstr("out of memory");
+	}
 	return t;
 }
 
@@ -7936,8 +8004,16 @@ void dx_scope_expire_at(dx_scope *s, int64_t at_ns) {
 	int64_t left = at_ns - dx_unix_ns();
 	t->deadline = DX_TIMER_NOW() + (left > 0 ? left : 0);
 	pthread_mutex_lock(&dx_timer_mu);
-	if (dx_timer_push(t)) pthread_cond_signal(&dx_timer_cv);
+	int first = dx_timer_try_push(t);
+	if (first > 0) pthread_cond_signal(&dx_timer_cv);
 	pthread_mutex_unlock(&dx_timer_mu);
+	if (first < 0) {
+		/* Out of memory: the timer and its count of s given back
+		 * before the panic (values' review of #2126, #2103). */
+		free(t);
+		dx_scope_drop(s);
+		dx_panic_cstr("out of memory");
+	}
 }
 
 /* Calls an owned channel timer off: it fires no more. With release,
@@ -8088,6 +8164,7 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 			*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
 			dx_stack_free(t->stack, t->stack_size);
 			free(t);
+			dx_sim.live--;
 			break;
 		case DX_RUNNABLE:
 			/* It yielded: a candidate again, behind the others. A
