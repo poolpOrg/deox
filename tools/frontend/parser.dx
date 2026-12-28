@@ -2105,19 +2105,22 @@ fn (p: mut Parser) parse_bracket_arg() -> Result[Expr, Bail] {
 
 // An argument that begins with * or **: a pointer type, or a
 // dereference, xs[*p]. What follows the stars decides. Where no operand
-// of a dereference can begin, as with mut, [, fn, chan or a handle's
-// word, it is the type, *[4]u8 or *fn(int) -> int; otherwise an
-// expression, which the checker reads as the pointer type where a type
-// is wanted, and after a ( one whose tuple's elements are type
-// arguments, *(int, fn(int) -> int).
+// of a dereference can begin, it is the type: mut, chan, a handle's
+// word, []T, and a function type (no => or { after its signature).
+// Otherwise it is an expression, which the checker reads as the pointer
+// type where a type is wanted; after a ( or a [ its primary is read as
+// in a type argument, so that *(int, fn(int) -> int) and *[4]u8 spell
+// types there, while *[2]*int{p, q}[0] dereferences an element.
 fn (p: mut Parser) parse_star_arg() -> Result[Expr, Bail] {
     let mut i = 1
     while p.kind_at(i) == Kind.Mul || p.kind_at(i) == Kind.Pow { i += 1 }
     let k = p.kind_at(i)
-    if k == Kind.Mut || k == Kind.Lbrack || k == Kind.Fn || k == Kind.Chan || k == Kind.Ref || k == Kind.Shared || k == Kind.Weak || k == Kind.Extern || k == Kind.At {
+    let word = k == Kind.Mut || k == Kind.Chan || k == Kind.Ref || k == Kind.Shared || k == Kind.Weak || k == Kind.Extern || k == Kind.At
+    let slice = k == Kind.Lbrack && p.kind_at(i + 1) == Kind.Rbrack
+    if word || slice || k == Kind.Fn && p.func_type_at(i) {
         return Ok(Expr.TypeExpr(TypeExpr{ t: Some(p.parse_type()?) }))
     }
-    p.type_arg = k == Kind.Lparen
+    p.type_arg = k == Kind.Lparen || k == Kind.Lbrack
     let a = p.parse_expr_allow_lit()?
     return p.fallible_arg(a)
 }
@@ -2154,9 +2157,12 @@ fn (p: mut Parser) parse_tuple_arg() -> Result[Expr, Bail] {
 // Whether the fn here begins a function type, not a closure: after its
 // parameters, and its result if it has one, comes no => and no {, which
 // begin a closure's body.
-fn (p: mut Parser) func_type_ahead() -> bool {
-    if p.peek(1).kind != Kind.Lparen { return false }
-    let (start, closed) = p.skip_group(1)
+fn (p: mut Parser) func_type_ahead() -> bool => p.func_type_at(0)
+
+// func_type_ahead for the fn at, tokens ahead.
+fn (p: mut Parser) func_type_at(at: int) -> bool {
+    if p.kind_at(at + 1) != Kind.Lparen { return false }
+    let (start, closed) = p.skip_group(at + 1)
     let mut i = start
     let mut ok = closed
     while ok {

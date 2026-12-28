@@ -2144,21 +2144,25 @@ func (p *Parser) parseBracketArg() ast.Expr {
 
 // parseStarArg parses an argument that begins with * or **: a pointer
 // type, or a dereference, xs[*p]. What follows the stars decides. Where
-// no operand of a dereference can begin, as with mut, [, fn, chan or a
-// handle's word, it is the type, *[4]u8 or *fn(int) -> int; otherwise
-// an expression, which the checker reads as the pointer type where a
-// type is wanted, and after a ( one whose tuple's elements are type
-// arguments, *(int, fn(int) -> int).
+// no operand of a dereference can begin, it is the type: mut, chan, a
+// handle's word, `[]T`, and a function type (no => or { after its
+// signature), *fn(int) -> int. Otherwise it is an expression, which the
+// checker reads as the pointer type where a type is wanted; after a (
+// or a [ its primary is read as in a type argument, so that
+// *(int, fn(int) -> int) and *[4]u8 spell types there, while
+// *[2]*int{p, q}[0] dereferences an element.
 func (p *Parser) parseStarArg() ast.Expr {
 	i := 1
 	for k := p.kindAt(i); k == token.MUL || k == token.POW; k = p.kindAt(i) {
 		i++
 	}
-	switch p.kindAt(i) {
-	case token.MUT, token.LBRACK, token.FN, token.CHAN, token.REF, token.SHARED, token.WEAK, token.EXTERN, token.AT:
+	switch k := p.kindAt(i); {
+	case k == token.MUT, k == token.CHAN, k == token.REF, k == token.SHARED, k == token.WEAK, k == token.EXTERN, k == token.AT,
+		k == token.LBRACK && p.kindAt(i+1) == token.RBRACK,
+		k == token.FN && p.funcTypeAt(i):
 		return &ast.TypeExpr{T: p.parseType()}
 	}
-	p.typeArg = p.kindAt(i) == token.LPAREN
+	p.typeArg = p.kindAt(i) == token.LPAREN || p.kindAt(i) == token.LBRACK
 	return p.fallibleArg(p.parseExprAllowLit())
 }
 
@@ -2201,11 +2205,14 @@ func (p *Parser) parseTupleArg() ast.Expr {
 // funcTypeAhead reports whether the fn here begins a function type, not
 // a closure: after its parameters, and its result if it has one, comes
 // no => and no {, which begin a closure's body.
-func (p *Parser) funcTypeAhead() bool {
-	if p.peek(1).Kind != token.LPAREN {
+func (p *Parser) funcTypeAhead() bool { return p.funcTypeAt(0) }
+
+// funcTypeAt is funcTypeAhead for the fn at, tokens ahead.
+func (p *Parser) funcTypeAt(at int) bool {
+	if p.kindAt(at+1) != token.LPAREN {
 		return false
 	}
-	i, ok := p.skipGroup(1)
+	i, ok := p.skipGroup(at + 1)
 	for ok {
 		switch p.kindAt(i) {
 		case token.FATARROW, token.LBRACE:
