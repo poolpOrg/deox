@@ -1,0 +1,169 @@
+# kind marker asked form | main | head: TestPrivateTypeCells (privatetypecells_test.go)
+struct copyable field bare | other: T may be any type here, and this needs it to be copyable | ok
+struct copyable field written | ok | remove
+struct copyable method bare | ok | ok
+struct copyable method written | ok | ok
+struct copyable claim bare | ok | ok
+struct copyable claim written | ok | ok
+struct copyable nothing bare | ok | ok
+struct copyable nothing written | ok | ok
+struct equatable field bare | other: T may be any type here, and this needs it to be equatable | ok
+struct equatable field written | ok | remove
+struct equatable method bare | ok | ok
+struct equatable method written | ok | ok
+struct equatable claim bare | other: D claims to implement Probe but it has no method m here | other: D claims to implement Probe but it has no method m here
+struct equatable claim written | ok | ok
+struct equatable nothing bare | ok | ok
+struct equatable nothing written | ok | ok
+struct ordered field bare | other: T may be any type here, and this needs it to be ordered | ok
+struct ordered field written | ok | remove
+struct ordered method bare | ok | ok
+struct ordered method written | ok | ok
+struct ordered claim bare | other: D claims to implement Probe but it has no method m here | other: D claims to implement Probe but it has no method m here
+struct ordered claim written | ok | ok
+struct ordered nothing bare | ok | ok
+struct ordered nothing written | ok | ok
+struct hashable field bare | other: T may be any type here, and this needs it to be hashable and equatable | ok
+struct hashable field written | other: T may be any type here, and this needs it to be equatable | remove
+struct hashable method bare | ok | ok
+struct hashable method written | ok | ok
+struct hashable claim bare | other: D claims to implement Probe but it has no method m here | other: D claims to implement Probe but it has no method m here
+struct hashable claim written | ok | ok
+struct hashable nothing bare | ok | ok
+struct hashable nothing written | ok | ok
+struct numeric field bare | other: T may be any type here, and this needs it to be numeric | ok
+struct numeric field written | ok | remove
+struct numeric method bare | ok | ok
+struct numeric method written | ok | ok
+struct numeric claim bare | other: D claims to implement Probe but it has no method m here | other: D claims to implement Probe but it has no method m here
+struct numeric claim written | ok | ok
+struct numeric nothing bare | ok | ok
+struct numeric nothing written | ok | ok
+struct floating field bare | other: T may be any type here, and this needs it to be floating | ok
+struct floating field written | ok | remove
+struct floating method bare | ok | ok
+struct floating method written | ok | ok
+struct floating claim bare | other: D claims to implement Probe but it has no method m here | other: D claims to implement Probe but it has no method m here
+struct floating claim written | ok | ok
+struct floating nothing bare | ok | ok
+struct floating nothing written | ok | ok
+enum copyable field bare | other: T may be any type here, and this needs it to be copyable | ok
+enum copyable field written | ok | remove
+enum copyable method bare | ok | ok
+enum copyable method written | ok | ok
+enum copyable nothing bare | ok | ok
+enum copyable nothing written | ok | ok
+enum equatable field bare | other: T may be any type here, and this needs it to be equatable | ok
+enum equatable field written | ok | remove
+enum equatable method bare | ok | ok
+enum equatable method written | ok | ok
+enum equatable nothing bare | ok | ok
+enum equatable nothing written | ok | ok
+enum ordered field bare | other: T may be any type here, and this needs it to be ordered | ok
+enum ordered field written | ok | remove
+enum ordered method bare | ok | ok
+enum ordered method written | ok | ok
+enum ordered nothing bare | ok | ok
+enum ordered nothing written | ok | ok
+enum hashable field bare | other: T may be any type here, and this needs it to be hashable and equatable | ok
+enum hashable field written | other: T may be any type here, and this needs it to be equatable | remove
+enum hashable method bare | ok | ok
+enum hashable method written | ok | ok
+enum hashable nothing bare | ok | ok
+enum hashable nothing written | ok | ok
+enum numeric field bare | other: T may be any type here, and this needs it to be numeric | ok
+enum numeric field written | ok | remove
+enum numeric method bare | ok | ok
+enum numeric method written | ok | ok
+enum numeric nothing bare | ok | ok
+enum numeric nothing written | ok | ok
+enum floating field bare | other: T may be any type here, and this needs it to be floating | ok
+enum floating field written | ok | remove
+enum floating method bare | ok | ok
+enum floating method written | ok | ok
+enum floating nothing bare | ok | ok
+enum floating nothing written | ok | ok
+chain copyable field bare | other: T may be any type here, and this needs it to be copyable | ok
+chain copyable field written | other: T may be any type here, and this needs it to be copyable | remove
+chain copyable method bare | ok | ok
+chain copyable method written | ok | ok
+chain copyable claim bare | ok | ok
+chain copyable claim written | ok | ok
+chain copyable nothing bare | ok | ok
+chain copyable nothing written | ok | ok
+chain equatable field bare | other: T may be any type here, and this needs it to be equatable | ok
+chain equatable field written | other: T may be any type here, and this needs it to be equatable | remove
+chain equatable method bare | ok | ok
+chain equatable method written | ok | ok
+chain equatable claim bare | other: D claims to implement Probe but it has no method m here | other: D claims to implement Probe but it has no method m here
+chain equatable claim written | ok | ok
+chain equatable nothing bare | ok | ok
+chain equatable nothing written | ok | ok
+chain ordered field bare | other: T may be any type here, and this needs it to be ordered | ok
+chain ordered field written | other: T may be any type here, and this needs it to be ordered | remove
+chain ordered method bare | ok | ok
+chain ordered method written | ok | ok
+chain ordered claim bare | other: D claims to implement Probe but it has no method m here | other: D claims to implement Probe but it has no method m here
+chain ordered claim written | ok | ok
+chain ordered nothing bare | ok | ok
+chain ordered nothing written | ok | ok
+chain hashable field bare | other: T may be any type here, and this needs it to be hashable and equatable | ok
+chain hashable field written | other: T may be any type here, and this needs it to be hashable and equatable | remove
+chain hashable method bare | ok | ok
+chain hashable method written | ok | ok
+chain hashable claim bare | other: D claims to implement Probe but it has no method m here | other: D claims to implement Probe but it has no method m here
+chain hashable claim written | ok | ok
+chain hashable nothing bare | ok | ok
+chain hashable nothing written | ok | ok
+chain numeric field bare | other: T may be any type here, and this needs it to be numeric | ok
+chain numeric field written | other: T may be any type here, and this needs it to be numeric | remove
+chain numeric method bare | ok | ok
+chain numeric method written | ok | ok
+chain numeric claim bare | other: D claims to implement Probe but it has no method m here | other: D claims to implement Probe but it has no method m here
+chain numeric claim written | ok | ok
+chain numeric nothing bare | ok | ok
+chain numeric nothing written | ok | ok
+chain floating field bare | other: T may be any type here, and this needs it to be floating | ok
+chain floating field written | other: T may be any type here, and this needs it to be floating | remove
+chain floating method bare | ok | ok
+chain floating method written | ok | ok
+chain floating claim bare | other: D claims to implement Probe but it has no method m here | other: D claims to implement Probe but it has no method m here
+chain floating claim written | ok | ok
+chain floating nothing bare | ok | ok
+chain floating nothing written | ok | ok
+declared copyable field bare | other: T may be any type here, and this needs it to be copyable | ok
+declared copyable field written | ok | remove
+declared copyable method bare | ok | ok
+declared copyable method written | ok | ok
+declared copyable nothing bare | ok | ok
+declared copyable nothing written | ok | ok
+declared equatable field bare | other: T may be any type here, and this needs it to be equatable | ok
+declared equatable field written | ok | remove
+declared equatable method bare | ok | ok
+declared equatable method written | ok | ok
+declared equatable nothing bare | ok | ok
+declared equatable nothing written | ok | ok
+declared ordered field bare | other: T may be any type here, and this needs it to be ordered | ok
+declared ordered field written | ok | remove
+declared ordered method bare | ok | ok
+declared ordered method written | ok | ok
+declared ordered nothing bare | ok | ok
+declared ordered nothing written | ok | ok
+declared hashable field bare | other: T may be any type here, and this needs it to be hashable and equatable | ok
+declared hashable field written | other: T may be any type here, and this needs it to be equatable | remove
+declared hashable method bare | ok | ok
+declared hashable method written | ok | ok
+declared hashable nothing bare | ok | ok
+declared hashable nothing written | ok | ok
+declared numeric field bare | other: T may be any type here, and this needs it to be numeric | ok
+declared numeric field written | ok | remove
+declared numeric method bare | ok | ok
+declared numeric method written | ok | ok
+declared numeric nothing bare | ok | ok
+declared numeric nothing written | ok | ok
+declared floating field bare | other: T may be any type here, and this needs it to be floating | ok
+declared floating field written | ok | remove
+declared floating method bare | ok | ok
+declared floating method written | ok | ok
+declared floating nothing bare | ok | ok
+declared floating nothing written | ok | ok

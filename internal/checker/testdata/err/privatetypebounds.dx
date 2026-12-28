@@ -1,0 +1,44 @@
+// What a private type's inferred bounds refuse (SPEC §3.1, #608 step
+// 14): an instance whose argument lacks what a field asks, refused
+// where it is written and naming the field; a marker written where the
+// fields ask it already, refused with the fix that removes it; and a
+// method that asks more, called on an instance that lacks it.
+struct Cache[K, V] {
+    m: Map[K, V]
+}
+
+struct Half[K: hashable, V] { // ERROR "Half is not pub, so it writes no marker bound its fields ask: K: hashable is read from its field m at line 11 (SPEC §3.1); remove hashable, or make Half pub to state it"
+    m: Map[K, V]
+}
+
+struct Both[K: hashable + equatable + copyable] { // ERROR "remove hashable + equatable, or make Both pub"
+    m: Map[K, int]
+}
+
+struct B[T] {
+    s: Set[T]
+}
+
+struct A[T: equatable] { // ERROR "A is not pub, so it writes no marker bound its fields ask: T: equatable is read from its field b at line 23"
+    b: B[T]
+}
+
+struct Pair[T] {
+    a: T
+    b: T
+}
+
+fn (p: Pair[T]) same() -> bool => p.a == p.b
+
+struct Held[T] {
+    b: B[T]
+}
+
+fn held(h: Held[List[int]]) -> int => 0 // ERROR "Held asks T: hashable at privatetypebounds.dx:34, holding it in B, which asks it at privatetypebounds.dx:19, and List[int] cannot be hashed"
+
+fn keyed(c: Cache[List[int], int]) -> int => c.m.len() // ERROR "Cache asks K: hashable at privatetypebounds.dx:7, and List[int] cannot be hashed"
+
+fn main() {
+    let p = Pair[fn() -> int]{ a: fn() => 1, b: fn() => 2 }
+    println(f"{p.same()}") // ERROR "Pair[fn() -> int] has no method same"
+}

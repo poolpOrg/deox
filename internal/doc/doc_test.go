@@ -1024,8 +1024,14 @@ fn (b: Box[T]) holds(x: T) -> bool => has(b.items, x)
 /// Stated.
 pub fn two[T: copyable](x: T) -> (T, T) => twice(x)
 
+/// Entries by key.
+struct Cache[K, V] {
+    m: Map[K, V]
+}
+
 fn main() {
     println(f"{two(1).0} {has([1], 1)} {Box{ items: [2] }.holds(2)} {both(1, 2).0} {keys([int, int]{})}")
+    println(f"{Cache[int, int]{ m: [int, int]{} }.m.len()}")
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "asks.dx"), []byte(src), 0o644); err != nil {
@@ -1054,6 +1060,13 @@ fn main() {
 	// Asked by a parameter's type, so read from the declaration.
 	if full := items(t, p, p.Find("keys")); !strings.Contains(full, "    How many keys m has.\n\n    Asks K: hashable + equatable: read from the declaration, and a call's type must meet it.\n") {
 		t.Errorf("deox doc -all keys:\n%s", full)
+	}
+	// A private type's parameters, asked by its fields (Q3).
+	if !strings.Contains(got, "  // asks K: hashable + equatable\n") || !strings.Contains(got, "struct Cache[K, V]") {
+		t.Errorf("the page does not say what Cache's fields ask:\n%s", got)
+	}
+	if full := items(t, p, p.Find("Cache")); !strings.Contains(full, "    Entries by key.\n\n    Asks K: hashable + equatable: read from its fields, and an instance's type must meet it.\n") {
+		t.Errorf("deox doc -all Cache:\n%s", full)
 	}
 	var sb strings.Builder
 	if err := WriteBrief(&sb, p, []string{"has", "two"}); err != nil || !strings.Contains(sb.String(), "-> bool  // Whether xs has x. Asks T: equatable.\n") || strings.Contains(sb.String(), "Stated. Asks") {

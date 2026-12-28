@@ -242,6 +242,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "field 4, option 4\n1 one 3 42\nnone is none: true\ncell 4\npair 2 two\ntrio 15\nstep 30\nempty\ncells 3 sum 23\nindexed 8 7 false 3\ngeneric 8 five 2 3\nb 2 4\nmap cell 8\nmap pair nine\nmap trio 8\nmap step 36\nmap sizes 2 1 1 1\npipe 11\n",
 		},
 		{
+			// A private type's bounds read from its fields: a Map's key,
+			// a chain through another private type, an enum's payload,
+			// a type declaration and a tuple key (#608 step 14).
+			file:    "privatetypebounds.dx",
+			wantOut: "2 1 0 1 0 0\n42 true\n",
+		},
+		{
 			// The operations a named type keeps from what it is declared
 			// over, a kind at a time; close() on a named channel and *p
 			// through a named pointer were refused (#2150).
@@ -2854,6 +2861,8 @@ func TestLLVMBackend(t *testing.T) {
 		// A named handle or channel type laid out and passed as the
 		// handle (#2147), and the other named kinds.
 		{file: "../checker/testdata/ok/namedkinds.dx", must: true},
+		// A private type's bounds read from its fields (#608 step 14).
+		{file: "../checker/testdata/ok/privatetypebounds.dx", must: true},
 		// The operations a named type keeps, on both backends (#2150).
 		{file: "../checker/testdata/ok/namedops.dx", must: true},
 		{file: "testdata/ifacefromhandlexl.dx", must: true},
