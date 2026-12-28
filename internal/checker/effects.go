@@ -267,8 +267,9 @@ func (ef *effectFunc) release(pos token.Pos, what, fix string) {
 }
 
 // handsOver reports whether argument i of the call is given to an own
-// parameter of plain fn type of a function written in deox: the callee
-// owns the function value from there. A builtin and a C function have
+// parameter of plain fn type, or a named type over one (#2153), of a
+// function written in deox: the callee owns the function value from
+// there. A builtin and a C function have
 // no body that shows they do not call it at once, and a parameter of a
 // type parameter's type is checked against its bound.
 func handsOver(ci *CallInfo, i int) bool {
@@ -285,7 +286,7 @@ func handsOver(ci *CallInfo, i int) bool {
 	if p.Mode != ast.Own {
 		return false
 	}
-	_, ok := p.Type.(*types.Signature)
+	_, ok := types.Underlying(p.Type).(*types.Signature)
 	return ok
 }
 
