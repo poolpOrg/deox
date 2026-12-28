@@ -128,7 +128,13 @@ in step 3 it is an eighth.
 - A deadlock is still a panic. In a page the scheduler returns to wait
   for the page only when a fetch is in flight; when every task waits on
   another and there is neither a sleeper nor a fetch, nothing can wake
-  one, as now.
+  one, as now. Since #2064 a way in from JavaScript counts as one too,
+  as an export does for C (SPEC §11.16): while a `js.Func` is live or
+  the program exports a function to JavaScript, the page waits for a
+  call that may wake a task. A real deadlock in such a page shows
+  nothing and waits for good, as a hosted program with a way in for C
+  does. A panic whose cleanup waits is still reported, with the panic's
+  message.
 - `std/web`'s API does not change: `get`, `post`, `request`, a status
   and a whole body. (It has since become an HTTP client shaped as
   std/net/http's, with any method, headers and a cancel:

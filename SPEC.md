@@ -7083,6 +7083,11 @@ for a signal (`os.notify`), which may come at any time too. Where any of those m
 wake a task the program waits, as it was told to; it is never reported
 by guess. The task dump of `runtime.dump_tasks()` is printed first.
 
+In a page, JavaScript's ways in count the same: a live `js.Func`, or a
+function exported to JavaScript. One difference: there a panic whose
+cleanup waits for good is still reported, with the panic's message,
+where a hosted program with a way in for C waits on.
+
 Two consequences, plainly. A program with one unit that gives C a way
 in, through an export or a trampoline, gets no deadlock report at all,
 anywhere in it: programs that use `std/audio`, `std/ui` or `std/gpu`

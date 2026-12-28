@@ -197,7 +197,9 @@ app.exports.greet("ada");              // "hello, ada"
 - `js.func(f)` makes a JS function of a deox closure, for an API that
   takes a callback (`requestAnimationFrame`, `addEventListener`). It is
   `@noblock`, as an export is, and lives until its `js.Func` is
-  dropped.
+  dropped. While one lives, or the program exports a function to
+  JavaScript, the page reports no deadlock: a call may come at any time
+  and wake a task, as for C's ways in (SPEC §11.16).
 - **Events as channels.** `js.events(target, "click", cap)` returns a
   receiver that the host feeds, `cap` deep, dropping the oldest when
   full. A task that loops on it may park and fetch and sleep:
