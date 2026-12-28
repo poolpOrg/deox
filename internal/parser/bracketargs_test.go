@@ -16,7 +16,8 @@ import (
 // The table of what is written between the brackets after an
 // expression (#2151): every type form, alone, in a tuple, nested, as an
 // instance's argument and under a pointer, and every expression an index
-// may hold, at every place such brackets stand. Each cell is a statement
+// may hold, dereferences of every kind of operand among them, at every
+// place such brackets stand. Each cell is a statement
 // in a function, and its outcome is how the parser reads it: the
 // arguments as a type, as an expression, or refused.
 //
@@ -52,7 +53,24 @@ var bracketValues = []string{
 	"f(1)", "g[int](1)", "v.m(1)", "xs.len() - 1",
 	"(1, k)", "(1, *p)", "(*p, 2)", "((1, 2), 3)", "(1, (fn() => 2)())", "(1, [])",
 	"[3]int{1, 2, 3}", "[1, 2][0]", "chan int()", "ref x", "shared N{ v: 1 }",
-	"*[2]*int{p, q}[0]", "(1, *[2]*int{p, q}[0])", "(1, *[p][0])",
+}
+
+// bracketDerefs are dereferences of an element of a literal, of a
+// parenthesised expression, of a call and of an index; each is a cell
+// alone and inside a tuple.
+var bracketDerefs = []string{
+	"*[p][0]", "*[p, q][i]", "**[pp][0]", "*[2]*int{p, q}[0]", "*[]{p}[0]", "*[*int][p][0]",
+	"*(p)", "*(xs[0])", "*(f(1))", "*(p) + 1",
+	"*f(1)", "*v.m(1)", "*g[int](1)", "*(fn() => p)()",
+	"*ps[0]", "*ps[i + 1]", "*m[k]", "**pps[0][1]",
+}
+
+func bracketValueArgs() []string {
+	out := append([]string{}, bracketValues...)
+	for _, d := range bracketDerefs {
+		out = append(out, d, "(1, "+d+")", "("+d+", 2)")
+	}
+	return out
 }
 
 // bracketPlaces are the statements with the brackets, ARG where the
@@ -71,7 +89,7 @@ var bracketPlaces = []string{
 func bracketCells() []string {
 	var cells []string
 	seen := map[string]bool{}
-	args := append(bracketTypes(), bracketValues...)
+	args := append(bracketTypes(), bracketValueArgs()...)
 	for _, place := range bracketPlaces {
 		for _, a := range args {
 			c := strings.Replace(place, "ARG", a, 1)
