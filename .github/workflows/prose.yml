@@ -219,6 +219,11 @@ jobs:
       - uses: ./.github/actions/go
         with:
           name: fast
+      # A change to prose.yml, platforms.yml or release.yml alone runs
+      # nothing of ci.yml (the shared path list): the workflows' own
+      # guards, check_paths above all, run here before its ready mark.
+      - name: The workflows (the shared path list, YAML, actionlint)
+        run: scripts/test.sh ci-job workflows
       - name: Mentions, the generated lists, the chapters' budget
         run: |
           go test -run '^TestMarkdownMentions$' .
