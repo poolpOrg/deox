@@ -4893,6 +4893,12 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		types.Unify(sig.Result, want, binds)
 	}
 	unmatched := false
+	// reported: the arguments inference has refused against a parameter
+	// type with no type parameter left in it; the argument check below,
+	// which would name the same types, says no more of them: one message
+	// an argument (#2172). Against a type still open, the check's message
+	// is the one with the concrete types, and both are said.
+	reported := make([]bool, len(params))
 	// writtenOnly: the closures pass takes, first, only the closures
 	// whose parameter types are all written, which say the call's type
 	// parameters wherever they stand (#2172).
@@ -5020,6 +5026,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				}
 				if !ok {
 					unmatched = true
+					reported[i] = !containsParam(pt)
 					if hint := unitArgHint(exprString(e.Fun), pt, ops[i].typ, binds); hint != "" {
 						c.errorf(ops[i].pos, "%s", hint)
 					} else {
@@ -5145,6 +5152,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	for i, p := range asig.Params {
 		op := ops[i]
 		if op == nil || op.mode == invalid {
+			continue
+		}
+		if i < len(reported) && reported[i] {
 			continue
 		}
 		if packed && i >= nfixed && op.mode == value && op.typ != nil && !op.mutRef {

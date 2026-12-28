@@ -24,5 +24,5 @@ fn main() {
     // No recursion: id(sq()) is a generic call, so the outer id's T is
     // the wanted Named, and the inner call is refused, not keep_named,
     // twice, as a refused argument was before #2073.
-    discard keep_named(id(id(sq())))  // ERROR "as Named in argument x of id" // ERROR "as Named for parameter x of id"
+    discard keep_named(id(id(sq())))  // ERROR "as Named for parameter x of id"
 }

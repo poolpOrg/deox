@@ -32,7 +32,7 @@ fn main() {
     let m = bytes(a)                                // ERROR "cannot use a value of type [3]int as []u8 in argument xs of bytes"
     let o = bytes([1, 300])                         // ERROR "the constant 300 does not fit in u8"
     let p = total("abc")                            // ERROR "cannot use a value of type string as []int in argument xs of total"
-    let q = count(a, "x")                           // ERROR "cannot use a value of type string as int for parameter like of count" // ERROR "cannot use a value of type string as int in argument like of count"
+    let q = count(a, "x")                           // ERROR "cannot use a value of type string as int for parameter like of count"
     grow(l, &l)                                     // ERROR "l is borrowed mutably and used again in the same call"
     println(f"{n} {m} {o} {p} {q} {s.len()} {t.len()}")
 }
