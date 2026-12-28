@@ -34,7 +34,8 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-      run: echo "::warning title=tree-sitter::tree-sitter $VERSION is not in the cache (main's runs save it) and is not fetched here: the steps that use it go without"
+      run: |
+        echo "::warning title=tree-sitter::tree-sitter $VERSION is not in the cache (main's runs save it) and is not fetched here: the steps that use it go without"
     - name: Install tree-sitter-cli from npm, not in the cache
       if: steps.cache.outputs.cache-hit != 'true' && inputs.fetch != 'false'
       shell: bash
