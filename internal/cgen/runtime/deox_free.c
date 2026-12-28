@@ -176,13 +176,14 @@ typedef struct dx_ctx_state {
 	dx_roots roots;
 	dx_cells *cells;
 	dx_drops drops;
-	/* The mutexes held through lock and get (deox_free.h, #2105). */
-	dx_mutex *held;
+	/* The mutexes held through lock and get (deox_free.h, #2105): a
+	 * struct by its tag, which only a WebAssembly build defines. */
+	struct dx_mutex *held;
 } dx_ctx_state;
 static dx_ctx_state dx_state_of_host = { { NULL, 0, 0, 64, false }, NULL };
 static dx_ctx_state *dx_state_cur = &dx_state_of_host;
 dx_cells **dx_cells_slot = &dx_state_of_host.cells;
-dx_mutex **dx_held_slot = &dx_state_of_host.held;
+struct dx_mutex **dx_held_slot = &dx_state_of_host.held;
 dx_drops *dx_drops_cur = &dx_state_of_host.drops;
 
 dx_roots *dx_roots_cur = &dx_state_of_host.roots;
@@ -195,6 +196,7 @@ struct dx_mutex **dx_host_held(void) { return &dx_state_of_host.held; }
 
 /* With no tasks' runtime there is no mutex, and the list stays empty;
  * deox_tasks.c's walks it (#2105). */
+void dx_held_poison(const char *msg, size_t len);
 __attribute__((weak)) void dx_held_poison(const char *msg, size_t len) {
 	(void)msg;
 	(void)len;

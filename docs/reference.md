@@ -781,7 +781,7 @@ package sync
 fn mutex[T: shareable](v: own T) -> Mutex[T]  // Wraps v in a new lock.
 fn wait_group() -> WaitGroup  // A new wait group with a count of zero.
 fn (m: Mutex[T]) lock(f: fn(mut T))  // Runs f with exclusive access to the value, waiting for the lock.
-fn (m: Mutex[T]) get[U](f: fn(mut T) -> U) -> U  // Like lock, returning what f returns.
+fn (m: Mutex[T]) get[U](f: fn(mut T) -> U) -> U  // Like lock, returning what f returns, and poisoned as lock is if f panics.
 ```
 
 <!-- std math -->
