@@ -54,10 +54,6 @@ func TestCycleDropPhases(t *testing.T) {
 		// rows; the leader's rule: a count and a set, not an order no
 		// rule states).
 		unordered bool
-		// noLLVM, when set, says why the LLVM backend does not build
-		// the program: its row runs on the C backend alone, with no
-		// subtest for the LLVM backend.
-		noLLVM string
 	}{
 		// Each drop reads the other member's name.
 		{file: "neighbours.dx", out: "drop b -> a\ndrop a -> b\nlive 0\n"},
@@ -118,8 +114,9 @@ func TestCycleDropPhases(t *testing.T) {
 		// and goes with its last handle.
 		{file: "closure.dx", out: closureOut, unordered: true},
 		// A named handle type holding its cycle, collected since the
-		// named type is walked over every kind it can be.
-		{file: "namedhandle.dx", out: "drop named handle\nnamed handle: 0 left\n", noLLVM: "the LLVM backend cannot lay out a struct with a field of a named handle type (no layout for it), on main too"},
+		// named type is walked over every kind it can be; on the LLVM
+		// backend too since it lays one out (#2147).
+		{file: "namedhandle.dx", out: "drop named handle\nnamed handle: 0 left\n"},
 		// Cycles through a generic holder whose type parameter is bound
 		// to a handle, an interface, a function type, named in a fn
 		// field's result or parameter, nested, or bound in a generic
@@ -208,11 +205,6 @@ func TestCycleDropPhases(t *testing.T) {
 	for _, backend := range backends {
 		for _, mode := range []string{"asan", "plain"} {
 			for _, tc := range cases {
-				if backend == "llvm" && tc.noLLVM != "" {
-					// Not a skip, which CI's test.sh refuses: the row is
-					// the C backend's, for the reason it gives.
-					continue
-				}
 				t.Run(backend+"/"+mode+"/"+tc.file, func(t *testing.T) {
 					if tc.posix && runtime.GOOS == "windows" {
 						t.Skip("pthread_create is POSIX's")
