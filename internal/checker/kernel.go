@@ -335,8 +335,14 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 			ok = false
 		case !isSlice && isNamedSlice(p.Type):
 			// The device and the dispatch take a buffer written as
-			// one: a named slice is passed converted (#2153).
-			c.chapterf(chapterKernels, at, "%s is a %s%s, a named type over %s, and a kernel's buffer is written []T or mut []T: write %s: %s%s, and pass the value as %s", p.Name, modeText(p.Mode), p.Type, types.Underlying(p.Type), p.Name, modeText(p.Mode), types.Underlying(p.Type), types.Underlying(p.Type))
+			// one: a named slice is passed converted (#2153), unless
+			// what it holds is no buffer's element either.
+			u := types.Underlying(p.Type).(*types.Slice)
+			if !kernelScalar(u.Elem) {
+				c.chapterf(chapterKernels, at, "%s is a %s%s, a named type over %s, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: %s", p.Name, modeText(p.Mode), p.Type, u, kernelTypeWhy(u.Elem))
+			} else {
+				c.chapterf(chapterKernels, at, "%s is a %s%s, a named type over %s, and a kernel's buffer is written []T or mut []T: write %s: %s%s, and pass the value as %s", p.Name, modeText(p.Mode), p.Type, u, p.Name, modeText(p.Mode), u, u)
+			}
 			ok = false
 		case isSlice && !kernelScalar(st.Elem):
 			c.chapterf(chapterKernels, at, "%s is a %s%s, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: %s", p.Name, modeText(p.Mode), p.Type, kernelTypeWhy(st.Elem))
@@ -727,6 +733,16 @@ func (k *kernelPass) walk(fn *types.Func) {
 				if _, isFn := t.(*types.Signature); !isFn && !kernelValue(t) {
 					if kernelHeap(t) {
 						refuse(e.Pos(), "a kernel cannot allocate: %s", kernelTypeWhy(t))
+					} else if isNamedSlice(t) {
+						// A buffer by another name, as a parameter of it is
+						// refused (#2153), or a slice of what no buffer
+						// holds.
+						u := types.Underlying(t).(*types.Slice)
+						if kernelScalar(u.Elem) {
+							refuse(e.Pos(), "a kernel cannot hold a value of type %s, a named type over %s: a kernel's buffer is written []T or mut []T, so keep the value a %s", t, u, u)
+						} else {
+							refuse(e.Pos(), "a kernel cannot hold a value of type %s, a named type over %s, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: %s", t, u, kernelTypeWhy(u.Elem))
+						}
 					} else {
 						refuse(e.Pos(), "a kernel cannot hold a value of type %s: %s", t, kernelTypeWhy(t))
 					}
