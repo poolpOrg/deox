@@ -71,7 +71,7 @@ func asksNote(asked []checker.AskedBound) string {
 	for _, a := range asked {
 		parts = append(parts, fmt.Sprintf("`%s: %s` (line %d)", a.Param, a.Marker, a.Line))
 	}
-	return "\n\n" + strings.ToUpper(checker.AsksWord[:1]) + checker.AsksWord[1:] + " " + strings.Join(parts, ", ") + ": read from the body, and a call's type must meet it."
+	return "\n\n" + strings.ToUpper(checker.AsksWord[:1]) + checker.AsksWord[1:] + " " + strings.Join(parts, ", ") + ": read from " + checker.AsksFrom(asked) + ", and a call's type must meet it."
 }
 
 func keepsNote(keeps []checker.KeptParam) string {

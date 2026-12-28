@@ -1,0 +1,62 @@
+// A member's drop, inside a collection, that starts a task and waits
+// for its group, in main and in a task's end (#2045): the started
+// task's end collects on its own roots, which are not in a collection,
+// while the dropping task's collection waits in the drop. A task's end
+// is its own top frame, never inside its own collection. Every chain is
+// taken, in order.
+import "runtime"
+import "task"
+
+struct Q {
+    next: Option[shared Q]
+}
+
+struct C {
+    name: string
+    depth: int
+    me: Option[shared C]
+}
+
+fn (c: own C) drop() {
+    if c.depth < 3 {
+        chain(c.name, c.depth + 1)
+    }
+    println(f"drop {c.name} {c.depth}")
+}
+
+fn chain(name: string, depth: int) {
+    let c = shared C{ name: name, depth: depth, me: None }
+    c.me = Some(c.copy())
+}
+
+struct Waiter {
+    me: Option[shared Waiter]
+}
+
+fn (w: own Waiter) drop() {
+    println("drop waiter: starts a task and waits")
+    let g = task.group()
+    g.start(fn() { chain("inner", 1) })
+    g.wait()
+    println("drop waiter: waited")
+}
+
+fn main() {
+    let ballast = [shared Q{ next: None }, shared Q{ next: None }]
+    let before = runtime.live_boxes()
+    {
+        let w = shared Waiter{ me: None }
+        w.me = Some(w.copy())
+    }
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+    let g = task.group()
+    g.start(fn() {
+        let w = shared Waiter{ me: None }
+        w.me = Some(w.copy())
+    })
+    g.wait()
+    println("task with a waiting drop waited")
+    println(f"live {runtime.live_boxes() - before}")
+    println(f"ballast {ballast.len()}")
+}

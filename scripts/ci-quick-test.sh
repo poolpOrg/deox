@@ -190,5 +190,345 @@ if ! grep -qF "if: \${{ steps.edited.outputs.fast == 'true' }}" .github/workflow
 	status=1
 fi
 
+# A change under a package's testdata/, at any depth, tests that
+# package in the unit shares and starts no heavy share; a std package's
+# testdata is that package's (step 14's internal/cgen/testdata programs,
+# std/encoding/yaml's suite).
+td_check() {
+	local want=$1 fn=$2 got
+	shift 2
+	# shellcheck disable=SC2034,SC2317 # changed is read by the functions eval'd from ci-quick.sh; the stub is called through $fn
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p; /^guard_pkgs()/,/^}/p; /^edited_only_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; guard_testrun() { guard_edited internal/testrun; }; guard_cmd() { guard_edited cmd/deox; }; guard_cgen() { guard_edited internal/cgen; }; guard_checker() { guard_edited internal/checker; }; "$fn") | paste -sd' ')
+	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
+}
+td_check './internal/cgen' testdata_pkgs internal/cgen/testdata/acvp.dx
+td_check './internal/checker' testdata_pkgs internal/checker/testdata/ok/sub/f.dx
+td_check '' testdata_pkgs std/encoding/yaml/testdata/a/b.yaml
+td_check 'std/encoding/yaml' std_pkgs std/encoding/yaml/testdata/a/b.yaml
+td_check '. ./internal/cgen ./internal/lists' unit_pkgs internal/cgen/testdata/acvp.dx
+# A change to the runtime's C tests internal/testrun too (#2016's task
+# size), in the unit shares, beside internal/cgen.
+td_check '. ./internal/cgen ./internal/lists ./internal/repl ./internal/testrun' unit_pkgs internal/cgen/runtime/deox_tasks.c
+# And runs its layout readers, slow-listed or skipped under -short,
+# whole as edited tests (guard_tests); a test file's change does not.
+td_check 'TestConnectionLifetimeFrames TestDeepDrops TestDropPanics' guard_testrun internal/cgen/runtime/deox_tasks.c
+td_check '' guard_testrun internal/testrun/x_test.go
+# And cmd/deox's runtime readers (the collector's drop phases, TSan,
+# allocation failure, the debuggers' task table, the task dump), alone:
+# cmd/deox is not otherwise tested, unless the change touches its Go.
+td_check 'TestAllocFailure TestAllocSiteRows TestAllocSiteRowsSim TestAllocSites TestCycleDropPhases TestDeadlockDumpASan TestDropPanicOnce TestGDBLLVM TestGDBTasks TestLLDBTasks TestPanicKeepsHolds TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' guard_cmd internal/cgen/runtime/deox_cycle.c
+td_check ./cmd/deox edited_only_pkgs internal/cgen/runtime/deox_cycle.c
+td_check '' edited_only_pkgs internal/cgen/runtime/deox_cycle.c cmd/deox/main.go
+td_check '' edited_only_pkgs cmd/deox/main.go
+# TestOwnershipAgrees (#2034) runs whole for a change to the code
+# generator (its Go, its runtime, its programs), a package it imports, or a
+# std .dx; alone when the change gives internal/cgen no other test.
+td_check TestOwnershipAgrees guard_cgen internal/cgen/own.go
+td_check TestOwnershipAgrees guard_cgen internal/cgen/testdata/x.dx
+td_check TestOwnershipAgrees guard_cgen internal/checker/testdata/ok/x.dx
+td_check TestOwnershipAgrees guard_cgen internal/types/types.go
+td_check TestOwnershipAgrees guard_cgen internal/target/target.go
+td_check TestOwnershipAgrees guard_cgen internal/gpugen/gen.go
+td_check TestOwnershipAgrees guard_cgen std/strings/strings.dx
+td_check TestOwnershipAgrees guard_cgen std/strings/strings_test.dx
+td_check '' guard_cgen std/strings/README.md
+# The code generators' Go runs cmd/deox's TestAllocFailure and
+# TestDropPanicOnce whole (#2085's miss), and the allocation sweep
+# (TestAllocSites, TestAllocSiteRows; asm's review of #2114), and so does
+# std/prelude, whose deox code holds drop sites; other std packages do not.
+td_check 'TestAllocFailure TestAllocSiteRows TestAllocSites TestDropPanicOnce' guard_cmd internal/cgen/body.go
+td_check '' guard_cmd internal/cgen/testdata/x.dx
+td_check 'TestAllocFailure TestAllocSiteRows TestAllocSites TestDropPanicOnce' guard_cmd std/prelude/prelude.dx
+# #2091's exact files: its ready run tested an older main's rows and ran
+# TestDropPanicOnce only for its own edit (ci-stale-merge.sh).
+td_check 'TestAllocFailure TestAllocSiteRows TestAllocSites TestDropPanicOnce' guard_cmd cmd/deox/droppanic_test.go cmd/deox/testdata/droppanic/droppanic.dx internal/cgen/builtins.go std/prelude/prelude.dx
+td_check '' guard_cmd std/strings/strings.dx
+td_check ./cmd/deox edited_only_pkgs internal/cgen/llvm.go
+# TestLentAgrees (#2038) runs whole for a change to the checker, a
+# package it imports, its ok programs, or a std .dx; alone when the
+# change gives internal/checker no other test.
+td_check TestLentAgrees guard_checker internal/checker/expr.go
+td_check TestLentAgrees guard_checker internal/checker/testdata/ok/x.dx
+td_check TestLentAgrees guard_checker internal/target/target.go
+td_check TestLentAgrees guard_checker std/strings/strings_test.dx
+td_check '' guard_checker internal/cgen/own.go
+td_check '' guard_checker internal/gpugen/gen.go
+td_check ./internal/cgen edited_only_pkgs internal/checker/expr.go
+# Every package of the module a deps-held row's package imports, as go
+# list -deps says, is a trigger of that row: a new import is covered, or
+# this fails (#2037: internal/target and internal/gpugen). PACKAGE TEST
+# SENTINEL, the sentinel a dependency go list must name, so that a failed
+# or empty go list does not pass.
+while read -r pkg test sentinel; do
+	deps=$(go list -deps "./$pkg" | sed -n 's|^github.com/poolpOrg/deox/||p')
+	grep -qx "$sentinel" <<< "$deps" || { echo "FAIL: go list -deps ./$pkg gave no $sentinel: '$deps'" >&2; status=1; }
+	for d in $deps; do
+		# shellcheck disable=SC2034 # changed is read by the function eval'd from ci-quick.sh
+		got=$(printf '%s/x.go\n' "$d" | (changed=$(cat); eval "$(sed -n '/^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p' scripts/ci-quick.sh)"; guard_edited "$pkg"))
+		grep -qx "$test" <<< "$got" || { echo "FAIL: $pkg imports $d, which $test's row does not trigger on" >&2; status=1; }
+	done
+done <<< 'internal/cgen TestOwnershipAgrees internal/checker
+internal/checker TestLentAgrees internal/types'
+td_check '' guard_cgen internal/format/format.go
+td_check '' guard_cgen docs/x.md
+td_check './internal/cgen ./internal/checker' edited_only_pkgs std/strings/strings.dx
+td_check './internal/cgen ./internal/checker' edited_only_pkgs internal/parser/parser.go
+td_check ./cmd/deox edited_only_pkgs internal/cgen/own.go
+td_check './cmd/deox ./internal/checker' edited_only_pkgs std/strings/strings.dx internal/cgen/runtime/deox.c
+# Each name guard_tests gives is a test of its package: a rename would
+# drop it without a word (edited_plan keeps only what go test -list
+# knows, and the unit step runs again only what the edited part kept).
+eval "$(sed -n '/^guard_tests=/,/^$/p' scripts/ci-quick.sh)"
+# shellcheck disable=SC2154 # guard_tests is set by the eval of ci-quick.sh's lines above
+while read -r _ pkg tests; do
+	for t in ${tests//|/ }; do
+		grep -qE "^func $t\(" "$pkg"/*_test.go || { echo "FAIL: guard_tests names $t, no test of $pkg" >&2; status=1; }
+	done
+done <<< "$guard_tests"
+# A testdata file's readers by name: a slow-list reader of by_file as
+# the file's subtest (refcycles.dx: TestPrograms and TestLLVMBackend,
+# 975 s and 402 s whole), another slow-list reader whole (acvp.dx's
+# TestACVP, through its "acvp" driver name), and a checker fixture's
+# reader in internal/cgen, a package a fixture change does not test.
+td_readers() {
+	local want=$1 got
+	shift
+	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	grep -qF -- "$want" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got', no '$want'" >&2; status=1; }
+}
+td_readers './internal/cgen TestPrograms refcycles.dx' internal/cgen/testdata/refcycles.dx
+td_readers './internal/cgen TestLLVMBackend refcycles.dx' internal/cgen/testdata/refcycles.dx
+td_readers './internal/cgen TestACVP' internal/cgen/testdata/acvp.dx
+td_readers './internal/cgen TestPrograms adapterfn.dx' internal/checker/testdata/ok/adapterfn.dx
+# A reader resolves to the changed path from its own package, never by a
+# bare name (#2041): a nested testdata module's main.dx and deox.mod are
+# its package's tests' (cmd/deox's TestAudit), not internal/cgen's
+# TestPrograms/main.dx (no such subtest) nor internal/tutorial's
+# TestOutputs, whose "deox.mod" is another manifest.
+td_not_readers() {
+	local unwanted=$1 got
+	shift
+	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	! grep -qF -- "$unwanted" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got' has '$unwanted'" >&2; status=1; }
+}
+td_readers './cmd/deox TestAudit' cmd/deox/testdata/audit/app/main.dx
+# #2108's allocation tests name their programs by path: sweep.dx exactly,
+# the rows' through Join("testdata/allocsites", name) and a table of names.
+# Held at the line, by the test each named line is in (testdata_names,
+# then scripts/ciedited): what testdata_readers then keeps depends on the
+# slow list, which quick-lint takes from main's latest run (#2114).
+td_named() {
+	local want=$1 f=$2 got
+	got=$(eval "$(sed -n '/^testdata_names()/,/^}/p' scripts/ci-quick.sh)"
+		testdata_names "$f" | awk -F: '{ l[$1] = l[$1] " " $2 } END { for (t in l) print t l[t] }' |
+			while read -r tf lines; do
+				# shellcheck disable=SC2086 # one word a line number
+				go run ./scripts/ciedited "$tf" $lines < /dev/null 2> /dev/null | sed "s|^|$tf |"
+			done)
+	grep -qxF -- "$want" <<< "$got" || { echo "FAIL: testdata_names on $f: '$got', no '$want'" >&2; status=1; }
+}
+td_named 'cmd/deox/allocsites_test.go TestAllocSites' cmd/deox/testdata/allocsites/sweep.dx
+td_named 'cmd/deox/allocsites_test.go TestAllocSiteRows' cmd/deox/testdata/allocsites/timer.dx
+td_named 'cmd/deox/allocsites_test.go TestAllocSiteRowsSim' cmd/deox/testdata/allocsites/simqueue.dx
+td_named 'cmd/deox/cycledrop_test.go TestPanicKeepsHolds' cmd/deox/testdata/cycledrop/holds.dx
+# A name beside a filepath.Join of literal segments (order_test.go's
+# orderPrograms, read through Join("..", "checker", "testdata", "ok",
+# name)): the slow-listed TestEvalOrderCompilers reads ok/evalorder.dx.
+td_readers './internal/cgen TestEvalOrderCompilers' internal/checker/testdata/ok/evalorder.dx
+td_not_readers 'main.dx' cmd/deox/testdata/audit/app/main.dx
+td_not_readers './internal/' cmd/deox/testdata/audit/app/main.dx
+td_not_readers './internal/tutorial' cmd/deox/testdata/audit/app/deox.mod
+# A testdata file's subtest is expected by name: a parent that passes
+# with no subtest run (a case whose name drifted from its file) fails,
+# a #01 twin alone does not stand for the file's own subtest, and the
+# file's subtest passing does.
+sub_check() {
+	local want=$1 out=$2 got
+	# shellcheck disable=SC2016 # the stub's own variable, expanded when it runs
+	printf '#!/bin/sh\nprintf %%b "%s" | tee "${CI_TEST_LOG:-/dev/null}"\n' "$out" > "$tmp/ci-sub"
+	chmod +x "$tmp/ci-sub"
+	got=$(
+		eval "$(sed -n '/^ere_quote() {/,/^}/p; /^go_test() {/,/^}/p' scripts/ci-quick.sh)"
+		# shellcheck disable=SC2034 # read by the eval'd go_test
+		ci_test=$tmp/ci-sub edited_state=$tmp status=0 GITHUB_STEP_SUMMARY=''
+		# shellcheck disable=SC2034 # read by the eval'd go_test
+		go_test_expect=TestPrograms/x.dx
+		go_test "a testdata file's subtests" . ./internal/cgen > /dev/null 2>&1
+		echo "$status"
+	)
+	[ "$got" = "$want" ] || { echo "FAIL: go_test on '$out' gave status $got, want $want" >&2; status=1; }
+}
+sub_check 1 '--- PASS: TestPrograms (0.00s)\nok\n'
+sub_check 1 '    --- PASS: TestPrograms/x.dx#01 (0.10s)\n--- PASS: TestPrograms (0.10s)\nok\n'
+sub_check 0 '    --- PASS: TestPrograms/x.dx (0.10s)\n    --- PASS: TestPrograms/x.dx#01 (0.10s)\n--- PASS: TestPrograms (0.20s)\nok\n'
+# A checker change checks the trees no checker test compiles: an error
+# in a file a page shows failing (fails=) is expected; one in any other
+# file fails lint, naming it. deox is a stub that reports one error.
+mkdir -p "$tmp/trees"
+tree_check() {
+	local want=$1 file=$2 got
+	# shellcheck disable=SC2016 # the stub's own $2, read when it runs
+	printf '#!/bin/sh\ncase "$2" in ./docs/...) echo "ok    z"; echo "%s:3:1: refused"; echo "FAIL  %s"; echo "FAIL: 1 of 2 packages failed for linux/amd64, 0 not built"; exit 1 ;; esac\necho "ok    y"\necho "ok: 1 packages for linux/amd64, 0 not built"\n' "$file" "$(dirname "$file")" > "$tmp/trees/deox-quick"
+	chmod +x "$tmp/trees/deox-quick"
+	got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"; QUICK_DEOX=$tmp/trees/deox-quick checker_trees > /dev/null 2>&1; echo $?)
+	[ "$got" = "$want" ] || { echo "FAIL: checker_trees with an error in $file gave $got, want $want" >&2; status=1; }
+}
+tree_check 0 docs/chapters/code/arenas_outside.dx
+tree_check 1 docs/chapters/code/arenas_tree.dx
+# A tree whose check names no file and checks no package fails.
+printf '#!/bin/sh\necho "panic: something"\nexit 2\n' > "$tmp/trees/deox-quick"
+got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"; QUICK_DEOX=$tmp/trees/deox-quick checker_trees > /dev/null 2>&1; echo $?)
+[ "$got" = 1 ] || { echo "FAIL: checker_trees passed a deox check that checked nothing and named no file" >&2; status=1; }
+# A check that stops part way (fewer package lines than its count) fails.
+printf '#!/bin/sh\necho "ok    a"\necho "ok: 3 packages for linux/amd64, 0 not built"\n' > "$tmp/trees/deox-quick"
+got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"; QUICK_DEOX=$tmp/trees/deox-quick checker_trees > /dev/null 2>&1; echo $?)
+[ "$got" = 1 ] || { echo "FAIL: checker_trees passed a check that reported 1 of 3 packages" >&2; status=1; }
+# A failing check's count includes its skipped packages (FAIL: K of N, M
+# not built: N is every package): an expected failure beside a skip passes.
+# shellcheck disable=SC2016 # the stub's own $2, read when it runs
+printf '#!/bin/sh\ncase "$2" in ./docs/...) echo "ok    z"; echo "skip  w (not built for linux/amd64)"; echo "docs/chapters/code/arenas_outside.dx:3:1: refused"; echo "FAIL  docs/chapters/code"; echo "FAIL: 1 of 3 packages failed for linux/amd64, 1 not built"; exit 1 ;; esac\necho "ok    y"\necho "ok: 1 packages for linux/amd64, 0 not built"\n' > "$tmp/trees/deox-quick"
+got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"; QUICK_DEOX=$tmp/trees/deox-quick checker_trees > /dev/null 2>&1; echo $?)
+[ "$got" = 0 ] || { echo "FAIL: checker_trees miscounted a failing tree with a skipped package" >&2; status=1; }
+# A package that fails with no file named (an import cycle) fails.
+printf '#!/bin/sh\necho "ok    a"\necho "import cycle"\necho "FAIL  docs/x/code"\necho "FAIL: 1 of 2 packages failed for linux/amd64, 0 not built"\nexit 1\n' > "$tmp/trees/deox-quick"
+got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"; QUICK_DEOX=$tmp/trees/deox-quick checker_trees > /dev/null 2>&1; echo $?)
+[ "$got" = 1 ] || { echo "FAIL: checker_trees passed a package that failed with no file named" >&2; status=1; }
+# quick_deox builds from this tree each run, never taking a binary that
+# is there (#2136: a shared /tmp/deox-quick ran another checkout's
+# checker), once a run, and locally under this checkout's git directory.
+# go is a stub, a function, that counts its builds.
+mkdir -p "$tmp/qd/temp"
+echo stale > "$tmp/qd/temp/deox-quick"
+# shellcheck disable=SC2154,SC2317 # deox_bin is set by quick_deox, eval'd from ci-quick.sh; go is called by it
+got=$(eval "$(sed -n '/^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"
+	go() { echo build >> "$tmp/qd/builds"; echo fresh > "$3"; }
+	unset QUICK_DEOX deox_bin
+	RUNNER_TEMP=$tmp/qd/temp
+	quick_deox 2> /dev/null && quick_deox 2> /dev/null && echo "$deox_bin $(cat "$deox_bin") $(wc -l < "$tmp/qd/builds")")
+[ "$got" = "$tmp/qd/temp/deox-quick fresh 1" ] || { echo "FAIL: quick_deox gave '$got', want a fresh build, once, in RUNNER_TEMP" >&2; status=1; }
+# shellcheck disable=SC2154,SC2317 # deox_bin is set by quick_deox, eval'd from ci-quick.sh; go is called by it
+got=$(eval "$(sed -n '/^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"
+	go() { echo fresh > "$3"; }
+	unset QUICK_DEOX deox_bin RUNNER_TEMP
+	quick_deox 2> /dev/null && echo "$deox_bin")
+want="$(git rev-parse --absolute-git-dir)/ci-quick/deox-quick"
+[ "$got" = "$want" ] || { echo "FAIL: quick_deox without RUNNER_TEMP built at '$got', want '$want'" >&2; status=1; }
+rm -f -- "$want"
+# A std testdata change whose package links a library the runner lacks
+# (std/gpu, vulkan) asks for that library's apt list through the edited
+# step, as a change to the package's .dx does (#1990's fast=true).
+if ! printf 'std/gpu/testdata/kernel.spv\n' | CC="$tmp/cc/cc" QUICK_SHARD=1/1 RUNNER_TEMP="$tmp" GITHUB_STEP_SUMMARY='' \
+	scripts/ci-quick.sh edited - 2> /dev/null | grep -qx fast=true; then
+	echo "FAIL: a change under std/gpu/testdata did not ask for the fast apt list" >&2
+	status=1
+fi
+if printf 'internal/checker/testdata/ok/f.dx\n' | scripts/ci-quick.sh heavy-any - 2> /dev/null | grep -qx run=true; then
+	echo "FAIL: a checker fixture change alone starts a heavy share" >&2
+	status=1
+fi
+
+# A .dx the formatter's tree test walks, a checker fixture among them
+# (#2015's boundmuthandle.dx), runs TestTreeIsFormatted by name.
+# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
+got=$(printf 'internal/checker/testdata/ok/x.dx\n' | (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' ' ')
+grep -q 'internal/format TestTreeIsFormatted' <<< "$got" || { echo "FAIL: a checker fixture change does not run TestTreeIsFormatted: $got" >&2; status=1; }
+
+# ere_quote: a name with an extended regular expression's characters
+# matches itself only.
+eval "$(sed -n '/^ere_quote() {/,/^}/p' scripts/ci-quick.sh)"
+for name in 'x+y(1).dx' 'a[2]{b}|c?.dx' 'plain.dx'; do
+	q=$(ere_quote <<< "$name")
+	grep -qE -- "^$q\$" <<< "$name" || { echo "FAIL: ere_quote's $q does not match $name" >&2; status=1; }
+	! grep -qE -- "^$q\$" <<< "${name/./X}" || { echo "FAIL: ere_quote's $q matches ${name/./X}" >&2; status=1; }
+done
+# A + quoted is a plus, not a quantifier: x+y(1).dx's pattern, unquoted,
+# would match xxy1.dx.
+! grep -qE -- "^$(ere_quote <<< 'x+y(1).dx')\$" <<< 'xxy1.dx' || { echo "FAIL: ere_quote leaves + a quantifier" >&2; status=1; }
+# ere_quote takes guard_tests' names as themselves, as go_test's
+# PASS-line check reads them (go_test_expect), and the format row's
+# TestTreeIsFormatted. Each matches its own PASS line and not a longer
+# name's.
+# shellcheck disable=SC2154 # guard_tests is set by the eval of ci-quick.sh's lines
+names=$(eval "$(sed -n '/^guard_tests=/,/^$/p' scripts/ci-quick.sh)"; awk '{ print $3 }' <<< "$guard_tests" | tr '|' '\n')
+for t in $names TestTreeIsFormatted; do
+	q=$(ere_quote <<< "$t")
+	grep -qE -- "^ *--- PASS: $q " <<< "--- PASS: $t (1.00s)" || { echo "FAIL: ere_quote's $q does not match $t's PASS line" >&2; status=1; }
+	! grep -qE -- "^ *--- PASS: $q " <<< "--- PASS: ${t}X (1.00s)" || { echo "FAIL: ere_quote's $q matches ${t}X's PASS line" >&2; status=1; }
+done
+
+# internal/tutorial's TestOutputs and TestExercises build the docs'
+# programs, which link the Vulkan loader through gpu (kernels.md's
+# saxpy): without it they fail, not skip (#2041's unit 1/8), so the edited
+# part names the fast list and leaves them to unit's run after it.
+# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
+got=$( (eval "$(sed -n '/^docs_link_needs()/,/^}/p' scripts/ci-quick.sh)"; link_needs() { [ "$1" = std/gpu ] && echo fast; }; docs_link_needs) )
+[ "$got" = fast ] || { echo "FAIL: docs_link_needs with gpu's library missing: '$got', want 'fast'" >&2; status=1; }
+# And the pages' fenced programs: crypto/mlkem is imported only in
+# docs/*.md's blocks (no docs/*.dx imports it).
+# shellcheck disable=SC2317 # the stub is called by the function eval'd from ci-quick.sh
+got=$( (eval "$(sed -n '/^docs_link_needs()/,/^}/p' scripts/ci-quick.sh)"; link_needs() { [ "$1" = std/crypto/mlkem ] && echo fast; }; docs_link_needs) )
+[ "$got" = fast ] || { echo "FAIL: docs_link_needs does not read the pages' fenced imports: '$got', want 'fast'" >&2; status=1; }
+# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
+got=$( (changed=internal/x/testdata/y.dx; RUNNER_TEMP=$tmp; arm64=0; status=0
+	eval "$(sed -n '/^edited_state=/p; /^state_key()/,/^}/p; /^edited_first()/,/^}/p' scripts/ci-quick.sh)"
+	edited_plan() { printf './internal/tutorial\037\037TestOutputs|TestBlocks\037\n'; }
+	docs_link_needs() { echo fast; }
+	heavy() { :; }; edited_skips() { echo '^$'; }; toolset() { echo fast; }; std_share() { :; }
+	go_test() { echo "ran: $*" >&2; last_skipped=; }
+	edited_first 2>&1; echo "retry: $(tr '\037' ' ' < "$RUNNER_TEMP/quick-edited/retry")") )
+grep -qx 'fast=true' <<< "$got" || { echo "FAIL: edited_first with TestOutputs and the docs' library missing does not ask for the fast list: $got" >&2; status=1; }
+grep -q 'retry: ./internal/tutorial TestOutputs' <<< "$got" || { echo "FAIL: edited_first does not leave TestOutputs to unit's run: $got" >&2; status=1; }
+grep -q 'ran: .*TestOutputs' <<< "$got" && { echo "FAIL: edited_first ran TestOutputs before the fast list: $got" >&2; status=1; }
+grep -q 'ran: .*TestBlocks' <<< "$got" || { echo "FAIL: edited_first did not run TestBlocks: $got" >&2; status=1; }
+
+# The grammar's rows (editors-any): editors/ runs ./editors whole; a
+# changed .dx under each of the grammar's corpus directories, and an err
+# fixture the grammar parses, is parsed; an err fixture in errSyntax,
+# one outside the corpus, a deleted one and none are not.
+editors_any() { printf '%s' "$1" | scripts/ci-quick.sh editors-any - 2> /dev/null | paste -sd' '; }
+err_syntax=$(sed -n '/^var errSyntax = map\[string\]bool{/,/^}/p' editors/editors_test.go | grep -oE '"[^"]+"' | tr -d '"')
+[ -n "$err_syntax" ] || { echo "FAIL: editors_test.go has no errSyntax entries to try the parse row with" >&2; status=1; }
+for d in std examples bench docs/tutorial/code internal/checker/testdata/ok internal/checker/testdata/err internal/parser/testdata/errors; do
+	f=$(git ls-files -- "$d/*.dx" | grep -vxF -- "$err_syntax" | head -1)
+	[ -n "$f" ] || { echo "FAIL: no .dx under $d to try the parse row with" >&2; status=1; continue; }
+	got=$(editors_any "$f")
+	[ "$got" = 'editors=false parse=true' ] || { echo "FAIL: editors-any on $f: '$got', want 'editors=false parse=true'" >&2; status=1; }
+done
+syn_checker=$(grep '^internal/checker/' <<< "$err_syntax" | head -1)
+syn_parser=$(grep '^internal/parser/' <<< "$err_syntax" | head -1)
+for c in "$syn_checker" "$syn_parser" internal/checker/testdata/err/sub/x.dx internal/checker/testdata/err/no-such-file.dx internal/cgen/testdata/x.dx std/no-such-file.dx docs/chapters/x.md ''; do
+	got=$(editors_any "$c")
+	[ "$got" = 'editors=false parse=false' ] || { echo "FAIL: editors-any on '$c': '$got', want 'editors=false parse=false'" >&2; status=1; }
+done
+got=$(editors_any 'editors/tree-sitter-deox/grammar.js')
+[ "$got" = 'editors=true parse=false' ] || { echo "FAIL: editors-any on grammar.js: '$got', want 'editors=true parse=false'" >&2; status=1; }
+# The corpus is editors_test.go's.
+want=$(sed -n '/^var corpus = \[\]string{/,/^}/p' editors/editors_test.go | grep -oE '"[^"]+"' | tr -d '"' | paste -sd' ')
+# shellcheck disable=SC2154 # editors_corpus is set by the eval of ci-quick.sh's line
+got=$(eval "$(grep -E '^editors_corpus=' scripts/ci-quick.sh)"; echo "$editors_corpus")
+{ [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "FAIL: ci-quick.sh's editors_corpus '$got' is not editors_test.go's corpus '$want'" >&2; status=1; }
+# The err corpus is editors_test.go's errCorpus.
+want=$(sed -n '/^var errCorpus = \[\]string{/,/^}/p' editors/editors_test.go | grep -oE '"[^"]+"' | tr -d '"' | paste -sd' ')
+# shellcheck disable=SC2154 # editors_err_corpus is set by the eval of ci-quick.sh's line
+got=$(eval "$(grep -E '^editors_err_corpus=' scripts/ci-quick.sh)"; echo "$editors_err_corpus")
+{ [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "FAIL: ci-quick.sh's editors_err_corpus '$got' is not editors_test.go's errCorpus '$want'" >&2; status=1; }
+# The parse row fails on a .dx the grammar refuses (a stub tree-sitter
+# that refuses every file), and only warns without tree-sitter.
+mkdir -p "$tmp/ts-refuses"
+printf '#!/bin/sh\necho "x.dx\tParse: 0.1 ms\t(ERROR [1, 0] - [1, 4])"\nexit 1\n' > "$tmp/ts-refuses/tree-sitter"
+chmod +x "$tmp/ts-refuses/tree-sitter"
+f=$(git ls-files -- 'std/*.dx' | head -1)
+if echo "$f" | PATH="$tmp/ts-refuses:$PATH" scripts/ci-quick.sh editors - > "$tmp/out" 2>&1; then
+	fail "the parse row passed with a grammar that refuses $f"
+fi
+nots=$(tr ':' '\n' <<< "$PATH" | while IFS= read -r d; do [ -x "$d/tree-sitter" ] || printf '%s:' "$d"; done)
+if ! echo "$f" | PATH="${nots%:}" scripts/ci-quick.sh editors - > "$tmp/out" 2>&1; then
+	fail "the parse row failed without tree-sitter"
+elif ! grep -q '^::warning title=tree-sitter::' "$tmp/out"; then
+	fail "the parse row did not warn without tree-sitter"
+fi
+
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"

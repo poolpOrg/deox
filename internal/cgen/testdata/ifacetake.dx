@@ -1,0 +1,64 @@
+// A method that takes its receiver, called through a forwarding layer
+// that is a node (#2042; values' review shape): the inner interfaces can
+// cycle, since W1 and W2 hold a shared N that holds them. Served by an
+// inner method that takes its receiver, and by one that borrows it: the
+// layer's value is taken out and the layer ended before the call, which
+// once read the ended layer (a heap use after free under ASan) and never
+// dropped the borrowing one's value. Each W is dropped once. Both
+// backends give this output (TestLLVMBackend).
+struct N {
+    name: string
+    back: Option[InnerOwn]
+    back2: Option[InnerBor]
+}
+
+interface InnerOwn {
+    fn close(own) -> string
+    fn name() -> string
+}
+
+interface InnerBor {
+    fn close(own) -> string
+    fn name() -> string
+}
+
+interface Closer {
+    fn close(own) -> string
+}
+
+struct W1 {
+    h: shared N
+    label: string
+}
+
+fn (w: W1) name() -> string => w.h.name
+
+fn (w: W1) close() -> string {
+    let s = f"closed own {w.label}"
+    drop(w)
+    return s
+}
+
+fn (w: own W1) drop() => println(f"drop W1 {w.label}")
+
+struct W2 {
+    h: shared N
+    label: string
+}
+
+fn (w: W2) name() -> string => w.h.name
+
+fn (w: W2) close() -> string => f"closed by borrow {w.label}"
+
+fn (w: own W2) drop() => println(f"drop W2 {w.label}")
+
+fn main() {
+    let n = shared N{ name: "n, a heap string long enough", back: None, back2: None }
+    let i: InnerOwn = W1{ h: n.copy(), label: "first, a heap string long enough" }
+    let c: Closer = i
+    println(c.close())
+    let j: InnerBor = W2{ h: n.copy(), label: "second, a heap string long enough" }
+    let d: Closer = j
+    println(d.close())
+    println("end")
+}

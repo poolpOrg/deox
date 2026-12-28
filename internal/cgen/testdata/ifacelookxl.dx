@@ -1,0 +1,38 @@
+// A method that reads its object, reached through an interface value
+// that boxes a shared handle, changes the object through another handle
+// and then reads what it took: the borrow the forwarder counts for the
+// call traps the change, as for the call through the handle (#2044,
+// values' review; a use after free before). Both backends give this
+// output (TestLLVMBackend).
+struct Res {
+    id: int
+}
+
+fn (r: own Res) drop() {
+    if r.id >= 100 { println(f"drop {r.id}") }
+}
+
+struct N {
+    items: List[Res]
+    peer: Option[shared N]
+}
+
+interface Look {
+    fn look() -> int
+}
+
+fn (n: N) look() -> int {
+    let first = n.items.get(0) or panic("short")
+    if let Some(p) = n.peer {
+        p.items = [Res{ id: 200 }]
+    }
+    return first.id
+}
+
+fn main() {
+    let h = shared N{ items: [Res{ id: 120 }], peer: None }
+    h.peer = Some(h.copy())
+    let v: Look = h
+    println(f"iface look {v.look()}")
+    println("not reached")
+}

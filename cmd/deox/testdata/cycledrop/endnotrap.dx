@@ -1,0 +1,26 @@
+// The trap's negative: destructors that close a new cycle for exactly
+// DX_END_COLLECTIONS (1000) collections and then stop. The 1000th
+// collection leaves no root, so the task ends without the trap.
+import "task"
+
+struct R {
+    n: int
+    me: Option[shared R]
+}
+
+fn (r: own R) drop() {
+    if r.n >= 999 { println(f"drop {r.n}") }
+    if r.n < 1000 { again(r.n + 1) }
+}
+
+fn again(n: int) {
+    let r = shared R{ n: n, me: None }
+    r.me = Some(r.copy())
+}
+
+fn main() {
+    let g = task.group()
+    g.start(fn() { again(1) })
+    g.wait()
+    println("waited")
+}

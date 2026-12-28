@@ -87,6 +87,13 @@ type Info struct {
 	PatConsts map[*ast.VariantPat]ast.Expr
 	// Closures describes every function literal.
 	Closures map[*ast.FuncLit]*ClosureInfo
+	// TupleViews are the tuple literals written as a match subject that
+	// are a view of borrows (tupleLit): each element stays where it is,
+	// dropped by its owner. One the checker also copies (ValueCopies), a
+	// subject read through a shared T, is laid down as such a view and
+	// then copied, the copy owned; Borrowed is not kept on it, since
+	// what is matched is the copy (#2013).
+	TupleViews map[*ast.TupleLit]bool
 	// InPlace are the lets whose value both backends bind where it lies,
 	// with no copy (#1775, #1776), as far as that does not depend on an
 	// instance; the type's triviality and size, which may, are the
@@ -194,6 +201,16 @@ type Info struct {
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
+	// Lent says where an expression's value lies: in storage another
+	// owns (LentYes), on some paths and not others (LentMaybe, an if, a
+	// match or a block one branch of which borrows and another makes),
+	// or in a value of its own (absent). It is set where Borrowed is,
+	// and, unlike Borrowed, is not cleared where the value is copied
+	// (ValueCopies): Borrowed says what a consumer receives, Lent how
+	// the value is built (the plan of #2034, the syntax lane's note).
+	// Nothing reads it yet; TestLentAgrees holds it to Borrowed,
+	// ValueCopies and TupleViews.
+	Lent map[ast.Expr]LentKind
 	// ValueCopies marks the expressions of a value type used where
 	// ownership is taken (SPEC §2.1, #608 step 9c): the value is
 	// copied there, and its source stays usable. ValueMoves marks those
@@ -549,8 +566,12 @@ type ClosureInfo struct {
 	// of (#608 step 9c): the variable stays where it was, the
 	// environment holds a copy, and the environment's drop drops it.
 	Copies map[*types.Var]bool
-	// mutated are the captures the body assigns, mutates or moves.
-	mutated map[*types.Var]bool
+	// mutated are the captures the body assigns, mutates or moves;
+	// copyChanged those it changes in its own copy, by a place not
+	// reached through a handle, by a field or a method's receiver
+	// (#2155).
+	mutated     map[*types.Var]bool
+	copyChanged map[*types.Var]bool
 }
 
 // ErrConversion records how an error type converts on ? or or.
@@ -656,6 +677,8 @@ func newInfo() *Info {
 		FirstChange:    map[*types.Var]Change{},
 		Changes:        map[*types.Var]map[Change]bool{},
 		InPlace:        map[*ast.BindPat]InPlace{},
+		TupleViews:     map[*ast.TupleLit]bool{},
+		Lent:           map[ast.Expr]LentKind{},
 		InBounds:       map[*ast.IndexExpr]bool{},
 		LanesInBounds:  map[*ast.CallExpr]bool{},
 		CpuFeatures:    map[*types.Func]uint64{},
@@ -713,14 +736,18 @@ type Kept struct {
 // changed in one place.
 const AsksWord = "asks"
 
-// AskedBound is a marker bound read from a function's body: the type
-// parameter, the marker, and where the body asks for it.
+// AskedBound is a marker bound read from a function's body, or from its
+// signature: the type parameter, the marker, and where it is asked.
 type AskedBound struct {
 	Param  string
 	Marker string
 	// Recv is set for a parameter of a method's receiver type: the
 	// bound narrows the method, not the type.
 	Recv bool
+	// Sig is set for a bound a parameter's or the result's type asks,
+	// `m: Map[K, V]` asking K: hashable: read from the signature, at
+	// Line, not from the body.
+	Sig  bool
 	File string
 	Line int
 }
@@ -741,6 +768,22 @@ func (info *Info) Asks(fn *types.Func) []string {
 		out = append(out, p+": "+strings.Join(by[p], " + "))
 	}
 	return out
+}
+
+// AsksFrom says where fn's asked bounds were read: "the body", or "the
+// declaration" when its signature asks one of them.
+func (info *Info) AsksFrom(fn *types.Func) string {
+	return AsksFrom(info.Asked[fn])
+}
+
+// AsksFrom is Info.AsksFrom for a list of asked bounds.
+func AsksFrom(asked []AskedBound) string {
+	for _, a := range asked {
+		if a.Sig {
+			return "the declaration"
+		}
+	}
+	return "the body"
 }
 
 // KeptParam is a parameter a function keeps with no mode written: the
@@ -819,3 +862,16 @@ type Change struct {
 	Path   string
 	Deep   bool
 }
+
+// LentKind is where a value lies (Info.Lent).
+type LentKind uint8
+
+const (
+	// LentNone is a value of its own, which is never recorded.
+	LentNone LentKind = iota
+	// LentYes is a value in storage another owns.
+	LentYes
+	// LentMaybe is a value that lies in another's storage on some
+	// paths and is the expression's own on others.
+	LentMaybe
+)

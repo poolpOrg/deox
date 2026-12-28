@@ -230,6 +230,14 @@ wipes nothing at all (#1431, docs/chapters/web.md). The page's memory
 is the page's: the threat model leaves out a reader of this memory
 (docs/threat-model.md, out of scope), and the wipe only narrows what
 one finds.
+A panic's cleanup wipes no secret local, on any backend. Nor does it
+wipe a heap-held secret whose drop it never reaches: when the drop of
+one of a value's fields panics, the fields after it are not dropped,
+and so not wiped (SPEC §11.14, #2080). A run of each, hosted and
+freestanding (none/amd64), found at the abort the heap secret of a
+value whose own drop body panicked wiped, that of a field after a
+panicking one still in memory, and the inline copies in the frame
+still in memory in both cases.
 
 **A panic on a page.** A recursion too deep ends a page as
 `panic: stack overflow` and status 134 on both backends. On the LLVM
@@ -454,6 +462,51 @@ tests): the mode read every test, the instructions were equal across
 the classes everywhere, and the two tests that failed on the ticks
 had equal cycles, with a fraction cut under 5% that calls for them to
 be read again before either is a finding.
+
+What the zeros class has shown, as a dated record (2026-12-21, one
+machine, an AMD Ryzen AI Max+ 395 under Linux; the window files are
+the source, #1896, #2002). On the curve tests, single runs in windows
+26 to 28 failed against all zeros, with |t| near the stopping bound of
+10 and all zeros 0.002% to 0.007% of a call faster in ticks; in
+windows 27 and 28, where they were read, core cycles and instructions
+read equal (|t| under 3). Repeated in window 29, five runs of 30 s
+each, the curve tests showed no stable difference: curve448's
+`scalar_reduce57` under gcc -0.0038% uncut, its 95% interval across
+the runs taking in zero, with 25% of calls cut; curve25519's `x25519`
+over the point under LLVM -0.0021% uncut, taking in zero, though
+-0.0065% with the cut, so that the two readings disagree. A multiply
+chain with no cryptography (`synthetic_evolving_chain`), in the same
+window and five runs each, did show a stable difference: all zeros
+faster by 0.0170% in ticks under gcc (95% interval -0.0269% to
+-0.0072%, 10% cut) and 0.0134% under LLVM (-0.0243% to -0.0025%, 1%
+cut), with core cycles equal within 0.0004% and instructions equal
+uncut (|t| under 2 in each run); its fixed non-zero control showed
+none uncut. On draft #2002, at 1983ae88f and not on main, pkey's
+`has_zero`, a branch-free fold of `((x | -x) >> 63) & 1` over 64 bytes
+with no multiply, failed in one 60 s run of 605 million calls: all
+zeros faster by 0.0282% ±0.0018% in ticks, the fixed pattern by
+0.0017% ±0.0018%, with core cycles (161.1 a call) and instructions
+(359.0) equal to 0.0002% and 0.0000%. That is one run, so there is no
+interval across runs, and its ticks' fraction cut is 0.0% in every
+class (the cycles' 10.1%), far from a tenth, so by the rule above it
+is to be read again, as window 30's failures are; the cut is even
+across the classes, so it biases none of them. The same test, run on
+the early-exit `has_zero` it replaces, fails at once: all zeros 43%
+and the fixed pattern 30% faster, in 9,715 calls. Window 30's two
+failures are not counted here; they are to be read again, as said
+above. So, on this machine, all-zero data was faster in wall time with
+the same user-mode cycles and instructions in a multiply chain and in
+a fold with no multiply, and not stably in the curve tests themselves;
+the counters do not see the kernel's time or a cycle's length. The
+mechanism is not identified. Two candidates, both untested: the core's
+clock or power varying with the data, against which stands that the
+classes are interleaved call by call, about 20 ns a call, so it would
+need a cycle's length to differ between neighbouring calls, which no
+mechanism known to us does; and what memory and the caches do with
+all-zero data. Three null controls are written and not run: a constant
+input, a plain OR fold, and the same arithmetic on a byte that is
+never zero. They are what would separate the function's code from the
+harness's zero input.
 
 A failure against zeros alone is a failure: the code's time depends on
 an operand being zero, which is a time that depends on the value, and

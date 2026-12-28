@@ -365,7 +365,11 @@ func (g *Gen) emitCleanup(c cleanup) {
 	if c.v.made != "" {
 		drop = fmt.Sprintf("%s(&%s, %s);", g.dropMadeFn(c.v.typ.(*types.Named)), c.v.name, c.v.made)
 	}
-	g.w("if (%s) { %s %s = 0; }", c.v.live, drop, c.v.live)
+	// The flag first: a drop that panics leaves the value to the
+	// unwind, which must not drop it again (#2080, SPEC §11.14). What
+	// it does of the value is the drop's own: a drop method's receiver
+	// is a local of that method's frame, whose unwind drops its fields.
+	g.w("if (%s) { %s = 0; %s }", c.v.live, c.v.live, drop)
 }
 
 // mutHandleOf returns the ref mut handle an expression reads through: the
@@ -755,9 +759,16 @@ func (g *Gen) genStmt(s ast.Stmt) {
 		g.fn.indent++
 	}
 	g.pushTemps()
+	moved := g.moved
 	g.genStmt0(s)
 	g.flushTemps()
 	g.popTemps()
+	if g.moved != moved && g.offerDepth == 0 {
+		// The statement stored a moved handle and offered it: a
+		// collection the offer asked for runs now, nothing of the
+		// statement left to use the object (dx_cbox_poll, #1992).
+		g.w("dx_cbox_poll();")
+	}
 	if block {
 		g.fn.indent--
 		g.w("}")
@@ -1122,6 +1133,20 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		g.genAssign(plain) // a += b on a type with its own add(): a = a + b
 		return
 	}
+	// A store into a place, or through a variable that refers to one (a
+	// mut parameter), may close a cycle with a moved handle: the moves
+	// are counted and the place offered once stored (noteMoved, #1992).
+	place := true
+	if id, ok := unparen(s.LHS).(*ast.Ident); ok {
+		v, _ := g.info.Uses[id].(*types.Var)
+		cv := g.fn.vars[v]
+		place = cv != nil && (cv.ptr || !cv.owned)
+	}
+	if place {
+		g.offerDepth++
+		defer func() { g.offerDepth-- }()
+	}
+	moved := g.moved
 	if ix, ok := unparen(s.LHS).(*ast.IndexExpr); ok && g.info.MapStores[ix] != nil {
 		g.genMapStore(ix, s.RHS)
 		return
@@ -1153,16 +1178,35 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			return
 		}
 		rhs := g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), cv.typ)
+		// The old value is taken out, the new one stored, and then the
+		// old one dropped: a drop that panics leaves the variable, or
+		// the place, holding the new value, which the unwind drops
+		// once, and never the old one again (#2080, SPEC §11.14).
 		if cv.owned {
-			g.w("if (%s) { %s }", cv.live, g.dropStmt(cv.typ, cv.name))
+			if d := g.dropStmt(cv.typ, "o_"); d != "" {
+				g.w("{ %s o_ = %s; bool h_ = %s; %s = %s; %s = 1; if (h_) { %s } }", g.cType(cv.typ), cv.name, cv.live, target, rhs, cv.live, d)
+				return
+			}
 			g.w("%s = %s;", target, rhs)
 			g.w("%s = 1;", cv.live)
 			return
 		}
 		if cv.ptr && !isTrivial(cv.typ) {
-			g.w("%s", g.dropStmt(cv.typ, target))
+			if d := g.dropStmt(cv.typ, "o_"); d != "" {
+				// Nothing runs between the copy and the drop: the old
+				// value needs no pad entry. The offer, which may collect
+				// and so run drops, comes after.
+				g.w("{ %s o_ = %s; %s = %s; %s }", g.cType(cv.typ), target, target, rhs, d)
+				if place && g.moved != moved {
+					g.offerStored(cv.typ, target)
+				}
+				return
+			}
 		}
 		g.w("%s = %s;", target, rhs)
+		if place && g.moved != moved {
+			g.offerStored(cv.typ, target)
+		}
 		return
 	}
 	if sel := g.bitsSel(s.LHS); sel != nil {
@@ -1205,10 +1249,33 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 	rhs := g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), t)
 	g.w("%s %s = %s;", g.cType(t), r, rhs)
 	g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
-	if d := g.dropStmt(t, "(*"+p+")"); d != "" {
-		g.w("%s", d)
+	// The old value out, the new one in, then the old one dropped: a
+	// drop that panics leaves the place holding the new value, which
+	// its owner's unwind drops once (#2080, SPEC §11.14).
+	if d := g.dropStmt(t, "o_"); d != "" {
+		// Nothing runs between the copy and the drop, so the old value
+		// needs no pad entry; the offer, which may collect and so run
+		// drops, comes after it.
+		g.w("{ %s o_ = *%s; *%s = %s; %s }", g.cType(t), p, p, r, d)
+		if g.moved != moved {
+			g.offerStored(t, "(*"+p+")")
+		}
+		return
 	}
 	g.w("*%s = %s;", p, r)
+	if g.moved != moved {
+		g.offerStored(t, "(*"+p+")")
+	}
+}
+
+// offerStored offers the cycle-candidate boxes of the value of type t
+// in place, stored there just now with a handle a variable's last use
+// moved (noteMoved): the cycle it closes, if any, is in place, so the
+// collector may run from here on (dx_cbox_offer, #1992).
+func (g *Gen) offerStored(t types.Type, place string) {
+	if g.canCycle(t) {
+		g.w("%s(&%s, %s, NULL);", g.traceFn(t), place, g.offerVisit())
+	}
 }
 
 // genMapStore emits m[k] = v on a Map: the value, then the key, then
@@ -1221,9 +1288,14 @@ func (g *Gen) genMapStore(ix *ast.IndexExpr, rhs ast.Expr) {
 	}
 	inst := g.methodInstance(mapT, "insert", nil, nil)
 	v, k := g.tmp("r"), g.tmp("k")
+	moved := g.moved
 	g.w("%s %s = %s;", g.cType(mapT.Args[1]), v, g.coerce(g.genExpr(rhs, true), g.typeOf(rhs), mapT.Args[1]))
 	g.w("%s %s = %s;", g.cType(mapT.Args[0]), k, g.genExpr(ix.Index[0], true))
-	g.w("%s(&%s, %s, %s);", inst.name, g.genPlace(ix.X), k, v)
+	callee := inst.name
+	if g.moved != moved {
+		callee = g.offerWrapper(inst, callee)
+	}
+	g.w("%s(&%s, %s, %s);", callee, g.genPlace(ix.X), k, v)
 }
 
 func opOf(k token.Kind) token.Kind {
@@ -1603,6 +1675,9 @@ func (g *Gen) genBranch(b *ast.Block, result string) {
 // owned value, so a flag says at run time whether the result is to be
 // dropped. It returns the flag, empty when the result is always owned.
 func (g *Gen) borrowedResult(x ast.Expr, res string, t types.Type) string {
+	if !isTrivial(t) {
+		g.noteOwn(x, "result", map[bool]string{true: "flag", false: "owned"}[g.info.Borrowed[x]], t)
+	}
 	if !g.info.Borrowed[x] || isTrivial(t) {
 		return ""
 	}
@@ -1629,6 +1704,9 @@ func (g *Gen) assignBranch(result string, e ast.Expr) {
 		// A scalar boxed into an interface value: the box is the
 		// result's to drop, whatever the scalar was read from.
 		own = true
+	}
+	if flag != "" {
+		g.noteOwn(e, "branch", ownedOrLent(own), g.typeOf(e))
 	}
 	val := g.genExpr(e, own)
 	if val == "" {
@@ -1659,6 +1737,7 @@ func (g *Gen) forCopy(s *ast.ForStmt, coll string) string {
 	if !g.info.ForCopies[s] {
 		return coll
 	}
+	g.noteOwn(s, "for", "copied", g.typeOf(s.Iter))
 	t := g.typeOf(s.Iter)
 	src := g.tmp("fs")
 	g.w("%s %s = %s;", g.cType(t), src, coll)
@@ -2688,6 +2767,7 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 		if isTrivial(t) {
 			return v
 		}
+		g.noteOwn(e, "copy", "copied", t)
 		// Copied now, into a value of its own: what follows, as the
 		// drop of an assignment's old value (x = x), may free the
 		// source.
@@ -2858,6 +2938,11 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		res := g.tmp("v")
 		g.w("%s %s;", g.cType(t), res)
 		g.branchType(res, t)
+		// A block whose value may be a borrow, of what lives outside
+		// it, says at run time whether its result is to be dropped, as
+		// an if's or a match's does: its tail is stored by its bits and
+		// stays its owner's (#2020).
+		flag := g.borrowedResult(x, res, t)
 		g.w("{")
 		g.fn.indent++
 		g.pushScope(false, "")
@@ -2865,7 +2950,7 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		g.popScope()
 		g.fn.indent--
 		g.w("}")
-		return g.resultTemp(res, t, consume)
+		return g.branchResult(res, t, flag, consume)
 	case *ast.ChanExpr:
 		ct := g.typeOf(x).(*types.Chan)
 		cp := "0"
@@ -2896,7 +2981,7 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		val := g.genExpr(x.X, true)
 		b := g.tmp("bx")
 		g.w("%s *%s = (%s *)dx_box_new(sizeof *%s);", box, b, box, b)
-		if types.CanCycle(rt.Elem) {
+		if g.canCycle(rt.Elem) {
 			g.w("%s->desc = &%s;", b, g.boxDesc(rt.Elem))
 		}
 		g.w("%s->val = %s;", b, val)
@@ -3150,6 +3235,24 @@ func (g *Gen) moveWipeTemp(name string, t types.Type) {
 	g.fn.temps = append(g.fn.temps, &cvar{name: name, typ: t, moveWipe: true})
 }
 
+// noteMoved counts a move of a cycle-candidate value by a variable's
+// last use while a store into a place, or an own argument, is generated
+// (offerDepth above zero): the move carries the counts with it, so no
+// decrement would ever mark a cycle it closes, `a.next = Some(a)` or
+// `t.kids.push(t)` (#1992). Whatever saw the count rise offers the
+// stored value right after the store (dx_cbox_offer): an assignment into
+// a place traces the place (genAssign), a builtin that keeps an own
+// argument is called through a wrapper that traces what it stored
+// (offerWrapper), and a function of the program's offers in its own
+// stores. A move into a local, a return or a literal stores nothing
+// yet: its value is counted when it is stored or passed on in turn.
+func (g *Gen) noteMoved(cv *cvar) {
+	if cv.typ == nil || !g.canCycle(cv.typ) || g.offerDepth == 0 {
+		return
+	}
+	g.moved++
+}
+
 func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 	if f := g.info.FuncRefs[x]; f != nil {
 		return g.funcRef(x, f)
@@ -3167,6 +3270,7 @@ func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 		}
 		if consume && cv.owned {
 			g.w("%s = 0;", cv.live)
+			g.noteMoved(cv)
 		}
 		if cv.ptr {
 			return "(*" + cv.name + ")"
@@ -4283,9 +4387,12 @@ func (g *Gen) genTupleLit(x *ast.TupleLit, consume bool) string {
 		return "(dx_unit_){ 0 }"
 	}
 	var parts []string
-	if g.info.Borrowed[x] {
+	if g.info.Borrowed[x] || g.info.TupleViews[x] {
+		g.noteOwn(x, "tuple", "view", g.typeOf(x))
 		// A match subject made of borrows: the bits of each element,
-		// which stays where it is and is dropped by its owner.
+		// which stays where it is and is dropped by its owner. One the
+		// checker copies, read through a shared T, is laid down so and
+		// then copied (genExpr's value copy), the copy owned (#2013).
 		for i, v := range g.inOrder(x.Elems, func(i int) string { return g.genExpr(x.Elems[i], false) }) {
 			parts = append(parts, fmt.Sprintf("._%d = %s", i, v))
 		}
@@ -4487,6 +4594,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		g.unsupported("call at " + x.At.String())
 		return "0"
 	}
+	moved := g.moved
 	switch ci.Kind {
 	case checker.CallVariant:
 		direct := g.fn != nil && g.fn.directRet == ast.Expr(x)
@@ -4700,10 +4808,21 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			// temporaries now, before the receiver (SYNTAX §14).
 			pre = g.callArgs(ci, inst, true)
 		}
+		// A method called through a type parameter bound at a handle,
+		// y.grow() in fn poke[T: Grow](x: T) instantiated at shared
+		// Node: the checker saw a T and recorded no deref, and the
+		// instance's receiver is the handle; the method takes the
+		// object behind it (#2012).
+		derefs := ci.Derefs
+		if _, ok := recvT.(*types.Ref); ok && derefs == 0 {
+			if _, recvIsRef := recvParam.Type.(*types.Ref); !recvIsRef {
+				derefs = 1
+			}
+		}
 		var recv string
 		switch {
 		case recvParam.Mode == ast.Mut:
-			if ci.Derefs > 0 {
+			if derefs > 0 {
 				if r, ok := recvT.(*types.Ref); ok && r.Mut {
 					xlHandle = g.tmp("hx")
 					g.w("%s %s = %s;", g.cType(recvT), xlHandle, g.genExpr(ci.Recv, false))
@@ -4726,12 +4845,12 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			recv = g.ownArgAddr(g.genExpr(ci.Recv, true), recvParam.Type)
 		case recvParam.Mode == ast.Own:
 			recv = g.pin(g.genExpr(ci.Recv, true), ci.Recv, ci.Args...)
-		case g.byPtr(inst, recvParam) && ci.Derefs == 0:
+		case g.byPtr(inst, recvParam) && derefs == 0:
 			// By address: the receiver's own storage, or a temporary.
 			recv = g.addrArg(ci.Recv, recvParam.Type, false)
 		default:
 			recv = g.pin(g.genExpr(ci.Recv, false), ci.Recv, ci.Args...)
-			if ci.Derefs > 0 {
+			if derefs > 0 {
 				recv = g.xlHold(x, recvT, recv) + "->val"
 			}
 			if g.byPtr(inst, recvParam) {
@@ -4773,6 +4892,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		callee += "_np" // its bound is in this function's (nopanic.go)
 	} else if g.scrubBody(inst) {
 		callee += "_sb" // scrubbed where this function is entered (scrub.go)
+	}
+	if g.moved != moved {
+		// An own argument moved a candidate handle: a builtin that keeps
+		// it offers it once stored (#1992).
+		callee = g.offerWrapper(inst, callee)
 	}
 	if g.resultByPtr(inst) {
 		return g.slotCall(x, inst, callee, args, xlHandle, posts, consume)
@@ -4841,6 +4965,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		// no count, by its body (#608 step 11, part 2b-ii): the call's
 		// result is copied here, and is the caller's as it was checked.
 		rt := g.subst(inst.sig.Result)
+		g.noteOwn(x, "result-lies", "copied", rt)
 		call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
 		r := g.ownedTemp(inst.sig.Result, call, consume)
 		g.afterCall(posts)
@@ -4895,6 +5020,7 @@ func (g *Gen) slotCall(x *ast.CallExpr, inst *fnInst, callee string, args []stri
 		return dest
 	}
 	if liesOwned {
+		g.noteOwn(x, "result-lies", "copied", rt)
 		g.slotTemp(dest, rt, slotTempWiped(inst), true)
 		// Checked against a bound whose method gives its result owned
 		// (genCall): copied here, and the copy is the caller's.
@@ -5022,7 +5148,9 @@ func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string 
 		case ast.Mut:
 			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
 		case ast.Own:
+			g.offerDepth++ // a handle the callee keeps (noteMoved)
 			a, ct = g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
+			g.offerDepth--
 			if g.byPtr(inst, p) {
 				a, ct = g.ownArgAddr(a, p.Type), g.cType(p.Type)+" *"
 			}
@@ -5313,6 +5441,14 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 		errT := g.subst(rt.Args[1])
 		fromT := g.subst(xt.Args[1])
 		src := tmp + ".u.v_Err._0"
+		if g.info.Borrowed[x.X] && !isTrivial(fromT) {
+			// A borrowed Result: its error stays with its owner, and
+			// what propagates is a copy of it (#2021).
+			g.noteOwn(x, "try-err", "copied", fromT)
+			ec := g.tmp("ec")
+			g.w("%s %s = %s(&%s);", g.cType(fromT), ec, g.copyFn(fromT), src)
+			src = ec
+		}
 		var errVal string
 		switch {
 		case conv == nil || conv.Kind == checker.ConvNone:
@@ -5341,8 +5477,18 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	if isOption {
 		payload = g.optPayload(xt, tmp)
 	}
-	if g.info.Borrowed[x] {
+	if g.info.Borrowed[x] || g.info.Borrowed[x.X] {
+		// The payload of a borrowed operand is lent, whether or not the
+		// ? is: a ? whose value is taken is copied where it is taken
+		// (Info.ValueCopies), which drops Borrowed[x], and the payload
+		// stays its owner's (#2021).
+		if !isTrivial(inner) {
+			g.noteOwn(x, "try", "lent", inner)
+		}
 		return payload
+	}
+	if !isTrivial(inner) {
+		g.noteOwn(x, "try", "owned", inner)
 	}
 	return g.resultTemp(payload, inner, consume)
 }
@@ -5355,7 +5501,7 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 // is read after the block the call was in.
 func (g *Gen) lendInto(iface *types.Named, concrete types.Type, val string) string {
 	if from, ok := dynamicIfaceOf(concrete); ok {
-		box := g.boxName(concrete)
+		box := g.boxName(from)
 		b := g.tmp("bx")
 		fmt.Fprintf(&g.fn.decls, "\t%s %s;\n", box, b)
 		return fmt.Sprintf("%s(&%s, %s)", g.lendFn(iface, from), b, val)
@@ -5378,6 +5524,10 @@ func (g *Gen) boxInto(iface *types.Named, concrete types.Type, val string) strin
 	vt := g.vtable(iface, concrete)
 	b := g.tmp("bx")
 	g.w("%s *%s = (%s *)dx_box_raw(sizeof *%s); %s->val = %s;", box, b, box, b, b, val)
+	if g.canCycle(concrete) {
+		// A candidate box (#2010): the collector reads its descriptor.
+		g.w("%s->desc = &%s;", b, g.ifaceDesc(concrete))
+	}
 	return fmt.Sprintf("(%s){ &%s->hdr, &%s }", g.cType(iface), b, vt)
 }
 
@@ -5389,6 +5539,17 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	}
 	name := g.uniqueName("dxv_" + g.mangle(iface) + "_" + g.mangle(concrete))
 	g.helpers[key] = name
+	// A box of a type that can cycle is a candidate (or a node layer),
+	// which only a table with trace and release slots can hold: the
+	// program's map must list the type for this interface, which then
+	// cycles. A site that boxes into an interface without the map
+	// knowing it would otherwise leave the box out of the graph, a cycle
+	// never found (values' review of #2042: ?, wrap, lift and as?'s
+	// finder were such sites). Refused here, so that the next one is
+	// found by its first program, not by a leak.
+	if g.canCycle(concrete) && !g.cyclingIface(iface) {
+		g.errorf("internal: %s boxed into %s, which the interface map does not list for it (checker.IfaceImpls)", concrete, iface)
+	}
 	if inner, ok := dynamicIfaceOf(concrete); ok {
 		// An interface value where another interface is wanted: a box
 		// holding it, whose table forwards to its own (#1345).
@@ -5400,9 +5561,17 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	g.debugVtable(name, iface, concrete, box)
 	ifaceC := g.cType(iface)
 	var sb strings.Builder
-	// drop: destroy the boxed value and free the box.
+	// drop: destroy the boxed value and free the box. A candidate box
+	// (#2010), its value's drop in its descriptor, is let go of as the
+	// collector's own are: not freed while a root or a collection still
+	// names it.
 	dropName := name + "_drop"
-	fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(concrete, "b->val"))
+	cand := g.canCycle(concrete)
+	if cand {
+		fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { dx_cbox_zero(h); }\n", dropName)
+	} else {
+		fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(concrete, "b->val"))
+	}
 	// tid: the concrete type, which x as? T compares (typeID).
 	entries := []string{g.tidC(g.typeID(types.KeyString(concrete)))}
 	if g.hasFinders() {
@@ -5414,9 +5583,21 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		wrapper := fmt.Sprintf("%s_%s", name, sanitize(m.Name))
 		var params []string
 		var args []string
-		recv := "b->val"
+		// A handle boxed into the interface (`let v: Named = h`, h a
+		// shared or ref N): the method takes the object behind it, as a
+		// call through the handle does, and a mut one holds the object
+		// exclusively for the call (#2044). The checker refuses a
+		// method that consumes its receiver, or a mut one on a ref.
+		obj := "b->val"
+		through := false
+		if _, isRef := concrete.(*types.Ref); isRef && inst.sig.Recv != nil {
+			if _, recvRef := inst.sig.Recv.Type.(*types.Ref); !recvRef {
+				obj, through = "b->val->val", true
+			}
+		}
+		recv := obj
 		if inst.sig.Recv != nil && inst.sig.Recv.Mode == ast.Mut {
-			recv = "&b->val"
+			recv = "&" + obj
 		}
 		// A method the interface gives the value to (`fn close(own)`)
 		// takes it out of its box, which ends here: the caller gave
@@ -5429,7 +5610,11 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			recv = "v_"
 			if lends {
 				recv = "f_.self"
-				if g.byPtr(inst, inst.sig.Recv) {
+				if through {
+					// The object behind the lent handle, by value,
+					// as entryV takes its receiver.
+					recv = "f_.self->val"
+				} else if g.byPtr(inst, inst.sig.Recv) {
 					recv = "&" + recv
 				}
 			}
@@ -5453,10 +5638,36 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			args = append(args, arg)
 		}
 		fmt.Fprintf(&sb, "static %s %s(dx_hdr *h%s) { %s *b = (%s *)h; ", g.resultCType(m.Sig), wrapper, prefixComma(params), box, box)
-		if takes {
+		if takes && cand {
+			// A candidate box may still be a root: freed by the
+			// collection that drops it, and never counted in (dx_box_raw),
+			// so not counted out (dx_box_dead_raw).
+			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_dead_raw(&b->hdr); ", g.cType(concrete))
+		} else if takes {
 			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", g.cType(concrete))
 		}
 		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
+		if through {
+			// The object is held for the call as a call through the
+			// handle holds it: exclusively for a mut method, a borrow
+			// counted for one that reads it, so that a change through
+			// another handle meanwhile traps (#2044, values' review).
+			h := "b->val"
+			if takes && lends {
+				h = "f_.self"
+			}
+			begin := fmt.Sprintf("dx_xl_borrow(&%s->hdr);", h)
+			end := fmt.Sprintf("dx_xl_release(&%s->hdr);", h)
+			if inst.sig.Recv.Mode == ast.Mut {
+				begin = fmt.Sprintf("dx_xl_begin_n(&%s->hdr, 0);", h)
+				end = fmt.Sprintf("dx_xl_end_n(&%s->hdr, 0);", h)
+			}
+			if m.Sig.Result != nil {
+				call = fmt.Sprintf("({ %s __auto_type r__ = %s; %s r__; })", begin, call, end)
+			} else {
+				call = fmt.Sprintf("({ %s %s; %s })", begin, call, end)
+			}
+		}
 		if g.liesOwned(m.Sig, inst.sig) {
 			// The method returns a part of its receiver or of an argument
 			// with no count, by its body, and the interface's caller owns
@@ -5524,7 +5735,11 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		if !isTrivial(concrete) {
 			init = fmt.Sprintf("%s(&b->val)", g.copyFn(concrete))
 		}
-		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n); n->val = %s; return &n->hdr; }\n", cloneName, box, box, box, box, init)
+		descInit := ""
+		if cand {
+			descInit = fmt.Sprintf(" n->desc = &%s;", g.ifaceDesc(concrete))
+		}
+		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n);%s n->val = %s; return &n->hdr; }\n", cloneName, box, box, box, box, descInit, init)
 		entries = append(entries, cloneName)
 	} else {
 		entries = append(entries, "NULL")
@@ -5537,6 +5752,16 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		entries = append(entries, shareName)
 	} else {
 		entries = append(entries, "NULL")
+	}
+	if g.cyclingIface(iface) {
+		if cand {
+			traceName, releaseName := name+"_trace", name+"_release"
+			fmt.Fprintf(&sb, "static void %s(dx_hdr *h, void (*visit)(dx_hdr *, void *), void *ctx) { if (!(h->flags & DX_LENT)) visit(h, ctx); }\n", traceName)
+			fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { if (!(h->flags & DX_LENT)) dx_cbox_release(h); }\n", releaseName)
+			entries = append(entries, traceName, releaseName)
+		} else {
+			entries = append(entries, "NULL", "NULL")
+		}
 	}
 	fmt.Fprintf(&sb, "static const struct %s_vt %s = { %s };\n\n", ifaceC, name, strings.Join(entries, ", "))
 	g.funcs.WriteString(sb.String())
@@ -5555,6 +5780,9 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	xt := g.typeOf(x.X).(*types.Named)
 	inner := g.subst(xt.Args[0])
 	borrowed := g.info.Borrowed[x.X]
+	if !isTrivial(inner) {
+		g.noteOwn(x, "or", ownedOrLent(!borrowed), inner)
+	}
 	val := g.genExpr(x.X, !borrowed)
 	tmp := val
 	if !g.freshTemp(x.X, xt, val) {
@@ -5692,7 +5920,10 @@ func (g *Gen) matchSubject(e ast.Expr) (string, bool) {
 
 // matchSubjectOwn is matchSubject with the subject consumed when own is
 // set (`match own x`): the payloads then move into the bindings.
-func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
+func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (subj string, subjOwned bool) {
+	if g.own != nil {
+		defer func() { g.noteOwn(e, "subject", ownedOrLent(subjOwned), g.typeOf(e)) }()
+	}
 	g.xlBinding(e)
 	t := g.typeOf(e)
 	if g.info.MatchMut[e] {
@@ -6153,6 +6384,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	for _, c := range caps {
 		src := c.src.name
 		if c.ref {
+			g.noteOwn(lit, "capture "+c.v.Name(), "ref", c.t)
 			if !c.src.ptr {
 				src = "&" + src
 			}
@@ -6169,8 +6401,10 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		}
 		if ci.Copies[c.v] {
 			// A value: the closure's own copy, and the variable stays.
+			g.noteOwn(lit, "capture "+c.v.Name(), "copied", c.t)
 			g.w("%s->%s = %s(&%s);", e, c.name, g.copyFn(c.t), src)
 		} else {
+			g.noteOwn(lit, "capture "+c.v.Name(), "bits", c.t)
 			g.w("%s->%s = %s;", e, c.name, src)
 			if c.src.owned && !c.v.Borrowed {
 				g.w("%s = 0;", c.src.live)
@@ -6187,9 +6421,9 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			g.w("%s(&%s->%s);", fn, e, c.name)
 		}
 	}
-	dropName := "NULL"
+	desc := "NULL"
 	if ci.Escapes && len(caps) > 0 {
-		dropName = env + "_drop"
+		dropName := env + "_drop"
 		var d strings.Builder
 		fmt.Fprintf(&d, "static void %s(void *p) { struct %s *env = p;", dropName, env)
 		for _, c := range caps {
@@ -6219,6 +6453,24 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		}
 		d.WriteString(" free(env); }\n")
 		fmt.Fprintf(&g.protos, "static void %s(void *p);\n", dropName)
+		// The value's third word (#1995): the environment's descriptor,
+		// with the collector's trace and shallow drop when a capture it
+		// owns can be part of a cycle.
+		var names []string
+		var ts []types.Type
+		wipe := false
+		for _, c := range caps {
+			// Wiped as the drop wipes it (#1618).
+			wipe = wipe || (!c.ref && types.StoresSecret(c.t))
+			if c.ref || (c.v.Borrowed && !ci.Copies[c.v]) {
+				continue
+			}
+			names = append(names, c.name)
+			ts = append(ts, c.t)
+		}
+		trace, shallow := g.envCollector(env, names, ts, wipe, "static ")
+		fmt.Fprintf(&g.protos, "static const dx_fn_desc %s_desc = { %s, %s, %s };\n", env, dropName, trace, shallow)
+		desc = "&" + env + "_desc"
 		g.funcs.WriteString(d.String())
 	}
 
@@ -6291,15 +6543,24 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	}
 	if lit.Expr != nil {
 		g.at(lit.Expr.Pos())
+		moved := g.moved
 		val := g.coerce(g.genExpr(lit.Expr, true), g.typeOf(lit.Expr), sig.Result)
+		// An expression body is no statement: it polls as genStmt does.
+		poll := func() {
+			if g.moved != moved {
+				g.w("dx_cbox_poll();")
+			}
+		}
 		if sig.Result != nil {
 			tmp := g.tmp("r")
 			g.w("%s %s = %s;", g.cType(sig.Result), tmp, val)
 			g.flushTemps()
 			g.emitCleanups(0)
+			poll()
 			g.ret(tmp)
 		} else {
 			g.flushTemps()
+			poll()
 			g.popScope()
 			g.w("@POP@")
 		}
@@ -6341,7 +6602,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		g.funcs.WriteString(g.assemble(header, fs, thunk))
 	}
 	g.lastThunk = thunk
-	return g.ownedTemp(sig, fmt.Sprintf("(%s){ %s, %s, %s }", fnT, e, thunk, dropName), consume)
+	return g.ownedTemp(sig, fmt.Sprintf("(%s){ %s, %s, %s }", fnT, e, thunk, desc), consume)
 }
 
 // ---------------------------------------------------------------------------

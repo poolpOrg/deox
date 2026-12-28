@@ -267,8 +267,9 @@ func (ef *effectFunc) release(pos token.Pos, what, fix string) {
 }
 
 // handsOver reports whether argument i of the call is given to an own
-// parameter of plain fn type of a function written in deox: the callee
-// owns the function value from there. A builtin and a C function have
+// parameter of plain fn type, or a named type over one (#2153), of a
+// function written in deox: the callee owns the function value from
+// there. A builtin and a C function have
 // no body that shows they do not call it at once, and a parameter of a
 // type parameter's type is checked against its bound.
 func handsOver(ci *CallInfo, i int) bool {
@@ -285,7 +286,7 @@ func handsOver(ci *CallInfo, i int) bool {
 	if p.Mode != ast.Own {
 		return false
 	}
-	_, ok := p.Type.(*types.Signature)
+	_, ok := types.Underlying(p.Type).(*types.Signature)
 	return ok
 }
 
@@ -872,6 +873,13 @@ func opaqueDrop1(t types.Type, seen map[types.Type]bool) (types.Type, string, Ef
 					}
 				}
 			}
+		case *types.Opaque:
+			// The prelude's List, Map and the rest: their elements are
+			// its arguments, looked into above.
+		default:
+			// A named handle, channel, array, tuple or function type
+			// drops as what it is declared over (#2157).
+			return opaqueDrop1(u, seen)
 		}
 	case *types.Ref:
 		return opaqueDrop1(x.Elem, seen)
@@ -957,6 +965,14 @@ func (e *effectsPass) dropsOf(t types.Type) []*types.Func {
 					add(e.dropsOf(f.Type))
 				}
 			}
+		case *types.Opaque, *types.Interface:
+			// The prelude's List, Map and the rest, whose elements are
+			// its arguments, counted above; an interface's drop is
+			// opaqueDrop's.
+		default:
+			// A named handle, channel, array or tuple type drops as
+			// what it is declared over (#2157).
+			add(e.dropsOf(u))
 		}
 	case *types.Ref:
 		add(e.dropsOf(x.Elem))

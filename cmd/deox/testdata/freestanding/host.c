@@ -66,6 +66,55 @@ __attribute__((noreturn)) static void quit(int code) {
 static _Alignas(16) unsigned char heap[1 << 24];
 static size_t used, live;
 
+#ifdef HOST_CHECKED
+/* The checking allocator (free_test.go's "checked" case): a bump
+ * allocator still, which never reuses memory, but each block has a
+ * header, live or freed, and its size. A free fills the block with 0xDD,
+ * so that a read after the free reads the fill, and a free of a block
+ * that is not live, or with a size that is not the block's, says so: a
+ * program whose output is right reads no freed memory it prints, and
+ * frees nothing twice. A read after a free shows only where what it
+ * read reaches the output. Without it the bump allocator sees none of
+ * these (the audit of #2020 and #2021). */
+#define HOST_HDR 32
+#define HOST_LIVE 0x4c4956454c495645ULL
+#define HOST_FREED 0x4652454544465245ULL
+
+static void put(const char *s);
+static void put_u(unsigned long long v);
+
+void *dx_host_alloc(size_t size, size_t align) {
+	if (align < 16) align = 16;
+	size_t at = (used + HOST_HDR + align - 1) & ~(align - 1);
+	if (at + size > sizeof heap) return 0;
+	used = at + size;
+	live += size;
+	unsigned long long *h = (unsigned long long *)(heap + at - HOST_HDR);
+	h[0] = HOST_LIVE;
+	h[1] = size;
+	return heap + at;
+}
+
+void dx_host_free(void *p, size_t size) {
+	if (p == 0) return;
+	unsigned long long *h = (unsigned long long *)((unsigned char *)p - HOST_HDR);
+	if (h[0] != HOST_LIVE) {
+		static const char msg[] = "host: CHECK: a free of a block that is not live\n";
+		out(2, msg, sizeof msg - 1);
+		return;
+	}
+	if (h[1] != size) {
+		put("host: CHECK: a free of ");
+		put_u(size);
+		put(" bytes of a block of ");
+		put_u(h[1]);
+		put("\n");
+	}
+	h[0] = HOST_FREED;
+	for (size_t i = 0; i < h[1]; i++) ((unsigned char *)p)[i] = 0xDD;
+	live -= size;
+}
+#else
 void *dx_host_alloc(size_t size, size_t align) {
 	size_t at = (used + align - 1) & ~(align - 1);
 	if (at + size > sizeof heap) return 0;
@@ -75,6 +124,7 @@ void *dx_host_alloc(size_t size, size_t align) {
 }
 
 void dx_host_free(void *p, size_t size) { (void)p; live -= size; }
+#endif
 
 void *dx_host_realloc(void *p, size_t old, size_t size, size_t align) {
 	unsigned char *n = dx_host_alloc(size, align);

@@ -1,0 +1,51 @@
+// A task whose last statement releases a recursive chain whose items'
+// drops park (#2078): the release ends its own chain before the task
+// ends, whatever ran on its thread meanwhile, so the task leaves no
+// cell on a list; two such tasks at once, with two others releasing
+// plain chains while they are parked. Every item is dropped by the
+// time the group's wait returns, and no box is left.
+import "runtime"
+import "task"
+import "time"
+
+let mut dropped: [4]int = [4]int{}
+
+struct Item {
+    owner: int
+    park: bool
+}
+
+fn (i: own Item) drop() {
+    if i.park {
+        time.sleep(time.milliseconds(1))
+    }
+    unsafe { dropped[i.owner] += 1 }
+}
+
+struct Node {
+    item: ref Item
+    next: Option[Node]
+}
+
+fn release(owner: int, n: int, parks: bool) {
+    let mut head: Option[Node] = None
+    for i in 0..n {
+        head = Some(Node{ item: ref Item{ owner: owner, park: parks && i % 400 == 200 }, next: head })
+    }
+}
+
+fn count(owner: int) -> int {
+    let mut d = 0
+    unsafe { d = dropped[owner] }
+    return d
+}
+
+fn main() {
+    let base = runtime.live_boxes()
+    let g = task.group()
+    for k in 0..4 {
+        g.start(fn() { release(k, 2000, k < 2) })
+    }
+    g.wait()
+    println(f"waited: {count(0)} {count(1)} {count(2)} {count(3)} of 2000 each; live boxes {runtime.live_boxes() - base}")
+}

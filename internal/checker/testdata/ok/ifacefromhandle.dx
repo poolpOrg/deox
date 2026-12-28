@@ -1,0 +1,51 @@
+// A shared or ref handle boxed into an interface value: the interface's
+// methods reach the object behind the handle, as a call through the
+// handle does (SPEC §11.8, #2044). A borrowing method reads it where it
+// lies; a mut one, through a shared handle, changes it for every
+// handle; an interface that gives the value up, served by a method that
+// borrows it, lends it and drops the handle after.
+
+interface Named {
+    fn name() -> string
+}
+
+interface Grow {
+    fn grow(mut)
+    fn size() -> int
+}
+
+interface Spend {
+    fn spend(own) -> string
+}
+
+struct N {
+    n: string
+    items: List[int]
+}
+
+fn (n: N) name() -> string => n.n
+
+fn (n: mut N) grow() => n.items.push(n.items.len())
+
+fn (n: N) size() -> int => n.items.len()
+
+fn (n: N) spend() -> string => f"spent {n.n}"
+
+fn boxit[T: Named](x: T) -> Named => x
+
+fn main() {
+    let h = shared N{ n: "shared", items: [] }
+    let v: Named = h
+    println(v.name())
+    let r = ref N{ n: "ref", items: [] }
+    let w: Named = r
+    println(w.name())
+    println(boxit(h).name())
+    let mut g: Grow = h
+    g.grow()
+    g.grow()
+    println(f"{g.size()} {h.items.len()}")
+    let s: Spend = h
+    println(s.spend())
+    println(f"{h.n} still")
+}

@@ -227,23 +227,60 @@ cannot hold itself, since holding is copying. The compiler determines,
 per type, whether a shared object can reach its own type through
 handles. Only those types carry a cycle bit in their header and are
 candidates for the collector. A string, a list of strings, a struct of
-numbers: none of these are ever traced. (Implementation status,
-2026-12-21: a cycle closed by moving an object's last handle into it,
-`a.next = Some(a)` as `a`'s last use, is not collected yet: no count
-drops, so the object is never offered to the collector, #1992; and a
-cycle through a closure's captures, `h.f = Some(fn() { ... h ... })`,
-is not either, since the compiler does not look through a function
-value for the handles it holds, #1995.)
+numbers: none of these are ever traced. An interface value holds what
+the program converts into that interface: its handles are those of
+every such concrete type, which the compiler knows from the whole
+program, so a struct holding an interface value is a candidate when
+one of those types can reach back, and the box of a value of such a
+type is traced through the interface's method table. A generic
+type's instance is judged with its arguments: `Gs[shared Node]`, whose
+field of the parameter holds a handle to a `Node` that holds the
+`Gs`, is a candidate, and `Gs[int]` is not. A function value
+holds what its closure captures: its handles are those of the
+captures of every closure of its signature the program makes, which
+the compiler knows from the whole program in the same way, so a struct
+holding a function value is a candidate when one of those captures can
+reach back, `h.f = Some(fn() { ... h ... })`, and the closure's
+environment is traced through the value's descriptor. A closure that
+the program hands outside it is outside the collector's graph, and a
+cycle through it is not collected: one C or the JavaScript host keeps
+(a callback, `js.func`), and a function value that crosses the C
+interface of a library built on its own (`deox lib`), which is a
+program of its own. (Implementation status, 2026-12-21: a cycle
+through a value of one interface given where another is wanted, or
+through an error `wrap` wrapped, whose box holding the value is not
+traced, is not collected yet, #2042.)
 
 **Trigger.** The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible
-cycle root and enters a root buffer if not already there. Collection
-runs when the buffer exceeds a threshold, traces only from those roots
-and only through cycle-capable objects, so its cost is bounded by the
-candidate subgraph, never the heap. The threshold adapts: it doubles
+cycle root and enters a root buffer if not already there; so is one
+whose handle a variable's last use moves into a place (a field, an
+element, a map entry) or an own parameter, `a.next = Some(a)` or
+`t.kids.push(t)` as the last use, since that move closes a cycle with
+no count dropping. Such an object is offered as it is, its count
+unchanged, as is every cycle-capable object inside a moved value that
+holds it, once the value is stored: a collection that runs before the
+store, in the same statement, cannot see the cycle the store closes.
+An offer does not collect; one past the threshold has the collection
+run after the statement.
+Collection runs when the buffer exceeds a threshold, traces only from
+those roots and only through cycle-capable objects, so its cost is
+bounded by the candidate subgraph, never the heap. The threshold adapts: it doubles
 after a collection that freed little and shrinks after one that freed a
 lot. `runtime.collect_cycles()` collects at a known quiet point, and the
-collector runs when a task ends.
+collector runs when a task ends, main's included, in a hosted, a
+freestanding and a WebAssembly build alike:
+again until no cycle is left, since the destructors it runs may close
+cycles of their own, and the task's group or scope counts it out only
+after, so that a `wait` that returns has seen every destructor of the
+task run. Destructors that still close a new cycle after 1000
+collections at a task's end are a fault of the program, which traps.
+An object that a borrow or a call in
+progress still uses through a handle, without a count of its own, is
+kept by a collection with everything it reaches, as if held from
+outside, and looked at again by the next one: a cycle closed while a
+call holds its object, as `upsert`'s function runs after its store, is
+taken once the hold has ended.
 
 **The collector is per task.** Shared objects never cross a task, so
 each task collects its own cycles synchronously, with no
@@ -693,6 +730,14 @@ captures where it lies instead, and may change a variable declared
 `let mut` outside it, as a `mut` argument would. The callee's parameter
 decides, and no annotation on the closure is written.
 
+A function value with an environment of its own, a closure that
+outlives the call and captures something, cannot be copied: it is
+moved, and its environment has one owner, which drops it. Only a
+function value with no environment (a function named as a value, a
+closure that captures nothing) is copyable. The collector relies on
+this: a cycle through a closure's captures is traced once, through
+that one owner (§2.4).
+
 A closure that outlives the call may change its own copy, a counter it
 keeps or a slot it takes a value out of once, and the tools show it
 ("captures a copy of `x`"). What is refused is the shape that reads as
@@ -701,7 +746,12 @@ changes its copy of a variable, and the code outside reads that
 variable after the closure is made, not inside another closure (#1416).
 The message names the three ways out: pass the closure where it is
 called, to a borrowed `fn` parameter; keep the state in a `shared`
-value both read; or have the closure return what it computes.
+value both read; or have the closure return what it computes. A
+`shared` handle the closure captures is a copy like any other, the
+handle and not the object: assigning it, `h = shared T{...}`, or a
+tuple, struct or `Option` holding it, changes the copy, and is refused
+so; a change through it, `h.n = 9` or `t.1.n = 9`, changes the one
+object every copy names, which the code outside sees (#2155).
 
 #### Iteration
 
@@ -889,7 +939,7 @@ one `floating`, a send asks
 `T` whose drop or comparison, or an `F` whose call, would break it, and
 the checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
-message naming the line of the body that asks for it. Two things stay
+message naming the line of the body that asks for it. Three things stay
 written on a private function. A method called on a `T` needs an
 interface bound, `[T: Named]`: a bound with no name could not be shown
 or written out, and which methods a function needs of `T` is what an
@@ -903,10 +953,22 @@ the `2` asks `numeric`, which `/` takes, so no `field` is inferred and
 each instance divides as its type does:
 `fn half[T](x: T) -> T => x / 2` gives 3 for 7 and 3.5 for 7.0 (a
 float constant, `x / 0.5`, asks `floating`, whose `/` is the float's).
-`deox explain`
-and the language server show the inferred bounds, and the language
-server writes them out as an edit, which is how a function becomes
-`pub`.
+And a function whose body holds an `unsafe` block keeps a written
+`trivial` bound: what unsafe code relies on of a `T`, such as a raw copy
+or an address taken from its layout, is no operation the checker can
+see, so it cannot read the bound from the body, and the bound that makes
+the block sound stays written. The same function with no `unsafe` in its
+body is refused like the rest. Any other marker bound written on a
+function or a method that is not `pub`, in its brackets or in a `where`
+on one of its own type parameters, is an error whose fix removes it
+(#608 step 14b), `copyable` included: a written `copyable` would fix how
+a `T` parameter is passed (§2.9), which is a `pub` function's to state.
+A `where` on a method's receiver type's parameter is not on one of the
+method's own: it says which instances have the method (§11.8). A
+function on a type, `fn Stack[T].repeat`, has the type's parameters as
+its own, so its `where` is. `deox explain` and the language server show
+the inferred bounds, and the language server writes them out as an edit,
+which is how a function becomes `pub`.
 
 **Marker properties are bounds.** Trivial, copyable (a value, §2.1),
 and shareable across tasks are nameable as bounds. A channel of `T`
@@ -1228,7 +1290,30 @@ array length is still a literal or a parameter, not an expression:
 
 **Inference.** Type arguments are inferred from the value arguments and from
 the expected type when there is one, so a constructor assigned to an
-annotated variable needs none. When neither suffices they are written. No
+annotated variable needs none. When neither suffices they are written.
+A literal written where a named type is wanted is of that type (§3.3)
+whether the type arguments are written or inferred: with `type Step =
+fn(int) -> int`, `apply(fn(x: int) -> int => x + 1, true)` for
+`apply[T](f: Step, x: T)` compiles as `apply[bool](...)` does (#2169).
+A literal says nothing of a type parameter its parameter's named type
+mentions: for `first[T](p: PairOf[T])`, `first((7, 8))` does not infer
+`T`. Only a literal adapts: a value of the declared-over type is
+refused, inferred or not, and is written with `as`.
+An expected interface does not say what a result that is a bare type
+parameter is, when the arguments that mention it have their types
+already: in `keep(first(cs))`, with `keep` taking a `Named` and `cs`
+a `List[Circle]`, `first`'s `E` is `Circle`, read from `cs`, and the
+`Circle` it returns is boxed into the `Named` (#2029). An argument has
+its type already when it is a place (a variable, a field or an element
+of one), or a call whose result type is fixed without a wanted one: the
+call of a function that is not generic, `keep(id(circ()))`, or of a
+method, not generic itself, on a variable whose type binds the
+receiver: with `xs` a `List[Circle]`, `xs.get(0)` is an
+`Option[Circle]`, whatever is wanted of it (#2073). Any other argument,
+a generic call, an empty literal, `None`, a variant, a function on a
+type (`Point.origin()`), a method on a call or a field, or a call
+through a variable that holds a function, a closure among them, leaves
+`E` to the expected type, as before; write `first[Circle](...)` there. No
 inference across statements: `let x = Err("e")` and `let y = None` are
 errors, since nothing in the statement says the `T` they leave open; annotate
 the variable, `let x: Result[int, string] = Err("e")`. So is such a value as
@@ -1267,9 +1352,12 @@ makes a `Point` is found under `Point` and two types may each have an
 parameters, under the names the declaration writes, `fn List[T].filled`,
 and then in its own, `fn Stack[T].mapped[U]`. The parameters are the
 function's own, with the bounds the type declares: a `where` clause
-narrows one for this function alone (`where T: copyable`), which a
-method cannot do, since a method's receiver already is a value of the
-type as declared. At a call the type's arguments are written,
+narrows one for this function alone, with an interface bound,
+`where T: Named`, or with a marker bound on a `pub` one,
+`where T: copyable`; one that is not `pub` leaves a marker to its body
+(§3.1). A method's `where` narrows the receiver type's parameters too,
+and says which instances have the method (§11.8). At a call the type's
+arguments are written,
 `List[int].with_capacity(8)`, or inferred like any type argument, from
 the value arguments and from the type wanted. Like a method it is
 declared only in the package of its type (below, on methods of foreign
@@ -1340,6 +1428,15 @@ of `U`.
   `equals()` or `compare()` is compared through it, and is a map key
   under the pairing rule of §3.1; without them it compares and hashes as
   `U` does.
+- **A named channel, handle or pointer keeps what takes the value
+  whole, not what opens the object it reaches.** A named channel
+  type is sent on, received from, selected on, closed and iterated, a
+  named handle is copied, and a named raw pointer is dereferenced with
+  `*`. The fields and methods of the object behind a handle or a
+  pointer are not reached through the name. A `List`'s, a `Map`'s and
+  a `Set`'s indexing and iteration are their own operations, as their
+  methods are, so a named type over one does neither. `xs as List[int]`
+  and `c as shared Cell` give them back.
 
 Implementation status: in. Both backends give a named type the layout
 of what it is declared over, so a conversion is a move and nothing else.
@@ -3311,7 +3408,8 @@ downcast, of one box (`as?`) or through the chain (`errors.find`, §7.2).
 Panics are for bugs: a failed bounds check, an overflow, a forced unwrap of
 nothing, an explicit assertion. A panic unwinds the stack running
 destructors, and an uncaught panic in any task aborts the process. There is
-no catching a panic as control flow.
+no catching a panic as control flow. A value whose drop panics is never
+dropped again; what of it the unwind still drops is §11.14's.
 
 A panic **never unwinds into a foreign frame**. If one reaches the boundary
 of a callback invoked from C, the runtime aborts there rather than unwinding
@@ -6724,7 +6822,12 @@ interface's method declares an effect, `@realtime fn run(...)`, the
 drop keeps it, or
 the type is not used as the interface. The same holds for a function
 an interface asks of `Self`. The reverse does not fit: an interface that lends a value
-is not met by a method that keeps it. A method that
+is not met by a method that keeps it. A handle, `shared T` or `ref
+T`, satisfies an interface through the methods of `T` it can call on
+the object behind it: not through one that consumes its receiver,
+which would move the object out of its box, nor through a `mut` one on
+a `ref T`, whose object never changes; a direct call through the
+handle is refused the same way (#2012). A method that
 is not `pub` belongs to its package: it satisfies interfaces declared
 in that package and no other, so that a private method cannot be
 called from outside through an interface.
@@ -6898,7 +7001,10 @@ waits for its tasks. Written before it, it runs after that wait.
   the order they were declared in. So `fn() => use(c) + use(a)` drops
   `c`, then `a`.
 - An assignment drops the value it replaces when the assignment
-  happens, after the right side is evaluated.
+  happens, after the right side is evaluated. The new value is in place
+  when the replaced one's drop runs: a drop that panics leaves the
+  place holding the new value, which is then dropped as its owner's is
+  (#2080).
 - `let _ = e` and a `_` in a destructuring pattern drop what they match
   at once.
 - A temporary is dropped at the end of its statement (§2.9).
@@ -6926,7 +7032,33 @@ waits for its tasks. Written before it, it runs after that wait.
   tree's drop may allocate; one that cannot panics for out of memory.
   A panic in a drop leaves the drops that wait: the panic's cleanup
   drops them first, then runs the frames' cleanups, whose drops
-  complete as any drop does (#1377).
+  complete as any drop does (#1377). So with a cycle collection's
+  members: a panic in one member's drop leaves the others, and the
+  panic's cleanup drops each of them once, then the fields of all,
+  the panicking member's among them, before the frames' cleanups
+  (#2121).
+  When a value's own drop body panics, the unwind still drops the
+  value's fields, once; it never runs that drop body again. When the
+  drop of one of a value's fields panics, the unwind drops nothing more
+  of that value: its fields not yet reached are not dropped. What a
+  drop does not reach is not wiped: its heap-held secrets stay in
+  memory until the process ends, as a secret held inline in a frame
+  does after any panic (docs/secrets.md, #2080).
+  An operation that holds the object behind a handle holds it until it
+  ends, and a panic inside it does not give the hold back: a `mut`
+  method called through the handle or on a field of it (`Map.upsert`,
+  `sort`, `push`, a program's own), the calls a `for` over a `shared`
+  iterator makes of the iterator's `next`, an operand kept while later
+  operands are evaluated, a method called through an interface value
+  that boxes a handle. What the held object reaches is not collected
+  afterwards; a change to it panics with an exclusivity violation, and,
+  where the hold was exclusive, so does a borrow of it. Both are seen in
+  the panic's own cleanups (a destructor that collects or reads it) and
+  on a freestanding host that goes on after the panic. A borrow bound to
+  a name by a `let`, a `for` or a `match` arm is given back, and an
+  argument other than the receiver is not held across its call. Giving
+  every hold back would put a cleanup on every such operation, and a
+  panic ends a hosted process (#2118).
 
 An `onexit` or `onerror` statement is run as it is written when the
 scope exits: its operands are read then, not when the `onexit` is
@@ -7029,6 +7161,11 @@ thread of C's own may call it at any time, and the program never asked
 for a signal (`os.notify`), which may come at any time too. Where any of those may still
 wake a task the program waits, as it was told to; it is never reported
 by guess. The task dump of `runtime.dump_tasks()` is printed first.
+
+In a page, JavaScript's ways in count the same: a live `js.Func`, or a
+function exported to JavaScript. One difference: there a panic whose
+cleanup waits for good is still reported, with the panic's message,
+where a hosted program with a way in for C waits on.
 
 Two consequences, plainly. A program with one unit that gives C a way
 in, through an export or a trampoline, gets no deadlock report at all,

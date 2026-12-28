@@ -27,13 +27,12 @@ import (
 // is never rewritten); a bound on a receiver type's parameter narrows
 // the method, so it is written as a where clause on it. The markers
 // written are each type parameter's final bounds, less what is
-// written already: Asked lists what the body asked, but a bound a
-// parameter takes from a type in the signature (`b: Box[T]` with
-// `struct Box[T: floating]`) is not in it, and a pub function writes
-// all of its bounds. What else a function made pub might write needs
-// nothing: its parameters' modes and its result are inferred for a
-// pub function too, from its body (SPEC §2.9), which the build checks
-// with its callers.
+// written already: a pub function writes all of its bounds, those its
+// body asks and those a type in its signature gives (`b: Box[T]` with
+// `struct Box[T: floating]`), which Asked lists too. What else a
+// function made pub might write needs nothing: its parameters' modes
+// and its result are inferred for a pub function too, from its body
+// (SPEC §2.9), which the build checks with its callers.
 func boundsActions(path string, src []byte, info *checker.Info, r Range) []fixAction {
 	var out []fixAction
 	var at []int

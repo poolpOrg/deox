@@ -213,7 +213,7 @@ interface Greeter {
 }
 
 // generated
-fn greeter_service[G: Greeter + shareable + copyable](g: G) -> grpc.Service {
+pub fn greeter_service[G: Greeter + shareable + copyable](g: G) -> grpc.Service {
     let mut s = grpc.service("helloworld.Greeter")
     s.unary("SayHello", fn(c: grpc.Call, req: HelloRequest) -> Result[HelloReply, grpc.Status] { return g.say_hello(c, req) })
     s.server_stream("Lots", ...)

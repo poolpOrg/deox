@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"sync"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -2446,7 +2447,12 @@ func (s *Scope) Names() map[string]Object { return s.names }
 // type reaches itself through an unnamed box (#1980's crash). The
 // instance set is finite: a type that holds itself at a growing instance
 // is refused, SPEC §11.21, #1986.
-func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bool) {
+//
+// An interface value is a counted handle to an unnamed box holding one of
+// the concrete types the program boxes into that interface (ifaces, the
+// whole program's, #2010): its edges are theirs, each held in such a box,
+// as a tuple box's are its contents' (#1981).
+func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bool, ifaces *IfaceImpls) {
 	k := walkKey{t, mut}
 	if t == nil || seen[k] {
 		return
@@ -2456,7 +2462,8 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 	case *Ref:
 		m := mut || x.Mut
 		if n, ok := x.Elem.(*Named); ok {
-			out[n.Origin()] = out[n.Origin()] || m
+			k := ifaces.node(n)
+			out[k] = out[k] || m
 		} else {
 			// A box of an unnamed type: look through it, its edges as
 			// mutable as the boxes on the way to them. The named types
@@ -2465,34 +2472,87 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 			// one of them, a `shared` tuple whose struct holds the tuple
 			// again, which the graph, having no node for the tuple,
 			// did not see (#1981).
-			strongRefTargets(x.Elem, out, seen, m)
-			boxedNamed(x.Elem, out, m)
+			strongRefTargets(x.Elem, out, seen, m, ifaces)
+			boxedNamed(x.Elem, out, m, ifaces)
 		}
 	case *Tuple:
 		for _, e := range x.Elems {
-			strongRefTargets(e, out, seen, mut)
+			strongRefTargets(e, out, seen, mut, ifaces)
 		}
 	case *Array:
-		strongRefTargets(x.Elem, out, seen, mut)
+		strongRefTargets(x.Elem, out, seen, mut, ifaces)
 	case *Named:
 		switch u := x.Underlying().(type) {
 		case *Struct:
 			for _, f := range u.Fields {
-				strongRefTargets(f.Type, out, seen, mut)
+				strongRefTargets(f.Type, out, seen, mut, ifaces)
 			}
 		case *Enum:
 			for _, v := range u.Variants {
 				for _, f := range v.Fields {
-					strongRefTargets(f.Type, out, seen, mut)
+					strongRefTargets(f.Type, out, seen, mut, ifaces)
 				}
 			}
 		case *Opaque:
 			for _, a := range x.Args {
-				strongRefTargets(a, out, seen, mut)
+				strongRefTargets(a, out, seen, mut, ifaces)
 			}
+		case *Interface:
+			if ifaces.open {
+				if u.Marker == "" {
+					out[anyBox] = true
+				}
+				return
+			}
+			for _, d := range ifaces.of(x) {
+				strongRefTargets(&Ref{Elem: d}, out, seen, mut, ifaces)
+			}
+		default:
+			// A named type over any other kind holds what that type
+			// holds: a signature (type Cb = fn() -> string), a tuple, an
+			// array, a handle; one over a number, a pointer, a slice or
+			// a channel reaches no box, as the type itself does not.
+			// Only the four kinds above were walked before (values'
+			// probes of #2140; the tuple's and the array's leaked before
+			// #1995 too).
+			strongRefTargets(u, out, seen, mut, ifaces)
+		}
+	case *TypeParam:
+		// A type parameter's own node: a generic declaration's, walked
+		// where a type names it unbound (an instance's fields are its
+		// binds' already). It holds what each type the program binds
+		// it to holds (#2142).
+		if ifaces == nil || ifaces.open {
+			return
+		}
+		for _, b := range ifaces.expand(x) {
+			if b != Type(x) {
+				strongRefTargets(b, out, seen, mut, ifaces)
+			}
+		}
+	case *Signature:
+		// A function value owns its closure's environment, when it has
+		// one, as a value holds its fields: its edges are those of the
+		// captures of every closure of this signature the program makes
+		// (ifaces.captures, the whole program's, #1995), a captured
+		// function value's through its own signature in turn. Under an
+		// open map any closure may close a cycle.
+		if x.Extern != "" || ifaces == nil {
+			return
+		}
+		if ifaces.open {
+			out[anyBox] = true
+			return
+		}
+		for _, c := range ifaces.capturesOf(x) {
+			strongRefTargets(c, out, seen, mut, ifaces)
 		}
 	}
 }
+
+// anyBox stands, in an open map's walk, for whatever box an interface
+// value may hold (OpenIfaceImpls): reaching it is reaching a cycle.
+var anyBox = &Named{}
 
 // boxedNamed records as targets, as mutable as mut, the named types t
 // holds by value, through tuples, arrays and the arguments of a generic
@@ -2505,19 +2565,20 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 // whose own fields reach nothing back, Option or List, adds a node and no
 // cycle. It enters no box and no named type's fields, so it ends with t's
 // own structure: strongRefTargets finds the boxes.
-func boxedNamed(t Type, out map[*Named]bool, mut bool) {
+func boxedNamed(t Type, out map[*Named]bool, mut bool, ifaces *IfaceImpls) {
 	switch x := t.(type) {
 	case *Named:
-		out[x.Origin()] = out[x.Origin()] || mut
+		k := ifaces.node(x)
+		out[k] = out[k] || mut
 		for _, a := range x.Args {
-			boxedNamed(a, out, mut)
+			boxedNamed(a, out, mut, ifaces)
 		}
 	case *Tuple:
 		for _, e := range x.Elems {
-			boxedNamed(e, out, mut)
+			boxedNamed(e, out, mut, ifaces)
 		}
 	case *Array:
-		boxedNamed(x.Elem, out, mut)
+		boxedNamed(x.Elem, out, mut, ifaces)
 	}
 }
 
@@ -2534,9 +2595,20 @@ type walkKey struct {
 // immutable `ref T` boxes alone cannot close, since each was complete
 // before anything could point at it; a loop with a `shared T` on it can,
 // whatever `ref T` boxes it passes through (#1978).
-func CanCycle(t Type) bool {
+//
+// ifaces is the program's map of the concrete types boxed into each
+// interface, complete: one is made only from a checked program
+// (checker.IfaceImpls), and a nil one is a caller that asked too early,
+// a panic rather than an answer that would change later (#2010).
+func CanCycle(t Type, ifaces *IfaceImpls) bool {
+	if ifaces == nil {
+		panic("types.CanCycle: no interface map: ask it of a checked program (checker.IfaceImpls)")
+	}
 	start := map[*Named]bool{}
-	strongRefTargets(t, start, map[walkKey]bool{}, false)
+	strongRefTargets(t, start, map[walkKey]bool{}, false, ifaces)
+	if start[anyBox] {
+		return true
+	}
 	// The box graph reachable from t, each edge marked mutable or not.
 	visited := map[*Named]bool{}
 	var stack []*Named
@@ -2552,7 +2624,10 @@ func CanCycle(t Type) bool {
 		}
 		visited[n] = true
 		targets := map[*Named]bool{}
-		strongRefTargets(n, targets, map[walkKey]bool{}, false)
+		strongRefTargets(n, targets, map[walkKey]bool{}, false, ifaces)
+		if targets[anyBox] {
+			return true
+		}
 		reach[n] = targets
 		for m := range targets {
 			stack = append(stack, m)
@@ -2693,6 +2768,207 @@ func HasBoxedFields(t Type) bool {
 					return true
 				}
 			}
+		}
+	}
+	return false
+}
+
+// IfaceImpls is a program's map from each interface, by its origin, to
+// the concrete types it boxes into it anywhere, generic instances
+// included (#2010). Made from a checked program only
+// (checker.IfaceImpls); read by CanCycle.
+type IfaceImpls struct {
+	m    map[*Named][]Type
+	open bool
+	// fns is the types each closure of a signature, keyed by its
+	// KeyString, owns in its environment, anywhere in the program
+	// (#1995): a function value of that signature holds one of them.
+	fns map[string][]Type
+	// concretes is a type with each type parameter in it replaced by
+	// each type the program binds it to (checker's concretes): a field
+	// fn(T) -> string of a generic type holds what the closures of each
+	// of its instances own (#2142).
+	concretes func(Type) []Type
+	// nodes interns the instances of generic types by KeyString: an
+	// instance is a node of the collector's graph of its own, so that
+	// Gs[shared Node] is a candidate and Gs[int] is not (#2142).
+	mu    sync.Mutex
+	nodes map[string]*Named
+}
+
+// node is n's node in CanCycle's graph: a generic type's instance whose
+// arguments name no type parameter, interned by KeyString, its fields
+// read through its binds; any other named type's origin (#2142).
+func (s *IfaceImpls) node(n *Named) *Named {
+	if s == nil || len(n.Args) == 0 || hasTypeParam(n, map[Type]bool{}) {
+		return n.Origin()
+	}
+	k := KeyString(n)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.nodes == nil {
+		s.nodes = map[string]*Named{}
+	}
+	if m, ok := s.nodes[k]; ok {
+		return m
+	}
+	s.nodes[k] = n
+	return n
+}
+
+// hasTypeParam reports whether t names a type parameter.
+func hasTypeParam(t Type, seen map[Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch x := t.(type) {
+	case *TypeParam, *AssocRef:
+		return true
+	case *Ref:
+		return hasTypeParam(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if hasTypeParam(e, seen) {
+				return true
+			}
+		}
+	case *Array:
+		return hasTypeParam(x.Elem, seen)
+	case *Slice:
+		return hasTypeParam(x.Elem, seen)
+	case *Chan:
+		return hasTypeParam(x.Elem, seen)
+	case *Ptr:
+		return hasTypeParam(x.Elem, seen)
+	case *Signature:
+		for _, p := range x.Params {
+			if hasTypeParam(p.Type, seen) {
+				return true
+			}
+		}
+		return hasTypeParam(x.Result, seen)
+	case *Named:
+		for _, a := range x.Args {
+			if hasTypeParam(a, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// NewIfaceImpls seals m, the concrete types boxed into each interface,
+// keyed by the interface's origin. The order of each list is not
+// meaningful: Cycles reads them as a set.
+func NewIfaceImpls(m map[*Named][]Type) *IfaceImpls { return &IfaceImpls{m: m} }
+
+// WithCaptures adds fns, the types the closures of each signature own in
+// their environments, keyed by the signature's KeyString (#1995), and
+// concretes, a type's instances by the program's binds (#2142), to s.
+func (s *IfaceImpls) WithCaptures(fns map[string][]Type, concretes func(Type) []Type) *IfaceImpls {
+	s.fns, s.concretes = fns, concretes
+	return s
+}
+
+// expand is t's instances by the program's binds; t alone without them.
+func (s *IfaceImpls) expand(t Type) []Type {
+	if s.concretes == nil {
+		return []Type{t}
+	}
+	return s.concretes(t)
+}
+
+// capturesOf is the types closures of sig own in their environments, of
+// each of its instances when it names a type parameter.
+func (s *IfaceImpls) capturesOf(sig *Signature) []Type {
+	var out []Type
+	for _, c := range s.expand(sig) {
+		out = append(out, s.fns[KeyString(c)]...)
+	}
+	return out
+}
+
+// FnCycles reports whether a function value of sig can hold a closure
+// whose environment can be part of a cycle: its environment is then
+// traced and freed through the value's descriptor (cgen, #1995).
+// Always under an open map.
+func (s *IfaceImpls) FnCycles(sig *Signature) bool {
+	if sig.Extern != "" {
+		return false
+	}
+	if s.open {
+		return true
+	}
+	return CanCycle(sig, s)
+}
+
+// OpenIfaceImpls is the map of a program still being written, the
+// REPL's: a later input may box any type into any interface, and a
+// value an earlier input made keeps the layout its type had then, so
+// the map is sealed at its widest from the first input. Every interface
+// cycles, and so does every type whose boxes reach an interface value.
+func OpenIfaceImpls() *IfaceImpls { return &IfaceImpls{open: true} }
+
+// of is the concrete types boxed into the interface named n.
+func (s *IfaceImpls) of(n *Named) []Type { return s.m[n.Origin()] }
+
+// ForwardsCycling reports whether the program gives a value of an
+// interface that can cycle where another interface is wanted: the
+// forwarding box that holds it is then a node of the collector's graph
+// (#2042), with the layout of a candidate box. Always under an open map.
+func (s *IfaceImpls) ForwardsCycling() bool {
+	if s.open {
+		return true
+	}
+	for _, ds := range s.m {
+		for _, d := range ds {
+			n, ok := d.(*Named)
+			if !ok {
+				continue
+			}
+			if it, ok := n.Underlying().(*Interface); ok && it.Marker == "" && s.Cycles(n) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// AnyCycles reports whether some interface of the program can cycle:
+// some value's trace is then an indirect call through a table's slot
+// (cgen's offerVisit). Always under an open map.
+func (s *IfaceImpls) AnyCycles() bool {
+	if s.open {
+		return true
+	}
+	for iface := range s.m {
+		if s.Cycles(iface) {
+			return true
+		}
+	}
+	// A closure's environment traced through its descriptor's slot, an
+	// indirect call as a table's is (#1995).
+	for _, caps := range s.fns {
+		for _, c := range caps {
+			if CanCycle(c, s) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Cycles reports whether some concrete type boxed into iface can be part
+// of a cycle: the interface's boxes are then cycle candidates, traced
+// and released through the collector (cgen's cycling interfaces).
+func (s *IfaceImpls) Cycles(iface *Named) bool {
+	if s.open {
+		return true
+	}
+	for _, d := range s.of(iface) {
+		if CanCycle(d, s) {
+			return true
 		}
 	}
 	return false

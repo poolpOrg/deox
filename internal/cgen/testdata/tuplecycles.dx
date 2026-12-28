@@ -5,8 +5,8 @@
 // runtime.collect_cycles() frees them, each destructor running once, and
 // live_boxes() comes back to where it was. Each handle is read again
 // after the cycle closes, so its drop at the end of the function is what
-// offers the box to the collector: a cycle closed by moving the last
-// handle into it is never offered, named or not (#1992). The `shared` field is declared
+// offers the box to the collector; movedcycles.dx closes the same shapes
+// by moving the last handle in (#1992). The `shared` field is declared
 // first in one struct and after a `ref` field of the same tuple type in
 // the other; a third holds its struct through an Option inside the tuple,
 // and a fourth is a generic struct, whose node in the graph is its

@@ -1,0 +1,62 @@
+// A recursive chain released by a scope's task while the scope is
+// cancelled by another task's error (#2078): its items' drops sleep,
+// parking the release, which resumes and ends its own chain; every
+// item is dropped once, and the scope's wait returns the error after.
+import "runtime"
+import "task"
+import "time"
+
+let mut dropped: int = 0
+
+struct Item {
+    park: bool
+}
+
+fn (i: own Item) drop() {
+    if i.park {
+        time.sleep(time.milliseconds(1))
+    }
+    unsafe { dropped += 1 }
+}
+
+struct Node {
+    item: ref Item
+    next: Option[Node]
+}
+
+struct Boom { }
+
+fn (b: Boom) message() -> string => "boom"
+
+fn release(n: int) {
+    let mut head: Option[Node] = None
+    for i in 0..n {
+        head = Some(Node{ item: ref Item{ park: i % 250 == 125 }, next: head })
+    }
+}
+
+fn scoped() -> ()! {
+    with s = task.scope() {
+        discard s.start(fn() -> Result[int, Error] {
+            release(2000)
+            return Ok(1)
+        })
+        discard s.start(fn() -> Result[int, Error] {
+            time.sleep(time.milliseconds(2))
+            return Err(Boom{})
+        })
+        s.wait()?
+    }
+    return Ok(())
+}
+
+fn main() {
+    let base = runtime.live_boxes()
+    match scoped() {
+        Ok(_)  => println("scope: ok?")
+        Err(e) => println(f"scope waited: {e.message()}")
+    }
+    let mut d = 0
+    unsafe { d = dropped }
+    println(f"dropped {d} of 2000; live boxes {runtime.live_boxes() - base}")
+}

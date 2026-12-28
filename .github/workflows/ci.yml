@@ -30,6 +30,7 @@ on:
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/platforms.yml'
+      - '.github/workflows/prose.yml'
       - '.github/workflows/release.yml'
   pull_request:
     # A draft runs nothing: it is not for review yet, and a run of every
@@ -50,6 +51,7 @@ on:
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/platforms.yml'
+      - '.github/workflows/prose.yml'
       - '.github/workflows/release.yml'
   # By hand, on any branch (gh workflow run ci.yml --ref BRANCH): the
   # run a pull request gets, on the branch's head; with platforms, also
@@ -126,6 +128,11 @@ env:
   # where one is missing. Here every job installs what its tests use,
   # and scripts/test.sh fails the job on a skip it does not allow.
   GOFLAGS: -buildvcs=false
+  # The commits the Wycheproof and ACVP vectors are pinned to: the C
+  # half's fetch, the cache's key and the quick shares' restore all
+  # read them.
+  WYCHEPROOF_PIN: 65ca494727a52944c204441c860b039e6786b99b
+  ACVP_PIN: 975de31eb83d87039ec88934fdc47d8c312b892d
 
 jobs:
   # Which of the heavy jobs a pull request needs: those that test what
@@ -262,7 +269,10 @@ jobs:
       # The pull request's commits, for scripts/ci-at-words.sh.
       pull-requests: read
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' }}
+    # On a draft too, as a check of its own: lint's red then shows by
+    # name while the draft's "all checks" is red for being a draft
+    # (#2061's wasm list miss went unread under that red).
+    if: ${{ needs.changes.outputs.ready == 'true' || github.event_name == 'pull_request' }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
@@ -273,6 +283,9 @@ jobs:
         with:
           name: lint
       - name: shellcheck, if the runner has none
+        # A 10-minute job: ci-apt.sh's deadline cut to five.
+        env:
+          CI_APT_MINUTES: 5
         run: command -v shellcheck || scripts/ci-apt.sh shellcheck
       - run: scripts/test.sh ci-job lint
       # A pull request's title and commit messages (a squash merge's
@@ -297,8 +310,8 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' }}
     # The quick tier of a pull request (scripts/ci-quick.sh): what its
-    # change touches, in about a minute, on GitHub's runners. lint is
-    # gofmt, vet, shellcheck and deox fmt on the changed files; unit, in
+    # change touches, in about a minute, on GitHub's runners (its lint
+    # part is quick-lint, below, which a draft runs too); unit, in
     # eight shares, is the changed Go packages' tests less the slow ones
     # (scripts/ci-slow-tests.txt; a test the pull request edits runs
     # even when it is listed) and the tests of the changed std packages
@@ -311,7 +324,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: lint
           - part: fixtures-ok
           - part: fixtures-err
           - {part: unit, shard: 1/8}
@@ -405,6 +417,41 @@ jobs:
             gcc-i686-linux-gnu libc6-dev-i386-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
             zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
             libsqlite3-dev valgrind protobuf-compiler libvulkan-dev mesa-vulkan-drivers libgtk-4-dev xvfb xauth
+      # An edited test of internal/cgen may read the pinned vectors too
+      # (TestACVP, the Wycheproof tests): without them it skips, and the
+      # unit step fails on that skip (#2001's run 52309981861 edited
+      # acvp.dx's data). The C half's cache, saved by main's runs, is
+      # restored and shown to be the pins' (scripts/ci-verify-vectors.sh),
+      # never fetched on a pull request (#2059). A miss, or a copy that is
+      # not the pin's, is said here, and the test's skip then fails.
+      - name: The pinned vectors, from the cache
+        id: vectors
+        if: ${{ steps.edited.outputs.cgen == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/wycheproof
+            ${{ runner.temp }}/acvp
+          key: vectors-wycheproof-${{ env.WYCHEPROOF_PIN }}-acvp-${{ env.ACVP_PIN }}
+      - name: The pinned vectors, verified
+        if: ${{ steps.edited.outputs.cgen == 'true' }}
+        env:
+          HIT: ${{ steps.vectors.outputs.cache-hit }}
+        run: |
+          if [ "$HIT" != true ]; then
+            echo "::error::the pinned vectors are not in the cache (main's C half saves them): an edited test that reads them skips"
+            exit 0
+          fi
+          if scripts/ci-verify-vectors.sh "$RUNNER_TEMP/wycheproof" "$WYCHEPROOF_PIN"; then
+            echo "DEOX_WYCHEPROOF=$RUNNER_TEMP/wycheproof/testvectors_v1" >> "$GITHUB_ENV"
+          else
+            echo "::error::the cached Wycheproof vectors are not ${WYCHEPROOF_PIN}'s: not used"
+          fi
+          if scripts/ci-verify-vectors.sh "$RUNNER_TEMP/acvp" "$ACVP_PIN"; then
+            echo "DEOX_ACVP=$RUNNER_TEMP/acvp/gen-val/json-files" >> "$GITHUB_ENV"
+          else
+            echo "::error::the cached ACVP vectors are not ${ACVP_PIN}'s: not used"
+          fi
       - if: ${{ steps.edited.outputs.fast == 'true' || steps.edited.outputs.driver == 'true' }}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -418,6 +465,72 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           QUICK_SHARD: ${{ matrix.shard }}
+
+  # quick's lint part (scripts/ci-quick.sh lint: deox fmt on the changed
+  # files, the lists the scripts keep in agreement, ci-quick-test), as a
+  # job of its own so that a draft runs it too: lint's red then shows by
+  # name while a draft's "all checks" is red for being a draft (#2061's
+  # wasm list miss went unread under that red). Its steps are quick's.
+  quick-lint:
+    name: quick (lint)
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # A warning, never a failure: this run's merge was made with an
+      # older main whose CI files have changed since (#2091's ready run
+      # tested a main from before #2089's guard row).
+      - name: Whether main changed CI files since this run's merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: scripts/ci-stale-merge.sh
+      - name: The slow list of main's latest run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-slow-list.sh
+      - name: The changed paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+      - uses: ./.github/actions/go
+        with:
+          name: quick
+      - run: scripts/ci-quick.sh lint - < "$RUNNER_TEMP/changed.txt"
+      # The grammar under editors/ against the change (scripts/ci-quick.sh
+      # editors): ./editors whole when editors/ changed (#2160's grammar
+      # reached the merge with no pull-request job running it), else
+      # tree-sitter parse over the changed .dx of the grammar's corpus
+      # (#2149's namedkinds.dx, refused by the grammar, merged green).
+      # tree-sitter from main's cache only: a miss is a warning, and
+      # main's full job (fast) is the backstop.
+      - name: What of the grammar the change asks for
+        id: editors
+        # After a red lint too: the grammar's verdict is its own.
+        if: ${{ !cancelled() }}
+        run: scripts/ci-quick.sh editors-any - < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
+      - if: ${{ !cancelled() && steps.editors.outputs.editors == 'true' }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - if: ${{ !cancelled() && (steps.editors.outputs.editors == 'true' || steps.editors.outputs.parse == 'true') }}
+        uses: ./.github/actions/tree-sitter
+        with:
+          fetch: 'false'
+      - name: The grammar against the change
+        if: ${{ !cancelled() && (steps.editors.outputs.editors == 'true' || steps.editors.outputs.parse == 'true') }}
+        run: scripts/ci-quick.sh editors - < "$RUNNER_TEMP/changed.txt"
 
   # A pull request's edited Go tests again on an arm64 runner, those of
   # the packages main's arm64 job runs (scripts/ci-quick.sh, QUICK_ARM64):
@@ -703,8 +816,11 @@ jobs:
     # The tests took twelve minutes here in one job, four in each of
     # three. The job once took 38: not the tests but `apt-get`, silent
     # on a stalled mirror for half an hour, which is why the packages
-    # are kept (.github/actions/apt).
-    timeout-minutes: 25
+    # are kept (.github/actions/apt). On 2026-12-21 a shard ran 16 to
+    # 22 minutes; its tests' 30-minute timeout (scripts/test.sh,
+    # job_driver) plus about 4 minutes of setup stay under this one, so
+    # go test's own timeout, listing what was still running, fires first.
+    timeout-minutes: 40
     # Three shards, run at once (SHARD in scripts/test.sh): together
     # they run the job's tests, each test in one of them.
     strategy:
@@ -984,19 +1100,52 @@ jobs:
         with:
           path: ${{ runner.temp }}/venv
           key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-requirements.txt') }}
+      # Both suites' vectors, as a run of main or of the merge queue
+      # saved them for these pins (below): a run that restores them
+      # fetches nothing from another repository, which GitHub refused
+      # once (403, main's run at 455f37745). The key is the pins, so a
+      # new pin fetches. A restored copy is not trusted for who can
+      # write the cache: each file is shown to be the pin's
+      # (scripts/ci-verify-vectors.sh), or the copy is fetched again.
+      - name: The pinned vectors, from the cache
+        id: vectors
+        if: matrix.half == 'c'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/wycheproof
+            ${{ runner.temp }}/acvp
+          key: vectors-wycheproof-${{ env.WYCHEPROOF_PIN }}-acvp-${{ env.ACVP_PIN }}
       - name: Fetch the Wycheproof vectors
         if: matrix.half == 'c'
-        # Pinned to a commit: the vectors are data this job trusts.
+        # Pinned to a commit: the vectors are data this job trusts. On a
+        # miss, three tries (scripts/ci-retry.sh).
+        env:
+          HIT: ${{ steps.vectors.outputs.cache-hit }}
         run: |
-          git init -q "$RUNNER_TEMP/wycheproof"
-          git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof 65ca494727a52944c204441c860b039e6786b99b
-          git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
+          # A restored copy must be the pin's, file by file
+          # (scripts/ci-verify-vectors.sh): one that is not is said
+          # loudly and fetched again, as on a miss.
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/wycheproof" "$WYCHEPROOF_PIN"; then
+            echo "::error::the cached Wycheproof vectors are not ${WYCHEPROOF_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/wycheproof"
+            HIT=false
+          fi
+          if [ "$HIT" != true ]; then
+            git init -q "$RUNNER_TEMP/wycheproof"
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof "$WYCHEPROOF_PIN"
+            git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
+          fi
+          test "$(git -C "$RUNNER_TEMP/wycheproof" rev-parse HEAD)" = "$WYCHEPROOF_PIN"
           test -f "$RUNNER_TEMP/wycheproof/testvectors_v1/aes_gcm_test.json"
           echo "DEOX_WYCHEPROOF=$RUNNER_TEMP/wycheproof/testvectors_v1" >> "$GITHUB_ENV"
       - name: Fetch the ACVP vectors
         if: matrix.half == 'c'
         # Pinned to a commit, as Wycheproof's are, and only the files
-        # TestACVP reads: each directory's cases with their answers.
+        # TestACVP reads: each directory's cases with their answers. On
+        # a miss, three tries (scripts/ci-retry.sh).
+        env:
+          HIT: ${{ steps.vectors.outputs.cache-hit }}
         run: |
           dirs="SHA2-* SHA3-* SHAKE-* HMAC-SHA* KMAC-* ACVP-AES-ECB-1.0 ACVP-AES-CBC-1.0 ACVP-AES-CTR-1.0 ACVP-AES-GCM-1.0 KDA-HKDF-* PBKDF-1.0 EDDSA-*"
           set -f
@@ -1004,13 +1153,29 @@ jobs:
           for d in $dirs; do
             patterns="$patterns /gen-val/json-files/$d/internalProjection.json"
           done
-          git init -q "$RUNNER_TEMP/acvp"
-          # shellcheck disable=SC2086
-          git -C "$RUNNER_TEMP/acvp" sparse-checkout set --no-cone $patterns
-          git -C "$RUNNER_TEMP/acvp" fetch -q --depth 1 --filter=blob:none https://github.com/usnistgov/ACVP-Server 975de31eb83d87039ec88934fdc47d8c312b892d
-          git -C "$RUNNER_TEMP/acvp" checkout -q FETCH_HEAD
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/acvp" "$ACVP_PIN"; then
+            echo "::error::the cached ACVP vectors are not ${ACVP_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/acvp"
+            HIT=false
+          fi
+          if [ "$HIT" != true ]; then
+            git init -q "$RUNNER_TEMP/acvp"
+            # shellcheck disable=SC2086
+            git -C "$RUNNER_TEMP/acvp" sparse-checkout set --no-cone $patterns
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/acvp" fetch -q --depth 1 --filter=blob:none https://github.com/usnistgov/ACVP-Server "$ACVP_PIN"
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/acvp" checkout -q FETCH_HEAD
+          fi
+          test "$(git -C "$RUNNER_TEMP/acvp" rev-parse HEAD)" = "$ACVP_PIN"
           test -f "$RUNNER_TEMP/acvp/gen-val/json-files/SHA2-256-1.0/internalProjection.json"
           echo "DEOX_ACVP=$RUNNER_TEMP/acvp/gen-val/json-files" >> "$GITHUB_ENV"
+      - name: Save the pinned vectors
+        if: ${{ matrix.half == 'c' && github.event_name != 'pull_request' && steps.vectors.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/wycheproof
+            ${{ runner.temp }}/acvp
+          key: vectors-wycheproof-${{ env.WYCHEPROOF_PIN }}-acvp-${{ env.ACVP_PIN }}
       - name: What is installed
         run: |
           for tool in cc gcc clang python3; do
@@ -1130,19 +1295,52 @@ jobs:
         with:
           path: ${{ runner.temp }}/venv
           key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-requirements.txt') }}
+      # Both suites' vectors, as a run of main or of the merge queue
+      # saved them for these pins (below): a run that restores them
+      # fetches nothing from another repository, which GitHub refused
+      # once (403, main's run at 455f37745). The key is the pins, so a
+      # new pin fetches. A restored copy is not trusted for who can
+      # write the cache: each file is shown to be the pin's
+      # (scripts/ci-verify-vectors.sh), or the copy is fetched again.
+      - name: The pinned vectors, from the cache
+        id: vectors
+        if: matrix.half == 'c'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/wycheproof
+            ${{ runner.temp }}/acvp
+          key: vectors-wycheproof-${{ env.WYCHEPROOF_PIN }}-acvp-${{ env.ACVP_PIN }}
       - name: Fetch the Wycheproof vectors
         if: matrix.half == 'c'
-        # Pinned to a commit: the vectors are data this job trusts.
+        # Pinned to a commit: the vectors are data this job trusts. On a
+        # miss, three tries (scripts/ci-retry.sh).
+        env:
+          HIT: ${{ steps.vectors.outputs.cache-hit }}
         run: |
-          git init -q "$RUNNER_TEMP/wycheproof"
-          git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof 65ca494727a52944c204441c860b039e6786b99b
-          git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
+          # A restored copy must be the pin's, file by file
+          # (scripts/ci-verify-vectors.sh): one that is not is said
+          # loudly and fetched again, as on a miss.
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/wycheproof" "$WYCHEPROOF_PIN"; then
+            echo "::error::the cached Wycheproof vectors are not ${WYCHEPROOF_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/wycheproof"
+            HIT=false
+          fi
+          if [ "$HIT" != true ]; then
+            git init -q "$RUNNER_TEMP/wycheproof"
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof "$WYCHEPROOF_PIN"
+            git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
+          fi
+          test "$(git -C "$RUNNER_TEMP/wycheproof" rev-parse HEAD)" = "$WYCHEPROOF_PIN"
           test -f "$RUNNER_TEMP/wycheproof/testvectors_v1/aes_gcm_test.json"
           echo "DEOX_WYCHEPROOF=$RUNNER_TEMP/wycheproof/testvectors_v1" >> "$GITHUB_ENV"
       - name: Fetch the ACVP vectors
         if: matrix.half == 'c'
         # Pinned to a commit, as Wycheproof's are, and only the files
-        # TestACVP reads: each directory's cases with their answers.
+        # TestACVP reads: each directory's cases with their answers. On
+        # a miss, three tries (scripts/ci-retry.sh).
+        env:
+          HIT: ${{ steps.vectors.outputs.cache-hit }}
         run: |
           dirs="SHA2-* SHA3-* SHAKE-* HMAC-SHA* KMAC-* ACVP-AES-ECB-1.0 ACVP-AES-CBC-1.0 ACVP-AES-CTR-1.0 ACVP-AES-GCM-1.0 KDA-HKDF-* PBKDF-1.0 EDDSA-*"
           set -f
@@ -1150,13 +1348,29 @@ jobs:
           for d in $dirs; do
             patterns="$patterns /gen-val/json-files/$d/internalProjection.json"
           done
-          git init -q "$RUNNER_TEMP/acvp"
-          # shellcheck disable=SC2086
-          git -C "$RUNNER_TEMP/acvp" sparse-checkout set --no-cone $patterns
-          git -C "$RUNNER_TEMP/acvp" fetch -q --depth 1 --filter=blob:none https://github.com/usnistgov/ACVP-Server 975de31eb83d87039ec88934fdc47d8c312b892d
-          git -C "$RUNNER_TEMP/acvp" checkout -q FETCH_HEAD
+          if [ "$HIT" = true ] && ! scripts/ci-verify-vectors.sh "$RUNNER_TEMP/acvp" "$ACVP_PIN"; then
+            echo "::error::the cached ACVP vectors are not ${ACVP_PIN}'s: fetched again"
+            rm -rf "$RUNNER_TEMP/acvp"
+            HIT=false
+          fi
+          if [ "$HIT" != true ]; then
+            git init -q "$RUNNER_TEMP/acvp"
+            # shellcheck disable=SC2086
+            git -C "$RUNNER_TEMP/acvp" sparse-checkout set --no-cone $patterns
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/acvp" fetch -q --depth 1 --filter=blob:none https://github.com/usnistgov/ACVP-Server "$ACVP_PIN"
+            scripts/ci-retry.sh git -C "$RUNNER_TEMP/acvp" checkout -q FETCH_HEAD
+          fi
+          test "$(git -C "$RUNNER_TEMP/acvp" rev-parse HEAD)" = "$ACVP_PIN"
           test -f "$RUNNER_TEMP/acvp/gen-val/json-files/SHA2-256-1.0/internalProjection.json"
           echo "DEOX_ACVP=$RUNNER_TEMP/acvp/gen-val/json-files" >> "$GITHUB_ENV"
+      - name: Save the pinned vectors
+        if: ${{ matrix.half == 'c' && github.event_name != 'pull_request' && steps.vectors.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/wycheproof
+            ${{ runner.temp }}/acvp
+          key: vectors-wycheproof-${{ env.WYCHEPROOF_PIN }}-acvp-${{ env.ACVP_PIN }}
       - name: What is installed
         run: |
           for tool in cc gcc clang python3; do
@@ -2061,6 +2275,41 @@ jobs:
           path: test-*.log
           retention-days: 7
 
+  # wasm-pr's .deb files, saved from main. wasm-pr runs on pull
+  # requests only, and the apt action saves its cache from a push alone
+  # (a pull request's cache would serve that pull request alone), so
+  # its cache was never filled: each web part downloaded 157 MB, and a
+  # slow mirror took #2072's web-4 to its timeout. This job installs
+  # the same list under the same name on a push to main and saves it
+  # there, where every pull request's wasm-pr restores it. When the
+  # cache is current it restores and fetches nothing. apt_lists_agree
+  # (scripts/ci-quick.sh) holds its list to wasm-pr's.
+  # Not a check of the code: a cache it fills. It is not among "all
+  # checks"' needs and its failure does not fail the run (a mirror that
+  # stalls on a push to main is no fault of the merge); a failure says so
+  # in a warning, naming the job, so that a cache that stops filling is
+  # seen (the leader's call on #2081).
+  wasm-pr-apt-cache:
+    name: wasm-pr's packages, kept for pull requests
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/apt
+        with:
+          name: wasm-pr
+          packages: gcc clang lld clang-20 lld-20 libclang-rt-20-dev-wasm32 webkit2gtk-driver xvfb
+      - name: Say so when the cache was not filled
+        # cancelled() too: the job's own timeout cancels it (main's nit).
+        if: ${{ failure() || cancelled() }}
+        run: echo "::warning title=wasm-pr's packages, kept for pull requests::filling wasm-pr's apt cache failed on this push to main; pull requests' web parts download their packages until a later push fills it"
+
   # The one check main's ruleset requires: a pull request is merged, by
   # hand, once it passes, whichever of its jobs the run ran or skipped.
   # prose.yml has a job of the same name for the pushes this workflow
@@ -2120,7 +2369,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [changes, lint, quick, quick-arm64, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, backends-arm64, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, quick-lint, quick, quick-arm64, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, backends-arm64, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not
@@ -2140,19 +2389,50 @@ jobs:
       # and on 7 December #1051 merged on its draft run's skipped
       # "all checks" while the real run had not started. A draft's
       # verdict fails instead; marking it ready runs everything.
+      # Says why it is red, in the run's annotations and summary, which
+      # a pull request shows: a draft, not judged (and any of its own
+      # checks that failed: lint runs on a draft), or the jobs that
+      # failed by name. A red for being a draft hid #2061's lint red.
       - name: Not a draft
         if: ${{ needs.changes.outputs.ready != 'true' }}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "a draft is not checked: mark the pull request ready for review (or the API could not say: rerun)"
+          # toJSON(needs), as GitHub writes it: a job's id at two
+          # spaces, its "result" at four. awk, not jq: the verdict runner's
+          # image is not known to have jq.
+          failed=$(awk '/^  "[^"]+": \{/ { k = $1; gsub(/[":]/, "", k) } /^    "result": / { r = $2; gsub(/[",]/, "", r); if (r != "success" && r != "skipped") print k " (" r ")" }' <<< "$NEEDS" | paste -sd' ')
+          msg="draft: not judged; mark the pull request ready for review (or the API could not say: rerun)"
+          [ -z "$failed" ] || msg="$msg. Failed even so: $failed"
+          echo "::error title=all checks::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
           exit 1
       - name: Every job passed or was skipped
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
+          # The verdict is the results alone, unparsed (main's review: a
+          # parse that matched nothing must not read as green); the awk
+          # only names the failed jobs for the message.
           echo "$RESULTS"
+          # No results at all is no verdict: it fails too.
+          ok=false
+          [ -z "$RESULTS" ] || ok=true
           for r in $RESULTS; do
-            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+            case "$r" in success|skipped) ;; *) ok=false ;; esac
           done
+          [ "$ok" = true ] && exit 0
+          # toJSON(needs), as GitHub writes it: a job's id at two
+          # spaces, its "result" at four. awk, not jq: the verdict runner's
+          # image is not known to have jq.
+          failed=$(awk '/^  "[^"]+": \{/ { k = $1; gsub(/[":]/, "", k) } /^    "result": / { r = $2; gsub(/[",]/, "", r); if (r != "success" && r != "skipped") print k " (" r ")" }' <<< "$NEEDS" | paste -sd' ')
+          msg="failed: $failed"
+          # asm's review: when the jobs cannot be named, say so.
+          [ -n "$failed" ] || msg="failed, and the jobs could not be named from toJSON(needs); the results: ${RESULTS:-none}"
+          echo "::error title=all checks::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
 
   # The full tier's report, after "all checks" of a run on main, a merge
   # group or a run by hand (scripts/ci-main-report.py): the merges the run

@@ -104,11 +104,13 @@ func TestWasmPageNoPrintf(t *testing.T) {
 // (72,100) and 76,696 (77,500). The uibench pages' again from #1932's
 // run 50734444808, its host with only the WASI functions the modules
 // import: 107,630 (108,800) and 69,295 (70,000); the modules alone did
-// not change.
+// not change. And from #2121's ready run 52276077015, the collection's
+// pad that drains a panicked collection's members: 108,749 (109,900)
+// and 70,059 (70,800) (bench/RESULTS.md, 2026-12-28).
 const (
-	uibenchPageBudget     = 108800
+	uibenchPageBudget     = 109900
 	todoModuleBudget      = 133300
-	uibenchJSPIPageBudget = 70000
+	uibenchJSPIPageBudget = 70800
 	todoJSPIModuleBudget  = 77500
 )
 

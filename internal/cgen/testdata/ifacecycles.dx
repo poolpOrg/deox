@@ -1,0 +1,272 @@
+// Cycles through an interface value (#2010): a struct holds an
+// interface value whose concrete type holds a shared handle back to the
+// struct. The collector's graph had no edge through an interface, so the
+// struct was no candidate and the cycle stayed; the edges of an
+// interface are now those of every concrete type the program boxes into
+// it, and such a box is a candidate, traced and released through its
+// method table. Each shape is collected on its own: in a field, closed
+// by a store with a copied handle and by a move; in a List and in a Map
+// the struct holds; in a tuple; a generic implementation; a copy of the
+// interface value kept elsewhere and dropped last, whose box's own
+// release offers it; a value read through as?; a copy in an escaping
+// closure's environment; a box offered by its store, taken back and
+// ended by a method that takes its receiver; a boxed field's cell holding
+// such a value, shared by a copy with a garbage cycle's member (#2036's
+// fault, reached through an interface); and, with no cycle, a value
+// of one such interface given where another is wanted, whose forwarding
+// box keeps its layout (#1345). An interface value's box is not among
+// runtime.live_boxes, and its end must not count it out. Both backends
+// give this output (TestLLVMBackend).
+import "runtime"
+
+interface Named {
+    fn name() -> string
+}
+
+interface Greeter {
+    fn name() -> string
+    fn hello() -> string
+}
+
+interface Taker {
+    fn take(own) -> string
+}
+
+struct Holder {
+    name: string
+    item: Option[Named]
+    items: List[Named]
+    byname: Map[string, Named]
+    pair: Option[(Named, int)]
+    taker: Option[Taker]
+}
+
+fn (h: own Holder) drop() => println(f"drop holder {h.name}")
+
+struct Back {
+    label: string
+    owner: Option[shared Holder]
+}
+
+fn (b: Back) name() -> string => b.label
+
+fn (b: Back) hello() -> string => f"hello {b.label}"
+
+fn (b: Back) take() -> string {
+    let l = b.label
+    drop(b)
+    return l
+}
+
+fn named_of(g: Greeter) -> Named => g
+
+fn label_of(n: Named) -> string => n.name()
+
+struct GenBack[T] {
+    label: T
+    owner: Option[shared Holder]
+}
+
+fn (b: GenBack[T]) name() -> string => "generic"
+
+struct Tag {
+    n: int
+}
+
+fn holder(name: string) -> shared Holder {
+    return shared Holder{ name: name, item: None, items: [], byname: [string, Named]{}, pair: None, taker: None }
+}
+
+fn by_store() {
+    let h = holder("store")
+    let b = Back{ label: "store", owner: Some(h.copy()) }
+    h.item = Some(b)
+}
+
+fn by_move() {
+    let h = holder("move")
+    h.item = Some(Back{ label: "move", owner: Some(h) })
+}
+
+fn in_list() {
+    let h = holder("list")
+    h.items.push(Back{ label: "list", owner: Some(h.copy()) })
+}
+
+fn in_map() {
+    let h = holder("map")
+    h.byname["self"] = Back{ label: "map", owner: Some(h.copy()) }
+}
+
+fn in_tuple() {
+    let h = holder("tuple")
+    h.pair = Some((Back{ label: "tuple", owner: Some(h.copy()) }, 1))
+}
+
+fn generic() {
+    let h = holder("generic")
+    h.item = Some(GenBack[int]{ label: 7, owner: Some(h.copy()) })
+}
+
+fn copy_kept() -> List[Named] {
+    let h = holder("copy kept")
+    let n: Named = Back{ label: "copy kept", owner: Some(h.copy()) }
+    let keep = [n.copy()]
+    h.item = Some(n)
+    return keep
+}
+
+fn consume(t: Taker) -> string => t.take()
+
+// A box offered by the store that closes the cycle, still in the root
+// buffer when it is taken back out and a method that takes its receiver
+// ends it: marked dead, and freed by the collection (dx_box_dead_raw).
+fn taken() {
+    let h = holder("taken")
+    let t: Taker = Back{ label: "taken", owner: Some(h.copy()) }
+    h.taker = Some(t)
+    let out = replace(&h.taker, None)
+    let t2 = out or panic("none")
+    println(f"took {consume(t2)}")
+}
+
+// A boxed field's cell whose value holds an interface value, whose box
+// is a candidate only through the program's interface map: the cell is
+// a node of the collector's graph then (#2036's rule, by g.canCycle). A
+// copy of the field shares the cell between a garbage cycle's member and
+// a value that stays; the collection must leave what the copy reaches.
+struct Link {
+    item: Option[Named]
+    next: Option[Link]
+}
+
+struct Ring {
+    link: Link
+    back: Option[shared Ring]
+}
+
+fn ring_name(l: Link) -> string {
+    match l.next {
+        Some(nx) => {
+            if let Some(n) = nx.item {
+                return n.name()
+            }
+        }
+        None     => { }
+    }
+    return "none"
+}
+
+fn cell_shared() {
+    let r = shared Ring{ link: Link{ item: None, next: Some(Link{ item: Some(Back{ label: "in the cell", owner: None }), next: None }) }, back: None }
+    r.back = Some(r.copy())
+    let keep = r.link.copy()
+    drop(r)
+    runtime.collect_cycles()
+    println(f"cell kept {ring_name(keep)}")
+}
+
+// The cycle itself through the cell and the interface value: the
+// Ring's cell holds a Back whose handle is the Ring. Only a cell counted
+// by the program's map is traced; by the narrower rule it leaks.
+struct RingBack {
+    owner: Option[shared Ring]
+}
+
+fn (b: RingBack) name() -> string => "ring back"
+
+fn (r: own Ring) drop() => println("drop ring")
+
+fn cell_cycle() {
+    let r = shared Ring{ link: Link{ item: None, next: None }, back: None }
+    let n: Named = RingBack{ owner: Some(r.copy()) }
+    r.link = Link{ item: None, next: Some(Link{ item: Some(n), next: None }) }
+}
+
+fn later(f: fn() -> string) -> fn() -> string => f
+
+// A copy of the value in a closure's environment, which escapes: the
+// environment's drop releases it through the table, and the cycle then
+// closed by the value itself is collected. A cycle through a closure's
+// environment is not (#1995).
+fn captured() {
+    let h = holder("captured")
+    let n: Named = Back{ label: "captured", owner: Some(h.copy()) }
+    let c = n.copy()
+    let f = later(fn() -> string { return c.name() })
+    println(f"called {f()}")
+    drop(f)
+    h.item = Some(n)
+}
+
+// A Greeter given where a Named is wanted: a forwarding box, header and
+// then the value, though Greeter can cycle (its box of Back is a
+// candidate). Converted, lent, copied, and read through by as?; no
+// cycle, for one through a forwarding box is not collected.
+fn forwarded() {
+    let h = holder("forwarded")
+    let g: Greeter = Back{ label: "forwarded", owner: None }
+    println(f"lent {label_of(g)}")
+    let n = named_of(g)
+    let m = n.copy()
+    if let Some(b) = m as? Back {
+        println(f"as? through {b.label}")
+    }
+    h.item = Some(n)
+    drop(m)
+}
+
+fn downcast() {
+    let h = holder("downcast")
+    let n: Named = Back{ label: "downcast", owner: Some(h.copy()) }
+    if let Some(b) = n as? Back {
+        println(f"as? {b.label}")
+    }
+    h.item = Some(n)
+}
+
+fn check(name: string, before: int) {
+    runtime.collect_cycles()
+    println(f"{name}: {runtime.live_boxes() - before} left")
+}
+
+fn main() {
+    // Boxes held to the end: runtime.live_boxes stops at zero, so a box
+    // counted out that was never counted in (an interface value's) would
+    // show only as a count below them.
+    let mut ballast: List[shared Tag] = []
+    for i in 0..32 {
+        ballast.push(shared Tag{ n: i })
+    }
+    let before = runtime.live_boxes()
+    by_store()
+    check("store", before)
+    by_move()
+    check("move", before)
+    in_list()
+    check("list", before)
+    in_map()
+    check("map", before)
+    in_tuple()
+    check("tuple", before)
+    generic()
+    check("generic", before)
+    let base = runtime.live_boxes()
+    let kept = copy_kept()
+    check("copy kept, held", base)
+    drop(kept)
+    check("copy kept, dropped", base)
+    downcast()
+    check("downcast", before)
+    forwarded()
+    check("forwarded", before)
+    captured()
+    check("captured", before)
+    taken()
+    check("taken", before)
+    cell_shared()
+    check("cell shared", before)
+    cell_cycle()
+    check("cell cycle", before)
+    println(f"end, ballast {ballast.len()}")
+}

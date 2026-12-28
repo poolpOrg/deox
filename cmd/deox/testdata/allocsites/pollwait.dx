@@ -1,0 +1,15 @@
+// A lock (#2103): an accept waits on its listener, and the poller's
+// table of descriptors grows under dx_poll_mu to take its first wait.
+// Refused at dx_fd_grow, the run panics "out of memory"; the
+// listener's close, on the panic's way out, takes dx_poll_mu: it finds
+// it unlocked (TestAllocSiteRows).
+import "net"
+
+fn main() {
+    let l = net.listen("127.0.0.1:0") or {
+        println("cannot listen")
+        return
+    }
+    let c = l.accept()
+    println("accepted")
+}

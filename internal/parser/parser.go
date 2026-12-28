@@ -54,6 +54,11 @@ type Parser struct {
 	// exprLevel < 0 means a struct literal may not start here because a
 	// block follows (if/for/while/match/with headers), as in Go.
 	exprLevel int
+	// typeArg is set for the primary expression that begins a type
+	// argument, between the brackets after an expression, when that
+	// is a ( or a [ (parseBracketArg): there a tuple's elements are type
+	// arguments too, and [N]T without its elements is the array type.
+	typeArg bool
 	// fill is the handle of the loop that fills a struct literal whose
 	// body is being read: `fill: value` there is a FillStmt.
 	fill string
@@ -1395,8 +1400,14 @@ func (p *Parser) fallibleArg(x ast.Expr) ast.Expr {
 	return &ast.TypeExpr{T: p.typeSuffixes(t)}
 }
 
+// ExprAsType is the type an expression spells, or nil, as exprAsType
+// says: the checker reads so a type argument the parser left as an
+// expression (parseBracketArg).
+func ExprAsType(e ast.Expr) ast.Type { return exprAsType(e) }
+
 // exprAsType is the type an expression spells, or nil: a name, pkg.Name,
-// Name[Args], a tuple of types, and T? as Option.
+// Name[Args], a tuple of types, T? as Option, *T as a pointer, and
+// ref T and shared T.
 func exprAsType(e ast.Expr) ast.Type {
 	switch e := e.(type) {
 	case *ast.TypeExpr:
@@ -1431,6 +1442,24 @@ func exprAsType(e ast.Expr) ast.Type {
 		}
 	case *ast.ParenExpr:
 		return exprAsType(e.X)
+	case *ast.UnaryExpr:
+		if e.Op == token.MUL {
+			if pe, ok := e.X.(*ast.ParenExpr); ok {
+				// *(T): parentheses after * are a tuple's, as in an
+				// annotation, a tuple of one.
+				if t := exprAsType(pe.X); t != nil {
+					return &ast.PtrType{At: e.At, Elem: &ast.TupleType{At: pe.At, Elems: []ast.Type{t}, End: pe.End}}
+				}
+				return nil
+			}
+			if t := exprAsType(e.X); t != nil {
+				return &ast.PtrType{At: e.At, Elem: t}
+			}
+		}
+	case *ast.RefExpr:
+		if t := exprAsType(e.X); t != nil {
+			return &ast.RefType{At: e.At, Mut: e.Mut, Shared: e.Shared, Elem: t}
+		}
 	case *ast.TupleLit:
 		tt := &ast.TupleType{At: e.At, End: e.End}
 		for _, el := range e.Elems {
@@ -2070,11 +2099,7 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 			p.next()
 			ix := &ast.IndexExpr{At: pos, X: x}
 			for !p.is(token.RBRACK) && !p.is(token.EOF) {
-				if p.startsTypeOnly() {
-					ix.Index = append(ix.Index, &ast.TypeExpr{T: p.parseType()})
-				} else {
-					ix.Index = append(ix.Index, p.fallibleArg(p.parseExprAllowLit()))
-				}
+				ix.Index = append(ix.Index, p.parseBracketArg())
 				if !p.more() {
 					break
 				}
@@ -2095,6 +2120,112 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 			return x
 		}
 	}
+}
+
+// parseBracketArg parses one of the arguments between the brackets after an
+// expression, which are types or values: List[int].new(), xs[i]. What
+// can only begin a type is read as one. Otherwise it is an expression,
+// which the checker reads as a type where a type is wanted (typeArg),
+// since only it knows whether the brackets follow a generic name or a
+// value. So is `*T`, which may be a dereference, xs[*p] (parseStarArg).
+// A ( or a [ here may hold what no expression spells: in a tuple, a
+// function type (parseTupleArg); and `[N]T` without its elements, the
+// array type (#2151).
+func (p *Parser) parseBracketArg() ast.Expr {
+	if p.is(token.MUL) || p.is(token.POW) {
+		return p.parseStarArg()
+	}
+	if p.startsTypeOnly() {
+		return &ast.TypeExpr{T: p.parseType()}
+	}
+	p.typeArg = p.is(token.LPAREN) || p.is(token.LBRACK)
+	return p.fallibleArg(p.parseExprAllowLit())
+}
+
+// parseStarArg parses an argument that begins with * or **: a pointer
+// type, or a dereference, xs[*p]. What follows the stars decides. Where
+// no operand of a dereference can begin, it is the type: mut, chan, a
+// handle's word, `[]T` (not `[]{...}`, a literal), and a function type
+// (no => or { after its signature), *fn(int) -> int. Otherwise it is an
+// expression, which the checker reads as the pointer type where a type
+// is wanted; after a ( or a [ its primary is read as in a type
+// argument, so that *(int, fn(int) -> int) and *[4]u8 spell types
+// there, while *[2]*int{p, q}[0] dereferences an element.
+func (p *Parser) parseStarArg() ast.Expr {
+	i := 1
+	for k := p.kindAt(i); k == token.MUL || k == token.POW; k = p.kindAt(i) {
+		i++
+	}
+	switch k := p.kindAt(i); {
+	case k == token.MUT, k == token.CHAN, k == token.REF, k == token.SHARED, k == token.WEAK, k == token.EXTERN, k == token.AT,
+		k == token.LBRACK && p.kindAt(i+1) == token.RBRACK && startsType(p.kindAt(i+2)),
+		k == token.FN && p.funcTypeAt(i):
+		return &ast.TypeExpr{T: p.parseType()}
+	}
+	p.typeArg = p.kindAt(i) == token.LPAREN || p.kindAt(i) == token.LBRACK
+	return p.fallibleArg(p.parseExprAllowLit())
+}
+
+// parseTupleArg parses an element of a tuple in a type argument. It is
+// an expression, as an argument is (parseBracketArg), `shared N` and
+// `*T` among them, which the checker reads as types where the tuple is a
+// type argument, and as values where it is a key, m[(1, *p)]
+// (parseStarArg); but a type no expression spells is read as one: a
+// function type, `[]T` (not `[]` alone, the empty literal), and `[N]T`
+// without its elements. `chan T` is a type unless parentheses follow
+// it, `chan T()` or `chan T(n)`, the channel made: a value is written
+// so, deox fmt writes a bare one so.
+func (p *Parser) parseTupleArg() ast.Expr {
+	if p.is(token.MUL) || p.is(token.POW) {
+		return p.parseStarArg()
+	}
+	if p.is(token.FN) && p.funcTypeAhead() ||
+		p.is(token.LBRACK) && p.peek(1).Kind == token.RBRACK && startsType(p.peek(2).Kind) {
+		return &ast.TypeExpr{T: p.parseType()}
+	}
+	if p.is(token.CHAN) {
+		pos := p.tok.Pos
+		p.next()
+		elem := p.parseType()
+		if !p.is(token.LPAREN) {
+			return &ast.TypeExpr{T: &ast.ChanType{At: pos, Elem: elem}}
+		}
+		p.next()
+		c := &ast.ChanExpr{At: pos, Elem: elem}
+		if !p.is(token.RPAREN) {
+			c.Cap = p.parseExprAllowLit()
+		}
+		p.expect(token.RPAREN)
+		return p.parsePostfix(c)
+	}
+	p.typeArg = p.is(token.LPAREN) || p.is(token.LBRACK)
+	return p.fallibleArg(p.parseExprAllowLit())
+}
+
+// funcTypeAhead reports whether the fn here begins a function type, not
+// a closure: after its parameters, and its result if it has one, comes
+// no => and no {, which begin a closure's body.
+func (p *Parser) funcTypeAhead() bool { return p.funcTypeAt(0) }
+
+// funcTypeAt is funcTypeAhead for the fn at, tokens ahead.
+func (p *Parser) funcTypeAt(at int) bool {
+	if p.kindAt(at+1) != token.LPAREN {
+		return false
+	}
+	i, ok := p.skipGroup(at + 1)
+	for ok {
+		switch p.kindAt(i) {
+		case token.FATARROW, token.LBRACE:
+			return false
+		case token.LPAREN, token.LBRACK:
+			i, ok = p.skipGroup(i)
+			continue
+		case token.COMMA, token.RPAREN, token.RBRACK, token.EOF:
+			return true
+		}
+		i++
+	}
+	return true
 }
 
 // parseTupleIndex parses the position after the dot of `t.0`: a tuple's
@@ -2229,6 +2360,8 @@ func (p *Parser) parseStructLit(typ ast.Expr) ast.Expr {
 
 func (p *Parser) parsePrimary() ast.Expr {
 	pos := p.tok.Pos
+	typeArg := p.typeArg
+	p.typeArg = false
 	switch p.tok.Kind {
 	case token.IDENT:
 		x := &ast.Ident{At: pos, Name: p.tok.Lit}
@@ -2266,11 +2399,15 @@ func (p *Parser) parsePrimary() ast.Expr {
 		if p.is(token.RPAREN) {
 			return &ast.TupleLit{At: pos, End: p.expect(token.RPAREN)}
 		}
-		first := p.parseExpr()
+		elem := p.parseExpr
+		if typeArg {
+			elem = p.parseTupleArg
+		}
+		first := elem()
 		if p.more() {
 			t := &ast.TupleLit{At: pos, Elems: []ast.Expr{first}}
 			for !p.is(token.RPAREN) {
-				t.Elems = append(t.Elems, p.parseExpr())
+				t.Elems = append(t.Elems, elem())
 				if !p.more() {
 					break
 				}
@@ -2310,8 +2447,9 @@ func (p *Parser) parsePrimary() ast.Expr {
 			// It was `[N]T{...}` after all.
 			a.Type = &ast.ArrayType{At: pos, Len: a.Elems[0], Elem: p.parseType()}
 			a.Elems = nil
-			if p.is(token.LPAREN) {
-				// `[N]T(x)`: the array type as a conversion.
+			if p.is(token.LPAREN) || typeArg && !p.is(token.LBRACE) {
+				// `[N]T(x)`: the array type as a conversion; and
+				// G[[N]T], the array type as a type argument.
 				return &ast.TypeExpr{T: a.Type}
 			}
 			p.parseArrayElems(a)

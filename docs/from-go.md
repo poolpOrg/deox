@@ -20,7 +20,7 @@ suite compiles.
 | `func Area(...)` (capital exports) | `pub fn area(s: Shape) -> int` |
 | `type Named interface { Name() string }` | `interface Named {` with `fn name() -> string` inside |
 | an interface and a type switch, for a closed set | `enum Shape {` and `match s {` |
-| `func First[T any](xs []T)` | `fn first[T: copyable](xs: []T) -> Option[T]` |
+| `func First[T any](xs []T)` | `pub fn first[T: copyable](xs: []T) -> Option[T]` |
 | `func Join(parts ...string) string`, `Join(xs...)` | `fn join(parts: ..string) -> string`, `join(..xs)` |
 | a second function or an options struct for one option | `fn dial(addr: string, timeout: int = 30)` |
 | `xs := []int{}` | `let mut xs = [int][]` |

@@ -1,0 +1,194 @@
+# table kind op | main | head: TestNamedFnKernelCells (namedcells_test.go)
+effect plain noblock/call | ok | ok
+effect plain noblock/quiet | ok | ok
+effect plain noblock/loud | L18 caller is @noblock, but it calls time.sleep, which is not declared @noblock (package time) | L18 caller is @noblock, but it calls time.sleep, which is not declared @noblock (package time)
+effect plain noblock/forward | ok | ok
+effect plain noblock/forwardloud | L21 caller is @noblock, but it calls time.sleep, which is not declared @noblock (package time) | L21 caller is @noblock, but it calls time.sleep, which is not declared @noblock (package time)
+effect plain noblock/local | L19 caller is @noblock, but it passes a function value, which it calls, whose effects are not known | L19 caller is @noblock, but it passes a function value, which it calls, whose effects are not known
+effect plain noblock/calllocal | L16 caller is @noblock, but it calls a function value, whose effects are not known | L16 caller is @noblock, but it calls a function value, whose effects are not known
+effect plain noblock/handquiet | ok | ok
+effect plain noblock/handloud | ok | ok
+effect plain noblock/eat | L15 eat is @noblock, but it calls a function value, whose effects are not known | L15 eat is @noblock, but it calls a function value, whose effects are not known
+effect plain noalloc/call | ok | ok
+effect plain noalloc/quiet | ok | ok
+effect plain noalloc/loud | L18 caller is @noalloc, but it calls time.sleep, which is not declared @noalloc (package time) | L18 caller is @noalloc, but it calls time.sleep, which is not declared @noalloc (package time)
+effect plain noalloc/forward | ok | ok
+effect plain noalloc/forwardloud | L21 caller is @noalloc, but it calls time.sleep, which is not declared @noalloc (package time) | L21 caller is @noalloc, but it calls time.sleep, which is not declared @noalloc (package time)
+effect plain noalloc/local | L19 caller is @noalloc, but it passes a function value, which it calls, whose effects are not known | L19 caller is @noalloc, but it passes a function value, which it calls, whose effects are not known
+effect plain noalloc/calllocal | L16 caller is @noalloc, but it calls a function value, whose effects are not known | L16 caller is @noalloc, but it calls a function value, whose effects are not known
+effect plain noalloc/handquiet | L13 caller is @noalloc, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it | L13 caller is @noalloc, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it
+effect plain noalloc/handloud | L13 caller is @noalloc, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it | L13 caller is @noalloc, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it
+effect plain noalloc/eat | L15 eat is @noalloc, but it calls a function value, whose effects are not known | L15 eat is @noalloc, but it calls a function value, whose effects are not known
+effect plain realtime/call | ok | ok
+effect plain realtime/quiet | ok | ok
+effect plain realtime/loud | L18 caller is @realtime, but it calls time.sleep, which is not declared @realtime (package time) | L18 caller is @realtime, but it calls time.sleep, which is not declared @realtime (package time)
+effect plain realtime/forward | ok | ok
+effect plain realtime/forwardloud | L21 caller is @realtime, but it calls time.sleep, which is not declared @realtime (package time) | L21 caller is @realtime, but it calls time.sleep, which is not declared @realtime (package time)
+effect plain realtime/local | L19 caller is @realtime, but it passes a function value, which it calls, whose effects are not known | L19 caller is @realtime, but it passes a function value, which it calls, whose effects are not known
+effect plain realtime/calllocal | L16 caller is @realtime, but it calls a function value, whose effects are not known | L16 caller is @realtime, but it calls a function value, whose effects are not known
+effect plain realtime/handquiet | L13 caller is @realtime, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it | L13 caller is @realtime, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it
+effect plain realtime/handloud | L13 caller is @realtime, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it | L13 caller is @realtime, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it
+effect plain realtime/eat | L15 eat is @realtime, but it calls a function value, whose effects are not known | L15 eat is @realtime, but it calls a function value, whose effects are not known
+effect plain nopanic/call | ok | ok
+effect plain nopanic/quiet | ok | ok
+effect plain nopanic/loud | L18 caller is @nopanic, but it calls time.sleep, which is not declared @nopanic (package time) | L18 caller is @nopanic, but it calls time.sleep, which is not declared @nopanic (package time)
+effect plain nopanic/forward | ok | ok
+effect plain nopanic/forwardloud | L21 caller is @nopanic, but it calls time.sleep, which is not declared @nopanic (package time) | L21 caller is @nopanic, but it calls time.sleep, which is not declared @nopanic (package time)
+effect plain nopanic/local | L19 caller is @nopanic, but it passes a function value, which it calls, whose effects are not known | L19 caller is @nopanic, but it passes a function value, which it calls, whose effects are not known
+effect plain nopanic/calllocal | L16 caller is @nopanic, but it calls a function value, whose effects are not known | L16 caller is @nopanic, but it calls a function value, whose effects are not known
+effect plain nopanic/handquiet | L13 caller is @nopanic, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it | L13 caller is @nopanic, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it
+effect plain nopanic/handloud | L13 caller is @nopanic, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it | L13 caller is @nopanic, but it calls keep (line N), which owns a fn(int) -> int in f, and dropping it may free it
+effect plain nopanic/eat | L15 eat is @nopanic, but it calls a function value, whose effects are not known | L15 eat is @nopanic, but it calls a function value, whose effects are not known
+effect named noblock/call | L14 use is @noblock, but it calls a function value, whose effects are not known | ok
+effect named noblock/quiet | L14 use is @noblock, but it calls a function value, whose effects are not known / L14 caller is @noblock, but it calls use (line N), which calls a function value, whose effects are not known | ok
+effect named noblock/loud | L14 use is @noblock, but it calls a function value, whose effects are not known / L18 caller is @noblock, but it calls time.sleep, which is not declared @noblock (package time) | L18 caller is @noblock, but it calls time.sleep, which is not declared @noblock (package time)
+effect named noblock/forward | L14 use is @noblock, but it calls a function value, whose effects are not known / L14 fwd is @noblock, but it calls use (line N), which calls a function value, whose effects are not known / L14 caller is @noblock, but it calls fwd (line N), which calls use (line N), which calls a function value, whose effects are not known | ok
+effect named noblock/forwardloud | L14 use is @noblock, but it calls a function value, whose effects are not known / L14 fwd is @noblock, but it calls use (line N), which calls a function value, whose effects are not known / L21 caller is @noblock, but it calls time.sleep, which is not declared @noblock (package time) | L21 caller is @noblock, but it calls time.sleep, which is not declared @noblock (package time)
+effect named noblock/local | L14 use is @noblock, but it calls a function value, whose effects are not known / L14 caller is @noblock, but it calls use (line N), which calls a function value, whose effects are not known | L19 caller is @noblock, but it passes a function value, which it calls, whose effects are not known
+effect named noblock/calllocal | L16 caller is @noblock, but it calls a function value, whose effects are not known | L16 caller is @noblock, but it calls a function value, whose effects are not known
+effect named noblock/handquiet | ok | ok
+effect named noblock/handloud | L17 caller is @noblock, but it calls time.sleep, which is not declared @noblock (package time) | ok
+effect named noblock/eat | L15 eat is @noblock, but it calls a function value, whose effects are not known | L15 eat is @noblock, but it calls a function value, whose effects are not known
+effect named noalloc/call | L14 use is @noalloc, but it calls a function value, whose effects are not known | ok
+effect named noalloc/quiet | L14 use is @noalloc, but it calls a function value, whose effects are not known / L14 caller is @noalloc, but it calls use (line N), which calls a function value, whose effects are not known | ok
+effect named noalloc/loud | L14 use is @noalloc, but it calls a function value, whose effects are not known / L18 caller is @noalloc, but it calls time.sleep, which is not declared @noalloc (package time) | L18 caller is @noalloc, but it calls time.sleep, which is not declared @noalloc (package time)
+effect named noalloc/forward | L14 use is @noalloc, but it calls a function value, whose effects are not known / L14 fwd is @noalloc, but it calls use (line N), which calls a function value, whose effects are not known / L14 caller is @noalloc, but it calls fwd (line N), which calls use (line N), which calls a function value, whose effects are not known | ok
+effect named noalloc/forwardloud | L14 use is @noalloc, but it calls a function value, whose effects are not known / L14 fwd is @noalloc, but it calls use (line N), which calls a function value, whose effects are not known / L21 caller is @noalloc, but it calls time.sleep, which is not declared @noalloc (package time) | L21 caller is @noalloc, but it calls time.sleep, which is not declared @noalloc (package time)
+effect named noalloc/local | L14 use is @noalloc, but it calls a function value, whose effects are not known / L14 caller is @noalloc, but it calls use (line N), which calls a function value, whose effects are not known | L19 caller is @noalloc, but it passes a function value, which it calls, whose effects are not known
+effect named noalloc/calllocal | L16 caller is @noalloc, but it calls a function value, whose effects are not known | L16 caller is @noalloc, but it calls a function value, whose effects are not known
+effect named noalloc/handquiet | L13 caller is @noalloc, but it calls keep (line N), which owns a Step in f, and dropping it may free it | L13 caller is @noalloc, but it calls keep (line N), which owns a Step in f, and dropping it may free it
+effect named noalloc/handloud | L17 caller is @noalloc, but it calls time.sleep, which is not declared @noalloc (package time) | L13 caller is @noalloc, but it calls keep (line N), which owns a Step in f, and dropping it may free it
+effect named noalloc/eat | L15 eat is @noalloc, but it calls a function value, whose effects are not known | L15 eat is @noalloc, but it calls a function value, whose effects are not known
+effect named realtime/call | L14 use is @realtime, but it calls a function value, whose effects are not known | ok
+effect named realtime/quiet | L14 use is @realtime, but it calls a function value, whose effects are not known / L14 caller is @realtime, but it calls use (line N), which calls a function value, whose effects are not known | ok
+effect named realtime/loud | L14 use is @realtime, but it calls a function value, whose effects are not known / L18 caller is @realtime, but it calls time.sleep, which is not declared @realtime (package time) | L18 caller is @realtime, but it calls time.sleep, which is not declared @realtime (package time)
+effect named realtime/forward | L14 use is @realtime, but it calls a function value, whose effects are not known / L14 fwd is @realtime, but it calls use (line N), which calls a function value, whose effects are not known / L14 caller is @realtime, but it calls fwd (line N), which calls use (line N), which calls a function value, whose effects are not known | ok
+effect named realtime/forwardloud | L14 use is @realtime, but it calls a function value, whose effects are not known / L14 fwd is @realtime, but it calls use (line N), which calls a function value, whose effects are not known / L21 caller is @realtime, but it calls time.sleep, which is not declared @realtime (package time) | L21 caller is @realtime, but it calls time.sleep, which is not declared @realtime (package time)
+effect named realtime/local | L14 use is @realtime, but it calls a function value, whose effects are not known / L14 caller is @realtime, but it calls use (line N), which calls a function value, whose effects are not known | L19 caller is @realtime, but it passes a function value, which it calls, whose effects are not known
+effect named realtime/calllocal | L16 caller is @realtime, but it calls a function value, whose effects are not known | L16 caller is @realtime, but it calls a function value, whose effects are not known
+effect named realtime/handquiet | L13 caller is @realtime, but it calls keep (line N), which owns a Step in f, and dropping it may free it | L13 caller is @realtime, but it calls keep (line N), which owns a Step in f, and dropping it may free it
+effect named realtime/handloud | L17 caller is @realtime, but it calls time.sleep, which is not declared @realtime (package time) | L13 caller is @realtime, but it calls keep (line N), which owns a Step in f, and dropping it may free it
+effect named realtime/eat | L15 eat is @realtime, but it calls a function value, whose effects are not known | L15 eat is @realtime, but it calls a function value, whose effects are not known
+effect named nopanic/call | L14 use is @nopanic, but it calls a function value, whose effects are not known | ok
+effect named nopanic/quiet | L14 use is @nopanic, but it calls a function value, whose effects are not known / L14 caller is @nopanic, but it calls use (line N), which calls a function value, whose effects are not known | ok
+effect named nopanic/loud | L14 use is @nopanic, but it calls a function value, whose effects are not known / L18 caller is @nopanic, but it calls time.sleep, which is not declared @nopanic (package time) | L18 caller is @nopanic, but it calls time.sleep, which is not declared @nopanic (package time)
+effect named nopanic/forward | L14 use is @nopanic, but it calls a function value, whose effects are not known / L14 fwd is @nopanic, but it calls use (line N), which calls a function value, whose effects are not known / L14 caller is @nopanic, but it calls fwd (line N), which calls use (line N), which calls a function value, whose effects are not known | ok
+effect named nopanic/forwardloud | L14 use is @nopanic, but it calls a function value, whose effects are not known / L14 fwd is @nopanic, but it calls use (line N), which calls a function value, whose effects are not known / L21 caller is @nopanic, but it calls time.sleep, which is not declared @nopanic (package time) | L21 caller is @nopanic, but it calls time.sleep, which is not declared @nopanic (package time)
+effect named nopanic/local | L14 use is @nopanic, but it calls a function value, whose effects are not known / L14 caller is @nopanic, but it calls use (line N), which calls a function value, whose effects are not known | L19 caller is @nopanic, but it passes a function value, which it calls, whose effects are not known
+effect named nopanic/calllocal | L16 caller is @nopanic, but it calls a function value, whose effects are not known | L16 caller is @nopanic, but it calls a function value, whose effects are not known
+effect named nopanic/handquiet | L13 caller is @nopanic, but it calls keep (line N), which owns a Step in f, and dropping it may free it | L13 caller is @nopanic, but it calls keep (line N), which owns a Step in f, and dropping it may free it
+effect named nopanic/handloud | L17 caller is @nopanic, but it calls time.sleep, which is not declared @nopanic (package time) | L13 caller is @nopanic, but it calls keep (line N), which owns a Step in f, and dropping it may free it
+effect named nopanic/eat | L15 eat is @nopanic, but it calls a function value, whose effects are not known | L15 eat is @nopanic, but it calls a function value, whose effects are not known
+effect cplain noblock/call | ok | ok
+effect cplain noblock/cfn | L23 caller is @noblock, but it passes c_twice, which it calls, a C function that is not declared @noblock | L23 caller is @noblock, but it passes c_twice, which it calls, a C function that is not declared @noblock
+effect cplain noblock/cquiet | ok | ok
+effect cplain noblock/clocal | L25 caller is @noblock, but it passes a function value, which it calls, whose effects are not known | L25 caller is @noblock, but it passes a value of extern "c" fn(ffi.c_int) -> ffi.c_int, which it calls, whose type does not declare it
+effect cplain noblock/cfield | L27 caller is @noblock, but it passes a function value, which it calls, whose effects are not known | L27 caller is @noblock, but it passes a value of extern "c" fn(ffi.c_int) -> ffi.c_int, which it calls, whose type does not declare it
+effect cplain noblock/eat | ok | ok
+effect cplain noalloc/call | ok | ok
+effect cplain noalloc/cfn | L23 caller is @noalloc, but it passes c_twice, which it calls, a C function that is not declared @noalloc | L23 caller is @noalloc, but it passes c_twice, which it calls, a C function that is not declared @noalloc
+effect cplain noalloc/cquiet | ok | ok
+effect cplain noalloc/clocal | L25 caller is @noalloc, but it passes a function value, which it calls, whose effects are not known | L25 caller is @noalloc, but it passes a value of extern "c" fn(ffi.c_int) -> ffi.c_int, which it calls, whose type does not declare it
+effect cplain noalloc/cfield | L27 caller is @noalloc, but it passes a function value, which it calls, whose effects are not known | L27 caller is @noalloc, but it passes a value of extern "c" fn(ffi.c_int) -> ffi.c_int, which it calls, whose type does not declare it
+effect cplain noalloc/eat | ok | ok
+effect cplain realtime/call | ok | ok
+effect cplain realtime/cfn | L23 caller is @realtime, but it passes c_twice, which it calls, a C function that is not declared @realtime | L23 caller is @realtime, but it passes c_twice, which it calls, a C function that is not declared @realtime
+effect cplain realtime/cquiet | ok | ok
+effect cplain realtime/clocal | L25 caller is @realtime, but it passes a function value, which it calls, whose effects are not known | L25 caller is @realtime, but it passes a value of extern "c" fn(ffi.c_int) -> ffi.c_int, which it calls, whose type does not declare it
+effect cplain realtime/cfield | L27 caller is @realtime, but it passes a function value, which it calls, whose effects are not known | L27 caller is @realtime, but it passes a value of extern "c" fn(ffi.c_int) -> ffi.c_int, which it calls, whose type does not declare it
+effect cplain realtime/eat | ok | ok
+effect cplain nopanic/call | ok | ok
+effect cplain nopanic/cfn | L23 caller is @nopanic, but it passes c_twice, which it calls, a C function that is not declared @nopanic | L23 caller is @nopanic, but it passes c_twice, which it calls, a C function that is not declared @nopanic
+effect cplain nopanic/cquiet | ok | ok
+effect cplain nopanic/clocal | L25 caller is @nopanic, but it passes a function value, which it calls, whose effects are not known | L25 caller is @nopanic, but it passes a value of extern "c" fn(ffi.c_int) -> ffi.c_int, which it calls, whose type does not declare it
+effect cplain nopanic/cfield | L27 caller is @nopanic, but it passes a function value, which it calls, whose effects are not known | L27 caller is @nopanic, but it passes a value of extern "c" fn(ffi.c_int) -> ffi.c_int, which it calls, whose type does not declare it
+effect cplain nopanic/eat | ok | ok
+effect cnamed noblock/call | L17 use is @noblock, but it calls a value of CStep, whose type does not declare it | ok
+effect cnamed noblock/cfn | L17 use is @noblock, but it calls a value of CStep, whose type does not declare it / L17 caller is @noblock, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L23 caller is @noblock, but it passes c_twice, which it calls, a C function that is not declared @noblock
+effect cnamed noblock/cquiet | L17 use is @noblock, but it calls a value of CStep, whose type does not declare it / L17 caller is @noblock, but it calls use (line N), which calls a value of CStep, whose type does not declare it | ok
+effect cnamed noblock/clocal | L17 use is @noblock, but it calls a value of CStep, whose type does not declare it / L17 caller is @noblock, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L25 caller is @noblock, but it passes a value of CStep, which it calls, whose type does not declare it
+effect cnamed noblock/cfield | L21 use is @noblock, but it calls a value of CStep, whose type does not declare it / L21 caller is @noblock, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L27 caller is @noblock, but it passes a value of CStep, which it calls, whose type does not declare it
+effect cnamed noblock/eat | L17 eat is @noblock, but it calls a value of CStep, whose type does not declare it | ok
+effect cnamed noalloc/call | L17 use is @noalloc, but it calls a value of CStep, whose type does not declare it | ok
+effect cnamed noalloc/cfn | L17 use is @noalloc, but it calls a value of CStep, whose type does not declare it / L17 caller is @noalloc, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L23 caller is @noalloc, but it passes c_twice, which it calls, a C function that is not declared @noalloc
+effect cnamed noalloc/cquiet | L17 use is @noalloc, but it calls a value of CStep, whose type does not declare it / L17 caller is @noalloc, but it calls use (line N), which calls a value of CStep, whose type does not declare it | ok
+effect cnamed noalloc/clocal | L17 use is @noalloc, but it calls a value of CStep, whose type does not declare it / L17 caller is @noalloc, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L25 caller is @noalloc, but it passes a value of CStep, which it calls, whose type does not declare it
+effect cnamed noalloc/cfield | L21 use is @noalloc, but it calls a value of CStep, whose type does not declare it / L21 caller is @noalloc, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L27 caller is @noalloc, but it passes a value of CStep, which it calls, whose type does not declare it
+effect cnamed noalloc/eat | L17 eat is @noalloc, but it calls a value of CStep, whose type does not declare it | ok
+effect cnamed realtime/call | L17 use is @realtime, but it calls a value of CStep, whose type does not declare it | ok
+effect cnamed realtime/cfn | L17 use is @realtime, but it calls a value of CStep, whose type does not declare it / L17 caller is @realtime, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L23 caller is @realtime, but it passes c_twice, which it calls, a C function that is not declared @realtime
+effect cnamed realtime/cquiet | L17 use is @realtime, but it calls a value of CStep, whose type does not declare it / L17 caller is @realtime, but it calls use (line N), which calls a value of CStep, whose type does not declare it | ok
+effect cnamed realtime/clocal | L17 use is @realtime, but it calls a value of CStep, whose type does not declare it / L17 caller is @realtime, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L25 caller is @realtime, but it passes a value of CStep, which it calls, whose type does not declare it
+effect cnamed realtime/cfield | L21 use is @realtime, but it calls a value of CStep, whose type does not declare it / L21 caller is @realtime, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L27 caller is @realtime, but it passes a value of CStep, which it calls, whose type does not declare it
+effect cnamed realtime/eat | L17 eat is @realtime, but it calls a value of CStep, whose type does not declare it | ok
+effect cnamed nopanic/call | L17 use is @nopanic, but it calls a value of CStep, whose type does not declare it | ok
+effect cnamed nopanic/cfn | L17 use is @nopanic, but it calls a value of CStep, whose type does not declare it / L17 caller is @nopanic, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L23 caller is @nopanic, but it passes c_twice, which it calls, a C function that is not declared @nopanic
+effect cnamed nopanic/cquiet | L17 use is @nopanic, but it calls a value of CStep, whose type does not declare it / L17 caller is @nopanic, but it calls use (line N), which calls a value of CStep, whose type does not declare it | ok
+effect cnamed nopanic/clocal | L17 use is @nopanic, but it calls a value of CStep, whose type does not declare it / L17 caller is @nopanic, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L25 caller is @nopanic, but it passes a value of CStep, which it calls, whose type does not declare it
+effect cnamed nopanic/cfield | L21 use is @nopanic, but it calls a value of CStep, whose type does not declare it / L21 caller is @nopanic, but it calls use (line N), which calls a value of CStep, whose type does not declare it | L27 caller is @nopanic, but it passes a value of CStep, which it calls, whose type does not declare it
+effect cnamed nopanic/eat | L17 eat is @nopanic, but it calls a value of CStep, whose type does not declare it | ok
+effect cdecl noblock/call | ok | ok
+effect cdecl noblock/cfn | L23 caller is @noblock, but it passes c_twice, which it calls, a C function that is not declared @noblock / L23 c_twice is converted to @realtime extern "c" fn(ffi.c_int) -> ffi.c_int, which is @realtime, and c_twice does not keep @realtime | L23 caller is @noblock, but it passes c_twice, which it calls, a C function that is not declared @noblock / L23 c_twice is converted to @realtime extern "c" fn(ffi.c_int) -> ffi.c_int, which is @realtime, and c_twice does not keep @realtime
+effect cdecl noblock/cquiet | ok | ok
+effect cdecl noblock/clocal | L25 caller is @noblock, but it passes a function value, which it calls, whose effects are not known | ok
+effect cdecl noblock/cfield | L27 caller is @noblock, but it passes a function value, which it calls, whose effects are not known | ok
+effect cdecl noblock/eat | ok | ok
+effect cdecl noalloc/call | ok | ok
+effect cdecl noalloc/cfn | L23 caller is @noalloc, but it passes c_twice, which it calls, a C function that is not declared @noalloc / L23 c_twice is converted to @realtime extern "c" fn(ffi.c_int) -> ffi.c_int, which is @realtime, and c_twice does not keep @realtime | L23 caller is @noalloc, but it passes c_twice, which it calls, a C function that is not declared @noalloc / L23 c_twice is converted to @realtime extern "c" fn(ffi.c_int) -> ffi.c_int, which is @realtime, and c_twice does not keep @realtime
+effect cdecl noalloc/cquiet | ok | ok
+effect cdecl noalloc/clocal | L25 caller is @noalloc, but it passes a function value, which it calls, whose effects are not known | ok
+effect cdecl noalloc/cfield | L27 caller is @noalloc, but it passes a function value, which it calls, whose effects are not known | ok
+effect cdecl noalloc/eat | ok | ok
+effect cdecl realtime/call | ok | ok
+effect cdecl realtime/cfn | L23 caller is @realtime, but it passes c_twice, which it calls, a C function that is not declared @realtime / L23 c_twice is converted to @realtime extern "c" fn(ffi.c_int) -> ffi.c_int, which is @realtime, and c_twice does not keep @realtime | L23 caller is @realtime, but it passes c_twice, which it calls, a C function that is not declared @realtime / L23 c_twice is converted to @realtime extern "c" fn(ffi.c_int) -> ffi.c_int, which is @realtime, and c_twice does not keep @realtime
+effect cdecl realtime/cquiet | ok | ok
+effect cdecl realtime/clocal | L25 caller is @realtime, but it passes a function value, which it calls, whose effects are not known | ok
+effect cdecl realtime/cfield | L27 caller is @realtime, but it passes a function value, which it calls, whose effects are not known | ok
+effect cdecl realtime/eat | ok | ok
+effect cdecl nopanic/call | ok | ok
+effect cdecl nopanic/cfn | L23 caller is @nopanic, but it passes c_twice, which it calls, a C function that is not declared @nopanic / L23 c_twice is converted to @realtime extern "c" fn(ffi.c_int) -> ffi.c_int, which is @realtime, and c_twice does not keep @realtime | L23 caller is @nopanic, but it passes c_twice, which it calls, a C function that is not declared @nopanic / L23 c_twice is converted to @realtime extern "c" fn(ffi.c_int) -> ffi.c_int, which is @realtime, and c_twice does not keep @realtime
+effect cdecl nopanic/cquiet | ok | ok
+effect cdecl nopanic/clocal | L25 caller is @nopanic, but it passes a function value, which it calls, whose effects are not known | ok
+effect cdecl nopanic/cfield | L27 caller is @nopanic, but it passes a function value, which it calls, whose effects are not known | ok
+effect cdecl nopanic/eat | ok | ok
+effect cdeclnamed noblock/call | ok | ok
+effect cdeclnamed noblock/cfn | L23 c_twice is converted to CQuiet, which is @realtime, and c_twice does not keep @realtime | L23 caller is @noblock, but it passes c_twice, which it calls, a C function that is not declared @noblock / L23 c_twice is converted to CQuiet, which is @realtime, and c_twice does not keep @realtime
+effect cdeclnamed noblock/cquiet | ok | ok
+effect cdeclnamed noblock/clocal | ok | ok
+effect cdeclnamed noblock/cfield | ok | ok
+effect cdeclnamed noblock/eat | ok | ok
+effect cdeclnamed noalloc/call | ok | ok
+effect cdeclnamed noalloc/cfn | L23 c_twice is converted to CQuiet, which is @realtime, and c_twice does not keep @realtime | L23 caller is @noalloc, but it passes c_twice, which it calls, a C function that is not declared @noalloc / L23 c_twice is converted to CQuiet, which is @realtime, and c_twice does not keep @realtime
+effect cdeclnamed noalloc/cquiet | ok | ok
+effect cdeclnamed noalloc/clocal | ok | ok
+effect cdeclnamed noalloc/cfield | ok | ok
+effect cdeclnamed noalloc/eat | ok | ok
+effect cdeclnamed realtime/call | ok | ok
+effect cdeclnamed realtime/cfn | L23 c_twice is converted to CQuiet, which is @realtime, and c_twice does not keep @realtime | L23 caller is @realtime, but it passes c_twice, which it calls, a C function that is not declared @realtime / L23 c_twice is converted to CQuiet, which is @realtime, and c_twice does not keep @realtime
+effect cdeclnamed realtime/cquiet | ok | ok
+effect cdeclnamed realtime/clocal | ok | ok
+effect cdeclnamed realtime/cfield | ok | ok
+effect cdeclnamed realtime/eat | ok | ok
+effect cdeclnamed nopanic/call | ok | ok
+effect cdeclnamed nopanic/cfn | L23 c_twice is converted to CQuiet, which is @realtime, and c_twice does not keep @realtime | L23 caller is @nopanic, but it passes c_twice, which it calls, a C function that is not declared @nopanic / L23 c_twice is converted to CQuiet, which is @realtime, and c_twice does not keep @realtime
+effect cdeclnamed nopanic/cquiet | ok | ok
+effect cdeclnamed nopanic/clocal | ok | ok
+effect cdeclnamed nopanic/cfield | ok | ok
+effect cdeclnamed nopanic/eat | ok | ok
+kernel slice param | ok | ok
+kernel nslice param | L16 p is a Floats, and a kernel's parameters are numbers, bools, Simd values, @c structs of those, and slices of them: Floats holds what a device has no layout for | L16 p is a Floats, a named type over []fN, and a kernel's buffer is written []T or mut []T: write p: []fN, and pass the value as []fN
+kernel mutslice param | ok | ok
+kernel nmutslice param | L16 a kernel's mut parameter is a buffer, a mut []T, which it writes at its own index: write p: Floats, and the result into a mut []Floats | L16 p is a mut Floats, a named type over []fN, and a kernel's buffer is written []T or mut []T: write p: mut []fN, and pass the value as []fN
+kernel cslice param | ok | ok
+kernel ncslice param | L16 p is a Pts, and a kernel's parameters are numbers, bools, Simd values, @c structs of those, and slices of them: Pts holds what a device has no layout for | L16 p is a Pts, a named type over []Pt, and a kernel's buffer is written []T or mut []T: write p: []Pt, and pass the value as []Pt
+kernel strslice param | L16 p is a []string, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: a string is a heap value | L16 p is a []string, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: a string is a heap value
+kernel nstrslice param | L16 p is a Strs, and a kernel's parameters are numbers, bools, Simd values, @c structs of those, and slices of them: Strs holds what a device has no layout for | L16 p is a Strs, a named type over []string, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: a string is a heap value
+kernel secretslice param | L16 p is a []Secret[uN], which holds a secret, and a secret is never a kernel's argument: the device's memory is outside the secret model, nothing wipes it, and a kernel's code is not held to constant time (#N) | L16 p is a []Secret[uN], which holds a secret, and a secret is never a kernel's argument: the device's memory is outside the secret model, nothing wipes it, and a kernel's code is not held to constant time (#N)
+kernel nsecretslice param | L16 p is a Keys, and a kernel's parameters are numbers, bools, Simd values, @c structs of those, and slices of them: Keys holds what a device has no layout for | L16 p is a Keys, which holds a secret, and a secret is never a kernel's argument: the device's memory is outside the secret model, nothing wipes it, and a kernel's code is not held to constant time (#N)
+kernel nmutsecretslice param | L16 a kernel's mut parameter is a buffer, a mut []T, which it writes at its own index: write p: Keys, and the result into a mut []Keys | L16 p is a mut Keys, which holds a secret, and a secret is never a kernel's argument: the device's memory is outside the secret model, nothing wipes it, and a kernel's code is not held to constant time (#N)
+kernel secret param | L16 p is a Secret[uN], which holds a secret, and a secret is never a kernel's argument: the device's memory is outside the secret model, nothing wipes it, and a kernel's code is not held to constant time (#N) | L16 p is a Secret[uN], which holds a secret, and a secret is never a kernel's argument: the device's memory is outside the secret model, nothing wipes it, and a kernel's code is not held to constant time (#N)
+kernel nsecret param | L16 p is a Key, which holds a secret, and a secret is never a kernel's argument: the device's memory is outside the secret model, nothing wipes it, and a kernel's code is not held to constant time (#N) | L16 p is a Key, which holds a secret, and a secret is never a kernel's argument: the device's memory is outside the secret model, nothing wipes it, and a kernel's code is not held to constant time (#N)
+kernel scalar param | ok | ok
+kernel nscalar param | ok | ok
+kernel array param | L16 p is a [N]fN, and a kernel's parameters are numbers, bools, Simd values, @c structs of those, and slices of them: [N]fN is not one | L16 p is a [N]fN, and a kernel's parameters are numbers, bools, Simd values, @c structs of those, and slices of them: [N]fN is not one
+kernel narray param | L16 p is a Quad, and a kernel's parameters are numbers, bools, Simd values, @c structs of those, and slices of them: Quad holds what a device has no layout for | L16 p is a Quad, and a kernel's parameters are numbers, bools, Simd values, @c structs of those, and slices of them: Quad holds what a device has no layout for

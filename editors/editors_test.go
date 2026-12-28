@@ -6,6 +6,8 @@ package editors
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,9 +15,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/poolpOrg/deox/internal/parser"
 	"github.com/poolpOrg/deox/internal/token"
 )
 
@@ -34,6 +38,61 @@ var corpus = []string{
 	"bench",
 	"docs/tutorial/code",
 	"internal/checker/testdata/ok",
+}
+
+// errCorpus is the fixtures a compiler stage refuses: the checker's,
+// refused for their types, and the parser's. Each that the Go parser
+// takes still has to parse here, since an editor shows it as written
+// (#2165); errSyntax names those that cannot.
+var errCorpus = []string{
+	"internal/checker/testdata/err",
+	"internal/parser/testdata/errors",
+}
+
+// errSyntax is the fixtures of errCorpus that tree-sitter does not
+// parse: each is a deliberate syntax error, which the Go parser refuses
+// too (TestTreeSitterParsesTheTree checks that both ways).
+var errSyntax = map[string]bool{
+	"internal/checker/testdata/err/borrowmut.dx":     true,
+	"internal/checker/testdata/err/fnptrattr.dx":     true,
+	"internal/checker/testdata/err/secretvariant.dx": true,
+	"internal/checker/testdata/err/selectdiscard.dx": true,
+	"internal/checker/testdata/err/toplevelimpl.dx":  true,
+	"internal/checker/testdata/err/typeconst.dx":     true,
+	"internal/parser/testdata/errors/message01.dx":   true,
+	"internal/parser/testdata/errors/message02.dx":   true,
+	"internal/parser/testdata/errors/message03.dx":   true,
+	"internal/parser/testdata/errors/message06.dx":   true,
+	"internal/parser/testdata/errors/message07.dx":   true,
+	"internal/parser/testdata/errors/message08.dx":   true,
+	"internal/parser/testdata/errors/message09.dx":   true,
+	"internal/parser/testdata/errors/message10.dx":   true,
+	"internal/parser/testdata/errors/message11.dx":   true,
+	"internal/parser/testdata/errors/message12.dx":   true,
+	"internal/parser/testdata/errors/message13.dx":   true,
+	"internal/parser/testdata/errors/message14.dx":   true,
+	"internal/parser/testdata/errors/message15.dx":   true,
+	"internal/parser/testdata/errors/message20.dx":   true,
+	"internal/parser/testdata/errors/message21.dx":   true,
+	"internal/parser/testdata/errors/message23.dx":   true,
+	"internal/parser/testdata/errors/message27.dx":   true,
+	"internal/parser/testdata/errors/message28.dx":   true,
+	"internal/parser/testdata/errors/message30.dx":   true,
+	"internal/parser/testdata/errors/message31.dx":   true,
+	"internal/parser/testdata/errors/message32.dx":   true,
+	"internal/parser/testdata/errors/message33.dx":   true,
+	"internal/parser/testdata/errors/message34.dx":   true,
+	"internal/parser/testdata/errors/message35.dx":   true,
+	"internal/parser/testdata/errors/message36.dx":   true,
+	"internal/parser/testdata/errors/message37.dx":   true,
+	"internal/parser/testdata/errors/message38.dx":   true,
+	"internal/parser/testdata/errors/message39.dx":   true,
+	"internal/parser/testdata/errors/message40.dx":   true,
+	"internal/parser/testdata/errors/message41.dx":   true,
+	"internal/parser/testdata/errors/message42.dx":   true,
+	"internal/parser/testdata/errors/message45.dx":   true,
+	"internal/parser/testdata/errors/message46.dx":   true,
+	"internal/parser/testdata/errors/recovery.dx":    true,
 }
 
 func readSmall(t *testing.T, path string) string {
@@ -106,11 +165,28 @@ func treeSitter(t *testing.T) string {
 // printed, less the lines about a configuration file it does not need.
 func run(t *testing.T, ts string, args ...string) (string, error) {
 	t.Helper()
+	return runIn(t, ts, grammarDir, args...)
+}
+
+// runIn is run in the grammar directory dir, with the parser built into
+// libDir(dir). A command that loads the parser (test, parse, query)
+// fails the test if no parser is in that directory afterwards: a
+// tree-sitter that ignores TREE_SITTER_LIBDIR would have loaded the
+// shared one, whichever grammar built it.
+func runIn(t *testing.T, ts, dir string, args ...string) (string, error) {
+	t.Helper()
+	lib := libDir(t, ts, dir)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ts, args...)
-	cmd.Dir = grammarDir
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "TREE_SITTER_LIBDIR="+lib)
 	out, err := cmd.CombinedOutput()
+	if len(args) > 0 && (args[0] == "test" || args[0] == "parse" || args[0] == "query") {
+		if _, serr := os.Stat(filepath.Join(lib, "deox.so")); serr != nil {
+			t.Fatalf("tree-sitter %s built no parser in %s: does this tree-sitter ignore TREE_SITTER_LIBDIR? (%v)\n%s", args[0], lib, serr, out)
+		}
+	}
 	var kept []string
 	for _, line := range strings.Split(string(out), "\n") {
 		switch {
@@ -123,6 +199,145 @@ func run(t *testing.T, ts string, args ...string) (string, error) {
 		kept = append(kept, line)
 	}
 	return strings.TrimSpace(strings.Join(kept, "\n")), err
+}
+
+// libKeep is how long a parser directory nobody has used is kept.
+const libKeep = 21 * 24 * time.Hour
+
+// libName is the name of a directory libDir makes: nothing else under
+// its root is ever removed.
+var libName = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+var (
+	libMu   sync.Mutex
+	libDirs = map[string]string{}
+)
+
+// libDir is where tree-sitter keeps the parser it builds from the
+// grammar in dir: <root>/<hash>, the hash of tree-sitter's version and
+// the parser's sources. tree-sitter's own default,
+// ~/.cache/tree-sitter/lib/deox.so, is keyed by the language's name
+// alone and rebuilt only when src/parser.c or src/scanner.c is newer
+// than it: a checkout whose sources are older than another checkout's
+// last build would run that other grammar's parser, and pass or fail
+// on it. Another tree-sitter gets another directory, so the check in
+// runIn sees a fresh one.
+//
+// root is tree-sitter/ in the checkout's own git directory (a worktree
+// has its own, removed with it), else deox/tree-sitter/ in the user's
+// cache. The directory in use is touched, and the others under root
+// that nobody has used for libKeep are removed when it is first asked
+// for.
+func libDir(t *testing.T, ts, dir string) string {
+	t.Helper()
+	libMu.Lock()
+	defer libMu.Unlock()
+	if lib, ok := libDirs[dir]; ok {
+		return lib
+	}
+	version, err := exec.Command(ts, "--version").Output()
+	if err != nil {
+		t.Fatalf("tree-sitter --version: %v", err)
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\n", bytes.TrimSpace(version))
+	names, err := filepath.Glob(filepath.Join(dir, "src", "tree_sitter", "*.h"))
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	names = append([]string{filepath.Join(dir, "src", "parser.c"), filepath.Join(dir, "src", "scanner.c")}, names...)
+	for _, name := range names {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("%v", err)
+		}
+		fmt.Fprintf(h, "%s %d\n", filepath.Base(name), len(b))
+		h.Write(b)
+	}
+	root := libRoot(t)
+	lib := filepath.Join(root, hex.EncodeToString(h.Sum(nil))[:16])
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatalf("%v", err)
+	}
+	now := time.Now()
+	if err := os.Chtimes(lib, now, now); err != nil {
+		t.Fatalf("%v", err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !libName.MatchString(e.Name()) || filepath.Join(root, e.Name()) == lib {
+			continue
+		}
+		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > libKeep {
+			if err := os.RemoveAll(filepath.Join(root, e.Name())); err != nil {
+				t.Logf("%v", err)
+			}
+		}
+	}
+	libDirs[dir] = lib
+	return lib
+}
+
+// libRoot is the directory libDir keeps its parsers under.
+func libRoot(t *testing.T) string {
+	t.Helper()
+	if out, err := exec.Command("git", "rev-parse", "--absolute-git-dir").Output(); err == nil {
+		if gd := strings.TrimSpace(string(out)); gd != "" {
+			return filepath.Join(gd, "tree-sitter")
+		}
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatalf("tree-sitter's library directory: %v", err)
+	}
+	return filepath.Join(cache, "deox", "tree-sitter")
+}
+
+// TestTreeSitterLibDirPerGrammar builds two grammars that differ in
+// src/parser.c alone: each gets its own parser, and running the first
+// again neither rebuilds it nor loads the second's.
+func TestTreeSitterLibDirPerGrammar(t *testing.T) {
+	ts := treeSitter(t)
+	other := filepath.Join(t.TempDir(), grammarDir)
+	if err := os.CopyFS(other, os.DirFS(grammarDir)); err != nil {
+		t.Fatalf("%v", err)
+	}
+	parser := filepath.Join(other, "src", "parser.c")
+	b, err := os.ReadFile(parser)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	if err := os.WriteFile(parser, append(b, "\n// another grammar (editors_test.go)\n"...), 0o644); err != nil {
+		t.Fatalf("%v", err)
+	}
+	sample := filepath.Join(t.TempDir(), "a.dx")
+	if err := os.WriteFile(sample, []byte("fn main() {}\n"), 0o644); err != nil {
+		t.Fatalf("%v", err)
+	}
+	parse := func(dir string) os.FileInfo {
+		t.Helper()
+		if out, err := runIn(t, ts, dir, "parse", "--quiet", sample); err != nil {
+			t.Fatalf("tree-sitter parse in %s: %v\n%s", dir, err, out)
+		}
+		info, err := os.Stat(filepath.Join(libDir(t, ts, dir), "deox.so"))
+		if err != nil {
+			t.Fatalf("%v", err)
+		}
+		return info
+	}
+	first := parse(grammarDir)
+	second := parse(other)
+	if libDir(t, ts, grammarDir) == libDir(t, ts, other) {
+		t.Fatalf("two grammars share %s", libDir(t, ts, other))
+	}
+	again := parse(grammarDir)
+	if !again.ModTime().Equal(first.ModTime()) || again.Size() != first.Size() {
+		t.Errorf("the first grammar's parser changed (%v %d bytes, was %v %d bytes) after the second's was built (%v)",
+			again.ModTime(), again.Size(), first.ModTime(), first.Size(), second.ModTime())
+	}
 }
 
 // TestTreeSitterCorpus runs the grammar's own tests: the trees under
@@ -165,6 +380,54 @@ func TestTreeSitterParsesTheTree(t *testing.T) {
 		}
 		t.Logf("%s: %d files", dir, n)
 	}
+	// The err fixtures: each the Go parser takes joins the list; each
+	// in errSyntax must exist, and both parsers must refuse it: a
+	// fixture fixed, or a grammar that comes to parse it, leaves the
+	// list.
+	listed := map[string]bool{}
+	var syntax []string
+	for _, dir := range errCorpus {
+		n := 0
+		paths, err := filepath.Glob(filepath.Join("..", dir, "*.dx"))
+		if err != nil {
+			t.Fatalf("%v", err)
+		}
+		for _, path := range paths {
+			rel := filepath.ToSlash(filepath.Join(dir, filepath.Base(path)))
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("%v", err)
+			}
+			_, perr := parser.ParseFile(path, src)
+			if errSyntax[rel] {
+				listed[rel] = true
+				if perr == nil {
+					t.Errorf("%s is in errSyntax, but the Go parser takes it: remove it there, and tree-sitter must parse it", rel)
+				}
+				abs, err := filepath.Abs(path)
+				if err != nil {
+					t.Fatalf("%v", err)
+				}
+				syntax = append(syntax, abs)
+				continue
+			}
+			abs, err := filepath.Abs(path)
+			if err != nil {
+				t.Fatalf("%v", err)
+			}
+			files = append(files, abs)
+			n++
+		}
+		if n == 0 {
+			t.Errorf("%s: no .dx files: has the directory moved?", dir)
+		}
+		t.Logf("%s: %d files, %d left out as syntax errors", dir, n, len(paths)-n)
+	}
+	for rel := range errSyntax {
+		if !listed[rel] {
+			t.Errorf("errSyntax names %s, which is no .dx file of errCorpus", rel)
+		}
+	}
 	list := filepath.Join(t.TempDir(), "paths")
 	if err := os.WriteFile(list, []byte(strings.Join(files, "\n")+"\n"), 0o644); err != nil {
 		t.Fatalf("%v", err)
@@ -177,9 +440,36 @@ func TestTreeSitterParsesTheTree(t *testing.T) {
 		if len(out) > 8000 {
 			out = out[:8000] + "\n..."
 		}
-		t.Fatalf("tree-sitter parse (%v): expected %q, got:\n%s", err, want, out)
+		t.Fatalf("tree-sitter parse (%v): expected %q, got:\n%s\n(an err fixture that is a deliberate syntax error, which the Go parser refuses, goes in errSyntax)", err, want, out)
 	}
 	t.Logf("%d files parse with no ERROR and no MISSING node", len(files))
+
+	// Each errSyntax file must give tree-sitter an ERROR or MISSING
+	// node too; --quiet names each such file, so one it does not name
+	// parsed.
+	list = filepath.Join(t.TempDir(), "syntax")
+	if err := os.WriteFile(list, []byte(strings.Join(syntax, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("%v", err)
+	}
+	out, _ = run(t, ts, "parse", "--quiet", "--stat", "--paths", list)
+	want = fmt.Sprintf("Total parses: %d; successful parses: 0; failed parses: %d;", len(syntax), len(syntax))
+	if !strings.Contains(out, want) {
+		top, err := filepath.Abs("..")
+		if err != nil {
+			t.Fatalf("%v", err)
+		}
+		for _, abs := range syntax {
+			if !strings.Contains(out, abs) {
+				rel, err := filepath.Rel(top, abs)
+				if err != nil {
+					rel = abs
+				}
+				t.Errorf("%s is in errSyntax, but tree-sitter parses it: remove it there", filepath.ToSlash(rel))
+			}
+		}
+		t.Fatalf("tree-sitter parse of errSyntax: expected %q, got:\n%s", want, out)
+	}
+	t.Logf("%d errSyntax files give an ERROR or MISSING node", len(syntax))
 }
 
 // TestTreeSitterQueries compiles every query file against the grammar,

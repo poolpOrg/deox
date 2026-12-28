@@ -770,3 +770,487 @@ fn f() {
             (as_expression
               (identifier)
               (type_identifier))))))))
+
+====================
+type arguments in a literal and a call: a tuple holding a function type, an array type, a tuple key, and a closure called in brackets
+====================
+
+fn main() {
+    let a = Gs[(int, fn(int) -> int)]{ x: None }
+    let b = none[[3]int]()
+    let c = m[(1, *p + 1)]
+    let d = xs[(fn(x: int) -> int => x + 1)(0)]
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (struct_literal
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (identifier)
+              (function_type
+                (function_type_parameter
+                  (type_identifier))
+                (type_identifier))))
+          (field_initializer_list
+            (field_initializer
+              (field_identifier)
+              (identifier)))))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (identifier)
+            (array_type
+              (integer_literal)
+              (type_identifier)))
+          (arguments)))
+      (let_declaration
+        (binding_pattern)
+        (index_expression
+          (identifier)
+          (tuple_expression
+            (integer_literal)
+            (binary_expression
+              (unary_expression
+                (identifier))
+              (integer_literal)))))
+      (let_declaration
+        (binding_pattern)
+        (index_expression
+          (identifier)
+          (call_expression
+            (parenthesized_expression
+              (closure_expression
+                (closure_parameters
+                  (closure_parameter
+                    (identifier)
+                    (type_identifier)))
+                (type_identifier)
+                (binary_expression
+                  (identifier)
+                  (integer_literal))))
+            (arguments
+              (integer_literal))))))))
+
+====================
+list literals whose first element is a closure, and literals followed by as
+====================
+
+fn main() {
+    let a = [fn(x: int) -> int => x - 1]
+    let b = [fn(x) => x, fn(y: int) => y]
+    let c = [fn(a: int, b: own string) { return a }]
+    let e = [fn(int) -> int][fn(x: int) -> int => x]
+    let f = [[1, 1, 1] as Trio, [2, 2, 2] as Trio]
+    let g = (1, "a") as Pair
+    let h = [1, 2] as Items
+    let i = (fn(x: int) -> int => x)(0)
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (array_literal
+          (closure_expression
+            (closure_parameters
+              (closure_parameter
+                (identifier)
+                (type_identifier)))
+            (type_identifier)
+            (binary_expression
+              (identifier)
+              (integer_literal)))))
+      (let_declaration
+        (binding_pattern)
+        (array_literal
+          (closure_expression
+            (closure_parameters
+              (closure_parameter
+                (identifier)))
+            (identifier))
+          (closure_expression
+            (closure_parameters
+              (closure_parameter
+                (identifier)
+                (type_identifier)))
+            (identifier))))
+      (let_declaration
+        (binding_pattern)
+        (array_literal
+          (closure_expression
+            (closure_parameters
+              (closure_parameter
+                (identifier)
+                (type_identifier))
+              (closure_parameter
+                (identifier)
+                (mode)
+                (type_identifier)))
+            (block
+              (expression_statement
+                (return_expression
+                  (identifier)))))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (function_type
+              (function_type_parameter
+                (type_identifier))
+              (type_identifier)))
+          (list_elements
+            (closure_expression
+              (closure_parameters
+                (closure_parameter
+                  (identifier)
+                  (type_identifier)))
+              (type_identifier)
+              (identifier)))))
+      (let_declaration
+        (binding_pattern)
+        (array_literal
+          (as_expression
+            (array_literal
+              (integer_literal)
+              (integer_literal)
+              (integer_literal))
+            (type_identifier))
+          (as_expression
+            (array_literal
+              (integer_literal)
+              (integer_literal)
+              (integer_literal))
+            (type_identifier))))
+      (let_declaration
+        (binding_pattern)
+        (as_expression
+          (tuple_expression
+            (integer_literal)
+            (string_literal
+              (string_content)))
+          (type_identifier)))
+      (let_declaration
+        (binding_pattern)
+        (as_expression
+          (array_literal
+            (integer_literal)
+            (integer_literal))
+          (type_identifier)))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (parenthesized_expression
+            (closure_expression
+              (closure_parameters
+                (closure_parameter
+                  (identifier)
+                  (type_identifier)))
+              (type_identifier)
+              (identifier)))
+          (arguments
+            (integer_literal)))))))
+
+====================
+generic type arguments that are array types, in a collection literal's types and a call
+====================
+
+fn main() {
+    let m = [Option[[4]u8], int]{}
+    let l = [List[[4]u8]][]
+    let o = Option[[4]u8].none()
+    let s = [Option[[2]Secret[u8]], int]{}
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (index_expression
+              (identifier)
+              (array_type
+                (integer_literal)
+                (type_identifier)))
+            (identifier))
+          (map_entries)))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (index_expression
+              (identifier)
+              (array_type
+                (integer_literal)
+                (type_identifier))))
+          (list_elements)))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (selector_expression
+            (index_expression
+              (identifier)
+              (array_type
+                (integer_literal)
+                (type_identifier)))
+            (field_identifier))
+          (arguments)))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (index_expression
+              (identifier)
+              (array_type
+                (integer_literal)
+                (generic_type
+                  (type_identifier)
+                  (type_arguments
+                    (type_identifier)))))
+            (identifier))
+          (map_entries))))))
+
+====================
+what the parser takes and the checker refuses: a const with no value, a guard on a match type arm, a comma between a for's patterns
+====================
+
+const missing: u32
+
+fn guarded[T: numeric](x: T) -> T {
+    match type T {
+        f32 if true => return x
+        _ => return x
+    }
+}
+
+fn main() {
+    for i, x in xs => println(i)
+}
+
+---
+
+(source_file
+  (const_declaration
+    (identifier)
+    (type_identifier))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (type_identifier))))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (expression_statement
+        (match_type_expression
+          (type_identifier)
+          (match_block
+            (type_arm
+              (type_identifier)
+              (match_guard
+                (boolean_literal))
+              (return_expression
+                (identifier)))
+            (type_arm
+              (wildcard_pattern)
+              (return_expression
+                (identifier))))))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (for_statement
+        (binding_pattern)
+        (binding_pattern)
+        (identifier)
+        (arrow_body
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier))))))))
+
+====================
+a dereference of a literal's element, in a tuple key and alone, and a pointer to an array in a tuple type argument
+====================
+
+fn main() {
+    let a = m[(1, *[p][0])]
+    let b = *[2]*int{p, q}[0]
+    let c = *[]{p}[0]
+    let d = none[(int, *[4]u8)]()
+    let e = Gs[(int, *[4]u8)]{ x: None }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (index_expression
+          (identifier)
+          (tuple_expression
+            (integer_literal)
+            (unary_expression
+              (collection_literal
+                (collection_types
+                  (identifier))
+                (list_elements
+                  (integer_literal)))))))
+      (let_declaration
+        (binding_pattern)
+        (unary_expression
+          (index_expression
+            (typed_array_literal
+              (array_type
+                (integer_literal)
+                (pointer_type
+                  (type_identifier)))
+              (array_elements
+                (identifier)
+                (identifier)))
+            (integer_literal))))
+      (let_declaration
+        (binding_pattern)
+        (unary_expression
+          (index_expression
+            (collection_literal
+              (collection_types)
+              (set_elements
+                (identifier)))
+            (integer_literal))))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (identifier)
+              (pointer_type
+                (array_type
+                  (integer_literal)
+                  (type_identifier)))))
+          (arguments)))
+      (let_declaration
+        (binding_pattern)
+        (struct_literal
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (identifier)
+              (pointer_type
+                (array_type
+                  (integer_literal)
+                  (type_identifier)))))
+          (field_initializer_list
+            (field_initializer
+              (field_identifier)
+              (identifier))))))))
+
+====================
+a slice type in a tuple type argument, alone and behind a pointer, and an empty list in a tuple key
+====================
+
+fn main() {
+    let a: Gs[(int, []u8)] = Gs[(int, []u8)]{ x: None }
+    let b = none[([]u8, bool)]()
+    let c = Gs[(int, [][]u8)]{}
+    let d = f[(int, *mut []u8)](1)
+    let e = m[(1, [])]
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (tuple_type
+              (type_identifier)
+              (slice_type
+                (type_identifier)))))
+        (struct_literal
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (identifier)
+              (slice_type
+                (type_identifier))))
+          (field_initializer_list
+            (field_initializer
+              (field_identifier)
+              (identifier)))))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (slice_type
+                (type_identifier))
+              (identifier)))
+          (arguments)))
+      (let_declaration
+        (binding_pattern)
+        (struct_literal
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (identifier)
+              (slice_type
+                (slice_type
+                  (type_identifier)))))
+          (field_initializer_list)))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (identifier)
+              (pointer_type
+                (slice_type
+                  (type_identifier)))))
+          (arguments
+            (integer_literal))))
+      (let_declaration
+        (binding_pattern)
+        (index_expression
+          (identifier)
+          (tuple_expression
+            (integer_literal)
+            (array_literal)))))))

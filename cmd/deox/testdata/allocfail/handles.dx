@@ -1,0 +1,29 @@
+// ffi.Handle's table growing while each allocation is refused in turn
+// (#2102's audit): the larger table takes the old one's place only once
+// it is made, so a refused growth leaves every live handle found. The
+// guard's drop, run by the refusal's panic, releases the handles made
+// so far, which allocates nothing. Before, the growth had already
+// published its doubled capacity and lost the table: the release then
+// probed a NULL table, a fault (TestAllocFailure, under ASan).
+
+import "ffi"
+
+struct Counter {
+    n: int
+}
+
+struct Guard {
+    hs: List[ffi.Handle[Counter]]
+}
+
+fn (g: own Guard) drop() {
+    for h in g.hs { h.release() }
+}
+
+fn main() {
+    let mut g = Guard{ hs: List[ffi.Handle[Counter]].with_capacity(64) }
+    for i in 0..40 {
+        g.hs.push(ffi.Handle[Counter].new(shared Counter{ n: i }))
+    }
+    println(f"made {g.hs.len()} handles")
+}

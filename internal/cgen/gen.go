@@ -26,6 +26,28 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// own records the ownership decisions taken, for a test (own.go);
+	// nil otherwise.
+	own *ownRecorder
+	// offerDepth is above zero while an assignment into a place, not a
+	// plain variable, is generated: a handle a variable's last use moves
+	// there is counted (noteMoved, #1992).
+	offerDepth int
+	// moved counts those moves so far: a store or a builtin call that
+	// saw it rise offers what it stored, once stored (#1992).
+	moved int
+	// offerWrappers are the builtin wrappers that offer what the builtin
+	// stored (offerWrapper), by name.
+	offerWrappers map[string]bool
+	// ifaces is the program's map of the concrete types boxed into each
+	// interface (checker.IfaceImpls), made on the first question
+	// canCycle asks, the program checked by then (#2010); the REPL's is
+	// open (GenerateInput).
+	ifaces *types.IfaceImpls
+	// fwdNodes is, for each forwarding key whose id was made in a
+	// program with node layers, whether its layer is a node (forwardID,
+	// #2042).
+	fwdNodes map[string]bool
 	// tids are the type ids given to method tables so far, by id, with
 	// the canonical key each was made from: shared by the units of one
 	// program (typeID).
@@ -86,6 +108,12 @@ type Gen struct {
 	main        *types.Package
 	repl        *REPL    // an input of deox repl: the functions whose bodies are the session's (repl.go)
 	replSlots   []replFn // the session's functions an input's unit has, for dx_repl_enter to set
+	// replGlobals are the package-level values of the imported packages
+	// an input's unit keeps in the host's storage, one for the session
+	// (replGlobal), and replPkgs the packages whose initialisers run in
+	// it only when it is the first unit to load them.
+	replGlobals []replGlobal
+	replPkgs    []*types.Package
 
 	pre      strings.Builder // forward declarations
 	vars     strings.Builder // package-level variables, after the types are complete
@@ -98,6 +126,7 @@ type Gen struct {
 	jsHelpers bool              // dx_js_string is in protos (js.go)
 	jsTakes   map[string]string // std/js's imports of the host's, by T's key or name (js.go)
 	jsInvoke  bool              // dx_js_invoke is written (js.go)
+	jsWayIn   bool              // dx_js_exports is defined: the unit exports to JavaScript (js.go)
 	jsRun     bool              // dxj_run, std/js's task of a closure, is written
 
 	typeNames  map[string]string // type key -> C name
@@ -105,6 +134,7 @@ type Gen struct {
 	typeDone   map[string]bool
 	typeActive map[string]bool
 	helpers    map[string]string // "drop:"+key -> function name (emitted)
+	descFields map[string]string // a candidate descriptor -> its initializer's fields (ifaceDesc)
 	mayNest    map[string]bool   // dropMayNest's answers, by type key
 	// Definitions that may only be written once no type is being defined:
 	// what a pointer-only use of a type needs after its forward
@@ -376,9 +406,9 @@ func GenerateTestsLines(info *checker.Info) (string, error) {
 func newGen(info *checker.Info) *Gen {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
-		typeActive: map[string]bool{}, helpers: map[string]string{}, filled: map[string]bool{},
+		typeActive: map[string]bool{}, helpers: map[string]string{}, descFields: map[string]string{}, fwdNodes: map[string]bool{}, filled: map[string]bool{},
 		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{},
-		tids: map[uint64]string{}}
+		tids: map[uint64]string{}, own: ownRecorderFor(info)}
 	for _, p := range info.Packages {
 		if p.IsMain {
 			g.main = p
@@ -419,6 +449,9 @@ func newGen(info *checker.Info) *Gen {
 				}
 			}
 		}
+	}
+	if helperOrder != 0 {
+		g.helpersFirst(helperOrder)
 	}
 	return g
 }
@@ -1394,13 +1427,14 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			}
 			break
 		}
-		// A closure: an environment, the code, and how to free the
-		// environment (NULL for one that borrows from the caller's frame).
+		// A closure: an environment, the code, and the environment's
+		// descriptor, how to free it (NULL for one that borrows from the
+		// caller's frame, or captures nothing; dx_fn_desc, #1995).
 		fmt.Fprintf(&sb, "struct %s { void *env; %s (*fn)(void *", name, g.resultCType(x))
 		for _, p := range x.Params {
 			fmt.Fprintf(&sb, ", %s", g.paramCType(p))
 		}
-		sb.WriteString("); void (*drop)(void *); };\n")
+		sb.WriteString("); const dx_fn_desc *desc; };\n")
 	case *types.Slice:
 		fmt.Fprintf(&sb, "struct %s { %s *ptr; dx_size len; };\n", name, g.cType(x.Elem))
 	case *types.Array:
@@ -1466,6 +1500,14 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			// box crosses to another task; NULL when it holds nothing
 			// counted, as in a table without it.
 			sb.WriteString("\tvoid (*share)(dx_hdr *);\n")
+			if g.cyclingIface(x) {
+				// An interface some cycle candidate is boxed into: the box
+				// of such a value is a candidate, which trace visits and
+				// release lets go of through the collector; both NULL in
+				// the table of a value that is not one (#2010).
+				sb.WriteString("\tvoid (*trace)(dx_hdr *, void (*)(dx_hdr *, void *), void *);\n")
+				sb.WriteString("\tvoid (*release)(dx_hdr *);\n")
+			}
 			sb.WriteString("};\n")
 			fmt.Fprintf(&sb, "struct %s { dx_hdr *box; const struct %s_vt *vt; };\n", name, name)
 		case *types.Opaque:
@@ -1557,7 +1599,7 @@ func (g *Gen) boxName(elem types.Type) string {
 	// The box holds its value by value, so its definition waits until no
 	// type is mid-definition; handles only need the forward declaration.
 	g.pending = append(g.pending, func() {
-		if types.CanCycle(elem) {
+		if g.canCycle(elem) {
 			// A cycle candidate: the descriptor follows the header (dx_cbox).
 			fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; const dx_box_desc *desc; %s val; };\n", name, g.cType(elem))
 		} else {
@@ -1611,6 +1653,24 @@ func (g *Gen) boxDesc(elem types.Type) string {
 	fmt.Fprintf(&sb, "static void %s_fields(dx_hdr *h) { %s *b = (%s *)h; %s%s }\n", name, box, box, g.structuralDropStmt(elem, "b->val"), fieldsWipe)
 	fmt.Fprintf(&sb, "static const dx_box_desc %s = { %s_drop, %s_shallow, %s_trace, %s, %s_fshallow, %s_fields, %s };\n\n", name, name, name, name, user, name, name, consumes)
 	g.funcs.WriteString(sb.String())
+	g.descFields[name] = fmt.Sprintf("%s_drop, %s_shallow, %s_trace, %s, %s_fshallow, %s_fields, %s", name, name, name, user, name, name, consumes)
+	return name
+}
+
+// ifaceDesc is the descriptor of an interface value's candidate box of
+// elem: boxDesc's functions, marked uncounted, for dx_box_raw made the
+// box and runtime.live_boxes counts the handles' boxes only, so its end
+// must not count it out (#2010).
+func (g *Gen) ifaceDesc(elem types.Type) string {
+	key := "idesc:" + g.typeKey(elem)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	d := g.boxDesc(elem)
+	name := d + "_iface"
+	g.helpers[key] = name
+	fmt.Fprintf(&g.protos, "static const dx_box_desc %s;\n", name)
+	fmt.Fprintf(&g.funcs, "static const dx_box_desc %s = { %s, true };\n\n", name, g.descFields[d])
 	return name
 }
 
@@ -1700,26 +1760,37 @@ func (g *Gen) traceFn(t types.Type) string {
 func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 	switch x := t.(type) {
 	case *cellT:
-		// Through the cell, when there is one (a zero value has none),
-		// and out of line: the value inside may hold this type again.
-		if types.CanCycle(x.elem) {
-			fmt.Fprintf(sb, "\tif (%s != NULL) %s(&(%s)->val, visit, ctx);\n", path, g.traceFn(x.elem), path)
+		// The cell itself, a node of the graph with a count of its own,
+		// when there is one (a zero value has none) and it is not the
+		// immortal None: its descriptor traces what it holds (#2036).
+		// Traced through, a cell a copy shares between a member of a
+		// garbage cycle and a live value counted the edge to what it
+		// holds as the member's alone.
+		if g.cellCounted(x.elem) {
+			g.boxDesc(x.elem)
+			fmt.Fprintf(sb, "\tif (%s != NULL && !((%s)->hdr.flags & DX_IMMORTAL)) visit(&(%s)->hdr, ctx);\n", path, path, path)
 		}
 	case *types.Ref:
-		if types.CanCycle(x.Elem) {
+		if g.canCycle(x.Elem) {
 			fmt.Fprintf(sb, "\tvisit(&%s->hdr, ctx);\n", path)
+		}
+	case *types.Signature:
+		if g.fnCycles(x) {
+			// The closure's environment, through its descriptor, when
+			// its captures can hold a member (#1995).
+			fmt.Fprintf(sb, "\tif (%s.desc && %s.desc->trace) %s.desc->trace(%s.env, visit, ctx);\n", path, path, path, path)
 		}
 	case *types.Tuple:
 		for i, e := range x.Elems {
 			g.traceBody(sb, e, fmt.Sprintf("%s._%d", path, i))
 		}
 	case *types.Array:
-		if types.CanCycle(x.Elem) {
+		if g.canCycle(x.Elem) {
 			fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %d; i++) %s(&%s.a[i], visit, ctx);\n", x.Len, g.traceFn(x.Elem), path)
 		}
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
-			if types.CanCycle(pt) {
+			if g.canCycle(pt) {
 				fmt.Fprintf(sb, "\tif %s %s(&%s, visit, ctx);\n", g.optIsSome(x, path), g.traceFn(pt), path)
 			}
 			return
@@ -1746,14 +1817,20 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 				sb.WriteString("\t\tbreak;\n")
 			}
 			sb.WriteString("\tdefault: break;\n\t}\n")
+		case *types.Interface:
+			if g.cyclingIface(x) {
+				// The box, when the value's is a candidate (#2010).
+				fmt.Fprintf(sb, "\tif (%s.vt->trace) %s.vt->trace(%s.box, visit, ctx);\n", path, path, path)
+			}
+
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
-				if types.CanCycle(x.Args[0]) {
+				if g.canCycle(x.Args[0]) {
 					fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) %s(&%s.items[i], visit, ctx);\n", path, g.traceFn(x.Args[0]), path)
 				}
 			case "Map":
-				if types.CanCycle(x.Args[0]) || types.CanCycle(x.Args[1]) {
+				if g.canCycle(x.Args[0]) || g.canCycle(x.Args[1]) {
 					fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s(&%s.ents[i].key, visit, ctx); %s(&%s.ents[i].val, visit, ctx); } }\n",
 						path, path, g.traceFn(x.Args[0]), path, g.traceFn(x.Args[1]), path)
 				}
@@ -1768,7 +1845,7 @@ func (g *Gen) shallowDropStmt(t types.Type, lvalue string) string {
 	if isTrivial(t) {
 		return ""
 	}
-	if !types.CanCycle(t) {
+	if !g.canCycle(t) {
 		return g.dropStmt(t, lvalue)
 	}
 	key := "shallow:" + g.typeKey(t)
@@ -1956,6 +2033,12 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	}
 	switch x := t.(type) {
 	case *cellT:
+		if g.shallow && g.cellCounted(x.elem) {
+			// A node of the collector's graph, as a handle is: the
+			// collector's shallow drop leaves it to the collection,
+			// which counted the edge out already (#2036).
+			return
+		}
 		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, "release"), path)
 	case *types.Basic:
 		fmt.Fprintf(sb, "\tdx_str_drop(%s);\n", path)
@@ -1968,9 +2051,16 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Chan:
 		fmt.Fprintf(sb, "\tdx_chan_drop(%s);\n", path)
 	case *types.Signature:
-		fmt.Fprintf(sb, "\tif (%s.drop) DX_DROP_PTR(%s.drop, %s.env);\n", path, path, path)
+		if g.shallow && g.fnCycles(x) {
+			// The collector's white pass (#1995): an environment that
+			// can hold a member of the cycle drops all but its
+			// candidate children; any other drops whole.
+			fmt.Fprintf(sb, "\tif (%s.desc) { if (%s.desc->drop_shallow) %s.desc->drop_shallow(%s.env); else DX_DROP_PTR(%s.desc->drop, %s.env); }\n", path, path, path, path, path, path)
+			return
+		}
+		fmt.Fprintf(sb, "\tif (%s.desc) DX_DROP_PTR(%s.desc->drop, %s.env);\n", path, path, path)
 	case *types.Ref:
-		if types.CanCycle(x.Elem) {
+		if g.canCycle(x.Elem) {
 			if !g.shallow {
 				fmt.Fprintf(sb, "\tdx_cbox_release(&%s->hdr);\n", path)
 			}
@@ -2041,7 +2131,18 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			}
 			sb.WriteString("\tdefault: break;\n\t}\n")
 		case *types.Interface:
-			fmt.Fprintf(sb, "\tif (dx_dec(%s.box)) DX_DROP_HDR(%s.vt->drop, %s.box);\n", path, path, path)
+			if g.cyclingIface(x) && g.shallow {
+				// A candidate box is the collection's to free, a member,
+				// as a candidate Ref is (#2010).
+				fmt.Fprintf(sb, "\tif (!%s.vt->release && dx_dec(%s.box)) DX_DROP_HDR(%s.vt->drop, %s.box);\n", path, path, path, path)
+			} else if g.cyclingIface(x) {
+				// A candidate box is let go of through the collector,
+				// which buffers it when its count stays above zero
+				// (#2010); the table of any other value has no release.
+				fmt.Fprintf(sb, "\tif (%s.vt->release) %s.vt->release(%s.box);\n\telse if (dx_dec(%s.box)) DX_DROP_HDR(%s.vt->drop, %s.box);\n", path, path, path, path, path, path)
+			} else {
+				fmt.Fprintf(sb, "\tif (dx_dec(%s.box)) DX_DROP_HDR(%s.vt->drop, %s.box);\n", path, path, path)
+			}
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
@@ -2057,7 +2158,17 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				// items, the length and the capacity, so that lists of
 				// lists can defer it (dropJob).
 				et := g.cType(elem)
-				job := g.dropJob("dropjob:list:"+g.typeKey(elem), "dxh_droplist_"+g.mangle(elem), func(jb *strings.Builder) {
+				key, base := "dropjob:list:"+g.typeKey(elem), "dxh_droplist_"+g.mangle(elem)
+				if g.shallow && g.canCycle(elem) {
+					// The collector's shallow drop leaves the candidate
+					// elements to the collection: a job of its own. One
+					// cached for either mode served the other, and an
+					// ordinary drop of a List[shared T] released none of
+					// its elements, or the white pass released one held
+					// from outside the cycle (#2022).
+					key, base = key+":shallow", base+"_shallow"
+				}
+				job := g.dropJob(key, base, func(jb *strings.Builder) {
 					fmt.Fprintf(jb, "\t%s *items = obj;\n\tfor (dx_size i = 0; i < (dx_size)a; i++) { %s }\n", et, g.dropStmt(elem, "items[i]"))
 					if types.StoresSecret(elem) {
 						// Its whole capacity: what pop and truncate left
@@ -2077,7 +2188,12 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				kt, vt := x.Args[0], x.Args[1]
 				secret := types.StoresSecret(vt) || types.StoresSecret(kt)
 				ent := g.cType(x) + "_ent"
-				job := g.dropJob("dropjob:map:"+g.typeKey(x), "dxh_dropmap_"+g.mangle(x), func(jb *strings.Builder) {
+				key, base := "dropjob:map:"+g.typeKey(x), "dxh_dropmap_"+g.mangle(x)
+				if g.shallow && (g.canCycle(kt) || g.canCycle(vt)) {
+					// As a List's (#2022).
+					key, base = key+":shallow", base+"_shallow"
+				}
+				job := g.dropJob(key, base, func(jb *strings.Builder) {
 					fmt.Fprintf(jb, "\t%s *ents = obj;\n\tuint8_t *used = (uint8_t *)b;\n", ent)
 					if !isTrivial(kt) || !isTrivial(vt) {
 						fmt.Fprintf(jb, "\tfor (dx_size i = 0; i < (dx_size)a; i++) { if (used[i]) { %s %s } }\n", g.dropStmt(kt, "ents[i].key"), g.dropStmt(vt, "ents[i].val"))
@@ -2116,7 +2232,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 // dropStmt returns a statement dropping the lvalue, or "". While a
 // shallow drop is being emitted, nested values are dropped shallowly too.
 func (g *Gen) dropStmt(t types.Type, lvalue string) string {
-	if g.shallow && types.CanCycle(t) && !isTrivial(t) {
+	if g.shallow && g.canCycle(t) && !isTrivial(t) {
 		g.shallow = false
 		stmt := g.shallowDropStmt(t, lvalue)
 		g.shallow = true
@@ -2170,7 +2286,13 @@ func (g *Gen) uniqueFn(iface *types.Named) string {
 	g.helpers[key] = name
 	ct := g.cType(iface)
 	fmt.Fprintf(&g.protos, "void %s(%s *v);\n", name, ct)
-	fmt.Fprintf(&g.funcs, "void %s(%s *v) {\n\tdx_hdr *h = v->box;\n\tdx_hdr *n = dx_iface_unique(h, v->vt->clone);\n\tif (n != h) {\n\t\tv->box = n;\n\t\tif (dx_dec(h)) DX_DROP_HDR(v->vt->drop, h);\n\t}\n}\n\n", name, ct)
+	release := "if (dx_dec(h)) DX_DROP_HDR(v->vt->drop, h);"
+	if g.cyclingIface(iface) {
+		// The old box's count given up through the collector, a
+		// candidate's (#2010).
+		release = "if (v->vt->release) v->vt->release(h); else if (dx_dec(h)) DX_DROP_HDR(v->vt->drop, h);"
+	}
+	fmt.Fprintf(&g.funcs, "void %s(%s *v) {\n\tdx_hdr *h = v->box;\n\tdx_hdr *n = dx_iface_unique(h, v->vt->clone);\n\tif (n != h) {\n\t\tv->box = n;\n\t\t%s\n\t}\n}\n\n", name, ct, release)
 	return name
 }
 
@@ -2223,6 +2345,10 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 	case *types.Signature:
 		// Only a plain function value is copyable (types.IsCopyable): it
 		// has no environment, so the struct copy already made is whole.
+		// An environment has one owner, the value that holds it: the
+		// collector's trace and white pass reach each capture once, from
+		// there (envCollector, #1995), which a shared environment would
+		// break (TestCapturingClosureNotCopied).
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
 			fmt.Fprintf(sb, "\tif %s {\n", g.optIsSome(x, src))
@@ -2260,7 +2386,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
-				if !types.CanCycle(x.Args[0]) {
+				if !g.canCycle(x.Args[0]) {
 					// The buffer is shared, and copied by the first
 					// change made through either (listUniqueFn).
 					fmt.Fprintf(sb, "\tdx_list_inc(%s.items);\n", src)
@@ -2271,7 +2397,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 				// when it walks a list: a list of them is never shared.
 				fmt.Fprintf(sb, "\t%s(&%s);\n", g.listCloneFn(x), dst)
 			case "Map":
-				if !types.CanCycle(x.Args[0]) && !types.CanCycle(x.Args[1]) {
+				if !g.canCycle(x.Args[0]) && !g.canCycle(x.Args[1]) {
 					// Shared, as a list's buffer is (listCopy).
 					fmt.Fprintf(sb, "\tdx_list_inc(%s.ents);\n", src)
 					break
@@ -2316,7 +2442,7 @@ func (g *Gen) listCloneFn(t *types.Named) string {
 		fmt.Fprintf(&sb, "\tfor (dx_size i = 0; i < old.len; i++) l->items[i] = %s(&old.items[i]);\n", g.copyFn(elem))
 	}
 	sb.WriteString("\t}\n")
-	if !types.CanCycle(elem) {
+	if !g.canCycle(elem) {
 		// The old buffer was shared, so this drops a count; it frees
 		// the buffer only when another task dropped the last other
 		// handle meanwhile.
@@ -2345,7 +2471,7 @@ func (g *Gen) mapCloneFn(t *types.Named) string {
 	fmt.Fprintf(&sb, "\tm->ents = dx_list_alloc(old.cap, sizeof(%s), false);\n\tm->used = malloc(old.cap);\n\tif (m->used == NULL) dx_panic_cstr(\"out of memory\");\n\tmemcpy(m->used, old.used, old.cap);\n", ent)
 	fmt.Fprintf(&sb, "\tfor (dx_size i = 0; i < old.cap; i++) { if (old.used[i]) { m->ents[i].key = %s(&old.ents[i].key); m->ents[i].val = %s(&old.ents[i].val); } }\n",
 		g.copyFn(t.Args[0]), g.copyFn(t.Args[1]))
-	if !types.CanCycle(t.Args[0]) && !types.CanCycle(t.Args[1]) {
+	if !g.canCycle(t.Args[0]) && !g.canCycle(t.Args[1]) {
 		sb.WriteString("\t" + g.dropStmt(t, "old") + "\n")
 	}
 	sb.WriteString("}\n\n")
@@ -2405,7 +2531,7 @@ func (g *Gen) listMut(t types.Type, place string) string {
 		return ""
 	}
 	for _, a := range lt.Args {
-		if types.CanCycle(a) {
+		if g.canCycle(a) {
 			return "" // never shared (copyBody)
 		}
 	}
@@ -3230,11 +3356,14 @@ func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 	g.emitInits(out)
 	if g.info.Target.FreeRuntime() {
 		// No main and no scheduler: the host calls dx_start, on its own
-		// stack, and a main that returns an error panics with it.
+		// stack, and a main that returns an error panics with it. The
+		// cycles main leaves are collected before dx_start returns, as
+		// a hosted main task's end collects them (#2047); a WebAssembly
+		// build's main task runs dx_start too.
 		out.WriteString("\nvoid dx_start(void) {\n")
 		g.callInits(out)
 		if mainFn.Sig.Result == nil {
-			fmt.Fprintf(out, "\t%s();\n}\n", inst.name)
+			fmt.Fprintf(out, "\t%s();\n\tdx_collect_end();\n}\n", inst.name)
 			return
 		}
 		rt := g.cType(mainFn.Sig.Result)
@@ -3244,7 +3373,7 @@ func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 				out.WriteString("\t\tdx_panic(r.u.v_Err._0.vt->m_message(r.u.v_Err._0.box));\n")
 			}
 		}
-		out.WriteString("\t\tdx_panic_cstr(\"main returned an error\");\n\t}\n}\n")
+		out.WriteString("\t\tdx_panic_cstr(\"main returned an error\");\n\t}\n\tdx_collect_end();\n}\n")
 		return
 	}
 	out.WriteString("\nstatic void dx_main_task(void *arg) {\n\t(void)arg;\n")
@@ -3733,7 +3862,17 @@ func (g *Gen) emitGlobals() {
 			continue
 		}
 		if v.Pkg != pkg {
+			if g.replShares(pkg) {
+				g.w("}")
+			}
 			pkg, ran = v.Pkg, false
+			if g.replShares(pkg) {
+				// The package's initialiser runs once a session, in the
+				// first input's unit that loads it (replGlobal).
+				g.replPkgs = append(g.replPkgs, pkg)
+				fmt.Fprintf(&g.vars, "static int %s;\n", replFresh(pkg))
+				g.w("if (%s) {", replFresh(pkg))
+			}
 		}
 		vd := d.Decl.(*ast.ValueDecl)
 		name := g.uniqueName("dxg_" + sanitize(v.Name()))
@@ -3757,6 +3896,12 @@ func (g *Gen) emitGlobals() {
 			if k := g.constGlobal(v); k != nil && (k.kind == constInt || k.kind == constFloat || k.kind == constBool) {
 				c = k
 			}
+		}
+		shared := g.replShares(v.Pkg) && !placed && exportName(vd.Attrs) == ""
+		if shared && vd.Mutable {
+			// Its first value is the host storage's, stored by the one
+			// initialiser that runs: no unit's own data.
+			c = nil
 		}
 		if vd.Mutable && ran && !placed {
 			// An earlier initialiser may have stored into this variable,
@@ -3784,16 +3929,30 @@ func (g *Gen) emitGlobals() {
 			// host stored in it.
 			g.errorf("%s: %s is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant: write a literal, and set the rest from code", d.File, v.Name())
 		}
-		// Not among the forward declarations: a variable of a struct
-		// type that is not complete yet is an error in ISO C when its
-		// linkage is internal, and clang says so.
-		if vd.Value != nil && !strings.Contains(attrs, "used") {
-			// The value lives until the process exits. A static that
-			// nothing reads would lose its store to the C compiler,
-			// and what the initialiser allocated would leak.
-			attrs += " __attribute__((used))"
+		if shared {
+			// The value is the session's, in the host's storage, which
+			// dx_repl_enter points the unit at before any initialiser.
+			// The key spells the deox type, not the C one: a C type's
+			// name can take a suffix in one unit and not in another
+			// (uniqueName), which would give that unit storage of its
+			// own, zeroed, with no initialiser to fill it.
+			ct := g.cType(v.Type)
+			fmt.Fprintf(&g.vars, "static %s *%s__p;\n", ct, name)
+			cv.name = "(*" + name + "__p)"
+			name = cv.name
+			g.replGlobals = append(g.replGlobals, replGlobal{ptr: cv.name[2 : len(cv.name)-1], key: v.Pkg.Path + "." + v.Name() + "|" + v.Type.String()})
+		} else {
+			// Not among the forward declarations: a variable of a struct
+			// type that is not complete yet is an error in ISO C when its
+			// linkage is internal, and clang says so.
+			if vd.Value != nil && !strings.Contains(attrs, "used") {
+				// The value lives until the process exits. A static that
+				// nothing reads would lose its store to the C compiler,
+				// and what the initialiser allocated would leak.
+				attrs += " __attribute__((used))"
+			}
+			fmt.Fprintf(&g.vars, "%s%s %s%s;\n", link, g.cType(v.Type), name, attrs)
 		}
-		fmt.Fprintf(&g.vars, "%s%s %s%s;\n", link, g.cType(v.Type), name, attrs)
 		if vd.Value == nil {
 			continue
 		}
@@ -3822,6 +3981,9 @@ func (g *Gen) emitGlobals() {
 			}
 		}
 		g.flushTemps()
+	}
+	if g.replShares(pkg) {
+		g.w("}")
 	}
 	fs.pos = token.Pos{}
 	g.fn.scopes = g.fn.scopes[:0]
@@ -3907,4 +4069,168 @@ func (g *Gen) thunkC(name, args, call string, result types.Type, foreign bool, p
 	}
 	fmt.Fprintf(&out, "static void %s_thunk(void *p) {\n\tstruct %s *a = p;\n%s}\n", name, args, sb.String())
 	return out.String()
+}
+
+// canCycle is types.CanCycle with the program's interface map (#2010).
+func (g *Gen) canCycle(t types.Type) bool {
+	if g.ifaces == nil {
+		g.ifaces = checker.IfaceImpls(g.info)
+	}
+	return types.CanCycle(t, g.ifaces)
+}
+
+// cyclingIface reports whether some concrete type boxed into iface can
+// be part of a cycle: its values' boxes are then candidates, traced and
+// released through the collector by two more slots of its method table
+// (#2010). Every other interface is generated as it was.
+func (g *Gen) cyclingIface(iface *types.Named) bool {
+	if g.ifaces == nil {
+		g.ifaces = checker.IfaceImpls(g.info)
+	}
+	return g.ifaces.Cycles(iface)
+}
+
+// fnCycles reports whether a function value of sig can hold a closure
+// environment that is part of a cycle: traced and freed in part through
+// its descriptor (#1995).
+func (g *Gen) fnCycles(sig *types.Signature) bool {
+	if g.ifaces == nil {
+		g.ifaces = checker.IfaceImpls(g.info)
+	}
+	return g.ifaces.FnCycles(sig)
+}
+
+// envCollector writes a closure environment's trace and shallow drop
+// (#1995) when one of its owned captures, fields of struct env named as
+// given, can be part of a cycle, and returns their names; "NULL" and
+// "NULL" when none can. vis is the functions' linkage ("static " or "").
+// wipe says the environment holds a secret by value, wiped before it is
+// freed, as its drop does (#1618).
+func (g *Gen) envCollector(env string, names []string, ts []types.Type, wipe bool, vis string) (string, string) {
+	pays := false
+	for _, t := range ts {
+		if g.canCycle(t) {
+			pays = true
+		}
+	}
+	if !pays {
+		return "NULL", "NULL"
+	}
+	trace, shallow := env+"_trace", env+"_drop_shallow"
+	fmt.Fprintf(&g.protos, "%svoid %s(void *p, void (*visit)(dx_hdr *, void *), void *ctx);\n%svoid %s(void *p);\n", vis, trace, vis, shallow)
+	var tb, sb strings.Builder
+	fmt.Fprintf(&tb, "%svoid %s(void *p, void (*visit)(dx_hdr *, void *), void *ctx) {\n\tstruct %s *env = p;\n", vis, trace, env)
+	fmt.Fprintf(&sb, "%svoid %s(void *p) {\n\tstruct %s *env = p;\n", vis, shallow, env)
+	for i, t := range ts {
+		g.traceBody(&tb, t, "env->"+names[i])
+		if d := g.shallowDropStmt(t, "env->"+names[i]); d != "" {
+			sb.WriteString("\t" + d + "\n")
+		}
+	}
+	tb.WriteString("\t(void)env; (void)visit; (void)ctx;\n}\n")
+	if wipe {
+		sb.WriteString("\tdx_rt_wipe(env, sizeof *env);\n")
+	}
+	sb.WriteString("\tfree(env);\n}\n")
+	g.funcs.WriteString(tb.String())
+	g.funcs.WriteString(sb.String())
+	return trace, shallow
+}
+
+// offerVisit is the visitor a store's offer passes to a trace helper
+// (#1992): dx_cbox_offer, or, in a program with an interface that can
+// cycle, a static function of the unit that calls it (#2010). Such a
+// program's trace of an interface value is an indirect call through its
+// table's slot, which passes the visitor's address; -fPIE took the
+// address of the runtime's function, of default visibility, through the
+// GOT, and a freestanding object named _GLOBAL_OFFSET_TABLE_, which no
+// host's link defines. A static one's address is PC-relative, and the
+// runtime's function stays exported to the REPL's units, which link
+// against the host's.
+func (g *Gen) offerVisit() string {
+	if g.ifaces == nil {
+		g.ifaces = checker.IfaceImpls(g.info)
+	}
+	if !g.ifaces.AnyCycles() {
+		return "dx_cbox_offer"
+	}
+	const name = "dxh_offer_visit"
+	if _, ok := g.helpers[name]; !ok {
+		g.helpers[name] = name
+		fmt.Fprintf(&g.protos, "static void %s(dx_hdr *h, void *ctx);\n", name)
+		fmt.Fprintf(&g.funcs, "static void %s(dx_hdr *h, void *ctx) { dx_cbox_offer(h, ctx); }\n\n", name)
+	}
+	return name
+}
+
+// descInit is the statement that sets the descriptor of an interface
+// value's box of t allocated as b, when t is a cycle candidate, whose box
+// layout has one (#2010): the uncounted one, ifaceDesc; "" for any other.
+func (g *Gen) descInit(b string, t types.Type) string {
+	if !g.canCycle(t) {
+		return ""
+	}
+	return fmt.Sprintf(" %s->desc = &%s;", b, g.ifaceDesc(t))
+}
+
+// helperOrder is a test's (TestHelpersEitherOrder, #2022): 1 has newGen
+// make the collector's shallow drop of every cycle-candidate type the
+// program names before anything else, 2 its ordinary drop. A helper
+// cached without the mode it was made in then makes the program do
+// something else in one order than in the other.
+var helperOrder int
+
+// helpersFirst makes the drops of helperOrder for the program's
+// candidate types, in a fixed order.
+func (g *Gen) helpersFirst(order int) {
+	seen := map[string]bool{}
+	var ts []types.Type
+	for _, t := range g.info.Types {
+		if t == nil || mentionsTypeParam(t, map[types.Type]bool{}) || isTrivial(t) || !g.canCycle(t) {
+			continue
+		}
+		k := types.KeyString(t)
+		if !seen[k] {
+			seen[k] = true
+			ts = append(ts, t)
+		}
+	}
+	sort.Slice(ts, func(i, j int) bool { return types.KeyString(ts[i]) < types.KeyString(ts[j]) })
+	for _, t := range ts {
+		if order == 1 {
+			g.shallowDropStmt(t, "v")
+		} else {
+			g.dropStmt(t, "v")
+		}
+	}
+}
+
+// mentionsTypeParam reports whether t names a type parameter, which a
+// helper made outside an instance cannot lay out.
+func mentionsTypeParam(t types.Type, seen map[types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch x := t.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Ref:
+		return mentionsTypeParam(x.Elem, seen)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if mentionsTypeParam(e, seen) {
+				return true
+			}
+		}
+	case *types.Array:
+		return mentionsTypeParam(x.Elem, seen)
+	case *types.Named:
+		for _, a := range x.Args {
+			if mentionsTypeParam(a, seen) {
+				return true
+			}
+		}
+	}
+	return false
 }

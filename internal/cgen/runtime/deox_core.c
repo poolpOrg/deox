@@ -181,7 +181,10 @@ char *dx_js_alloc(int32_t n) __attribute__((export_name("dx_js_alloc")));
 char *dx_js_alloc(int32_t n) { return dx_strbuf_alloc((dx_size)n)->data; }
 
 int dx_js_depth;
+int dx_js_ways_in;
 
+/* A page runs one thread (docs/js.md): the one string handed back to
+ * JavaScript, which reads it before the next call hands another. */
 static dx_string dx_js_held;
 
 char *dx_js_ret(dx_string s) {
@@ -585,38 +588,41 @@ void dx_list_free(void *items) {
 /* Growth is a change: the list's buffer is its own (dx_list_unique)
  * when it is called, and its header moves with it. */
 /* The cells whose last count went while another cell was being freed,
- * per thread: freed by the outermost release, one after another. A
- * hosted runtime (deox.c) defines DX_CELL_TLS as its thread-local
- * storage before it includes the core; a freestanding one has one
- * thread, and plain statics. The core alone has neither, and so no
- * release: it reaches nothing through thread-local storage
- * (TestCoreIsFreestanding). */
+ * the running task's or context's (dx_cells, deox_core.h): freed by the
+ * outermost release, one after another. A hosted runtime (deox.c)
+ * defines DX_CELL_TLS, its thread-local storage, before it includes the
+ * core, and keeps the list in its task (dx_cells_now); a freestanding
+ * one has one thread, a list per context, and a WebAssembly task's own
+ * (deox_tasks.c). The core alone has neither, and so no release: it
+ * reaches nothing through thread-local storage (TestCoreIsFreestanding). */
 #if defined(DX_CELL_TLS) || defined(DX_FREESTANDING)
-#ifndef DX_CELL_TLS
-#define DX_CELL_TLS
-#endif
-typedef struct { dx_hdr *h; void (*free_cell)(dx_hdr *); } dx_cell_job;
-typedef struct dx_cells {
-	dx_cell_job *jobs;
-	dx_size njobs, capjobs;
-	bool freeing;
-} dx_cells;
 #if defined(DX_FREESTANDING)
 /* A freestanding program may switch stacks itself, and an interrupt
  * may do it in the middle of a release: each of its contexts has a
- * list of its own, which dx_context_switch makes the running one
- * (deox_free.c). */
-extern dx_cells *dx_cells_cur;
-#define DX_CELLS() dx_cells_cur
+ * slot of its own, and a WebAssembly task too, which dx_context_switch
+ * and the schedulers make the running one (deox_free.c, deox_tasks.c). */
+extern dx_cells **dx_cells_slot;
+#define DX_CELLS_SLOT() dx_cells_slot
 #else
-static DX_CELL_TLS dx_cells dx_cells_tls;
-#define DX_CELLS() (&dx_cells_tls)
+/* Hosted, the running task's own slot (deox.c, dx_cells_slot_now): a
+ * release may park in a drop and go on on another thread, and a list per
+ * thread was then shared by every task that ran there, a release on it
+ * returning with its cells left for whichever drained it next, and a
+ * resumed one draining the first thread's list from the second (#2078). */
+dx_cells **dx_cells_slot_now(void);
+#define DX_CELLS_SLOT() dx_cells_slot_now()
 #endif
 
 void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 	if (!dx_dec(h)) return;
-	dx_cells *c = DX_CELLS();
-	if (c->freeing) {
+	/* The running task's or context's slot, read once: a release that
+	 * parks and goes on elsewhere keeps its own, and its list, on its
+	 * own stack, is found there whatever thread it resumes on. */
+	dx_cells **slot = DX_CELLS_SLOT();
+	dx_cells *c = *slot;
+	if (c != NULL) {
+		/* A release of the same task or context is running: the cell
+		 * goes on its list, which it drains before it returns. */
 		if (c->njobs == c->capjobs) {
 			dx_size cap = c->capjobs ? c->capjobs * 2 : 64;
 			dx_cell_job *j = dx_xmalloc(cap * sizeof *j);
@@ -628,24 +634,65 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 		c->jobs[c->njobs++] = (dx_cell_job){ h, free_cell };
 		return;
 	}
-	c->freeing = true;
+	dx_cells mine = { NULL, 0, 0 };
+	*slot = &mine;
 	free_cell(h);
+	while (mine.njobs > 0) {
+		dx_cell_job j = mine.jobs[--mine.njobs];
+		j.free_cell(j.h);
+	}
+	*slot = NULL;
+	/* The list goes with the release that needed it: nothing is held
+	 * between drops, for the leak checkers as for the memory. */
+	dx_free(mine.jobs);
+}
+
+/* A panic's cleanup, after the drops that wait (dx_drop_unwound) and
+ * before the frames' cleanups: a drop that panicked in a release left
+ * the release's list, with the cells it had queued, and the slot
+ * naming it. The frame is still there, the cleanups running above it.
+ * What waits was reached: it is dropped now, as the drops that wait
+ * are (SPEC §11.14, #1377), the slot naming the list meanwhile so that
+ * the cells those drops release queue there too. Then the slot is
+ * cleared and the list let go, so that the frames' cleanups release as
+ * any release does, which they did not when the slot was left set: a
+ * release queued its cells on the dead list and returned, its values
+ * never dropped and never wiped (#2101). A drop here that panics
+ * comes back through the panic's cleanup, which drains the rest. */
+void dx_cells_unwound(void) {
+	dx_cells **slot = DX_CELLS_SLOT();
+	dx_cells *c = *slot;
+	if (c == NULL) return;
 	while (c->njobs > 0) {
 		dx_cell_job j = c->jobs[--c->njobs];
 		j.free_cell(j.h);
 	}
-	/* The list goes with the release that needed it: nothing is held
-	 * between drops, for the leak checkers as for the memory. */
+	*slot = NULL;
 	dx_free(c->jobs);
 	c->jobs = NULL;
 	c->capjobs = 0;
-	c->freeing = false;
+}
+
+/* A panic whose cleanups do not run (-DDX_PANIC_NO_CLEANUP, deox_free.c):
+ * the release's frame, and the cells on its list, are left as the panic
+ * left every frame; the slot no longer points into it, for a host that
+ * goes on, and the block the list grew to is freed. */
+void dx_cells_abandoned(void) {
+	dx_cells **slot = DX_CELLS_SLOT();
+	dx_cells *c = *slot;
+	if (c == NULL) return;
+	*slot = NULL;
+	dx_free(c->jobs);
+	c->jobs = NULL;
+	c->njobs = 0;
+	c->capjobs = 0;
 }
 #endif
 
 /* How often a list of deferred drops grew past the jobs the drop that
  * drains it keeps on its stack, in the whole process: what a test reads, through dx_drop_growths, to
- * show that a chain's drop, however deep, allocates nothing. */
+ * show that a chain's drop, however deep, allocates nothing. Moved
+ * atomically, since tasks on several threads drop at once. */
 static dx_size dx_drop_grew;
 uint64_t dx_drop_growths(void);
 uint64_t dx_drop_growths(void) { return (uint64_t)__atomic_load_n(&dx_drop_grew, __ATOMIC_RELAXED); }
@@ -1092,6 +1139,10 @@ uintptr_t dx_live_boxes;
 
 void dx_box_dead(dx_hdr *h) {
 	dx_box_live_dec();
+	dx_box_dead_raw(h);
+}
+
+void dx_box_dead_raw(dx_hdr *h) {
 	if (!(h->flags & (DX_SHARED | DX_BUFFERED))) {
 		/* Owned by this task: nobody else can be looking at the
 		 * header, so no atomics on the way out. */
@@ -1104,11 +1155,36 @@ void dx_box_dead(dx_hdr *h) {
 
 static inline const dx_box_desc *dx_desc(dx_hdr *h) { return ((dx_cbox *)h)->desc; }
 
+/* A candidate's end: an interface value's box was never counted in. */
+static void dx_cbox_dead(dx_hdr *h) {
+	if (dx_desc(h)->uncounted) dx_box_dead_raw(h);
+	else dx_box_dead(h);
+}
+
+#ifdef DX_FREESTANDING
+void dx_collect_rounds(dx_roots *r);
+
+/* The end rounds, reached through this pointer from dx_collect_end and a
+ * WebAssembly task's end (#2047): set where a root list first grows,
+ * which every list that holds a root has done, so that a program that
+ * never buffers a root, with no cycle candidate, links no collector for
+ * its ends; a module or an object of such a program keeps its size. A
+ * hosted build always has the collector, and calls the rounds itself. */
+void (*dx_end_rounds)(dx_roots *r);
+#define DX_END_ROUNDS_SET() (dx_end_rounds = dx_collect_rounds)
+#else
+#define DX_END_ROUNDS_SET() ((void)0)
+#endif
+
 static void dx_roots_push(dx_roots *t, dx_hdr *h) {
 	if (t->nroots == t->croots) {
-		t->croots = t->croots ? t->croots * 2 : 64;
-		t->roots = realloc(t->roots, sizeof(dx_hdr *) * t->croots);
-		if (t->roots == NULL) dx_panic_cstr("out of memory");
+		DX_END_ROUNDS_SET();
+		/* The buffer and its size change together, once the memory is
+		 * there: a release on a refusal's panic buffers again (#2103,
+		 * TestAllocSiteRows). */
+		dx_size cap = t->croots ? t->croots * 2 : 64;
+		t->roots = dx_xrealloc(t->roots, sizeof(dx_hdr *) * cap);
+		t->croots = cap;
 	}
 	t->roots[t->nroots++] = h;
 }
@@ -1129,7 +1205,37 @@ static void dx_cbox_finish(void *obj, uintptr_t a, uintptr_t b) {
 	} else {
 		dx_desc(h)->drop(h);
 	}
-	dx_box_dead(h);
+	dx_cbox_dead(h);
+}
+
+/* A handle moved by its variable's last use into a place, a field, an
+ * element or a builtin's container, moves its count with it: nothing
+ * decrements, so a cycle that move closes, `a.next = Some(a)`, would
+ * never be a root. The code offers the box as a decrement that did not
+ * reach zero would, right after the store (#1992). Not at the move:
+ * before the store the moved handle counts as a reference from outside,
+ * and a collection the statement ran meanwhile (an offer's, a drop of
+ * the old value, a call in the right side) would keep the box, unbuffer
+ * it, and the store would then close a cycle nothing offers again
+ * (values' and asm's review). Nor does the offer collect: the rest of
+ * the statement may still use the object through an uncounted borrow,
+ * the place it stored into or the hold of a call on a field of it, and
+ * the cycle the store closed is garbage already. Past the threshold it
+ * asks instead, and the code after the statement polls (dx_cbox_poll),
+ * once nothing of the statement is left; a decrement's threshold check
+ * or an explicit collect also serves the request. */
+void dx_cbox_offer(dx_hdr *h, void *ctx) {
+	(void)ctx;
+	if (h->flags & (DX_IMMORTAL | DX_BUFFERED | DX_DEAD | DX_MEMBER)) return;
+	h->flags |= DX_BUFFERED | DX_OFFERED;
+	dx_roots *t = dx_current_roots();
+	dx_roots_push(t, h);
+	if (t->nroots > t->threshold) t->pending = true;
+}
+
+void dx_cbox_poll(void) {
+	dx_roots *t = dx_current_roots();
+	if (t->pending && !t->collecting) dx_collect_cycles();
 }
 
 void dx_cbox_release(dx_hdr *h) {
@@ -1158,6 +1264,20 @@ void dx_cbox_release(dx_hdr *h) {
 	if (t->nroots > t->threshold && !t->collecting) dx_collect_cycles();
 }
 
+/* What a candidate interface box's method table does once a generic
+ * release has counted it to zero (dx_dec, then the table's drop): the
+ * box's last release, as dx_cbox_release's own, unless the collection
+ * now taking its cycle apart counted it, a member, whose fields it
+ * releases itself (#2010). */
+void dx_cbox_zero(dx_hdr *h) {
+	if (h->flags & DX_MEMBER) return;
+#ifdef DX_DROP_LOW
+	DX_DROP_JOB(dx_cbox_finish, h, 0, 0);
+#else
+	dx_cbox_finish(h, 0, 0);
+#endif
+}
+
 /* Trial deletion (Bacon and Rajan, 2001), synchronous, over the current
  * task's roots. Children are the candidate boxes directly reachable from
  * a value; non-candidate references are ordinary resources of the value. */
@@ -1174,7 +1294,7 @@ static void dx_mark_gray(dx_hdr *h) {
 	dx_desc(h)->trace(h, dx_mark_gray_child, NULL);
 }
 
-static void dx_scan(dx_hdr *h);
+static void dx_scan(dx_hdr *h, dx_roots *t);
 static void dx_scan_black(dx_hdr *h);
 static void dx_scan_black_child(dx_hdr *c, void *ctx) {
 	DX_UNUSED(ctx);
@@ -1186,39 +1306,131 @@ static void dx_scan_black(dx_hdr *h) {
 	dx_desc(h)->trace(h, dx_scan_black_child, NULL);
 }
 static void dx_scan_child(dx_hdr *c, void *ctx) {
-	DX_UNUSED(ctx);
-	dx_scan(c);
+	dx_scan(c, ctx);
 }
-static void dx_scan(dx_hdr *h) {
+
+/* The lists a collection works with, its members (dx_collect_white) and
+ * what a hold kept (dx_scan): the collecting thread's own (#2017), since
+ * tasks on several threads collect at once and the hosted collector
+ * takes no lock. A thread's, not a task's: a task's size is pinned
+ * (internal/testrun's dropdone/tasksize_test.dx, #1677), and the lists
+ * are used only from the start of a collection to the members' drops,
+ * which nothing in between suspends: the members' list is taken out
+ * before the first drop runs, and the held list is emptied before it.
+ * A freestanding build masks interrupts for a collection
+ * (DX_COLLECT_ENTER), and a page runs one thread: one of each there. */
+#ifdef DX_CELL_TLS
+#define DX_COLLECT_TLS DX_CELL_TLS
+#else
+#define DX_COLLECT_TLS
+#endif
+static DX_COLLECT_TLS dx_hdr **dx_held;
+static DX_COLLECT_TLS dx_size dx_nheld, dx_cheld;
+static DX_COLLECT_TLS dx_hdr **dx_white;
+static DX_COLLECT_TLS dx_size dx_nwhite, dx_cwhite;
+/* A list that could not grow mid-collection (dx_scan, dx_collect_white):
+ * the collection runs its phase to the end without it, gives back every
+ * trial decrement and panics after (dx_collect_abandon, #2103). */
+static DX_COLLECT_TLS bool dx_collect_oom;
+/* How many members the thread's last collection found: none means it ran
+ * no destructor (dx_collect_members, a task's end, #2045). Set at the
+ * collection's very end, so that the caller reads it on its own thread. */
+static DX_COLLECT_TLS dx_size dx_last_members;
+
+dx_size dx_collect_members(void) { return dx_last_members; }
+
+static void dx_scan(dx_hdr *h, dx_roots *t) {
 	if (!(h->flags & DX_GRAY)) return;
 	if (h->count > 0) {
 		dx_scan_black(h);
 		return;
 	}
+	if (h->xl != 0) {
+		/* Held: a borrow through a handle, or a call on it or on a
+		 * field of it (dx_xl_begin_n), uses the object without a count.
+		 * A cycle its last counted handle closed while the hold lasts,
+		 * a builtin's store with code after it (upsert's function) or a
+		 * generic method's, is garbage by its counts and still in use:
+		 * kept, with what it reaches, as if held from outside, and
+		 * listed (dx_held) to be buffered
+		 * again once the collection is done, so that the next one,
+		 * after the hold, takes the cycle if nothing else holds it.
+		 * Unlisted, nothing might ever buffer it again: out of memory
+		 * here is a panic, as for the roots and the white list, but
+		 * not here: the roots not scanned yet still have their trial
+		 * decrements, and a release on the panic's way out would drop
+		 * one of them alive. The scan goes on, this box kept as held,
+		 * and the collection panics once its counts are given back
+		 * (dx_collect_abandon; TestAllocSiteRows' scanheld.dx). */
+		if (dx_nheld == dx_cheld) {
+			dx_size cap = dx_cheld ? dx_cheld * 2 : 16;
+			dx_hdr **grown = realloc(dx_held, sizeof(dx_hdr *) * cap);
+			if (grown == NULL) {
+				dx_collect_oom = true;
+				dx_scan_black(h);
+				return;
+			}
+			dx_held = grown;
+			dx_cheld = cap;
+		}
+		dx_held[dx_nheld++] = h;
+		dx_scan_black(h);
+		return;
+	}
 	h->flags = (h->flags & ~DX_GRAY) | DX_WHITE;
-	dx_desc(h)->trace(h, dx_scan_child, NULL);
+	dx_desc(h)->trace(h, dx_scan_child, t);
 }
 
 /* White nodes are gathered first and freed afterwards, so that no trace
- * ever walks into memory a previous root already released. */
-static dx_hdr **dx_white;
-static dx_size dx_nwhite, dx_cwhite;
-
-static void dx_collect_white(dx_hdr *h);
+ * ever walks into memory a previous root already released (dx_white,
+ * the collecting thread's own, #2017). */
+static void dx_collect_white(dx_hdr *h, dx_roots *t);
 static void dx_collect_white_child(dx_hdr *c, void *ctx) {
-	DX_UNUSED(ctx);
-	dx_collect_white(c);
+	dx_collect_white(c, ctx);
 }
-static void dx_collect_white(dx_hdr *h) {
+static void dx_collect_white(dx_hdr *h, dx_roots *t) {
 	if (!(h->flags & DX_WHITE) || (h->flags & DX_BUFFERED)) return;
-	h->flags &= ~DX_WHITE;
 	if (dx_nwhite == dx_cwhite) {
-		dx_cwhite = dx_cwhite ? dx_cwhite * 2 : 64;
-		dx_white = realloc(dx_white, sizeof(dx_hdr *) * dx_cwhite);
-		if (dx_white == NULL) dx_panic_cstr("out of memory");
+		/* Out of memory: left white and unlisted, for
+		 * dx_collect_abandon (dx_collect_oom). */
+		dx_size cap = dx_cwhite ? dx_cwhite * 2 : 64;
+		dx_hdr **grown = realloc(dx_white, sizeof(dx_hdr *) * cap);
+		if (grown == NULL) {
+			dx_collect_oom = true;
+			return;
+		}
+		dx_white = grown;
+		dx_cwhite = cap;
 	}
+	h->flags &= ~DX_WHITE;
 	dx_white[dx_nwhite++] = h;
-	dx_desc(h)->trace(h, dx_collect_white_child, NULL);
+	dx_desc(h)->trace(h, dx_collect_white_child, t);
+}
+
+/* A collection a list's growth failed in (dx_collect_oom), after its
+ * scan or its gathering of the members: undone, then the panic. What
+ * is white goes back as it was, with every trial decrement given back
+ * (dx_scan_black from each root still white; a white box is reached
+ * only from a white root, the scan having blackened what a live one
+ * reaches), and the roots stay buffered for the next collection. Before
+ * #2103 a growth panicked in the middle of the scan, with the roots it
+ * had not reached still decremented: a release on the panic's way out
+ * then dropped a member that was alive. What a hold kept is reached
+ * from the roots, which stay buffered, so the next collection finds it
+ * again (values' run on #2117); nothing is dropped. */
+__attribute__((noreturn)) static void dx_collect_abandon(dx_roots *t) {
+	for (dx_size i = 0; i < dx_nwhite; i++) dx_white[i]->flags |= DX_WHITE;
+	for (dx_size i = 0; i < t->nroots; i++) {
+		dx_hdr *r = t->roots[i];
+		r->flags |= DX_BUFFERED;
+		if (r->flags & (DX_GRAY | DX_WHITE)) dx_scan_black(r);
+	}
+	free(dx_white);
+	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
+	free(dx_held);
+	dx_held = NULL, dx_nheld = 0, dx_cheld = 0;
+	dx_collect_oom = false;
+	dx_panic_cstr("out of memory");
 }
 
 static void dx_count_child(dx_hdr *c, void *ctx) {
@@ -1240,53 +1452,28 @@ static void dx_keep(dx_hdr *h) {
 	dx_desc(h)->trace(h, dx_keep_child, NULL);
 }
 
-/* A freestanding runtime whose stacks an interrupt may switch runs a
- * collection with interrupts masked (deox_free.c, DX_COLLECT_ENTER):
- * its white list is one for the program. Elsewhere the collection is
- * dx_collect_cycles itself, as it always was. */
-#ifdef DX_COLLECT_ENTER
-static void dx_collect_cycles_masked(void);
-void dx_collect_cycles(void) {
-	DX_COLLECT_ENTER();
-	dx_collect_cycles_masked();
-	DX_COLLECT_LEAVE();
-}
-#define DX_COLLECT_FN static void dx_collect_cycles_masked(void)
-#else
-#define DX_COLLECT_FN void dx_collect_cycles(void)
-#endif
+/* A collection's members while their drops run (dx_collect_cycles): its
+ * record, on the collection's own frame, and its pad, which the panic's
+ * cleanup runs if a member's drop panics (#2121). */
+typedef struct dx_collect_run {
+	dx_roots *t;
+	dx_hdr **w;
+	dx_size n, freed;
+	/* Phase 3's next member: its fields are released once. */
+	dx_size next;
+	dx_pad pad;
+} dx_collect_run;
 
-DX_COLLECT_FN {
-	dx_roots *t = dx_current_roots();
-	if (t->collecting) return; /* asked from a destructor it runs */
-	dx_size before = t->nroots;
-	dx_nwhite = 0;
-	/* Mark: drop dead entries, trial-delete from the live ones. */
-	dx_size k = 0;
-	for (dx_size i = 0; i < t->nroots; i++) {
-		dx_hdr *h = t->roots[i];
-		if ((h->flags & DX_DEAD) || h->count <= 0) {
-			h->flags &= ~DX_BUFFERED;
-			if (h->flags & DX_DEAD) dx_box_free(h);
-			continue;
-		}
-		t->roots[k++] = h;
-	}
-	t->nroots = k;
-	for (dx_size i = 0; i < t->nroots; i++) dx_mark_gray(t->roots[i]);
-	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i]);
-	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~DX_BUFFERED;
-	for (dx_size i = 0; i < t->nroots; i++) dx_collect_white(t->roots[i]);
-	/* The garbage is this collection's own list: what its destructors
-	 * do (release, buffer roots) cannot touch it. */
-	dx_hdr **w = dx_white;
-	dx_size n = dx_nwhite, cap = dx_cwhite;
-	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
-	t->nroots = 0;
-	t->collecting = true;
-	/* The members, marked; each count is now the handles from outside
-	 * the cycle, none. */
-	for (dx_size i = 0; i < n; i++) w[i]->flags |= DX_MEMBER;
+/* The members' phases, from where they stand: each member's drop is
+ * run once (DX_DROPPED) and its fields released once (r->next, moved
+ * past it before), so a run the panic's cleanup takes up after a drop
+ * panicked goes on from there, and one a second panic interrupts the
+ * same. Inline in both callers: the collection's own run is the hot one
+ * (+0.45% instructions where a collection frees 200000 members, against
+ * +1.1% with a flag set on each and the function called). */
+static inline __attribute__((always_inline)) void dx_collect_members_run(dx_collect_run *r) {
+	dx_hdr **w = r->w;
+	dx_size n = r->n;
 	/* Phase 1: every member's own drop, the whole cycle intact (SPEC
 	 * 2.4), once; a drop that takes its receiver apart runs after the
 	 * others, since it releases its fields as it goes. */
@@ -1315,25 +1502,151 @@ DX_COLLECT_FN {
 		if (w[i]->count > 0) dx_keep(w[i]);
 	}
 	/* Phase 3: what the rest own but one another; phase 4: free. */
-	dx_size freed = 0;
-	for (dx_size i = 0; i < n; i++) {
+	for (dx_size i = r->next; i < n; i++) {
 		dx_hdr *h = w[i];
+		r->next = i + 1;
 		if ((h->flags & DX_MEMBER) && !(h->flags & DX_RELEASED)) dx_desc(h)->fields_shallow(h);
 	}
+	dx_size freed = 0;
 	for (dx_size i = 0; i < n; i++) {
 		dx_hdr *h = w[i];
 		if (!(h->flags & DX_MEMBER)) continue;
 		h->flags &= ~DX_MEMBER;
 		h->count = 0;
-		dx_box_dead(h);
+		dx_cbox_dead(h);
 		freed++;
 	}
-	t->collecting = false;
-	if (dx_white == NULL) {
-		dx_white = w, dx_cwhite = cap;
-	} else {
-		free(w);
+	r->freed += freed;
+}
+
+/* The collection's pad: a member's drop panicked, and the panic's
+ * cleanup drops the rest, as it drops what waits on the runtime's lists
+ * (dx_drop_unwound, #1377; dx_cells_unwound, #2106). The collection
+ * still runs meanwhile, so that a member's release only counts; the pad
+ * is pushed again first, so that a second drop that panics leaves the
+ * rest to the next cleanup in turn. Then the collection is over and its
+ * list let go, which its frame, not returning, would have done. */
+static void dx_collect_pad(void *frame) {
+	dx_collect_run *r = frame;
+	dx_pad_push(&r->pad);
+	r->t->collecting = true;
+	dx_collect_members_run(r);
+	dx_pad_pop();
+	r->t->collecting = false;
+	free(r->w);
+	r->w = NULL;
+}
+
+/* A panic's cleanup that runs no pad (no cleanups: the frames are left
+ * as they are, deox_free.c), or none of the collection's: the collection
+ * a member's drop panicked in is over, so that a later one runs (#2112).
+ * Its members not dropped stay, as every value the panic left does. With
+ * the collection's pad on the list (pads, its head), the pad ends it. */
+void dx_collect_unwound(dx_pad *pads) {
+	for (dx_pad *p = pads; p != NULL; p = p->prev) {
+		if (p->fn == dx_collect_pad) return;
 	}
+	dx_roots *t = dx_current_roots();
+	if (t != NULL) t->collecting = false;
+}
+
+/* A freestanding runtime whose stacks an interrupt may switch runs a
+ * collection with interrupts masked (deox_free.c, DX_COLLECT_ENTER):
+ * its white and held lists are one for the program (DX_COLLECT_TLS).
+ * Elsewhere the collection is dx_collect_cycles itself, as it always
+ * was. */
+#ifdef DX_COLLECT_ENTER
+static void dx_collect_cycles_masked(void);
+void dx_collect_cycles(void) {
+	DX_COLLECT_ENTER();
+	dx_collect_cycles_masked();
+	DX_COLLECT_LEAVE();
+}
+#define DX_COLLECT_FN static void dx_collect_cycles_masked(void)
+#else
+#define DX_COLLECT_FN void dx_collect_cycles(void)
+#endif
+
+DX_COLLECT_FN {
+	dx_roots *t = dx_current_roots();
+	if (t->collecting) return; /* asked from a destructor it runs */
+	dx_size before = t->nroots;
+	dx_nwhite = 0;
+	/* Mark: drop dead entries, trial-delete from the live ones. The roots
+	 * a decrement buffered come first and the ones a move offered after
+	 * them, each in the order buffered: a cycle's members are then found,
+	 * and their drops run, in the order they did before moves offered
+	 * any (#1992), whatever order a backend's evaluation buffered them in. */
+	dx_size k = 0, noff = 0;
+	for (dx_size i = 0; i < t->nroots; i++) {
+		dx_hdr *h = t->roots[i];
+		if ((h->flags & DX_DEAD) || h->count <= 0) {
+			h->flags &= ~(DX_BUFFERED | DX_OFFERED);
+			if (h->flags & DX_DEAD) dx_box_free(h);
+			continue;
+		}
+		noff += (h->flags & DX_OFFERED) != 0;
+		t->roots[k++] = h;
+	}
+	t->nroots = k;
+	if (noff > 0 && noff < k) {
+		/* Stable: the offered ones moved after the others. Without the
+		 * room to do it, the order stays, which is only an order. */
+		dx_hdr **off = malloc(noff * sizeof *off);
+		if (off != NULL) {
+			dx_size m = 0, j = 0;
+			for (dx_size i = 0; i < k; i++) {
+				if (t->roots[i]->flags & DX_OFFERED) off[j++] = t->roots[i];
+				else t->roots[m++] = t->roots[i];
+			}
+			for (dx_size i = 0; i < j; i++) t->roots[m + i] = off[i];
+			free(off);
+		}
+	}
+	dx_nheld = 0;
+	for (dx_size i = 0; i < t->nroots; i++) dx_mark_gray(t->roots[i]);
+	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i], t);
+	if (dx_collect_oom) dx_collect_abandon(t);
+	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~(DX_BUFFERED | DX_OFFERED);
+	for (dx_size i = 0; i < t->nroots; i++) dx_collect_white(t->roots[i], t);
+	if (dx_collect_oom) dx_collect_abandon(t);
+	/* The garbage is this collection's own list: what its destructors
+	 * do (release, buffer roots) cannot touch it. */
+	dx_hdr **w = dx_white;
+	dx_size n = dx_nwhite;
+	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
+	t->nroots = 0;
+	t->pending = false;
+	/* What a hold kept, buffered again (dx_scan). */
+	for (dx_size i = 0; i < dx_nheld; i++) {
+		dx_hdr *h = dx_held[i];
+		if (h->flags & (DX_BUFFERED | DX_DEAD)) continue;
+		h->flags |= DX_BUFFERED;
+		dx_roots_push(t, h);
+	}
+	/* Freed, not kept for the next collection: a thread's static that
+	 * outlives its collection is lost, to LeakSanitizer too, when the
+	 * thread ends; one is made only where a hold kept a box. */
+	free(dx_held);
+	dx_held = NULL, dx_nheld = 0, dx_cheld = 0;
+	t->collecting = true;
+	/* The members, marked; each count is now the handles from outside
+	 * the cycle, none. */
+	for (dx_size i = 0; i < n; i++) w[i]->flags |= DX_MEMBER;
+	/* Their drops run under the collection's pad: one that panics leaves
+	 * the rest to the panic's cleanup, which drops them (#2121). */
+	dx_collect_run run = { t, w, n, 0, 0, { dx_collect_pad, &run, NULL } };
+	dx_pad_push(&run.pad);
+	dx_collect_members_run(&run);
+	dx_pad_pop();
+	dx_size freed = run.freed;
+	t->collecting = false;
+	/* Set last, on the thread that returns: a member's drop may have
+	 * suspended the task and resumed it on another worker. */
+	dx_last_members = n;
+	/* The members' list is freed: kept for the next collection, a
+	 * thread's static would be lost when the thread ends (dx_held). */
+	free(w);
 	/* Adapt: a collection that found little raises the bar, one that
 	 * found much lowers it. */
 	if (freed * 4 < before) {
@@ -1342,6 +1655,52 @@ DX_COLLECT_FN {
 		t->threshold /= 2;
 	}
 }
+
+/* The most collections a task's end runs (#2045), in every runtime:
+ * the hosted one's tasks, and the freestanding and WebAssembly ones'
+ * main and tasks (#2047). Each collection's
+ * members' drops may close cycles of their own, which only this task
+ * can collect: the end collects again until no root is left. With
+ * every frame of the task returned no hold keeps a box, so each round
+ * frees what it finds or scans it live; only destructors that close a
+ * new cycle every time keep it going, and past this many collections
+ * that is a fault of the program, a trap. SPEC §2.4 names the number. */
+#define DX_END_COLLECTIONS 1000
+#define DX_END_STR_(n) #n
+#define DX_END_STR(n) DX_END_STR_(n)
+
+/* The rounds end when no root is left, or after a round that found no
+ * member: it ran no destructor, so nothing new can have come, and what
+ * is left is held or kept, as one collection leaves it (rename's review:
+ * a hold a frame still has, or a collection in progress, never empties
+ * the roots). Neither happens at a task's end today, tried for real
+ * (cmd/deox/testdata/cycledrop): every frame of the task has returned,
+ * and a guest call's exit reaches nothing beyond its frames but
+ * package-level values, where a shared handle is refused (SPEC §6.3,
+ * checker testdata err/globalshare.dx; guestend.dx); and a task's end is
+ * its own top frame, never inside its own collection, the collecting
+ * flag being the task's (dropwaits.dx: a drop that waits for a task's
+ * end). The stop keeps the trap for destructors that do keep closing
+ * cycles (endtrap.dx; endnotrap.dx stops at exactly 1000). */
+void dx_collect_rounds(dx_roots *r) {
+	if (r->collecting) return;
+	for (int i = 0; r->nroots > 0; i++) {
+		/* Trapped before the next collection: no more destructors run. */
+		if (i == DX_END_COLLECTIONS) dx_panic_cstr("a task's end: its destructors kept closing cycles after " DX_END_STR(DX_END_COLLECTIONS) " collections");
+		dx_collect_cycles();
+		if (dx_collect_members() == 0) break;
+	}
+}
+
+/* The end collection of the running task or context (#2047): the
+ * freestanding runtime's main (dx_start), and a WebAssembly task's end
+ * (deox_tasks.c). */
+#ifdef DX_FREESTANDING
+void dx_collect_end(void) {
+	dx_roots *r = dx_current_roots();
+	if (r->nroots > 0) dx_end_rounds(r);
+}
+#endif
 
 /* An integer in the given base, 2 to 36, with an optional sign; base 0
  * takes the base from a 0x, 0o or 0b prefix and is otherwise 10.
@@ -1673,6 +2032,9 @@ __attribute__((noinline)) DX_ZERO_REGS void dx_scrub_regs(void) {
  * page links no printf for it, in a buffer of its own: the panic does
  * not return. */
 
+/* Process-wide: two tasks that fail a check at the same moment on two
+ * threads may mix their messages here; each still panics. Not the
+ * collector's, and left as it is (#2017's review). */
 static char dx_check_msg[320];
 
 static char *dx_check_put(char *p, char *end, const char *s) {
@@ -1742,6 +2104,8 @@ __attribute__((noreturn, cold)) void dx_panic_shift(dx_u64 n, int bits) {
  * buffer of its own, cut at its end. */
 __attribute__((noreturn, cold)) void dx_panic_assert(dx_string msg) {
 	static const char head[] = "assertion failed";
+	/* Process-wide, as dx_check_msg is: two assertions failing at once
+	 * on two threads may mix their messages; each still panics. */
 	static char buf[2048];
 	const char *m = dx_str_data(msg);
 	bool plain = msg.len == (dx_size)sizeof head - 1;
@@ -1873,3 +2237,139 @@ __attribute__((noreturn, cold)) void dx_panic_key_uint(unsigned long long k) {
 	*p = 0;
 	dx_panic_cstr(dx_check_msg);
 }
+
+/* ------------------------------------------------------------------ */
+/* ffi.Handle's table (std/ffi/handle.dx, #2074)                       */
+/*                                                                     */
+/* A handle's number to its type key and the record ffi.into_raw made. */
+/* The runtime's, so one for the process, as C's user_data is: every   */
+/* unit of a REPL session reaches the same table, where a package's    */
+/* own value would be each input's copy. Linear probing on the number, */
+/* deleted by shifting back; a lock of its own, held for a probe and   */
+/* never across a call out. Only a program that uses ffi.Handle refers */
+/* to these, and a build that drops unused sections keeps none.        */
+
+typedef struct dx_ffi_slot {
+	uint64_t id; /* 0: empty */
+	uint64_t key;
+	dx_size raw;
+} dx_ffi_slot;
+
+static dx_ffi_slot *dx_ffi_tab;
+static uint64_t dx_ffi_cap, dx_ffi_len;
+static int dx_ffi_lock;
+
+/* Where an int is not lock-free (Cortex-M0) there are no tasks. */
+#if __GCC_ATOMIC_INT_LOCK_FREE == 2
+static void dx_ffi_take_lock(void) {
+	while (__atomic_exchange_n(&dx_ffi_lock, 1, __ATOMIC_ACQUIRE) != 0) {
+		while (__atomic_load_n(&dx_ffi_lock, __ATOMIC_RELAXED) != 0) {
+		}
+	}
+}
+static void dx_ffi_give_lock(void) { __atomic_store_n(&dx_ffi_lock, 0, __ATOMIC_RELEASE); }
+#else
+static void dx_ffi_take_lock(void) { dx_ffi_lock = 1; }
+static void dx_ffi_give_lock(void) { dx_ffi_lock = 0; }
+#endif
+
+static uint64_t dx_ffi_home(uint64_t id, uint64_t cap) {
+	id *= UINT64_C(0x9e3779b97f4a7c15);
+	return (id ^ (id >> 29)) & (cap - 1);
+}
+
+/* The slot of id in tab, of cap slots, or the empty one where it would
+ * go. */
+static uint64_t dx_ffi_find_in(const dx_ffi_slot *tab, uint64_t cap, uint64_t id) {
+	uint64_t i = dx_ffi_home(id, cap);
+	while (tab[i].id != 0 && tab[i].id != id) i = (i + 1) & (cap - 1);
+	return i;
+}
+
+static uint64_t dx_ffi_find(uint64_t id) { return dx_ffi_find_in(dx_ffi_tab, dx_ffi_cap, id); }
+
+/* A number no earlier call gave in this process, never 0: std's
+ * identities, a handle's or a tape's (std/internal/ids, #2075). The
+ * runtime's, so one counter for every unit of a REPL session. */
+static uint64_t dx_ids_last;
+
+uint64_t dx_next_id(void) {
+#if __GCC_ATOMIC_LLONG_LOCK_FREE == 2
+	return __atomic_add_fetch(&dx_ids_last, 1, __ATOMIC_RELAXED);
+#else
+	/* No hosted target takes this path: 64-bit atomics are lock-free
+	 * (__GCC_ATOMIC_LLONG_LOCK_FREE == 2) on every system target.target
+	 * knows, i686 and armv7-a with their -march included, and on
+	 * wasi/wasm32; only none/ARCH targets without them come here
+	 * (Cortex-M0, rv32 without A), which run no tasks on threads. A
+	 * hosted one added later would still be safe: the table's lock, an
+	 * int's, guards the counter (gpu's review). */
+	dx_ffi_take_lock();
+	uint64_t id = ++dx_ids_last;
+	dx_ffi_give_lock();
+	return id;
+#endif
+}
+
+void dx_ffi_handle_put(uint64_t id, uint64_t key, dx_size raw) {
+	dx_ffi_take_lock();
+	if ((dx_ffi_len + 1) * 4 > dx_ffi_cap * 3) {
+		/* The larger table is made and filled first, and only then
+		 * takes the old one's place: a calloc that fails is refused
+		 * with the table as it was, every live handle still found
+		 * (#2102's audit, gpu's out-of-memory list). */
+		uint64_t cap = dx_ffi_cap == 0 ? 16 : dx_ffi_cap * 2;
+		dx_ffi_slot *tab = calloc(cap, sizeof *tab);
+		if (tab == NULL) {
+			dx_ffi_give_lock();
+			dx_panic_cstr("out of memory");
+		}
+		for (uint64_t i = 0; i < dx_ffi_cap; i++) {
+			if (dx_ffi_tab[i].id != 0) tab[dx_ffi_find_in(tab, cap, dx_ffi_tab[i].id)] = dx_ffi_tab[i];
+		}
+		free(dx_ffi_tab);
+		dx_ffi_tab = tab;
+		dx_ffi_cap = cap;
+	}
+	uint64_t i = dx_ffi_find(id);
+	if (dx_ffi_tab[i].id == 0) dx_ffi_len++;
+	dx_ffi_tab[i] = (dx_ffi_slot){ id, key, raw };
+	dx_ffi_give_lock();
+}
+
+/* The entry of id, removed when take: false when there is none. */
+static bool dx_ffi_lookup(uint64_t id, uint64_t *key, dx_size *raw, bool take) {
+	dx_ffi_take_lock();
+	if (dx_ffi_cap == 0 || id == 0) {
+		dx_ffi_give_lock();
+		return false;
+	}
+	uint64_t i = dx_ffi_find(id);
+	if (dx_ffi_tab[i].id == 0) {
+		dx_ffi_give_lock();
+		return false;
+	}
+	*key = dx_ffi_tab[i].key;
+	*raw = dx_ffi_tab[i].raw;
+	if (take) {
+		/* Back-shift: each later entry of the run moves into the hole
+		 * unless its home lies cyclically in (hole, its slot]. */
+		uint64_t hole = i, j = i;
+		for (;;) {
+			j = (j + 1) & (dx_ffi_cap - 1);
+			if (dx_ffi_tab[j].id == 0) break;
+			uint64_t h = dx_ffi_home(dx_ffi_tab[j].id, dx_ffi_cap);
+			if (((j - h) & (dx_ffi_cap - 1)) >= ((j - hole) & (dx_ffi_cap - 1))) {
+				dx_ffi_tab[hole] = dx_ffi_tab[j];
+				hole = j;
+			}
+		}
+		dx_ffi_tab[hole].id = 0;
+		dx_ffi_len--;
+	}
+	dx_ffi_give_lock();
+	return true;
+}
+
+bool dx_ffi_handle_get(uint64_t id, uint64_t *key, dx_size *raw) { return dx_ffi_lookup(id, key, raw, false); }
+bool dx_ffi_handle_take(uint64_t id, uint64_t *key, dx_size *raw) { return dx_ffi_lookup(id, key, raw, true); }

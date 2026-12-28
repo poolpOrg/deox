@@ -116,7 +116,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			// What the elements held stays in the buffer otherwise.
 			wipe = fmt.Sprintf("\n\tif (self->len) dx_rt_wipe(self->items, self->len * sizeof(%s));", g.cType(et))
 		}
-		body = fmt.Sprintf("for (dx_size i = 0; i < self->len; i++) { %s }%s\n\tself->len = 0;", g.dropStmt(et, "self->items[i]"), wipe)
+		// The list lets the elements go before they are dropped: a drop
+		// that panics leaves it empty, and its owner's unwind drops none
+		// of them again (#2080); those after it are not dropped.
+		wipe = strings.Replace(wipe, "self->len", "n_", -1)
+		body = fmt.Sprintf("dx_size n_ = self->len;\n\tself->len = 0;\n\tfor (dx_size i = 0; i < n_; i++) { %s }%s", g.dropStmt(et, "self->items[i]"), wipe)
 	case "prelude.List.contains":
 		et := sig.Recv.Type.(*types.Named).Args[0]
 		body = fmt.Sprintf("for (dx_size i = 0; i < self.len; i++) if (%s(&self.items[i], &p_x)) return true;\n\treturn false;", g.eqFn(et))
@@ -147,7 +151,19 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.Map.clear":
 		// The table keeps its capacity.
 		mapT := sig.Recv.Type.(*types.Named)
-		body = fmt.Sprintf("for (dx_size i = 0; i < self->cap; i++) {\n\t\tif (!self->used[i]) continue;\n\t\t%s %s\n\t\tself->used[i] = 0;\n\t}\n\tself->len = 0;%s", g.dropStmt(mapT.Args[0], "self->ents[i].key"), g.dropStmt(mapT.Args[1], "self->ents[i].val"), g.mapWipeEnts(mapT, "self->ents", "self->cap"))
+		// The table is taken out and the map left empty before any entry
+		// is dropped (#2080): a drop that panics leaves an empty map, which
+		// its owner's unwind drops nothing of again and a destructor the
+		// unwind runs reads as empty, never as a table with holes among
+		// entries not yet dropped. The table comes back once dropped, as
+		// it was, unless something gave the map another meanwhile. Each
+		// used slot's entry is dropped where it lies: nothing else holds
+		// the taken table. A drop that panics leaves that table, and the
+		// entries not yet dropped, held by nothing and not wiped, as
+		// anything a panic leaves (SPEC §11.14).
+		ent := g.cType(mapT) + "_ent"
+		body = fmt.Sprintf("%s *e_ = self->ents; uint8_t *u_ = self->used; dx_size c_ = self->cap;\n\tself->ents = NULL; self->used = NULL; self->cap = 0; self->len = 0;\n\tfor (dx_size i = 0; i < c_; i++) {\n\t\tif (!u_[i]) continue;\n\t\tu_[i] = 0;\n\t\t%s %s\n\t}\n\t%sif (self->cap == 0) { self->ents = e_; self->used = u_; self->cap = c_; }\n\telse { if (e_ != NULL) dx_list_free(e_); free(u_); }",
+			ent, g.dropStmt(mapT.Args[0], "e_[i].key"), g.dropStmt(mapT.Args[1], "e_[i].val"), g.mapWipeEnts(mapT, "e_", "c_"))
 	case "prelude.Map.update":
 		// One probe; f gets the address of the stored value.
 		mapT := sig.Recv.Type.(*types.Named)
@@ -193,8 +209,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// one layout (wrapBody), and no other box has that id.
 		rt := sig.Result
 		ic := g.cType(sig.Recv.Type)
+		// wrap's box is a node with a descriptor when Error can cycle
+		// (#2042, wrapBody).
+		causeDescField := ""
+		if n, ok := sig.Recv.Type.(*types.Named); ok && g.cyclingIface(n) {
+			causeDescField = " const dx_box_desc *desc;"
+		}
 		body = fmt.Sprintf("dx_hdr *b_ = self.box; uint64_t t_ = self.vt->tid;\n\t%s\n\treturn %s;", g.findThrough("b_", "t_", g.tidC(g.typeID(wrappedKey)), g.optNone(rt)),
-			g.optSome(rt, fmt.Sprintf("((struct { dx_hdr hdr; dx_string msg; %s cause; } *)b_)->cause", ic)))
+			g.optSome(rt, fmt.Sprintf("((struct { dx_hdr hdr;%s dx_string msg; %s cause; } *)b_)->cause", causeDescField, ic)))
 	case "prelude.string.push":
 		body = "dx_str_push_str(self, p_s);"
 	case "prelude.string.push_byte":
@@ -582,15 +604,17 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// The closure moves into the task, which drops it when it ends.
 		if !g.jsRun {
 			g.jsRun = true
-			g.protos.WriteString("static void dxj_run(void *p) {\n\tstruct { void *env; void (*fn)(void *); void (*drop)(void *); } c;\n\t__builtin_memcpy(&c, p, sizeof c);\n\tfree(p);\n\tc.fn(c.env);\n\tif (c.drop != NULL) c.drop(c.env);\n}\n")
+			g.protos.WriteString("static void dxj_run(void *p) {\n\tstruct { void *env; void (*fn)(void *); const dx_fn_desc *desc; } c;\n\t__builtin_memcpy(&c, p, sizeof c);\n\tfree(p);\n\tc.fn(c.env);\n\tif (c.desc != NULL) c.desc->drop(c.env);\n}\n")
 		}
 		body = fmt.Sprintf("%s *c = malloc(sizeof *c);\n\tif (c == NULL) dx_panic_cstr(\"out of memory\");\n\t*c = p_f;\n\tdx_spawn(dxj_run, c);", g.cType(sig.Params[0].Type))
 	case "js..func_new":
 		body = g.jsFuncNew(sig.Params[0].Type)
 	case "js..func_value":
-		body = "return dx_js_func_new((void *)(uintptr_t)p_closure);"
+		// A live js.Func is a way in (dx_js_ways_in): js.func calls
+		// this once per Func, and func_free ends it.
+		body = "dx_js_ways_in++;\n\treturn dx_js_func_new((void *)(uintptr_t)p_closure);"
 	case "js..func_free":
-		body = "struct { void *env; void *fn; void (*drop)(void *); } *c = (void *)(uintptr_t)p_closure;\n\tdx_js_func_drop(c);\n\tif (c->drop != NULL) c->drop(c->env);\n\tfree(c);"
+		body = "struct { void *env; void *fn; const dx_fn_desc *desc; } *c = (void *)(uintptr_t)p_closure;\n\tdx_js_func_drop(c);\n\tdx_js_ways_in--;\n\tif (c->desc != NULL) c->desc->drop(c->env);\n\tfree(c);"
 	case "os..cwd":
 		body = "return dx_rt_cwd();"
 	case "strings..last_index":
@@ -677,7 +701,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return &self.p->v;"
 	case "task..launch":
 		// The closure moves into the task, which drops it when it ends.
-		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_node.p);"
+		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.desc ? p_f.desc->drop : NULL }, p_running.p, p_node.p);"
 	case "task..node":
 		body = fmt.Sprintf("return (%s){ dx_scope_new(sizeof(%s)) };", g.cType(sig.Result), g.cType(types.Unit))
 	case "context..root":
@@ -711,7 +735,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		switch u := types.Underlying(et).(type) {
 		case *types.Interface:
 			iface := et.(*types.Named)
-			body = fmt.Sprintf("%s *b = (%s *)dx_box_raw(sizeof *b); b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", g.boxName(from), g.boxName(from), g.cType(iface), g.vtable(iface, from))
+			// A forwarding box when from is an interface (#1345): a node
+			// with its descriptor when its value can cycle (#2042).
+			box, desc := g.boxName(from), g.descInit("b", from)
+			body = fmt.Sprintf("%s *b = (%s *)dx_box_raw(sizeof *b);%s b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", box, box, desc, g.cType(iface), g.vtable(iface, from))
 		case *types.Enum:
 			if types.Identical(et, from) {
 				body = "return p_e;"
@@ -834,6 +861,16 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// The handle's count moves into the record, with the task whose
 		// count it is: a ref mut's count is not atomic (SPEC §6.3).
 		body = "dx_raw_ref *r = malloc(sizeof *r);\n\tif (r == NULL) dx_panic_cstr(\"out of memory\");\n\tr->box = (void *)p_h;\n\tr->task = dx_current_roots();\n\treturn (dx_size)(uintptr_t)r;"
+	case "ids..next":
+		// The runtime's counter, one for the process (deox_core.c).
+		body = "return dx_next_id();"
+	case "ffi..handle_put":
+		// ffi.Handle's table is the runtime's (deox_core.c, #2074).
+		body = "dx_ffi_handle_put(p_id, p_key, p_raw);"
+	case "ffi..handle_get", "ffi..handle_take":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("uint64_t k; dx_size raw;\n\tif (!dx_ffi_%s(p_id, &k, &raw)) return (%s){ .tag = DX_OPT_NONE };\n\treturn (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = (%s){ ._0 = k, ._1 = raw } } };",
+			fn.Name(), rt, rt, g.cType(sig.Result.(*types.Named).Args[0]))
 	case "ffi..from_raw":
 		body = fmt.Sprintf("dx_raw_ref *r = (dx_raw_ref *)(uintptr_t)p_addr;\n\tif (r->task != dx_current_roots()) dx_panic_cstr(\"ffi.from_raw: the value belongs to the task that made it, and a shared handle never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread\");\n\t%s h = (%s)r->box;\n\tfree(r);\n\treturn h;", g.cType(sig.Result), g.cType(sig.Result))
 	case "gpu..size_of":
@@ -1210,7 +1247,9 @@ func (g *Gen) mapInsertBody(inst *fnInst) string {
 	var sb strings.Builder
 	sb.WriteString(g.mapGrow(mapT))
 	sb.WriteString("\t" + g.mapProbe(mapT, "(*self)", "p_k") + "\n")
-	fmt.Fprintf(&sb, "\tif (self->used[i_]) { %s %s self->ents[i_].val = p_v; return; }\n", g.dropStmt(vt, "self->ents[i_].val"), g.dropStmt(kt, "p_k"))
+	// The old value out, the new one in, then the old one dropped: a
+	// drop that panics leaves the map holding the new value (#2080).
+	fmt.Fprintf(&sb, "\tif (self->used[i_]) { %s o_ = self->ents[i_].val; self->ents[i_].val = p_v; %s %s return; }\n", g.cType(vt), g.dropStmt(vt, "o_"), g.dropStmt(kt, "p_k"))
 	sb.WriteString("\tself->used[i_] = 1; self->ents[i_].key = p_k; self->ents[i_].val = p_v; self->len++;")
 	return sb.String()
 }
@@ -1220,11 +1259,18 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 	kt := mapT.Args[0]
 	ent := g.cType(mapT) + "_ent"
 	// Remove by rehashing the cluster after the hole, so probing stays valid.
+	// The key is taken out, the slot emptied and the cluster after it
+	// rehashed, and only then is the key dropped (#2080): a drop that
+	// panics leaves a whole map, without the key, which its owner's
+	// unwind drops nothing of again and a destructor the unwind runs
+	// reads as it should, every entry found. A hash that panics in the
+	// rehash leaves the removed key held by nothing: a leak, not wiped,
+	// as anything a panic leaves (SPEC §11.14).
 	return fmt.Sprintf(`if (self->cap == 0) return %s;
 	%s
 	if (!self->used[i_]) return %s;
 	%s v = self->ents[i_].val;
-	%s%s
+	%s ko_ = self->ents[i_].key; (void)ko_;%s
 	self->used[i_] = 0;
 	self->len--;
 	dx_size j_ = (i_ + 1) & (self->cap - 1);
@@ -1236,8 +1282,9 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 		self->ents[k_] = e_; self->used[k_] = 1;
 		j_ = (j_ + 1) & (self->cap - 1);
 	}
+	%s
 	return %s;`,
-		g.optNone(inst.sig.Result), strings.Replace(g.mapProbe(mapT, "(*self)", "p_k"), "self.", "self->", -1), g.optNone(inst.sig.Result), g.cType(mapT.Args[1]), g.dropStmt(kt, "self->ents[i_].key"), g.mapWipeSlot(mapT, "i_"), ent, g.mapWipeSlot(mapT, "j_"), g.hashFn(kt), g.optSome(inst.sig.Result, "v"))
+		g.optNone(inst.sig.Result), strings.Replace(g.mapProbe(mapT, "(*self)", "p_k"), "self.", "self->", -1), g.optNone(inst.sig.Result), g.cType(mapT.Args[1]), g.cType(kt), g.mapWipeSlot(mapT, "i_"), ent, g.mapWipeSlot(mapT, "j_"), g.hashFn(kt), g.dropStmt(kt, "ko_"), g.optSome(inst.sig.Result, "v"))
 }
 
 func (g *Gen) mapGetBody(inst *fnInst) string {
@@ -1264,35 +1311,71 @@ func (g *Gen) wrapBody(inst *fnInst) string {
 		box = g.boxName(fromT)
 		vt = g.vtable(errT, fromT)
 	}
-	// The wrapper box: a message and a cause.
+	// The wrapper box: a message and a cause. When Error can cycle, a
+	// node of the collector's graph (#2042), as a forwarding layer is: a
+	// descriptor after the header, its own count, the cause traced and
+	// released through the descriptor.
+	node := g.cyclingIface(errT)
 	wrapT := g.uniqueName("dxt_wrapped_" + g.mangle(fromT))
 	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", wrapT, wrapT)
-	fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; dx_string msg; %s cause; };\n", wrapT, ifaceC)
+	if node {
+		fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; const dx_box_desc *desc; dx_string msg; %s cause; };\n", wrapT, ifaceC)
+	} else {
+		fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; dx_string msg; %s cause; };\n", wrapT, ifaceC)
+	}
 	wvt := g.uniqueName("dxv_wrapped_" + g.mangle(fromT))
+	wdesc, setDesc, slots := "", "", ""
+	if node {
+		// Its descriptor, uncounted: wrap's box is dx_xmalloc's, not
+		// among the live boxes, and its end must not count it out.
+		wdesc = wvt + "_desc"
+		setDesc = fmt.Sprintf(" w->desc = &%s;", wdesc)
+		fmt.Fprintf(&g.protos, "static const dx_box_desc %s;\n", wdesc)
+		fmt.Fprintf(&g.funcs, "static void %s_full(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); %s }\n", wdesc, wrapT, wrapT, g.dropStmt(errT, "w->cause"))
+		fmt.Fprintf(&g.funcs, "static void %s_shallow(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); %s }\n", wdesc, wrapT, wrapT, g.shallowDropStmt(errT, "w->cause"))
+		fmt.Fprintf(&g.funcs, "static void %s_fields(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); %s }\n", wdesc, wrapT, wrapT, g.structuralDropStmt(errT, "w->cause"))
+		fmt.Fprintf(&g.funcs, "static void %s_trace(dx_hdr *h, void (*visit)(dx_hdr *, void *), void *ctx) { %s *w = (%s *)h; %s(&w->cause, visit, ctx); }\n", wdesc, wrapT, wrapT, g.traceFn(errT))
+		fmt.Fprintf(&g.funcs, "static const dx_box_desc %s = { %s_full, %s_shallow, %s_trace, NULL, %s_shallow, %s_fields, false, true };\n", wdesc, wdesc, wdesc, wdesc, wdesc, wdesc)
+		fmt.Fprintf(&g.funcs, "static void %s_trace(dx_hdr *h, void (*visit)(dx_hdr *, void *), void *ctx) { if (!(h->flags & DX_LENT)) visit(h, ctx); }\n", wvt)
+		fmt.Fprintf(&g.funcs, "static void %s_release(dx_hdr *h) { if (!(h->flags & DX_LENT)) dx_cbox_release(h); }\n", wvt)
+		slots = fmt.Sprintf(", %s_trace, %s_release", wvt, wvt)
+	}
 	// A wrap box implements no interface but Error: its finder is none.
 	wrapFind := ""
 	if g.hasFinders() {
 		wrapFind = "NULL, "
 	}
-	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); if (dx_dec(w->cause.box)) DX_DROP_HDR(w->cause.vt->drop, w->cause.box); free(w); }
+	// The cause is dropped as any Error value is: through its table's
+	// release when Error can cycle (#2010), its box then a candidate;
+	// otherwise as it always was.
+	causeDrop := "if (dx_dec(w->cause.box)) DX_DROP_HDR(w->cause.vt->drop, w->cause.box);"
+	if node {
+		causeDrop = g.dropStmt(errT, "w->cause")
+	}
+	dropFn := fmt.Sprintf("static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); %s free(w); }", wvt, wrapT, wrapT, causeDrop)
+	if node {
+		// A node's end: the collection that holds it frees it.
+		dropFn = fmt.Sprintf("static void %s_drop(dx_hdr *h) { dx_cbox_zero(h); }", wvt)
+	}
+	fmt.Fprintf(&g.funcs, `%s
 static dx_string %s_message(dx_hdr *h) { %s *w = (%s *)h; dx_string c = w->cause.vt->m_message(w->cause.box); dx_sb sb = dx_sb_new(); dx_sb_push_str(&sb, w->msg); dx_sb_push_cstr(&sb, ": "); dx_sb_push_str(&sb, c); dx_str_drop(c); return dx_sb_into_string(&sb); }
 static void %s_share(dx_hdr *h) { %s *w = (%s *)h; dx_str_share(w->msg); %s(&w->cause); }
-static dx_hdr *%s_clone(dx_hdr *h) { %s *w = (%s *)h; %s *n = malloc(sizeof *n); if (n == NULL) dx_panic_cstr("out of memory"); dx_hdr_init(&n->hdr); n->msg = dx_str_copy(w->msg); n->cause = w->cause; n->cause.box = dx_iface_copy(w->cause.box, w->cause.vt->clone, w->cause.vt->tid); return &n->hdr; }
-static const struct %s_vt %s = { %s, %s%s_drop, %s_message, %s_clone, %s_share };
+static dx_hdr *%s_clone(dx_hdr *h) { %s *w = (%s *)h; %s *n = malloc(sizeof *n); if (n == NULL) dx_panic_cstr("out of memory"); dx_hdr_init(&n->hdr);%s n->msg = dx_str_copy(w->msg); n->cause = w->cause; n->cause.box = dx_iface_copy(w->cause.box, w->cause.vt->clone, w->cause.vt->tid); return &n->hdr; }
+static const struct %s_vt %s = { %s, %s%s_drop, %s_message, %s_clone, %s_share%s };
 
-`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), wvt, wrapT, wrapT, wrapT, ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wrapFind, wvt, wvt, wvt, wvt)
+`, dropFn, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), wvt, wrapT, wrapT, wrapT, strings.Replace(setDesc, "w->", "n->", 1), ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wrapFind, wvt, wvt, wvt, wvt, slots)
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, wvt)
 	if boxed {
 		return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };
-	%s *w = dx_xmalloc(sizeof *w); dx_hdr_init(&w->hdr); w->msg = dx_str_copy(p_msg); w->cause = self.u.v_Err._0;
+	%s *w = dx_xmalloc(sizeof *w); dx_hdr_init(&w->hdr);%s w->msg = dx_str_copy(p_msg); w->cause = self.u.v_Err._0;
 	return (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
-			g.cType(rt), wrapT, g.cType(rt), ifaceC, wvt)
+			g.cType(rt), wrapT, setDesc, g.cType(rt), ifaceC, wvt)
 	}
 	return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };
-	%s *b = dx_xmalloc(sizeof *b); dx_hdr_init(&b->hdr); b->val = self.u.v_Err._0;
-	%s *w = dx_xmalloc(sizeof *w); dx_hdr_init(&w->hdr); w->msg = dx_str_copy(p_msg); w->cause = (%s){ &b->hdr, &%s };
+	%s *b = dx_xmalloc(sizeof *b); dx_hdr_init(&b->hdr);%s b->val = self.u.v_Err._0;
+	%s *w = dx_xmalloc(sizeof *w); dx_hdr_init(&w->hdr);%s w->msg = dx_str_copy(p_msg); w->cause = (%s){ &b->hdr, &%s };
 	return (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
-		g.cType(rt), box, wrapT, ifaceC, vt, g.cType(rt), ifaceC, wvt)
+		g.cType(rt), box, g.descInit("b", fromT), wrapT, setDesc, ifaceC, vt, g.cType(rt), ifaceC, wvt)
 }
 
 // errReturn is the statement with which a builtin returning a
@@ -1542,4 +1625,112 @@ func sortWipe(elem types.Type) int {
 		return 1
 	}
 	return 0
+}
+
+// offerWrapped are the builtins that keep an own argument in a box's
+// memory, a list or a map, by builtinParts key: offerWrapper wraps each.
+// TestOwnBuiltinsClassified walks every @builtin of std with an own
+// parameter and fails for one that is neither here nor given a reason
+// there why it keeps nothing a collection must see (#1992).
+var offerWrapped = map[string]bool{
+	"prelude.List.push":        true,
+	"prelude.List.push_within": true,
+	"prelude.List.extend":      true,
+	"prelude.Map.insert":       true,
+	"prelude.Map.upsert":       true,
+	"prelude..replace":         true,
+}
+
+// offerWrapper returns the wrapper of callee, an instance of a builtin
+// that keeps an own argument (push, push_within, extend, replace, a
+// Map's insert and upsert), that offers what the builtin stored to the
+// collector once stored (dx_cbox_offer, #1992): called instead of the
+// builtin where an argument moved a cycle-candidate handle by a
+// variable's last use (noteMoved). Callee itself for any other function,
+// for an element type that cannot cycle, and for an instance that takes
+// or returns a value by address (conv.go).
+//
+// The stored value is found again where the builtin put it: the last
+// element, the elements past the length before, the place, or, where
+// the builtin keeps the argument whole, a copy of its bits taken before
+// the call, which name the same boxes. upsert drops init when the key
+// was there, and its function may change the value: it is found by its
+// key, probed again, only when the key was new.
+func (g *Gen) offerWrapper(inst *fnInst, callee string) string {
+	_, _, key := builtinParts(inst)
+	if !offerWrapped[key] {
+		return callee
+	}
+	sig := inst.sig
+	var stored types.Type
+	switch key {
+	case "prelude.List.push", "prelude.List.push_within", "prelude.List.extend":
+		stored = sig.Recv.Type.(*types.Named).Args[0]
+	case "prelude.Map.insert", "prelude.Map.upsert":
+		stored = sig.Recv.Type.(*types.Named).Args[1]
+	case "prelude..replace":
+		stored = sig.Params[0].Type
+	default:
+		return callee
+	}
+	if !g.canCycle(stored) || g.resultByPtr(inst) {
+		return callee
+	}
+	var all []*types.Param
+	if sig.Recv != nil {
+		all = append(all, sig.Recv)
+	}
+	all = append(all, sig.Params...)
+	var params, args []string
+	for i, p := range all {
+		if g.byPtr(inst, p) {
+			return callee
+		}
+		ct := g.cType(p.Type)
+		if p.Mode == ast.Mut {
+			ct += " *"
+		}
+		a := fmt.Sprintf("a%d", i)
+		params = append(params, ct+" "+a)
+		args = append(args, a)
+	}
+	name := "dxo_" + callee
+	if g.offerWrappers[name] {
+		return name
+	}
+	if g.offerWrappers == nil {
+		g.offerWrappers = map[string]bool{}
+	}
+	g.offerWrappers[name] = true
+	trace := g.traceFn(stored)
+	ct := g.cType(stored)
+	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
+	ret := "void"
+	if sig.Result != nil && !isUnit(sig.Result) {
+		ret = g.cType(sig.Result)
+	}
+	var body string
+	switch key {
+	case "prelude.List.push":
+		// a0 is the list, a1 the value.
+		body = fmt.Sprintf("%s s_ = a1;\n\t%s;\n\t%s(&s_, "+g.offerVisit()+", NULL);", ct, call, trace)
+	case "prelude.List.push_within":
+		// Kept, or handed back in the result: alive either way.
+		body = fmt.Sprintf("%s s_ = a1;\n\t%s r_ = %s;\n\t%s(&s_, "+g.offerVisit()+", NULL);\n\treturn r_;", ct, ret, call, trace)
+	case "prelude.List.extend":
+		body = fmt.Sprintf("dx_size n_ = a0->len;\n\t%s;\n\tfor (dx_size i_ = n_; i_ < a0->len; i_++) %s(&a0->items[i_], "+g.offerVisit()+", NULL);", call, trace)
+	case "prelude.Map.insert":
+		// a1 is the key, a2 the value, which insert always keeps.
+		body = fmt.Sprintf("%s s_ = a2;\n\t%s;\n\t%s(&s_, "+g.offerVisit()+", NULL);", ct, call, trace)
+	case "prelude.Map.upsert":
+		mapT := sig.Recv.Type.(*types.Named)
+		kt := g.cType(mapT.Args[0])
+		body = fmt.Sprintf("bool had_ = false;\n\tif (a0->cap != 0) { %s had_ = a0->used[i_]; }\n\t%s k_ = a1;\n\t%s;\n\tif (!had_) { %s %s(&a0->ents[i_].val, "+g.offerVisit()+", NULL); }",
+			g.mapProbe(mapT, "(*a0)", "a1"), kt, call, g.mapProbe(mapT, "(*a0)", "k_"), trace)
+	case "prelude..replace":
+		// a0 is the place, a1 the value.
+		body = fmt.Sprintf("%s r_ = %s;\n\t%s(a0, "+g.offerVisit()+", NULL);\n\treturn r_;", ret, call, trace)
+	}
+	fmt.Fprintf(&g.funcs, "static %s %s(%s) {\n\t%s\n}\n", ret, name, strings.Join(params, ", "), body)
+	return name
 }

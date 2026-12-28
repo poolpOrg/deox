@@ -40,6 +40,15 @@
 #   heavy-any     run=true when heavy has a test to run in some share,
 #                 run=false when none, for ci.yml, without Go: the heavy
 #                 shares set up nothing on a change with no such package
+#   editors-any   editors=true when the change touches editors/ (the
+#                 grammar, its generated parser, its queries, their
+#                 tests), parse=true when it changes a .dx the grammar's
+#                 corpus holds (editors_corpus), for ci.yml, without Go
+#   editors       go test ./editors whole when editors/ changed, else
+#                 tree-sitter parse over the changed corpus .dx alone;
+#                 no tree-sitter on PATH is a warning, not a failure
+#                 (ci.yml restores it from main's cache, never fetches it
+#                 on a pull request; main's full job runs ./editors)
 #   all           every part, one after another
 # and each prints what it runs and why, and exits non-zero on a failure.
 set -uo pipefail
@@ -97,6 +106,8 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 ^std/.+\.dx$ ./internal/doc TestStd|TestCtCoverage|TestCtPackageCoverage|TestCtGraph|TestDocKeepsOnce|TestDocUses|TestSecretResultSignature|TestDocAsks|TestDocKeeps|TestDocLies|TestDocLentBuiltins
 ^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
 ^std/.+\.dx$ ./internal/refeval TestTasks|TestSolutions
+^std/.+\.dx$ ./internal/cgen TestOwnBuiltinsClassified
+^(std|examples|bench|tools|internal/refeval/tasks|internal/[^/]+/testdata)/.+\.dx$ ./internal/format TestTreeIsFormatted
 ^std/crypto/mlkem/mlkem\.dx$ ./internal/checker TestSecretsMLKEM
 ^std/crypto/mldsa/mldsa\.dx$ ./internal/checker TestSecretsMLDSA
 ^std/prelude/prelude\.dx$ ./internal/checker TestConcurrentBasicMethods
@@ -111,18 +122,19 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 ^examples/ ./internal/checker TestOK
 ^README\.md$ ./cmd/deox TestCommandListInSync
 ^SPEC\.md$ ./internal/tutorial TestSpecFragments|TestReferenceClosedSets|TestReferencePointers
-^docs/course/README\.md$ ./cmd/deox TestGradeAClass'
+^docs/course/README\.md$ ./cmd/deox TestGradeAClass
+^internal/(lexer|token|parser|ast|expand|bind|types|checker|target|modget)/[^/]+\.go$ ./internal/tutorial TestBlocks'
 
 # data_plan: plan's lines for the tests data_reads names for the changed
 # files, this share's of them (every N-th, from the K-th), less those of
-# a package go_pkgs runs whole.
+# a package unit_pkgs runs whole.
 data_plan() {
 	local re pkg tests own k=1 n=1
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	own=$(go_pkgs)
+	own=$(unit_pkgs)
 	while read -r re pkg tests; do
 		[ -n "$re" ] || continue
 		grep -qE -- "$re" <<< "$changed" || continue
@@ -225,6 +237,192 @@ go_pkgs() {
 	} | sed 's|^\./\.$|.|' | sort -u
 }
 
+# testdata_pkgs: the Go packages whose testdata/ the change touches, at
+# any depth under it (PKG/testdata/a/b.dx is PKG's), as ./dir: their
+# tests read those files (#608 step 14's internal/cgen/testdata programs
+# ran in no pull-request job). Not in go_pkgs: a testdata change runs
+# the package's tests in the unit shares (unit_pkgs) and starts no heavy
+# share (heavy_any and heavy_part read go_pkgs), as data_reads' rows do.
+# internal/checker's fixtures run there too, less TestOK and TestErrors,
+# which are on the slow list and run whole in the fixtures parts.
+testdata_pkgs() {
+	grep -E '/testdata/' <<< "$changed" | grep -v '^std/' | sed -E 's|/testdata/.*||' | sort -u |
+		while read -r d; do
+			[ -d "$d" ] && ls "$d"/*.go > /dev/null 2>&1 && echo "./$d"
+		done | sed 's|^\./\.$|.|'
+	return 0
+}
+
+# runtime_pkgs: for a change to the runtime's C (internal/cgen/runtime),
+# the packages whose tests hold the runtime's properties through the
+# programs they build, beside internal/cgen (go_pkgs'): internal/testrun,
+# whose std-style tests assert a task's size and the drops' order
+# (testdata/dropdone's tasksize_test.dx: #2016 grew the task past it,
+# and no pull-request job ran it). In the unit shares only, -short and
+# less the slow list: its slow-list tests (TestStdPackages and the like)
+# stay main's, but for the runtime's readers, which guard_tests
+# names.
+runtime_pkgs() {
+	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
+	echo ./internal/testrun
+	# The REPL's host builds against the runtime and compiles
+	# runtime/deox_repl.c itself (internal/repl/host.go).
+	echo ./internal/repl
+	return 0
+}
+
+# unit_pkgs: the packages the unit shares test, go_pkgs',
+# testdata_pkgs' and runtime_pkgs', in one order for plan and
+# edited_plan, which deal a package's edited tests to a share by its
+# place here.
+unit_pkgs() {
+	{
+		go_pkgs
+		testdata_pkgs
+		runtime_pkgs
+	} | sort -u
+}
+
+# by_file: the tests that run each of their programs as a subtest named
+# for the program's file (t.Run(tc.file) or its base name), a line each:
+# PACKAGE TEST. A testdata file's reader on the slow list runs as that
+# one subtest (testdata_readers), seconds, not the whole test (TestPrograms
+# 975 s, TestLLVMBackend 402 s on main's CI).
+by_file='./internal/cgen TestPrograms
+./internal/cgen TestLLVMBackend'
+
+# testdata_names FILE: the lines of the module's _test.go files that name
+# FILE, a line each, TESTFILE:LINE. A string names FILE when, from its
+# test's package directory or that directory's testdata (where
+# filepath.Join("testdata", s) reads it), it is FILE's path; or when it is
+# FILE's base name or stem, or the name of a directory between the
+# testdata directory's first level and FILE, and a string of the same
+# test file (a string, or a filepath.Join of literal segments) is, from
+# there, the directory that holds that name (the
+# filepath.Join(dir, name) of TestPrograms' dir: and file:, of
+# acvp_test.go's "testdata" and "acvp", of cycledrop_test.go's
+# "testdata/cycledrop" and "ifaceunits"). A bare name alone names
+# nothing: "main.dx" in internal/cgen's tests is not
+# cmd/deox/testdata/cycledrop/ifaceunits/main.dx, nor "deox.mod" in
+# internal/tutorial's that module's manifest (#2041). A directory alone
+# does not name each file under it: a test that walks a directory is its
+# package's (testdata_pkgs) or a guard's (guard_tests).
+testdata_names() {
+	local f=$1 base owner d tf line rest str name want
+	local -A at=()
+	base=$(basename "$f")
+	owner=${f%%/testdata/*}
+	# NAME DIR: a name, and the directory a test must name beside it.
+	local pairs
+	pairs=$(
+		printf '%s %s\n' "$base" "$(dirname "$f")" "${base%.*}" "$(dirname "$f")"
+		d=$(dirname "$f")
+		# A directory directly under testdata goes by its path
+		# ("testdata/cycledrop"), never its name alone ("ok").
+		while [ "$(dirname "$d")" != "$owner/testdata" ] && [ "$d" != "$owner/testdata" ] && [ "$d" != "$owner" ] && [ "$d" != . ]; do
+			printf '%s %s\n' "$(basename "$d")" "$(dirname "$d")"
+			d=$(dirname "$d")
+		done
+	)
+	# resolved TF: the paths TF's strings are, from its package and its
+	# testdata, a line each.
+	# One realpath for all of a file's strings: a fork a string took 22 s
+	# for audit/app/main.dx, whose names hit cmd/deox's tests.
+	resolved() {
+		local p str
+		local -a args=()
+		p=$(dirname "$1")
+		while read -r str; do
+			args+=("$p/$str" "$p/testdata/$str")
+		done < <({
+			grep -oE '"[^"]*"' "$1" | tr -d '"'
+			# filepath.Join of literal segments, its leading literal run
+			# as one path: Join("..", "checker", "testdata", "ok", name)
+			# is ../checker/testdata/ok (order_test.go's orderPrograms).
+			grep -oE 'Join\("[^"]*"(, *"[^"]*")*' "$1" | sed -E 's/^Join\(//; s/", *"/\//g; s/"//g'
+		} | grep -v '^$' | sort -u)
+		[ "${#args[@]}" -eq 0 ] || realpath -m -s --relative-to=. -- "${args[@]}" | sort -u
+	}
+	local -a pats=(-e "$base")
+	while read -r name want; do pats+=(-e "$name"); done <<< "$pairs"
+	git grep -nF "${pats[@]}" -- '*_test.go' ':!:.claude/**' 2> /dev/null |
+		while IFS=: read -r tf line rest; do
+			[ -n "${at[$tf]+x}" ] || at[$tf]=$(resolved "$tf")
+			grep -oE '"[^"]*"' <<< "$rest" | tr -d '"' | while read -r str; do
+				[ -n "$str" ] || continue
+				# Only a string that ends in FILE's name can be its path.
+				if [[ $str == *"$base" ]] && [[ $'\n'$(realpath -m -s --relative-to=. -- "$(dirname "$tf")/$str" "$(dirname "$tf")/testdata/$str")$'\n' == *$'\n'"$f"$'\n'* ]]; then
+					echo "$tf:$line"
+					continue
+				fi
+				while read -r name want; do
+					[ "$str" = "$name" ] && [[ $'\n'${at[$tf]}$'\n' == *$'\n'"$want"$'\n'* ]] && echo "$tf:$line"
+				done <<< "$pairs"
+			done
+		done | sort -u
+}
+
+# testdata_readers: the tests that read a testdata file the change
+# touches (outside std), a line each: PACKAGE TEST [SUBTEST]. The readers
+# are the Test funcs of the module's _test.go files with a line that
+# names the file (testdata_names), or a helper of their file that does
+# (scripts/ciedited). Those a unit share already runs (not on the slow
+# list, of a package in unit_pkgs) are left out. A by_file test reads a
+# file as its subtest, never whole. A slow-list reader of another test
+# runs whole, as an edited test (readers_edited): with its job's tools.
+testdata_readers() {
+	local f base own tf lines t pkg
+	own=$(unit_pkgs)
+	grep -E '/testdata/' <<< "$changed" | grep -v '^std/' | while read -r f; do
+		# A deleted file has no reader left to run (its case goes with
+		# it, in a test file the change edits).
+		[ -e "$f" ] || continue
+		base=$(basename "$f")
+		testdata_names "$f" | awk -F: '{ l[$1] = l[$1] " " $2 } END { for (f in l) print f l[f] }' |
+			while read -r tf lines; do
+				pkg=./$(dirname "$tf")
+				# shellcheck disable=SC2086 # one word a line number
+				go run ./scripts/ciedited "$tf" $lines < /dev/null 2> /dev/null | while read -r t; do
+					if grep -qxF "$pkg $t" <<< "$by_file"; then
+						echo "$pkg $t $base"
+					elif awk -v p="${pkg#./}" -v t="$t" '$1 == p && $2 == t { f = 1 } END { exit !f }' scripts/ci-slow-tests.txt; then
+						echo "$pkg $t"
+					elif ! grep -qxF -- "$pkg" <<< "$own"; then
+						echo "$pkg $t"
+					fi
+				done
+			done
+	done | sort -u
+}
+
+# testdata_runs: this share's by_file readers (every N-th, from the
+# K-th), run -short by name: each by_file test with the changed files'
+# subtests in one go test of its own (a file listed twice is the subtests
+# x.dx#01, x.dx#02: those too). Each named test must run
+# (go_test_expect). The whole readers run as edited tests
+# (readers_edited), with their job's tools.
+testdata_runs() {
+	local k=1 n=1 pkg t subs esc mine
+	[ "$arm64" = 0 ] || return 0
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	mine=$(awk -v k="$k" -v n="$n" 'NF == 3 { key = $1 " " $2; if (!(key in seen)) seen[key] = ++i; if (seen[key] % n == k % n) print }' <<< "${readers:-}")
+	[ -n "$mine" ] || return 0
+	while read -r pkg; do
+		while read -r t; do
+			subs=$(awk -v p="$pkg" -v t="$t" '$1 == p && $2 == t { print $3 }' <<< "$mine" | sort -u | paste -sd'|')
+			esc=$(tr '|' '\n' <<< "$subs" | ere_quote | paste -sd'|')
+			# Each file's own subtest must pass (its #NN twins run too):
+			# a case whose name drifts from its file fails here.
+			go_test_expect=$(tr '|' '\n' <<< "$subs" | sed "s|^|$t/|" | paste -sd' ')
+			go_test "a testdata file's subtests, -short" . "$pkg" -short -timeout 10m -run "^$t\$/^($esc)(#[0-9]+)?\$"
+			go_test_expect=
+		done < <(awk -v p="$pkg" '$1 == p && NF == 3 { print $2 }' <<< "$mine" | sort -u)
+	done < <(awk '{ print $1 }' <<< "$mine" | sort -u)
+}
+
 # package_of PATH: the nearest directory at or above PATH with .dx
 # files (scripts/ci-asan-pr.sh's).
 package_of() {
@@ -244,7 +442,9 @@ package_of() {
 # to a package most of std imports, which the full tier runs whole).
 std_pkgs() {
 	local f p q d all touched
-	touched=$(grep -E '^std/' <<< "$changed" | grep -v '/testdata/' | while read -r f; do package_of "$f"; done | sort -u)
+	# A path under a package's testdata/ (any depth) is that package's:
+	# its tests read it (std/encoding/yaml's and toml's suites).
+	touched=$(grep -E '^std/' <<< "$changed" | sed -E 's|/testdata/.*||' | while read -r f; do package_of "$f"; done | sort -u)
 	[ -n "$touched" ] || return 0
 	all=$(for p in $touched; do
 		echo "$p"
@@ -272,6 +472,9 @@ frontend_changed() {
 # deletes, or every func of the file when there is no diff to read.
 edited() {
 	local p=${1#./} f lines
+	{
+	guard_edited "$p"
+	readers_edited "$p"
 	grep -E "^$p/[^/]+_test\.go\$" <<< "$changed" | while read -r f; do
 		[ -f "$f" ] || continue
 		if [ -z "$diff_base" ]; then
@@ -296,7 +499,128 @@ edited() {
 		else
 			git show "$diff_head:$f" | go run ./scripts/ciedited - $lines
 		fi || grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
-	done | sort -u
+	done
+	} | sort -u
+}
+
+# guard_tests: PATTERN PACKAGE TESTS a line, TESTS |-separated: the
+# tests a change whose paths PATTERN matches (grep -E) runs as if it
+# edited them, whole, not -short, with their job's tools (edited_first's
+# retry), their PASS expected. For guards the unit shares' -short run
+# would leave out: slow-listed (main's report lists a test over 3 s of
+# its own time, which no pull request then runs: heavy takes pr tests
+# only), skipping under -short, or in a package the change does not
+# otherwise test (edited_only_pkgs).
+#   The runtime's C (internal/cgen/runtime/), its layout readers:
+#   internal/testrun's TestConnectionLifetimeFrames (each connection's
+#   stacks, references and pieces, 121 s; crypto-frames runs it on main
+#   and not for a runtime change) and the slow-listed drop tests, deep
+#   chains and panicking drops (22 s, 11 s); cmd/deox's collector drop
+#   phases (TestCycleDropPhases, 16 s), tasks under ThreadSanitizer
+#   (102 s), each allocation failing in turn (33 s), the debugger
+#   scripts that read the task table through dx_debug_layout
+#   (TestGDBTasks, TestGDBLLVM, TestLLDBTasks), the task dump's frames
+#   and symbols (TestTaskDump, TestTaskDumpClangAliases) and the
+#   deadlock report's dump under AddressSanitizer, both backends
+#   (TestDeadlockDumpASan, #2053, about 10 s), and the allocation sweep:
+#   each runtime allocation site a program reaches refused in turn under
+#   ASan and UBSan, C and LLVM (TestAllocSites, 21 s), and a program per
+#   kind of state a refusal leaves behind (TestAllocSiteRows, 21 s;
+#   #2108, #2117); the simulator's rows (TestAllocSiteRowsSim, 13 s,
+#   -DDX_SIM, runtime C only) run on this row and not the code
+#   generator's. Figures from main's run 52296338563. A panic inside
+#   an operation that holds a handle's object keeps the hold, and the
+#   report's collection keeps the cycle (TestPanicKeepsHolds, 26 s on
+#   main's run 52311829310, both backends, plain and under ASan; #2118):
+#   a documented behaviour, which main runs on every merge; on this row
+#   only, as the code generator's already runs about 42 s of these.
+#   The other runtime readers (TestDropCompletes, TestDropOrder,
+#   TestDropsInDrops) run with the package (runtime_pkgs).
+#   The code generator, the packages it imports (go list -deps: the
+#   front end, internal/target, internal/gpugen), and std, its input:
+#   internal/cgen's TestOwnershipAgrees, which compares each backend's
+#   ownership decision per node over internal/cgen's and the checker's
+#   ok programs and std's packages and tests (#2034; the class of
+#   #2019, #2026 and #2028); its programs are under those paths.
+#   The code generators' Go (internal/cgen/*.go, its _test.go files
+#   too: the table has no exclusion) and std/prelude, whose deox code
+#   holds drop sites (OrderedMap.clear, truncate, dedup, Set over Map):
+#   cmd/deox's TestAllocFailure, each allocation failing in turn (31 s),
+#   and TestDropPanicOnce, a drop that panics run once (33 s), both
+#   slow-listed and so run by no pull request: #2085 changed how both
+#   backends emit drops and cleanups and its pull request ran neither
+#   (asm ran them by hand). The runtime's row runs TestDropPanicOnce too:
+#   its unwind, drop queue, cells' release and collection are C there.
+#   The allocation sweep (TestAllocSites, TestAllocSiteRows) runs here
+#   too: the generated calls decide which runtime sites a program
+#   reaches, and each refusal unwinds through generated code (asm).
+#   The checker, the packages it imports (go list -deps), and std:
+#   internal/checker's TestLentAgrees, which asserts its Info.Lent fact
+#   against the Borrowed reading over the checker's ok programs and
+#   std's packages and tests (#2038).
+guard_tests='^internal/cgen/runtime/ internal/testrun TestConnectionLifetimeFrames|TestDeepDrops|TestDropPanics
+^internal/cgen/runtime/ cmd/deox TestAllocFailure|TestAllocSiteRows|TestAllocSiteRowsSim|TestAllocSites|TestCycleDropPhases|TestDeadlockDumpASan|TestDropPanicOnce|TestGDBLLVM|TestGDBTasks|TestLLDBTasks|TestPanicKeepsHolds|TestTaskDump|TestTaskDumpClangAliases|TestThreadSanitizerSeesTasks
+^(internal/cgen/|internal/(lexer|token|parser|ast|bind|types|checker|target|gpugen)/|std/.+\.dx$) internal/cgen TestOwnershipAgrees
+^(internal/cgen/[^/]+\.go|std/prelude/.+\.dx)$ cmd/deox TestAllocFailure|TestAllocSiteRows|TestAllocSites|TestDropPanicOnce
+^(internal/(lexer|token|parser|ast|bind|types|checker|target)/|std/.+\.dx$) internal/checker TestLentAgrees'
+
+# guard_edited PKG: the tests guard_tests gives PKG for this change, one
+# a line.
+guard_edited() {
+	local p=${1#./} re pkg tests
+	while read -r re pkg tests; do
+		[ "$pkg" = "$p" ] || continue
+		grep -qE -- "$re" <<< "$changed" && tr '|' '\n' <<< "$tests"
+	done <<< "$guard_tests"
+	return 0
+}
+
+# guard_pkgs: the packages guard_tests gives a test for this change.
+guard_pkgs() {
+	local re pkg tests
+	while read -r re pkg tests; do
+		grep -qE -- "$re" <<< "$changed" && echo "./$pkg"
+	done <<< "$guard_tests" | sort -u
+	return 0
+}
+
+# edited_only_pkgs: guard_pkgs' packages the unit shares do not
+# otherwise test, whose guard tests a change runs alone, with no -short
+# run of the rest: cmd/deox for a runtime change (main's driver shards
+# run its readers, and a runtime change starts none), internal/cgen for
+# a front-end or std change.
+edited_only_pkgs() {
+	local own
+	own=$(unit_pkgs)
+	{ guard_pkgs; awk 'NF == 2 { print $1 }' <<< "${readers:-}"; } | sort -u | grep -vxF -f <(printf '%s\n' "$own")
+	return 0
+}
+
+# readers_edited PKG: PKG's whole testdata readers (testdata_readers'
+# lines with no subtest, in $readers), one a line: a slow-list reader, or
+# one of a package the unit shares do not test, runs as an edited test,
+# whole, with its job's tools on a retry and its PASS expected, as a
+# guard does; a by_file test's subtests stay testdata_runs'.
+readers_edited() {
+	local p=./${1#./}
+	awk -v p="$p" '$1 == p && NF == 2 { print $2 }' <<< "${readers:-}"
+	return 0
+}
+
+# docs_link_needs: the apt list (link_tools') that a program of the docs
+# links a library from which this runner lacks: internal/tutorial's
+# TestOutputs and TestExercises build and run the chapters' and the
+# course's programs, files and fenced blocks of the pages alike
+# (docs/chapters/kernels.md's saxpy imports gpu, which links the Vulkan
+# loader). Without it they fail, not skip, so they wait
+# for the list (edited_first).
+docs_link_needs() {
+	local imp
+	git ls-files -- 'docs/*.dx' 'docs/*.md' | xargs -r sed -nE 's/^import +([A-Za-z_][A-Za-z0-9_]* +)?"([^"]+)".*/\2/p' | sort -u |
+		while read -r imp; do
+			[ -d "std/$imp" ] && link_needs "std/$imp"
+		done | sort -u
+	return 0
 }
 
 # skips PKG EDITED: the -skip pattern of PKG's slow tests less EDITED,
@@ -368,6 +692,15 @@ job_wrap() {
 	esac
 }
 
+# ere_quote: its input, a line each, with every character an extended
+# regular expression gives a meaning to taken as itself (a test or file
+# name with a + or a ( matches itself, not a pattern; go test's -run and
+# grep -E read the same syntax for these).
+ere_quote() {
+	# shellcheck disable=SC2016 # a bracket expression, not an expansion
+	sed 's/[][\.*^$+?(){}|]/\\&/g'
+}
+
 # go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
 # which fails on a skip ALLOW does not match, and every skip listed in
 # the job's summary under KIND: a skipped test does not pass unseen.
@@ -408,11 +741,14 @@ go_test() {
 	fi
 	# Each of go_test_expect must have run, and passed or skipped for a
 	# reason ALLOW takes (TestListsAreCurrent on a pull request): a -run
-	# that matches nothing ends "ok … [no tests to run]".
-	local t
+	# that matches nothing ends "ok … [no tests to run]". A name may be a
+	# subtest's, T/S, whose line go test indents (testdata_runs: a parent
+	# whose subtest pattern matches nothing passes having run nothing).
+	local t q
 	for t in ${go_test_expect:-}; do
-		grep -q -- "^--- PASS: $t " "$log" && continue
-		grep -q -- "^--- SKIP: $t " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$t: " <<< "$skipped")" && continue
+		q=$(ere_quote <<< "$t")
+		grep -qE -- "^ *--- PASS: $q " "$log" && continue
+		grep -qE -- "^ *--- SKIP: $q " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$q: " <<< "$skipped")" && continue
 		echo "$t did not pass here: it failed, skipped, or did not run" >&2
 		status=1
 	done
@@ -506,8 +842,108 @@ arm = [st["with"]["packages"].split() for st in jobs.get("quick-arm64", {}).get(
 if arm and arm[0] != apt("linux-arm64", "fast"):
     print("ci.yml: quick-arm64's apt list 'fast' is not linux-arm64's: copy it from there", file=sys.stderr)
     bad.append("quick-arm64")
+# wasm-pr-apt-cache fills wasm-pr's cache from main: the same name and
+# the same list, or a pull request would restore a cache of other
+# packages and fetch its own again.
+fill = [st["with"]["packages"].split() for st in jobs.get("wasm-pr-apt-cache", {}).get("steps", [])
+        if "actions/apt" in st.get("uses", "") and st["with"].get("name") == "wasm-pr"]
+if fill != [apt("wasm-pr", "wasm-pr")]:
+    print("ci.yml: wasm-pr-apt-cache's apt list 'wasm-pr' is not wasm-pr's: copy it from there", file=sys.stderr)
+    bad.append("wasm-pr-apt-cache")
 sys.exit(1 if bad else 0)
 PY
+}
+
+# quick_deox: sets deox_bin to a deox built from this tree, built once
+# a run of this script and never taken from an earlier one. A local run
+# reused ${RUNNER_TEMP:-/tmp}/deox-quick when it was there, whichever
+# checkout built it last: every lane's lint ran one branch's checker,
+# failing on refusals its own change did not make, or passing on a stale
+# one (#2136). The binary goes in RUNNER_TEMP in CI, the job's own (the
+# runner empties it before each job), and locally, with no RUNNER_TEMP,
+# under this checkout's own git directory (.git/worktrees/NAME for a
+# worktree), never a path two checkouts share. QUICK_DEOX names a binary
+# to use instead, built by no one (ci-quick-test.sh's stubs).
+quick_deox() {
+	if [ -n "${QUICK_DEOX:-}" ]; then
+		deox_bin=$QUICK_DEOX
+		return 0
+	fi
+	[ -z "${deox_bin:-}" ] || return 0
+	local dir
+	dir=${RUNNER_TEMP:-$(git rev-parse --absolute-git-dir)/ci-quick} || return 1
+	mkdir -p "$dir" || return 1
+	echo "+ go build -o $dir/deox-quick ./cmd/deox" >&2
+	go build -o "$dir/deox-quick" ./cmd/deox || return 1
+	deox_bin=$dir/deox-quick
+}
+
+# checker_trees: the .dx no test of the front end's packages compiles,
+# checked as their own tests would read them, for a change to the
+# front end's code (the lexer, the parser, the types, the checker: a
+# spelling a parser change refuses as much as a checker's new rule): a construct it newly refuses in a chapter's program,
+# a bench program, tools/frontend or a refeval task otherwise first
+# fails on main (#2001's 15 chapter sites). `deox check TREE/...` for
+# docs, bench, tools and internal/refeval (a directory of separate
+# programs is checked program by program; a test-only package, a
+# grader, is not built and skipped). A file a chapter shows failing (a
+# markdown block's fails=FILE, relative to the page) is meant not to
+# check: its errors are expected. htdocs' snippets are checked by the
+# site job's htdocs/check.py on every pull request, with its own rule
+# for *_refused.dx. The chapters' code in markdown blocks themselves is
+# internal/tutorial's TestBlocks', which data_reads runs by name on
+# such a change.
+# shellcheck disable=SC2317,SC2016 # called through run, from lint; the backquotes are a markdown fence, not a command
+checker_trees() {
+	local deox tree out bad expected n rc files pkg listed line
+	quick_deox || return 1
+	deox=$deox_bin
+	# fails=FILE is relative to its page: ./x.dx and ../code/x.dx
+	# resolved, as the tutorial's test reads them.
+	expected=$(grep -rlE '^```dx[^`]*fails=' docs --include='*.md' | while read -r md; do
+		grep -oE '^```dx[^`]*fails=[^ `]+' "$md" | sed -E 's/.*fails=//' | while read -r f; do
+			realpath -m --relative-to=. "$(dirname "$md")/$f"
+		done
+	done | sort -u)
+	bad=0
+	for tree in docs bench tools internal/refeval; do
+		rc=0
+		out=$("$deox" check "./$tree/..." 2>&1) || rc=$?
+		n=$(grep -cE '^(ok|skip|FAIL) ' <<< "$out")
+		# The count deox check's last line gives (cmd/deox/checkall.go
+		# always writes it: "ok: N packages …, M not built", N built and
+		# M skipped, or "FAIL: K of N packages failed …, M not built", N
+		# every package, skipped ones among them): every package it lists
+		# must have its line, or the check stopped part way.
+		listed=$(tail -n 1 <<< "$out" | sed -nE 's/^ok: ([0-9]+) packages? .*, ([0-9]+) not built$/\1 \2/p; s/^FAIL: [0-9]+ of ([0-9]+) packages? .*, [0-9]+ not built$/\1 0/p' | awk '{ print $1 + $2 }')
+		echo "deox check ./$tree/...: $n of ${listed:-?} packages reported (exit $rc)" >&2
+		files=$(grep -oE '^[^ :]+\.dx:[0-9]+:[0-9]+:' <<< "$out" | sed -E 's|:[0-9]+:[0-9]+:$||; s|^.*/('"$tree"'/)|\1|' | sort -u)
+		# A tree whose check stopped before its packages (a parse error
+		# in a shared file, a crash) checks nothing: that fails.
+		if [ "$n" = 0 ] || [ "$n" != "${listed:-x}" ] || { [ "$rc" != 0 ] && [ -z "$files" ]; }; then
+			while IFS= read -r line; do printf '\t%s\n' "$line"; done <<< "$out" >&2
+			echo "deox check ./$tree/... reported $n packages of ${listed:-none counted}, or failed without naming a file (exit $rc): it stopped, or checked nothing" >&2
+			bad=1
+			continue
+		fi
+		# A package that failed with no file of its own named (it cannot
+		# be read, an import cycle) fails too.
+		while read -r pkg; do
+			[ -n "$pkg" ] || continue
+			grep -q "^$pkg/" <<< "$files" && continue
+			grep -E "FAIL +$pkg\$" -B3 <<< "$out" | sed 's/^/	/' >&2
+			echo "$pkg failed with no file named: the checker change breaks it" >&2
+			bad=1
+		done < <(sed -nE 's|^FAIL +(\./)?([^ ]+)$|\2|p' <<< "$out")
+		while read -r f; do
+			[ -n "$f" ] || continue
+			grep -qxF -- "$f" <<< "$expected" && continue
+			grep -E "^(\./)?$f:|/$f:" <<< "$out" | sed 's/^/	/' >&2
+			echo "$f no longer checks: the change refuses it (fix the file, or mark its block fails= in the page that shows it)" >&2
+			bad=1
+		done <<< "$files"
+	done
+	return "$bad"
 }
 
 lint() {
@@ -532,7 +968,23 @@ lint() {
 	if grep -q '^scripts/' <<< "$changed"; then
 		run scripts/test.sh dry-run
 	fi
+	# The workflows and the local actions parsed as YAML, the shared
+	# path list held to itself, actionlint where the runner has it
+	# (test.sh's workflows job, prose.yml's draft lint), when anything
+	# under .github/ changes: #2163's first push broke
+	# actions/tree-sitter's YAML, and only its run said so.
+	if grep -q '^\.github/' <<< "$changed"; then
+		run scripts/test.sh ci-job workflows
+	fi
 	run data_reads_agree
+	# A change to the code between a source and its diagnostic
+	# (frontend_changed's packages, and target's build conditions and
+	# modget's module resolution, which decide what is checked): the
+	# trees' .dx it compiles. Not cmd/deox, whose check command hands
+	# the path to the checker and whose own tests run on its change.
+	if grep -E '^internal/(lexer|token|parser|ast|expand|bind|types|checker|target|modget)/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$'; then
+		run checker_trees
+	fi
 	go=$(grep -E '\.go$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 	if [ -n "$go" ]; then
 		echo "+ gofmt -l (the changed Go files)" >&2
@@ -548,11 +1000,14 @@ lint() {
 	fi
 	dx=$(grep -E '\.dx$' <<< "$changed" | grep -v '/testdata/' | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 	if [ -n "$dx" ]; then
-		run go build -o "${RUNNER_TEMP:-/tmp}/deox-quick" ./cmd/deox
-		echo "+ deox fmt -l (the changed .dx files)" >&2
-		# shellcheck disable=SC2086 # one word a file
-		bad=$("${RUNNER_TEMP:-/tmp}/deox-quick" fmt -l $dx)
-		[ -z "$bad" ] || { echo "not deox fmt'd: $bad" >&2; status=1; }
+		if quick_deox; then
+			echo "+ deox fmt -l (the changed .dx files)" >&2
+			# shellcheck disable=SC2086 # one word a file
+			bad=$("$deox_bin" fmt -l $dx)
+			[ -z "$bad" ] || { echo "not deox fmt'd: $bad" >&2; status=1; }
+		else
+			status=1
+		fi
 	fi
 }
 
@@ -568,9 +1023,18 @@ plan() {
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	local i=0
-	for p in $(go_pkgs); do
+	local i=0 only
+	only=$(edited_only_pkgs)
+	for p in $(unit_pkgs) $only; do
 		i=$((i + 1))
+		# An edited_only_pkgs package: its edited tests, in their share,
+		# and no -short run of the rest.
+		if grep -qxF -- "$p" <<< "$only"; then
+			[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
+			theirs=$(edited "$p" | paste -sd'|')
+			[ -n "$theirs" ] && printf '%s\037\037%s\037\n' "$p" "$theirs"
+			continue
+		fi
 		ed=$(edited "$p")
 		s=$(skips "$p" "$ed")
 		if [ "$n" -gt 1 ]; then
@@ -599,15 +1063,16 @@ plan() {
 # edited_plan: plan's lines for the packages whose edited tests this
 # share holds, and none other: no go test -list of a package the share
 # has no edited test of (plan's, for every package, is the unit step's),
-# nothing at all when the change touches no _test.go, the common case.
+# nothing at all when the change touches no _test.go and no guard
+# (guard_tests) matches.
 edited_plan() {
 	local p s ed names theirs k=1 n=1 i=0
-	grep -qE '_test\.go$' <<< "$changed" || return 0
+	grep -qE '_test\.go$' <<< "$changed" || [ -n "$(guard_pkgs)" ] || awk 'NF == 2 { f = 1 } END { exit !f }' <<< "${readers:-}" || return 0
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	for p in $(go_pkgs); do
+	for p in $(unit_pkgs) $(edited_only_pkgs); do
 		i=$((i + 1))
 		[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
 		arm64_takes "$p" || continue
@@ -684,6 +1149,20 @@ edited_first() {
 	{
 	while IFS=$'\037' read -r p mine theirs s; do
 		[ -n "$theirs" ] || continue
+		# The docs' programs link what this runner lacks until the list is
+		# installed: TestOutputs and TestExercises run after it (unit),
+		# not here, where they would fail, not skip (#2041's kernels.md).
+		if [ "$p" = ./internal/tutorial ] && grep -qE '(^|[|])(TestOutputs|TestExercises)([|]|$)' <<< "$theirs"; then
+			line=$(docs_link_needs)
+			if [ -n "$line" ]; then
+				for name in TestOutputs TestExercises; do
+					grep -qE "(^|[|])$name([|]|\$)" <<< "$theirs" && printf '%s\037%s\n' "$p" "$name" >> "$edited_state/retry"
+				done
+				echo "$line=true"
+				theirs=$(tr '|' '\n' <<< "$theirs" | grep -vxE 'TestOutputs|TestExercises' | paste -sd'|')
+				[ -n "$theirs" ] || continue
+			fi
+		fi
 		allow=$(edited_skips "$p")
 		heavy "$p" "$theirs" | while IFS= read -r line; do
 			echo "$line" >&2
@@ -733,11 +1212,11 @@ arm64_fixtures() {
 			while read -r f; do [ -f "$f" ] && basename "$f"; done)
 		[ -n "$files" ] || continue
 		# go test -run matches level by level: the test, then the file,
-		# its dots taken as dots.
+		# its name taken as itself (ere_quote).
 		go_test "a checker fixture this change edits" . ./internal/checker -timeout "$(budget_left)" \
-			-run "^$test\$/^($(paste -sd'|' <<< "${files//./\\.}"))\$"
+			-run "^$test\$/^($(ere_quote <<< "$files" | paste -sd'|'))\$"
 		while read -r f; do
-			grep -q -- "^ *--- PASS: $test/$f " "${last_log:-/dev/null}" || {
+			grep -qE -- "^ *--- PASS: $test/$(ere_quote <<< "$f") " "${last_log:-/dev/null}" || {
 				echo "$test/$f did not pass on arm64: it failed, skipped, or did not run" >&2
 				echo failed > "$edited_state/failed"
 				status=1
@@ -862,6 +1341,10 @@ unit() {
 			go_test_expect='' go_test_wrap=''
 		fi
 	done < <(plan)
+	# The tests that read a testdata file the change touches, by name
+	# (testdata_readers): the slow-list ones a share skips, and those of
+	# a package the unit shares do not test.
+	testdata_runs
 	if [ "$fresh" = 1 ] && [ -f "$edited_state/failed" ]; then
 		echo "an edited test failed in the edited part's run (above, in its step)" >&2
 		status=1
@@ -871,10 +1354,13 @@ unit() {
 	# the edited step).
 	std=$(std_share)
 	if [ -n "$std" ]; then
-		run go build -o "${RUNNER_TEMP:-/tmp}/deox-quick" ./cmd/deox
-		for p in $std; do
-			run "${RUNNER_TEMP:-/tmp}/deox-quick" test "$p"
-		done
+		if quick_deox; then
+			for p in $std; do
+				run "$deox_bin" test "$p"
+			done
+		else
+			status=1
+		fi
 	fi
 }
 
@@ -937,6 +1423,101 @@ std_share() {
 	std_pkgs | awk -v k="$k" -v n="$n" 'NR % n == k % n'
 }
 
+# editors_corpus: the directories whose .dx files the grammar must parse,
+# editors/editors_test.go's corpus (ci-quick-test.sh holds the two
+# lists equal).
+editors_corpus='std examples bench docs/tutorial/code internal/checker/testdata/ok'
+
+# editors_err_corpus: the fixtures a compiler stage refuses, which the
+# grammar must parse too, less editors_test.go's errSyntax, the
+# deliberate syntax errors (its errCorpus; ci-quick-test.sh holds the
+# two lists equal, #2165).
+editors_err_corpus='internal/checker/testdata/err internal/parser/testdata/errors'
+
+# editors_err_syntax: editors_test.go's errSyntax, a path a line, read
+# from the test so that there is one list.
+editors_err_syntax() {
+	sed -n '/^var errSyntax = map\[string\]bool{/,/^}/p' editors/editors_test.go | grep -oE '"[^"]+"' | tr -d '"'
+}
+
+# editors_grammar: whether the change touches editors/. Its tests then
+# run whole: the grammar or what reads it changed (#2160 changed
+# grammar.js and its parser, and no pull-request job ran ./editors).
+editors_grammar() {
+	grep -q '^editors/' <<< "$changed"
+}
+
+# editors_dx: the changed .dx files under editors_corpus, or under
+# editors_err_corpus and not in errSyntax, that the tree still has, a
+# path a line. A fixture's own directory only: errCorpus is globbed one
+# level deep, as editors_test.go does.
+editors_dx() {
+	local d f skip
+	skip=$(editors_err_syntax)
+	while IFS= read -r f; do
+		case $f in *.dx) ;; *) continue ;; esac
+		for d in $editors_corpus; do
+			case $f in
+			"$d"/*)
+				[ -f "$f" ] && echo "$f"
+				continue 2
+				;;
+			esac
+		done
+		for d in $editors_err_corpus; do
+			case $f in
+			"$d"/*/*) ;;
+			"$d"/*)
+				[ -f "$f" ] && ! grep -qxF -- "$f" <<< "$skip" && echo "$f"
+				break
+				;;
+			esac
+		done
+	done <<< "$changed"
+}
+
+editors_any() {
+	if editors_grammar; then echo editors=true; else echo editors=false; fi
+	if [ -n "$(editors_dx)" ]; then echo parse=true; else echo parse=false; fi
+}
+
+# editors_part: ./editors whole when editors/ changed; else the changed
+# corpus .dx, parsed by the tree's grammar (#2149's namedkinds.dx, which
+# the grammar refused, reached main through a green pull request). The
+# parser is built into the checkout's git directory, never tree-sitter's
+# shared one, which another checkout's grammar may have built
+# (editors_test.go's libDir).
+editors_part() {
+	local files list out lib f
+	if ! command -v tree-sitter > /dev/null 2>&1; then
+		echo "::warning title=tree-sitter::tree-sitter is not installed (not in main's cache): the grammar is not checked against this change here; main's full job runs ./editors"
+	fi
+	if editors_grammar; then
+		run go test -count=1 ./editors
+		return
+	fi
+	files=$(editors_dx)
+	if [ -z "$files" ]; then
+		echo "no editors/ change and no changed .dx under the grammar's corpus: nothing to parse" >&2
+		return
+	fi
+	command -v tree-sitter > /dev/null 2>&1 || return 0
+	lib="$(git rev-parse --absolute-git-dir)/tree-sitter/quick"
+	mkdir -p -- "$lib" || { status=1; return; }
+	list=$(mktemp) || { status=1; return; }
+	while IFS= read -r f; do echo "$PWD/$f"; done <<< "$files" > "$list"
+	echo "+ tree-sitter parse --quiet --stat, $(wc -l <<< "$files") changed .dx of the grammar's corpus" >&2
+	if ! out=$(cd editors/tree-sitter-deox && TREE_SITTER_LIBDIR=$lib tree-sitter parse --quiet --stat --paths "$list" 2>&1); then
+		echo "the grammar (editors/tree-sitter-deox) does not parse a changed .dx: fix the grammar, or write the program another way" >&2
+		status=1
+	fi
+	# Less the lines about a configuration file it does not need, as
+	# editors_test.go's run drops them.
+	# shellcheck disable=SC2016 # the backticks are tree-sitter's text
+	grep -vE 'You have not configured any parser directories|^Please run `tree-sitter init-config`|^configuration file to indicate|^language grammars\.|^$' <<< "$out"
+	rm -f -- "$list"
+}
+
 fixtures() {
 	if frontend_changed; then
 		run go test -timeout 5m ./internal/checker -run "^$1\$"
@@ -945,17 +1526,24 @@ fixtures() {
 	fi
 }
 
+# The testdata readers, once (testdata_readers: git grep and go run):
+# for the parts that run tests.
+readers=
+case "$part" in unit | edited | heavy | all) readers=$(testdata_readers) ;; esac
+
 case "$part" in
 lint) lint ;;
 unit) unit ;;
 heavy) heavy_part ;;
 heavy-any) heavy_any ;;
+editors-any) editors_any ;;
+editors) editors_part ;;
 edited) edited_first ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
-all) lint; unit; fixtures TestOK; fixtures TestErrors ;;
+all) lint; unit; fixtures TestOK; fixtures TestErrors; editors_part ;;
 *)
-	echo "the part is lint, edited, unit, heavy, heavy-any, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, edited, unit, heavy, heavy-any, editors, editors-any, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac

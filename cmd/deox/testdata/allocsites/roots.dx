@@ -1,0 +1,22 @@
+// A capacity (#2103): the cycle collector's root buffer grown and its
+// realloc refused, and a release on the panic's way out that buffers
+// a root again. Refused at dx_roots_push, the run panics "out of
+// memory"; the buffer it leaves does not claim room it lacks
+// (TestAllocSiteRows).
+
+struct Node {
+    id: int
+    next: Option[shared Node]
+}
+
+fn main() {
+    let keep = shared Node{ id: -1, next: None }
+    let mut nodes: List[shared Node] = []
+    for i in 0..200 {
+        let n = shared Node{ id: i, next: Some(keep) }
+        nodes.push(n)
+        let again = n
+        println(f"{again.id}")
+    }
+    println(f"nodes {nodes.len()}")
+}

@@ -1,0 +1,17 @@
+// A tuple subject that reads through a shared handle is a copy, a value
+// computed here: match mut has no place in it to change (#2013).
+
+struct T {
+    items: List[string]
+}
+
+fn mut_tuple(t: shared T) {
+    match mut (t.items.get(0), 1) {  // ERROR "match mut needs a place to change"
+        (Some(x), _) => { x.push("!") }
+        _ => {}
+    }
+}
+
+fn main() {
+    mut_tuple(shared T{ items: ["a"] })
+}

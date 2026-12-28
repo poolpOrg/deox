@@ -56,6 +56,10 @@ set -uo pipefail
 # prose.yml; the ! takes it back from docs/**/*.md, as a workflow's
 # filter does. So is docs/course/README.md: cmd/deox's TestGradeAClass
 # runs the command it gives (ci-quick.sh's data_reads).
+# prose.yml is here so that a change to it runs it: without, prose.yml
+# ran only for the paths above, never for its own file, and a new job
+# of it (#2144's prose (lint)) was not seen on its own pull request.
+# ci.yml, not here, runs for its own changes already.
 patterns='docs/**/*.md
 !docs/threat-model.md
 !docs/course/README.md
@@ -68,6 +72,7 @@ SYNTAX.md
 LICENSE
 .gitignore
 .github/workflows/platforms.yml
+.github/workflows/prose.yml
 .github/workflows/release.yml'
 
 # What the frontend job compares and runs on a pull request: the front

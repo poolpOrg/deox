@@ -1,0 +1,13 @@
+// A js.Func made and dropped before main waits on a channel nothing
+// feeds (#2064): no way in is left, so the page still reports the
+// deadlock, as pagedeadlock.dx's does.
+import "js"
+
+fn main() {
+    let f = js.func(fn(v: js.Value) -> js.Value => js.undefined())
+    discard js.global().call("setTimeout", [f.value(), js.Value.from_f64(10.0)])
+    drop(f)
+    let c = chan int(0)
+    discard <-c
+    println("woke")
+}

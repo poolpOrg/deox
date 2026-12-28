@@ -1,0 +1,46 @@
+// A destructor that runs at a task's end and starts a task in the same
+// group (#2045). The task leaves a cycle whose drop closes a second,
+// and the second's drop starts the task. The ending task is counted out
+// of its group only after its end collections, so the task the drop
+// starts is counted first, and the group's wait, which main entered
+// before the first task ended, waits for both. The task's end collected
+// the second cycle after counting the task out: the wait could return
+// before "drop starter", and the started task run after main.
+import "task"
+import "time"
+
+struct Starter {
+    g: task.Group
+    me: Option[shared Starter]
+}
+
+fn (s: own Starter) drop() {
+    println("drop starter")
+    s.g.start(fn() {
+        time.sleep(time.milliseconds(20))
+        println("started by a drop")
+    })
+}
+
+struct First {
+    g: task.Group
+    me: Option[shared First]
+}
+
+fn (f: own First) drop() {
+    println("drop first")
+    let s = shared Starter{ g: f.g, me: None }
+    s.me = Some(s.copy())
+}
+
+fn main() {
+    let g = task.group()
+    g.start(fn() {
+        // main is in the wait by now
+        time.sleep(time.milliseconds(20))
+        let f = shared First{ g: g, me: None }
+        f.me = Some(f.copy())
+    })
+    g.wait()
+    println("waited")
+}

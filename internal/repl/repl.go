@@ -43,7 +43,10 @@ type Session struct {
 	decls []*decl // in the order they were entered
 	stmts []*stmt
 	gone  []*stmt // the inputs whose values a restart ended, for :replay
-	n     int     // the number of the last input
+	// taken names the values an input took and then failed, which its
+	// error ended (#2046), with that input.
+	taken map[string]int
+	n     int // the number of the last input
 
 	// redefined counts the redefinitions of each of the session's
 	// types, which tell a function's slot from its earlier ones

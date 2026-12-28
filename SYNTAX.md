@@ -337,6 +337,12 @@ Square brackets for generics because `[N]T` and `[]T` already use them for
 arrays and the two coexist without ambiguity, and because `>>` never needs
 special lexing.
 
+After an expression, the brackets hold type arguments or indexes, and a
+type there is written as in an annotation: `Gs[(int, shared N)]{...}`,
+`f[(u8, fn(int) -> int)](x)`, `none[[3]u8]()`. What could also be a value,
+`*p` or a tuple such as `(1, *p)`, is read as one where the brackets
+index and as the type it spells where they take type arguments.
+
 ## 5. Parameter modes
 
 A parameter is borrowed, the default, unmarked, or `mut`, lent to be
@@ -498,7 +504,7 @@ arguments and from the type wanted:
 
 ```
 fn Stack[T].of(x: T) -> Stack[T]
-fn Stack[T].repeat(x: T, n: int) -> Stack[T] where T: copyable
+pub fn Stack[T].repeat(x: T, n: int) -> Stack[T] where T: copyable
 fn (s: Stack[T]) total() -> T where T: ring   // a method of some instances only (SPEC §11.8)
 fn Stack[T].mapped[U](from: List[U], f: fn(U) -> T) -> Stack[T]
 
@@ -625,7 +631,11 @@ fn dedup[T](xs: []T) -> List[T] {      // inferred: T: hashable + equatable + co
 ```
 
 A call that gives a type without what the body asks is refused at the
-call, the message naming the line of the body that asks for it.
+call, the message naming the line of the body that asks for it. A
+marker bound written on a function that is not `pub` is an error,
+whose fix removes it; an interface bound, `[T: Named]`, a `numeric`
+or `field` bound on a function that divides a `T`, and a `trivial`
+bound on one whose body holds `unsafe` stay written (SPEC §3.1).
 
 A bound `fields[B]` asks that `T` be a struct each of whose fields
 satisfies `B`, and `for f in fields[T]` walks those fields

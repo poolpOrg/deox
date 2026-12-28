@@ -130,6 +130,16 @@ module.exports = grammar({
     // collection literal's types, `[fn() -> M][]`; what follows the
     // result decides.
     [$.closure_parameters, $.function_type],
+    // `fn(x` among a collection literal's brackets: x names a closure's
+    // parameter, `[fn(x: int) -> int => x]`, or is a function type's
+    // parameter type, `[fn(int) -> int][]`; the `=>` or the block after
+    // the result decides. At one precedence, so neither is dropped
+    // before it (#2159; namedkinds.dx:112 had main's tree fail).
+    [$.closure_parameter, $.function_type_parameter],
+    [$.closure_parameter, $._type],
+    // `*(*[4]u8, ...)`: a pointer to the tuple whose element is the
+    // pointer, among a type argument's brackets (#2151).
+    [$._type, $._tuple_pointer_type],
   ],
 
   rules: {
@@ -265,8 +275,9 @@ module.exports = grammar({
       'const',
       field('name', $.identifier),
       optional(seq(':', field('type', $._type))),
-      '=',
-      field('value', $._expression),
+      // Without a value the checker refuses it ("needs a value"); the
+      // parser takes it, and so does this (#2165).
+      optional(seq('=', field('value', $._expression))),
     ),
 
     function_declaration: $ => seq(
@@ -321,14 +332,17 @@ module.exports = grammar({
 
     // name: mode Type, then the two forms a parameter may add: a
     // variadic `xs: ..T` and a default `p: T = expr`.
-    parameter: $ => seq(
+    // At closure_parameter's precedence, so that a script's `fn (`
+    // stays a method or a closure until what follows decides (see
+    // conflicts).
+    parameter: $ => prec(1, seq(
       field('name', $.identifier),
       ':',
       optional(choice($.mode, $.group_mode)),
       optional($.variadic_modifier),
       field('type', $._type),
       optional(seq('=', field('default', $._expression))),
-    ),
+    )),
 
     // tile: group [N]T, a kernel's workgroup memory; group is a word
     // only there.
@@ -592,6 +606,9 @@ module.exports = grammar({
       loopAttributes($),
       'for',
       field('pattern', $._pattern),
+      // `for i, x in xs`: the parser takes the comma, for the checker to
+      // say the pair is a tuple from enumerate (#2165).
+      repeat(seq(',', field('pattern', $._pattern))),
       'in',
       field('iterator', $._expression),
       field('body', choice($.block, $.arrow_body)),
@@ -735,13 +752,32 @@ module.exports = grammar({
 
     parenthesized_expression: $ => seq('(', $._expression, ')'),
 
+    // A tuple between the brackets of an expression may be a type
+    // argument, G[(int, fn(int) -> int)], whose elements may then be a
+    // function type or an array type, which no expression spells
+    // (#2151); elsewhere the checker refuses a type there.
     tuple_expression: $ => seq(
       '(',
-      $._expression,
+      $._tuple_element,
       ',',
-      commaSep($._expression),
+      commaSep($._tuple_element),
       ')',
     ),
+
+    _tuple_element: $ => choice(
+      $._expression,
+      prec(-1, $.function_type),
+      prec(-1, $.array_type),
+      // G[(int, []u8)]: the checker refuses the slice in a tuple, and
+      // says so at the element (typeargtuple.dx, #2165).
+      prec(-1, $.slice_type),
+      prec(-1, alias($._tuple_pointer_type, $.pointer_type)),
+    ),
+
+    // *fn(int) -> int, *[4]u8 or *[]u8 in such a tuple: a pointer to
+    // what no expression spells. Not *T at large, which would take
+    // (*p as U)'s dereference for a type.
+    _tuple_pointer_type: $ => seq('*', optional('mut'), field('element', choice($.function_type, $.array_type, $.slice_type))),
 
     array_literal: $ => seq('[', commaSep($._expression), ']'),
 
@@ -834,10 +870,12 @@ module.exports = grammar({
     // both (see conflicts).
     closure_parameters: $ => prec(-2, seq('(', commaSep($.closure_parameter), ')')),
 
-    closure_parameter: $ => seq(
+    // At the precedence of a function type's parameter and of a
+    // function's, so that `fn(x` is tried as each (see conflicts).
+    closure_parameter: $ => prec(1, seq(
       field('name', $.identifier),
       optional(seq(':', optional($.mode), field('type', $._type))),
-    ),
+    )),
 
     if_expression: $ => seq(
       'if',
@@ -899,6 +937,9 @@ module.exports = grammar({
 
     type_arm: $ => seq(
       field('pattern', choice($.wildcard_pattern, sep1($._type, '|'))),
+      // The parser takes a guard, which the checker refuses on a type's
+      // arm: read here, so the rest of the match keeps its tree (#2165).
+      optional(field('guard', $.match_guard)),
       '=>',
       field('body', choice($._expression, $.assignment_statement, $.send_statement)),
     ),
@@ -1000,7 +1041,8 @@ module.exports = grammar({
       ']',
     )),
 
-    // What can only be a type between the brackets of an expression.
+    // What can only be a type between the brackets of an expression,
+    // [N]T without its elements among them (#2151).
     _type_argument: $ => choice(
       $.slice_type,
       $.ref_type,
@@ -1008,6 +1050,7 @@ module.exports = grammar({
       $.pointer_type,
       $.function_type,
       $.chan_type,
+      $.array_type,
       alias($.fallible_argument, $.fallible_type),
     ),
 

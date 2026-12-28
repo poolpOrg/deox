@@ -1,0 +1,78 @@
+// A stored closure keeps its own copy of what it captures, a shared
+// handle among them: the copy is the handle, not the object (SPEC
+// §2.9, "Closures"). Assigning that copy, the handle itself or a value
+// that holds one, and reading the variable outside after the closure
+// reads as if the closure had changed it: refused as #1416 refuses it
+// for any other value (#2155). Main accepted the plain handle's
+// assignment, in the closure or in a closure inside it, and lost it.
+// A change through the handle, h.n = 9, reaches the one object and is
+// accepted (ok/closurehandle.dx).
+
+struct Cell {
+    n: int
+}
+
+struct Box {
+    k: int
+    h: shared Cell
+}
+
+fn (c: mut Cell) bump() => c.n += 1
+
+fn run(f: fn()) => f()
+
+fn main() {
+    // The handle itself, assigned in the stored closure (#2155's own
+    // program).
+    let mut h = shared Cell{ n: 1 }
+    let swap_in = fn() { h = shared Cell{ n: 9 } }  // ERROR "h is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 30 after it"
+    swap_in()
+    println(f"stored {h.n}")
+
+    // In a closure inside the stored one: the stored closure's copy is
+    // what it assigns.
+    let mut g = shared Cell{ n: 1 }
+    let outer = fn() { run(fn() { g = shared Cell{ n: 9 } }) }  // ERROR "g is changed inside this closure, which keeps its own copy of it"
+    outer()
+    println(f"nested {g.n}")
+
+    // A tuple capture that holds a handle: the whole, and the element
+    // that is the handle.
+    let mut t = (1, shared Cell{ n: 1 })
+    let tw = fn() { t = (2, shared Cell{ n: 9 }) }  // ERROR "t is changed inside this closure, which keeps its own copy of it"
+    tw()
+    println(f"tuple whole {t.1.n}")
+    let mut u = (1, shared Cell{ n: 1 })
+    let te = fn() { u.1 = shared Cell{ n: 9 } }  // ERROR "u is changed inside this closure, which keeps its own copy of it"
+    te()
+    println(f"tuple element {u.1.n}")
+
+    // A struct capture that holds a handle: the whole, and the field
+    // that is the handle.
+    let mut b = Box{ k: 1, h: shared Cell{ n: 1 } }
+    let bw = fn() { b = Box{ k: 2, h: shared Cell{ n: 9 } } }  // ERROR "b is changed inside this closure, which keeps its own copy of it"
+    bw()
+    println(f"struct whole {b.h.n}")
+    let mut c = Box{ k: 1, h: shared Cell{ n: 1 } }
+    let bf = fn() { c.h = shared Cell{ n: 9 } }  // ERROR "c is changed inside this closure, which keeps its own copy of it"
+    bf()
+    println(f"struct field {c.h.n}")
+
+    // An Option of a handle, set to None.
+    let mut o: Option[shared Cell] = Some(shared Cell{ n: 1 })
+    let on = fn() { o = None }  // ERROR "o is changed inside this closure, which keeps its own copy of it"
+    on()
+    println(f"option {o.is_some()}")
+
+    // A List of handles grown: the List is the copy.
+    let mut ls = [shared Cell{ n: 1 }]
+    let lg = fn() { ls.push(shared Cell{ n: 2 }) }  // ERROR "ls is changed inside this closure, which keeps its own copy of it"
+    lg()
+    println(f"list {ls.len()}")
+
+    // A mut method on a value, not a handle: the receiver is the copy.
+    let mut v = Cell{ n: 1 }
+    let vb = fn() { v.bump() }  // ERROR "v is changed inside this closure, which keeps its own copy of it"
+    vb()
+    println(f"value {v.n}")
+}

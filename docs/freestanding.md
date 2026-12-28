@@ -208,7 +208,8 @@ question. They may take locks, or touch the state that has just been
 found broken. They run by default: §2.8 says cleanup is deterministic
 and a panic is a scope exit. A host for which that is wrong builds with
 `DEOX_CFLAGS=-DDX_PANIC_NO_CLEANUP`, and `dx_host_panic` is then called
-at once, every frame left as the panic found it. It is the host's
+at once, every frame left as the panic found it, the other members of a
+cycle collection whose member's drop panicked included (#2121). It is the host's
 choice, made once for the build like `-mgeneral-regs-only`, and not
 the program's: the same code runs either way.
 
@@ -223,6 +224,13 @@ the panic was (the panic records it), less the scrub's slack, and the
 registers, with cleanups run or not. A cleanup that holds a secret
 scrubs its own frames as it returns, so the depth the panic recorded is
 enough.
+
+On `none/arm` and `none/riscv32` the panic masked interrupts and does
+not unmask them (see "Masked: a cycle collection and a panic" below):
+such a host comes back with them masked. The mask they had before the
+panic is not kept, so a host that goes on unmasks them itself, once it
+is back on a sound state: PRIMASK on a Cortex-M, mstatus.MIE on a
+RISC-V core.
 
 It knows the stack by its limit: `dx_stack_limit` must be set and be the
 one the panic began on, so a context switch first makes it refuse. It
@@ -274,9 +282,13 @@ unsafe code, and marks it shared there.
 
 The cycle collector of §2.4 runs per task. In a freestanding build it
 runs at the points where the hosted one would, on the one context that
-exists; a host that calls in from several CPUs must not call into the
-same graph from two at once. That is the same contract as any data the
-host shares, and is the host's to keep.
+exists: main's end among them, before `dx_start` returns to the host,
+collecting until no cycle is left (#2047). A WebAssembly build's tasks
+each have roots of their own, as a hosted build's do: a task's end
+collects its own, and its group or scope counts it out only after. A
+host that calls in from several CPUs must not call into the same graph
+from two at once. That is the same contract as any data the host shares, and
+is the host's to keep.
 
 ## Language additions
 
@@ -963,14 +975,19 @@ of compiled code, each pushing roots (two boxes that hold each other,
 which only the collector frees) and releasing chains of cells, and
 checking every answer, switched by a timer's interrupt 600 times. The
 entry records where it interrupted and moves its next interrupt a tick
-further each time, under qemu's -icount, so that the places are the
-same on every run and step across the code: on the M33 and on
-riscv32's virt machine, under both backends, they land at 24 to 42
-distinct places of `dx_cell_release` and of `dx_cbox_release`, where
-the push is (`TestCortexMBlink`, `TestRV32VirtBlink`, which hold them
-to at least 16 each). With one state for both contexts, every one of
-the four runs fails (a fault, or a hang); with only the cells shared,
-all four; with only the roots, three of four.
+further each time, under qemu's -icount with sleep=off, so that the
+places are the same on every run of one build and step across the
+code. A run's places are one sample, which a change of the program's
+layout moves (#2060), so the test runs the program three times, its
+timer a tick later each time, and judges the union of their places:
+on the M33 and on riscv32's virt machine, under both backends, 28 to
+42 distinct places of `dx_cbox_release`, where the push is, and more
+of `dx_cell_release` (`TestCortexMBlink`, `TestRV32VirtBlink`, which
+hold each to at least 16). A build that masks interrupts across
+`dx_cbox_release` lands them at 4 to 10 places, its edges, and fails.
+With one state for both contexts, every one of the four runs fails (a
+fault, or a hang); with only the cells shared, all four; with only the
+roots, three of four.
 
 ### Floating-point and vector registers in an entry
 

@@ -48,7 +48,7 @@ fn sum_areas[T: HasArea](xs: []T) -> float {
     return total
 }
 
-fn max[T: ordered + copyable](a: T, b: T) -> T {
+pub fn max[T: ordered + copyable](a: T, b: T) -> T {
     if a > b { return a }
     return b
 }

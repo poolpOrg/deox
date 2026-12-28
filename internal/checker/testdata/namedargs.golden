@@ -1,0 +1,270 @@
+fn lit plain	ok
+fn lit explicit	ok
+fn lit inferred	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn lit inferred-last	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn lit incaller	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn lit tplain	ok
+fn lit texplicit	ok
+fn lit tinferred	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn lit tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn lit tonly	refused cannot infer T for use_; write use_[...](...)
+fn under plain	refused cannot use a value of type fn(int) -> int as K in argument f of use_
+fn under explicit	refused cannot use a value of type fn(int) -> int as K in argument f of use_
+fn under inferred	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn under inferred-last	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn under incaller	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn under tplain	refused cannot use a value of type fn(int) -> int as KT[int] in argument f of use_
+fn under texplicit	refused cannot use a value of type fn(int) -> int as KT[int] in argument f of use_
+fn under tinferred	refused cannot use a value of type fn(int) -> int as KT[T] for parameter f of use_
+fn under tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn under tonly	refused cannot infer T for use_; write use_[...](...)
+fn named plain	ok
+fn named explicit	ok
+fn named inferred	ok
+fn named inferred-last	ok
+fn named incaller	ok
+fn named tplain	ok
+fn named texplicit	ok
+fn named tinferred	ok
+fn named tinferred-last	ok
+fn named tonly	ok
+fn-untyped lit plain	ok
+fn-untyped lit explicit	ok
+fn-untyped lit inferred	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn-untyped lit inferred-last	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn-untyped lit incaller	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn-untyped lit tplain	ok
+fn-untyped lit texplicit	ok
+fn-untyped lit tinferred	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped lit tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped lit tonly	refused cannot infer T for use_; write use_[...](...)
+fn-untyped under plain	refused cannot use a value of type fn(int) -> int as K in argument f of use_
+fn-untyped under explicit	refused cannot use a value of type fn(int) -> int as K in argument f of use_
+fn-untyped under inferred	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn-untyped under inferred-last	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn-untyped under incaller	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn-untyped under tplain	refused cannot use a value of type fn(int) -> int as KT[int] in argument f of use_
+fn-untyped under texplicit	refused cannot use a value of type fn(int) -> int as KT[int] in argument f of use_
+fn-untyped under tinferred	refused cannot use a value of type fn(int) -> int as KT[T] for parameter f of use_
+fn-untyped under tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped under tonly	refused cannot infer T for use_; write use_[...](...)
+fn-untyped named plain	ok
+fn-untyped named explicit	ok
+fn-untyped named inferred	ok
+fn-untyped named inferred-last	ok
+fn-untyped named incaller	ok
+fn-untyped named tplain	ok
+fn-untyped named texplicit	ok
+fn-untyped named tinferred	ok
+fn-untyped named tinferred-last	ok
+fn-untyped named tonly	ok
+tuple lit plain	ok
+tuple lit explicit	ok
+tuple lit inferred	ok
+tuple lit inferred-last	ok
+tuple lit incaller	ok
+tuple lit tplain	ok
+tuple lit texplicit	ok
+tuple lit tinferred	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
+tuple lit tinferred-last	ok
+tuple lit tonly	refused cannot infer T for use_; write use_[...](...)
+tuple under plain	refused cannot use a value of type (int, int) as K in argument f of use_
+tuple under explicit	refused cannot use a value of type (int, int) as K in argument f of use_
+tuple under inferred	refused cannot use a value of type (int, int) as K for parameter f of use_
+tuple under inferred-last	refused cannot use a value of type (int, int) as K for parameter f of use_
+tuple under incaller	refused cannot use a value of type (int, int) as K for parameter f of use_
+tuple under tplain	refused cannot use a value of type (int, int) as KT[int] in argument f of use_
+tuple under texplicit	refused cannot use a value of type (int, int) as KT[int] in argument f of use_
+tuple under tinferred	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
+tuple under tinferred-last	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
+tuple under tonly	refused cannot infer T for use_; write use_[...](...)
+tuple named plain	ok
+tuple named explicit	ok
+tuple named inferred	ok
+tuple named inferred-last	ok
+tuple named incaller	ok
+tuple named tplain	ok
+tuple named texplicit	ok
+tuple named tinferred	ok
+tuple named tinferred-last	ok
+tuple named tonly	ok
+tuple-u8 lit plain	ok
+tuple-u8 lit explicit	ok
+tuple-u8 lit inferred	ok
+tuple-u8 lit inferred-last	ok
+tuple-u8 lit incaller	ok
+tuple-u8 lit tplain	ok
+tuple-u8 lit texplicit	ok
+tuple-u8 lit tinferred	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
+tuple-u8 lit tinferred-last	ok
+tuple-u8 lit tonly	refused cannot infer T for use_; write use_[...](...)
+tuple-u8 under plain	refused cannot use a value of type (int, u8) as K in argument f of use_
+tuple-u8 under explicit	refused cannot use a value of type (int, u8) as K in argument f of use_
+tuple-u8 under inferred	refused cannot use a value of type (int, u8) as K for parameter f of use_
+tuple-u8 under inferred-last	refused cannot use a value of type (int, u8) as K for parameter f of use_
+tuple-u8 under incaller	refused cannot use a value of type (int, u8) as K for parameter f of use_
+tuple-u8 under tplain	refused cannot use a value of type (int, u8) as KT[int] in argument f of use_
+tuple-u8 under texplicit	refused cannot use a value of type (int, u8) as KT[int] in argument f of use_
+tuple-u8 under tinferred	refused cannot use a value of type (int, u8) as KT[T] for parameter f of use_
+tuple-u8 under tinferred-last	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
+tuple-u8 under tonly	refused cannot infer T for use_; write use_[...](...)
+tuple-u8 named plain	ok
+tuple-u8 named explicit	ok
+tuple-u8 named inferred	ok
+tuple-u8 named inferred-last	ok
+tuple-u8 named incaller	ok
+tuple-u8 named tplain	ok
+tuple-u8 named texplicit	ok
+tuple-u8 named tinferred	ok
+tuple-u8 named tinferred-last	ok
+tuple-u8 named tonly	ok
+array lit plain	ok
+array lit explicit	ok
+array lit inferred	ok
+array lit inferred-last	ok
+array lit incaller	ok
+array lit tplain	ok
+array lit texplicit	ok
+array lit tinferred	refused cannot use a value of type [2]int as KT[T] for parameter f of use_
+array lit tinferred-last	ok
+array lit tonly	refused cannot infer T for use_; write use_[...](...)
+array under plain	refused cannot use a value of type [2]int as K in argument f of use_
+array under explicit	refused cannot use a value of type [2]int as K in argument f of use_
+array under inferred	refused cannot use a value of type [2]int as K for parameter f of use_
+array under inferred-last	refused cannot use a value of type [2]int as K for parameter f of use_
+array under incaller	refused cannot use a value of type [2]int as K for parameter f of use_
+array under tplain	refused cannot use a value of type [2]int as KT[int] in argument f of use_
+array under texplicit	refused cannot use a value of type [2]int as KT[int] in argument f of use_
+array under tinferred	refused cannot use a value of type [2]int as KT[T] for parameter f of use_
+array under tinferred-last	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
+array under tonly	refused cannot infer T for use_; write use_[...](...)
+array named plain	ok
+array named explicit	ok
+array named inferred	ok
+array named inferred-last	ok
+array named incaller	ok
+array named tplain	ok
+array named texplicit	ok
+array named tinferred	ok
+array named tinferred-last	ok
+array named tonly	ok
+string lit plain	ok
+string lit explicit	ok
+string lit inferred	refused cannot use a value of type string as K for parameter f of use_
+string lit inferred-last	refused cannot use a value of type string as K for parameter f of use_
+string lit incaller	refused cannot use a value of type string as K for parameter f of use_
+string under plain	refused cannot use a value of type string as K in argument f of use_
+string under explicit	refused cannot use a value of type string as K in argument f of use_
+string under inferred	refused cannot use a value of type string as K for parameter f of use_
+string under inferred-last	refused cannot use a value of type string as K for parameter f of use_
+string under incaller	refused cannot use a value of type string as K for parameter f of use_
+string named plain	ok
+string named explicit	ok
+string named inferred	ok
+string named inferred-last	ok
+string named incaller	ok
+fstring lit plain	ok
+fstring lit explicit	ok
+fstring lit inferred	refused cannot use a value of type string as K for parameter f of use_
+fstring lit inferred-last	refused cannot use a value of type string as K for parameter f of use_
+fstring lit incaller	refused cannot use a value of type string as K for parameter f of use_
+fstring under plain	refused cannot use a value of type string as K in argument f of use_
+fstring under explicit	refused cannot use a value of type string as K in argument f of use_
+fstring under inferred	refused cannot use a value of type string as K for parameter f of use_
+fstring under inferred-last	refused cannot use a value of type string as K for parameter f of use_
+fstring under incaller	refused cannot use a value of type string as K for parameter f of use_
+fstring named plain	ok
+fstring named explicit	ok
+fstring named inferred	ok
+fstring named inferred-last	ok
+fstring named incaller	ok
+bool lit plain	ok
+bool lit explicit	ok
+bool lit inferred	refused cannot use a value of type bool as K for parameter f of use_
+bool lit inferred-last	refused cannot use a value of type bool as K for parameter f of use_
+bool lit incaller	refused cannot use a value of type bool as K for parameter f of use_
+bool under plain	refused cannot use a value of type bool as K in argument f of use_
+bool under explicit	refused cannot use a value of type bool as K in argument f of use_
+bool under inferred	refused cannot use a value of type bool as K for parameter f of use_
+bool under inferred-last	refused cannot use a value of type bool as K for parameter f of use_
+bool under incaller	refused cannot use a value of type bool as K for parameter f of use_
+bool named plain	ok
+bool named explicit	ok
+bool named inferred	ok
+bool named inferred-last	ok
+bool named incaller	ok
+number lit plain	ok
+number lit explicit	ok
+number lit inferred	refused cannot use untyped int constant as K for parameter f of use_
+number lit inferred-last	refused cannot use untyped int constant as K for parameter f of use_
+number lit incaller	refused cannot use untyped int constant as K for parameter f of use_
+number under plain	refused cannot use a value of type int as K in argument f of use_
+number under explicit	refused cannot use a value of type int as K in argument f of use_
+number under inferred	refused cannot use a value of type int as K for parameter f of use_
+number under inferred-last	refused cannot use a value of type int as K for parameter f of use_
+number under incaller	refused cannot use a value of type int as K for parameter f of use_
+number named plain	ok
+number named explicit	ok
+number named inferred	ok
+number named inferred-last	ok
+number named incaller	ok
+negative lit plain	ok
+negative lit explicit	ok
+negative lit inferred	refused cannot use untyped int constant as K for parameter f of use_
+negative lit inferred-last	refused cannot use untyped int constant as K for parameter f of use_
+negative lit incaller	refused cannot use untyped int constant as K for parameter f of use_
+negative under plain	refused cannot use a value of type int as K in argument f of use_
+negative under explicit	refused cannot use a value of type int as K in argument f of use_
+negative under inferred	refused cannot use a value of type int as K for parameter f of use_
+negative under inferred-last	refused cannot use a value of type int as K for parameter f of use_
+negative under incaller	refused cannot use a value of type int as K for parameter f of use_
+negative named plain	ok
+negative named explicit	ok
+negative named inferred	ok
+negative named inferred-last	ok
+negative named incaller	ok
+float lit plain	ok
+float lit explicit	ok
+float lit inferred	refused cannot use untyped float constant as K for parameter f of use_
+float lit inferred-last	refused cannot use untyped float constant as K for parameter f of use_
+float lit incaller	refused cannot use untyped float constant as K for parameter f of use_
+float under plain	refused cannot use a value of type f64 as K in argument f of use_
+float under explicit	refused cannot use a value of type f64 as K in argument f of use_
+float under inferred	refused cannot use a value of type f64 as K for parameter f of use_
+float under inferred-last	refused cannot use a value of type f64 as K for parameter f of use_
+float under incaller	refused cannot use a value of type f64 as K for parameter f of use_
+float named plain	ok
+float named explicit	ok
+float named inferred	ok
+float named inferred-last	ok
+float named incaller	ok
+handle lit plain	refused cannot use a value of type shared Cell as K in argument f of use_
+handle lit explicit	refused cannot use a value of type shared Cell as K in argument f of use_
+handle lit inferred	refused cannot use a value of type shared Cell as K for parameter f of use_
+handle lit inferred-last	refused cannot use a value of type shared Cell as K for parameter f of use_
+handle lit incaller	refused cannot use a value of type shared Cell as K for parameter f of use_
+handle lit tplain	refused cannot use a value of type shared Box[int] as KT[int] in argument f of use_
+handle lit texplicit	refused cannot use a value of type shared Box[int] as KT[int] in argument f of use_
+handle lit tinferred	refused cannot use a value of type shared Box[int] as KT[T] for parameter f of use_
+handle lit tinferred-last	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle lit tonly	refused cannot infer T for use_; write use_[...](...)
+handle under plain	refused cannot use a value of type shared Cell as K in argument f of use_
+handle under explicit	refused cannot use a value of type shared Cell as K in argument f of use_
+handle under inferred	refused cannot use a value of type shared Cell as K for parameter f of use_
+handle under inferred-last	refused cannot use a value of type shared Cell as K for parameter f of use_
+handle under incaller	refused cannot use a value of type shared Cell as K for parameter f of use_
+handle under tplain	refused cannot use a value of type shared Box[int] as KT[int] in argument f of use_
+handle under texplicit	refused cannot use a value of type shared Box[int] as KT[int] in argument f of use_
+handle under tinferred	refused cannot use a value of type shared Box[int] as KT[T] for parameter f of use_
+handle under tinferred-last	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle under tonly	refused cannot infer T for use_; write use_[...](...)
+handle named plain	ok
+handle named explicit	ok
+handle named inferred	ok
+handle named inferred-last	ok
+handle named incaller	ok
+handle named tplain	ok
+handle named texplicit	ok
+handle named tinferred	ok
+handle named tinferred-last	ok
+handle named tonly	ok

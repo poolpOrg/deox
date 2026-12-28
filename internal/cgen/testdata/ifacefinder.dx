@@ -1,0 +1,82 @@
+// Forwarding chains whose middle value only as? gives (#2042, the
+// leader's ask on the map's one finder pass): a Back is boxed into
+// Named and into nothing else, and read back as a Greeter by as?'s
+// finder, so Greeter holds Back only through the finder's entry of the
+// whole-program map. That Greeter value, given where a Named is wanted
+// (a chain of two layers) or through a Same and back to a Named (three),
+// closes a cycle, collected. Without the finder's entry Greeter could not
+// cycle, its forwarding box would be no node, and both cycles would stay.
+// The boxes held to the end show a box counted out that was never
+// counted in. Both backends give this output (TestLLVMBackend).
+import "runtime"
+
+interface Named {
+    fn name() -> string
+}
+
+interface Greeter {
+    fn name() -> string
+    fn hello() -> string
+}
+
+interface Same {
+    fn name() -> string
+}
+
+struct Holder {
+    name: string
+    item: Option[Named]
+}
+
+fn (h: own Holder) drop() => println(f"drop holder {h.name}")
+
+struct Back {
+    label: string
+    owner: Option[shared Holder]
+}
+
+fn (b: Back) name() -> string => b.label
+
+fn (b: Back) hello() -> string => f"hello {b.label}"
+
+struct Tag {
+    n: int
+}
+
+fn as_named(g: Greeter) -> Named => g
+
+fn same_of(n: Named) -> Same => n
+
+fn named_of_same(s: Same) -> Named => s
+
+fn finder_chain(name: string, three: bool) {
+    let h = shared Holder{ name: name, item: None }
+    let n: Named = Back{ label: name, owner: Some(h.copy()) }
+    match n as? Greeter {
+        Some(g) => {
+            println(f"found: {g.hello()}")
+            let first = as_named(g.copy())
+            if three {
+                h.item = Some(named_of_same(same_of(first)))
+            } else {
+                h.item = Some(first)
+            }
+        }
+        None    => println("not a Greeter")
+    }
+}
+
+fn main() {
+    let mut ballast: List[shared Tag] = []
+    for i in 0..16 {
+        ballast.push(shared Tag{ n: i })
+    }
+    let before = runtime.live_boxes()
+    finder_chain("two", false)
+    runtime.collect_cycles()
+    println(f"chain of two: {runtime.live_boxes() - before} left")
+    finder_chain("three", true)
+    runtime.collect_cycles()
+    println(f"chain of three: {runtime.live_boxes() - before} left")
+    println(f"end, ballast {ballast.len()}")
+}

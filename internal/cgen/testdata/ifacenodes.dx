@@ -1,0 +1,262 @@
+// Forwarding boxes and wrap's boxes as nodes of the collector's graph
+// (#2042). A value of an interface that can cycle, given where another
+// interface is wanted, lies in a forwarding box, and an error wrap wraps
+// lies in wrap's box; each is a node with a count of its own, traced and
+// released through the table of the value that holds it, and every walk
+// through a chain of them reads each layer's layout from its table's id.
+// Shapes: a cycle through a wrapped error and through a wrap of a wrap,
+// cause() read before; a chain of three conversions with the cycle
+// through the innermost value, as? and calls through every layer after
+// the collection; a conversion kept in an Option and in a List; a layer's
+// value given back out (convertFn) and kept while the layer dies in a
+// garbage cycle, the shape that makes tracing through a layer unsound; a
+// value lent through a layer to a call that runs a collection while the
+// last outside handle is gone; a plain layer inside a node layer; and a
+// method that takes its receiver through a node layer, served by one
+// that takes it too and by one that borrows.
+// The boxes held to the end show a box counted out that was never
+// counted in. Both backends give this output (TestLLVMBackend).
+import "runtime"
+
+interface Named {
+    fn name() -> string
+}
+
+interface Greeter {
+    fn name() -> string
+    fn hello() -> string
+}
+
+interface Loud {
+    fn name() -> string
+    fn hello() -> string
+    fn shout() -> string
+}
+
+interface Same {
+    fn name() -> string
+}
+
+interface Closer {
+    fn close(own) -> string
+}
+
+interface Shutter {
+    fn close(own) -> string
+}
+
+interface Looker {
+    fn look() -> string
+}
+
+interface Taker {
+    fn look(own) -> string
+}
+
+struct Holder {
+    name: string
+    item: Option[Named]
+    items: List[Named]
+    err: Option[Error]
+}
+
+fn (h: own Holder) drop() => println(f"drop holder {h.name}")
+
+struct Back {
+    label: string
+    owner: Option[shared Holder]
+}
+
+fn (b: Back) name() -> string => b.label
+
+fn (b: Back) hello() -> string => f"hello {b.label}"
+
+fn (b: Back) shout() -> string => f"HEY {b.label}"
+
+fn (b: Back) message() -> string => b.label
+
+fn (b: Back) close() -> string {
+    let l = b.label
+    drop(b)
+    return f"closed {l}"
+}
+
+fn (b: Back) look() -> string => f"looked at {b.label}"
+
+// A Plain value can never cycle: its layer is a plain one, kept inside a
+// node layer of Named, which other values can cycle through.
+interface Plain {
+    fn name() -> string
+}
+
+struct Word {
+    w: string
+}
+
+fn (w: Word) name() -> string => w.w
+
+struct Tag {
+    n: int
+}
+
+fn holder(name: string) -> shared Holder {
+    return shared Holder{ name: name, item: None, items: [], err: None }
+}
+
+fn as_greeter(l: Loud) -> Greeter => l
+
+fn as_named(g: Greeter) -> Named => g
+
+fn same_of(n: Named) -> Same => n
+
+fn named_of_same(s: Same) -> Named => s
+
+fn plain_named(p: Plain) -> Named => p
+
+fn fails(h: shared Holder) -> Result[int, Back] => Err(Back{ label: "bad", owner: Some(h) })
+
+fn again(e: Error) -> Result[int, Error] => Err(e)
+
+fn check(name: string, before: int) {
+    runtime.collect_cycles()
+    println(f"{name}: {runtime.live_boxes() - before} left")
+}
+
+fn wrapped() {
+    let h = holder("wrapped")
+    match fails(h.copy()).wrap("context") {
+        Ok(_)  => println("ok")
+        Err(e) => {
+            println(f"cause read: {e.cause().is_some()}")
+            h.err = Some(e)
+        }
+    }
+}
+
+fn wrapped_twice() {
+    let h = holder("twice")
+    match fails(h.copy()).wrap("inner") {
+        Ok(_)  => println("ok")
+        Err(e) => {
+            match again(e).wrap("outer") {
+                Ok(_)   => println("ok")
+                Err(e2) => {
+                    println(f"twice: {e2.message()}")
+                    h.err = Some(e2)
+                }
+            }
+        }
+    }
+}
+
+fn chain_of_three() -> Named {
+    let h = holder("chain")
+    let l: Loud = Back{ label: "chain", owner: Some(h.copy()) }
+    let n = as_named(as_greeter(l))
+    let keep = n.copy()
+    h.item = Some(n)
+    return keep
+}
+
+fn in_option_and_list() {
+    let h = holder("containers")
+    let g: Greeter = Back{ label: "containers", owner: Some(h.copy()) }
+    let g2: Greeter = Back{ label: "containers two", owner: Some(h.copy()) }
+    h.items.push(as_named(g))
+    let o: Option[Named] = Some(as_named(g2))
+    h.item = o
+}
+
+// convertFn: Named into Same is a layer holding the Named value; Same
+// back into Named gives that value out, counted once more, and drops the
+// layer. Here the given value is kept while the holder that held the
+// layer's own value dies in a garbage cycle.
+fn given_back() -> Named {
+    let h = holder("given back")
+    let g: Greeter = Back{ label: "given back", owner: Some(h.copy()) }
+    let n = as_named(g)
+    let s = same_of(n)
+    let back = named_of_same(s.copy())
+    h.item = Some(named_of_same(s))
+    return back
+}
+
+fn lent_name(n: Named) -> string {
+    runtime.collect_cycles()
+    return n.name()
+}
+
+fn held() {
+    let h = holder("held")
+    let g: Greeter = Back{ label: "held", owner: Some(h.copy()) }
+    let n = as_named(g)
+    h.item = Some(n.copy())
+    drop(h)
+    println(f"lent: {lent_name(n)}")
+}
+
+fn shut(s: Shutter) -> string => s.close()
+
+fn take(t: Taker) -> string => t.look()
+
+// A method that takes its receiver, through a node layer: the layer's
+// value is taken out and the layer ended before the call (asm's and
+// values' review: it read the layer after its end, and a borrowing inner
+// method's value was never dropped). Served once by a method that takes
+// its receiver too, once by one that borrows.
+fn taken_through() {
+    let h = holder("taken through")
+    let c: Closer = Back{ label: "taken", owner: Some(h.copy()) }
+    println(shut(c))
+    let l: Looker = Back{ label: "lent", owner: Some(h.copy()) }
+    println(take(l))
+}
+
+fn plain_inside() {
+    let h = holder("plain inside")
+    h.item = Some(plain_named(Word{ w: "word" }))
+    let g: Greeter = Back{ label: "beside", owner: Some(h.copy()) }
+    h.items.push(as_named(g))
+    if let Some(n) = h.item {
+        if let Some(w) = n as? Word {
+            println(f"as? through a plain layer: {w.w}")
+        }
+    }
+}
+
+fn main() {
+    let mut ballast: List[shared Tag] = []
+    for i in 0..16 {
+        ballast.push(shared Tag{ n: i })
+    }
+    let before = runtime.live_boxes()
+    wrapped()
+    check("wrapped", before)
+    wrapped_twice()
+    check("wrapped twice", before)
+    let kept = chain_of_three()
+    runtime.collect_cycles()
+    println(f"chain held: {kept.name()}")
+    if let Some(b) = kept as? Back {
+        println(f"as? through three layers: {b.shout()}")
+    }
+    if let Some(g) = kept as? Greeter {
+        println(f"as? Greeter through the layers: {g.hello()}")
+    }
+    drop(kept)
+    check("chain", before)
+    in_option_and_list()
+    check("option and list", before)
+    let back = given_back()
+    runtime.collect_cycles()
+    println(f"given back: {back.name()}")
+    drop(back)
+    check("given back", before)
+    held()
+    check("held", before)
+    plain_inside()
+    check("plain inside", before)
+    taken_through()
+    check("taken through", before)
+    println(f"end, ballast {ballast.len()}")
+}

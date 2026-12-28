@@ -132,7 +132,9 @@ List[int] = [0, 1, 4, 9, 16]
   `error:` and the message, as a `main` would (SPEC §11.15), and is
   dropped from the session: its block exits through an error, so its
   own values are dropped and its `onerror`s run (§7.7). What it moved
-  out of an earlier input's values stays moved.
+  out of an earlier input's values stays moved, and a value it took
+  whole is gone: it was its own, ended with its block, and a later
+  input that names it is told so.
 - **A session value is a local**, as in a script: any type, `?`
   allowed, and not visible to a function, which is told to take it as
   a parameter. A session declares no package-level value; once
@@ -397,24 +399,43 @@ In order, each step shipping on its own:
    descriptor 3 and answers on 4. It differs from the sketch above in
    how `main` is split. Each input of statements is a function of its
    own, `__repl_input`, whose parameters are the values of earlier
-   inputs it sees, a `let mut` as `mut` and any other borrowed, and
-   which ends with `while __repl_next(values...) {}`: `cgen.REPL`
-   names the two, and the generator writes `__repl_next`'s body, which
-   hands the values' addresses to the host's `dx_repl_wait`, which
-   loads the next input and calls its `dx_repl_enter` with them. So
-   each input runs inside the frame of the one before, its values are
-   that frame's locals with their drop flags, and the session's end is
-   every input returning, the last first. Nothing is a C global, and
+   inputs it sees, each written without a mode, so that what the input
+   does with it says (a `let mut` as `mut`), and which ends with
+   `if __repl_next(values...) {}`: `cgen.REPL` names the two, and the
+   generator writes `__repl_next`'s body, which hands the values'
+   addresses to the host's `dx_repl_wait`, which loads the next input
+   and calls its `dx_repl_enter` with them. So each input runs inside
+   the frame of the one before, and the session's end is every input
+   returning, the last first. `__repl_next` takes the values its input
+   declared, by `own`, and holds them, each with a live flag, for the
+   session: at its end, or a panic's unwinding, it drops those still
+   live, the last declared first. The values of earlier inputs it
+   passes on at the addresses its input was given, so that an input
+   that takes one, by `own`, is found to have taken it there:
+   `dx_repl_enter` clears that value's flag (`dx_repl_take`) and the
+   value is then that input's to end, once, as a parameter's (#2046;
+   before, the input that declared a value dropped it at the end
+   whatever later inputs had done with it). Nothing is a C global, and
    the generator's frames, drops and unwinding are those of any
    function. An input's unit is the whole program, every function
    static, `dlopen`ed with `RTLD_LOCAL`, so an input's functions are
    its own copy of the session's declarations at the time, an import
-   is in the first unit that needs it and every later one, and a
-   package's initialisers run once in each unit that has them, over a
-   copy of the package's values. So a package-level `let mut` is each
-   input's own: `log.set_level` in one input is not seen by the next.
-   The sketch's shared object per imported package, loaded once, is
-   what would fix it, and is left for when a session needs it. A redefined
+   is in the first unit that needs it and every later one. An imported
+   package's values are the session's, not each unit's: the host keeps
+   one storage for each (`dx_repl_global`, keyed by the package, the
+   value's name and its type), every unit points at it before its
+   initialisers run, and a package's initialiser runs once a session,
+   in the first unit that loads the package (`dx_repl_package`). So
+   `log.set_level` in one input is seen by the next, as are a package's
+   cells and counters; ffi.Handle's table and the numbers std gives
+   handles and gradient tapes were already the runtime's (#2074,
+   #2075). What a package's value holds lives until the host exits and
+   no destructor runs for it, as a program's package values live until
+   the process does. `:reset` starts a new host, with every package
+   fresh; a panic in an initialiser ends the host as any panic does,
+   and the next input that imports the package runs it again in the
+   new one. This stands in for the sketch's shared object per imported
+   package: a compiled program is as it was. A redefined
    function is therefore reached by every later input, and by the
    functions of later inputs that call it; what step 4 still has to
    do is a closure or a method table an earlier input's value holds.

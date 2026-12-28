@@ -54,6 +54,12 @@ func TestExplain(t *testing.T) {
 	if out, errs, code := cli(t, cache, dir, "", "explain", "handles.dx"); code != 0 || out != "handles.dx:7:9: b is a copy of the handle a, an increment: both reach one Node, so a change through either is seen through the other\n" {
 		t.Errorf("deox explain handles.dx: exit %d\n%s%s", code, out, errs)
 	}
+	// The same through a named handle type, which is copied as the
+	// handle it names (#2153).
+	write("namedhandles.dx", "type NodeRef = shared Node\n\nstruct Node {\n    v: int\n}\n\nfn main() {\n    let a = shared Node{ v: 1 } as NodeRef\n    let b = a\n    println(f\"{(a as shared Node).v} {(b as shared Node).v}\")\n}\n")
+	if out, errs, code := cli(t, cache, dir, "", "explain", "namedhandles.dx"); code != 0 || out != "namedhandles.dx:9:9: b is a copy of the handle a, an increment: both reach one Node, so a change through either is seen through the other\n" {
+		t.Errorf("deox explain namedhandles.dx: exit %d\n%s%s", code, out, errs)
+	}
 	// A sync.Frozen's copy moves an atomic count (#608 step 12, part 6):
 	// listed, unlike a shared T's.
 	write("frozen.dx", "import \"sync\"\n\nfn main() {\n    let f = sync.frozen([1, 2, 3])\n    let g = f\n    println(f\"{f.get().len()} {g.get().len()}\")\n}\n")

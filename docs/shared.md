@@ -1,9 +1,15 @@
 # Shared objects: a design sketch
 
-Status: being built (2026-12-21, main at 622a4c18b). Parts 1 to 8
-and 9's 9a, 9c-1, 9c-2 and 9c-3A are built; 9b was not needed; 9c-3B
-(the `weak` keyword) waits on the user; part 10, the prose, is left
-(see "How it would be built"). Part 1 is built: `shared` is a keyword,
+Status: built but for 9c-3B, the `weak` keyword, which the user
+holds (2026-12-28, main at 1177e4d98). Parts 1 to 8, 9's 9a, 9c-1,
+9c-2 and 9c-3A, and 10, the prose, are built; 9b was not needed; 9c-3B
+waits on the user's word ("keep weak for now, remove it later",
+2026-12-20), and with it SPEC's status line and the tick of step 12.
+A cycle through a closure's captures (#1995, #2136 and #2140), one
+through a named tuple, array, handle or function type that holds a
+handle (found in values' review of #2140), and one through a generic
+holder whose type parameter is bound to a handle, an interface or a
+function type (#2142) are collected (see "How it would be built"). Part 1 is built: `shared` is a keyword,
 `shared T` and `shared x` were read as `ref mut T` and `ref mut x`
 until 9c-2 refused the old spelling, a kernel's group memory is written
 `group [N]T`, and std's names `shared` are renamed. Part 2 is built: a shared T, and a struct made of values and
@@ -159,6 +165,12 @@ SPEC §2.3 in full; here as the rules a reader of the code needs.
   The per-task collector of SPEC §2.4 frees the cycle; a type that
   cannot reach itself through handles carries no cycle bit and is
   never traced.
+
+  *Note, 2026-12-28:* not every cycle. One through a closure that the
+  program hands to C or to the JavaScript host, or through a function
+  value crossing a separately built library's interface, is outside
+  the collector's graph and is not collected (SPEC §2.4); the program
+  breaks it by hand.
 
 ## What it is not
 
@@ -378,13 +390,15 @@ files; 9 refuses; 10 is the prose.
    split: 9c-3A, #1893, `types.Weak` and the box header's weak count
    go; 9c-3B, removing the `weak` keyword from the parser, which
    9c-2's refusal and its fix still read, is the user's call.
-10. **The prose**, with part 9: see below. Tick step 12. *Left.* The
-   tutorial's chapter 10 is rewritten ("Handles: ref and shared", its
-   file name kept). Left: the passing `ref mut` of about 25 lines in
-   13 design pages and SYNTAX's keyword note (the rename lane's #1972),
-   and htdocs/security.html, the from-* pages and the reference (the
-   site lane). SPEC's status line (§0, line 62) already says what main
-   does, and changes only when 9c-3B lands.
+10. **The prose**, with part 9: see below. Tick step 12.
+
+   *Done*, but for the tick. The tutorial's chapter 10 is rewritten
+   ("Handles: ref and shared", its file name kept); the passing `ref
+   mut` of the design pages and SYNTAX's keyword note are `shared`
+   (#1972); htdocs/security.html, the from-* pages and the reference
+   say `shared T` is built (#1974). SPEC's status line (§0, line 62)
+   says what main does, and changes only when 9c-3B lands, as does the
+   tick of step 12.
 
 ## The prose that moves with it
 
@@ -488,10 +502,9 @@ The user's decision of 2026-12-14 (scope.md), on what part 9 refuses:
    node: a }` h, `a.back = Some(h)`), which the collector did not see
    and leaked until #1978's fix; it now collects it. SPEC §2.3 and
    SYNTAX §10b say it exactly. A cycle whose boxes are all tuples was
-   not collected either until #1981's fix. A cycle closed by moving an
-   object's last handle into it is not collected yet, nor one through a
-   closure's captures (#1992, #1995, SPEC
-   §2.4's status line).
+   not collected either until #1981's fix, nor one closed by moving
+   an object's last handle into it until #1992's, nor one through a
+   closure's captures until #1995's.
 7. **A former weak link keeps its object alive.** The cycle it closes
    is freed by the collector, when its candidates pass the threshold,
    at `runtime.collect_cycles()`, or when the task ends; the `drop` of

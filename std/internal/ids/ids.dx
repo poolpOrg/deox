@@ -1,0 +1,8 @@
+// Numbers for the standard library's identities (#2074, #2075): a
+// handle's, a tape's. The counter is the runtime's, one for the
+// process, so every unit of a REPL session draws from the same one,
+// where a package's own counter would be each input's copy and two
+// inputs would give out the same number.
+
+/// A number no earlier call gave in this process: never 0.
+@builtin pub fn next() -> u64

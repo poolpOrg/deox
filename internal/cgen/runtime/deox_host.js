@@ -688,7 +688,8 @@ export async function start(wasm, opts = {}) {
       return hold((...a) => {
         if (ended) throw new Error("the program has ended");
         if (!funcs.has(c)) throw new Error("the program has dropped this js.Func");
-        const r = exports.dx_js_invoke(c, hold(a));
+        const r = callIn(() => exports.dx_js_invoke(c, hold(a)));
+        if (r === undefined) return undefined;
         const v = slots[r];
         deoxJS.release(r);
         wake?.();
@@ -704,6 +705,25 @@ export async function start(wasm, opts = {}) {
     resolvers.delete(id);
   };
   let ended = false;
+  // A panic in a call of the page's into the program, a js.Func's or an
+  // export's, ends the program as a task's does (#2062): the trap is
+  // kept for the run loop, which ends the page with it, and nothing of
+  // the program runs again. A js.Func's caller (an event, a timer, a
+  // microtask) is the browser's, so it gets undefined; an export's is
+  // the page's own code, so it gets the trap.
+  let callInFault = null;
+  const callIn = (f, rethrow) => {
+    try {
+      return f();
+    } catch (e) {
+      if (!(e instanceof WebAssembly.RuntimeError)) throw e;
+      callInFault ??= e;
+      ended = true;
+      wake?.();
+      if (rethrow) throw e;
+      return undefined;
+    }
+  };
 
   // The promises the program holds, std/js's js.Promise: each is
   // numbered, and each settles by readying the task that waits on it; take_ gives the value it was resolved with,
@@ -923,7 +943,7 @@ export async function start(wasm, opts = {}) {
         }
         return v;
       });
-      let r = f(...raw);
+      let r = callIn(() => f(...raw), true);
       switch (sig.result) {
         case "-": r = undefined; break;
         case "string": {
@@ -988,6 +1008,7 @@ export async function start(wasm, opts = {}) {
             await segment;
             segmentDone = null;
             if (fault) throw fault;
+            if (callInFault) throw callInFault;
             if (mainEnded) ex.dx_jspi_exit();
             continue;
           }
@@ -1002,6 +1023,7 @@ export async function start(wasm, opts = {}) {
             clearTimeout(timer);
             wake = null;
           }
+          if (callInFault) throw callInFault;
           for (const [id, len] of settled.splice(0)) ex.dx_web_settle(id, len);
         }
       }
@@ -1022,6 +1044,7 @@ export async function start(wasm, opts = {}) {
             clearTimeout(timer);
             wake = null;
           }
+          if (callInFault) throw callInFault;
           for (const [id, len] of settled.splice(0)) ex.dx_web_settle(id, len);
         }
       }

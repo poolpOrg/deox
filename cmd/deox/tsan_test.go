@@ -23,7 +23,9 @@ import (
 // none, though the race of the second is seen there. A fourth makes foreign calls long enough
 // for the monitor to hand their procs to other threads, and must run
 // with nothing reported. A fifth shares lists and maps between tasks
-// by copying them. Then the tests of std/sync run under it
+// by copying them. A sixth collects cycles on two tasks at once, whose
+// collections shared one list of members until #2017, and a seventh
+// sleeps in a member's drop while other tasks collect. Then the tests of std/sync run under it
 // and pass with nothing reported, and last the deadlock check's stress
 // (testdata/deadlock.dx busy, with -DDX_DL_INJECT). All of it under either backend: the
 // LLVM backend's own code is instrumented as the C backend's is (#501).
@@ -69,6 +71,8 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	handoff := build("handoff", tsanHandoffProgram)
 	deadline := build("deadline", tsanDeadlineProgram)
 	cow := build("cow", tsanCowProgram)
+	collect := build("collect", tsanCollectProgram)
+	suspend := build("suspend", tsanSuspendProgram)
 	for i := 0; i < 3; i++ {
 		out, err := exec.Command(quiet).CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
@@ -109,7 +113,86 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 			t.Fatalf("lists and maps shared by tasks, run %d: %v\n%s", i+1, err, out)
 		}
 	}
-	out, err := exec.Command(racy).CombinedOutput()
+	// Tasks on two threads collecting cycles at once: the list of a
+	// collection's members was one for the process, a race on every
+	// run (#2017); each task's own now.
+	for i := 0; i < 3; i++ {
+		cmd := exec.Command(collect)
+		cmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "live 0") {
+			t.Fatalf("tasks collecting cycles at once, run %d: %v\n%s", i+1, err, out)
+		}
+	}
+	// A member's drop that sleeps mid-collection while other tasks
+	// collect: a collection's lists are the thread's only up to its
+	// members' drops (#2017, kept within a task's size).
+	for i := 0; i < 3; i++ {
+		cmd := exec.Command(suspend)
+		cmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "live 0") {
+			t.Fatalf("drops that sleep while tasks collect, run %d: %v\n%s", i+1, err, out)
+		}
+	}
+	// A task's end collects until no cycle is left and is counted out
+	// of its group or scope only after (#2045): the drops of a task's
+	// end run before its wait returns, with two workers, the waiter on
+	// the other thread.
+	for _, tc := range []struct{ name, want, workers string }{
+		{"taskend", taskEndOut, "2"}, {"taskstart", taskStartOut, "2"}, {"taskendsuspend", taskEndSuspendOut, "2"}, {"dropwaits", dropWaitsOut, "2"},
+		// A recursive value's cells, freed from the running task's list
+		// (#2078), with four workers: a release resumed on another
+		// thread raced with the one it left, and read its freed block.
+		{"cellthreads", cellThreadsOut, "4"}, {"cellend", cellEndOut, "4"}, {"cellnested", cellNestedOut, "4"},
+		// Cycles through closures' captures collected in four tasks at
+		// once, each tracing its environments through their descriptors
+		// (#1995).
+		{"closuretasks", "live 0\n", "4"},
+	} {
+		src, err := os.ReadFile(filepath.Join("testdata", "cycledrop", tc.name+".dx"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bin := build(tc.name, string(src))
+		for i := 0; i < 3; i++ {
+			cmd := exec.Command(bin)
+			cmd.Env = append(os.Environ(), "DEOX_WORKERS="+tc.workers)
+			var stdout, stderr strings.Builder
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			if err != nil || strings.Contains(stderr.String(), "ThreadSanitizer") || stdout.String() != tc.want {
+				t.Fatalf("%s, a task's end collected before its wait returned, run %d: %v\n%s\nwant:\n%s\n%s", tc.name, i+1, err, stdout.String(), tc.want, stderr.String())
+			}
+		}
+	}
+	// A drop that panics mid-release while another task's release is
+	// parked, four workers (#2078): the panic ends the program, with no
+	// race between the two releases' lists. TestCycleDropPhases runs it
+	// under AddressSanitizer (#2080).
+	{
+		src, err := os.ReadFile(filepath.Join("testdata", "cycledrop", "cellpanic.dx"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bin := build("cellpanic", string(src))
+		for i := 0; i < 3; i++ {
+			cmd := exec.Command(bin)
+			cmd.Env = append(os.Environ(), "DEOX_WORKERS=4")
+			var stdout, stderr strings.Builder
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			if err == nil || strings.Contains(stderr.String(), "ThreadSanitizer") || stdout.String() != "dropped before the panic: 599\n" || !strings.Contains(stderr.String(), "panic: an item's drop panics") {
+				t.Fatalf("cellpanic, a panic mid-release beside a parked one, run %d: %v\n%s\n%s", i+1, err, stdout.String(), stderr.String())
+			}
+		}
+	}
+	// Two workers, to be safe rather than of need: the second gate's
+	// spin holds a proc, and the other task gets past it with one
+	// worker too (tsanRacyProgram, #2094).
+	rcmd := exec.Command(racy)
+	rcmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+	out, err := rcmd.CombinedOutput()
 	text := string(out)
 	if err == nil || !strings.Contains(text, "WARNING: ThreadSanitizer: data race") || !strings.Contains(text, "bump") {
 		t.Fatalf("the race between two tasks was not reported: %v\n%s", err, text)
@@ -150,6 +233,86 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 		}
 	}
 }
+
+// tsanCollectProgram: two tasks, each closing cycles by a dropped copy
+// past its collector's threshold, collecting at the same time (#2017).
+const tsanCollectProgram = `import "runtime"
+import "task"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+fn cycles(n: int) {
+    for _ in 0..n {
+        let a = shared Node{ next: None }
+        a.next = Some(a.copy())
+    }
+    runtime.collect_cycles()
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    let g = task.group()
+    for _ in 0..2 {
+        g.start(fn() { cycles(300) })
+    }
+    g.wait()
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}
+`
+
+// tsanSuspendProgram: cmd/deox/testdata/cycledrop/dropsuspend.dx.
+const tsanSuspendProgram = `// A member's drop that suspends its task, a sleep, while another task
+// keeps closing cycles and collecting (#2017's fix): with two workers
+// the first task resumes where it may, and the thread it left runs the
+// other's collections. A collection's lists are the thread's only up to
+// its members' drops, so no other collection on that thread finds them
+// in use. Every cycle is taken in the end.
+import "runtime"
+import "task"
+import "time"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct Sleepy {
+    name: string
+    me: Option[shared Sleepy]
+}
+
+fn (s: own Sleepy) drop() => time.sleep(time.millisecond)
+
+fn sleepers() {
+    for i in 0..20 {
+        let s = shared Sleepy{ name: f"sleepy {i}", me: None }
+        s.me = Some(s.copy())
+    }
+    runtime.collect_cycles()
+}
+
+fn busy() {
+    for _ in 0..3000 {
+        let p = shared Node{ next: None }
+        p.next = Some(p.copy())
+    }
+    runtime.collect_cycles()
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    let g = task.group()
+    g.start(fn() { sleepers() })
+    g.start(fn() { busy() })
+    g.start(fn() { sleepers() })
+    g.start(fn() { busy() })
+    g.wait()
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}
+`
 
 const tsanCowProgram = `import "task"
 import "time"
@@ -258,16 +421,44 @@ import "task"
 extern "c" fn calloc(n: ffi.c_size_t, size: ffi.c_size_t) -> *mut i64
 extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
 
-// Both tasks pass a gate before they write, so that they write on two
-// threads at once: run one after the other on one thread, a task
-// switch would order the writes, and nothing would be reported. The
-// first waits at the gate in C, whose proc the monitor gives to
-// another thread, where the second runs; the gate is relaxed, which
-// orders nothing, so the writes stay a race to the sanitizer.
-fn bump(p: *mut i64, gate: *mut i64, done: chan ()) {
+// The two tasks' writes must not be ordered by happens-before, which
+// is what the sanitizer judges, not time (#2094). Under it every task
+// switch is a synchronising fiber switch: a worker carries the clock
+// of the task it ran last into the next one. So a task that goes
+// through a sync point between its writes and the other task's (the
+// return from a foreign call, a park) may acquire the other's writes,
+// and the race is ordered away. Two gates rule that out:
+// - The first, waited for in C, lets both tasks start on two threads:
+//   the one that arrives first gives up nothing but its thread, whose
+//   proc the monitor may give to another, where the second runs. The
+//   first is not requeued when its call returns: it goes on without a
+//   proc, on its own thread, until it parks (dx_proc_retake).
+// - The second is spun on with relaxed loads only: no call, no park,
+//   and the hosted runtime never preempts. A task marks it only after
+//   every sync point it can pass (the first gate's wait included), and
+//   from then until its writes are done it does nothing that
+//   synchronises; the gates are relaxed, which orders nothing. So
+//   neither task's writes can happen before the other's.
+// The spin holds a proc, which the other task does not need: back
+// from its call without one, it runs on its own thread. The control
+// runs with DEOX_WORKERS=2 to be safe, not of need; with one worker it
+// reports the race too. Both waits are bounded, and fail with a
+// message rather than hang if a task never arrives.
+fn bump(p: *mut i64, gate: *mut i64, gate2: *mut i64, done: chan ()) {
     unsafe {
         discard atomic.fetch_add(gate, 1, atomic.Order.Relaxed)
-        while atomic.load(gate, atomic.Order.Relaxed) < 2 { discard usleep(200 as ffi.c_uint) }
+        let mut naps = 0
+        while atomic.load(gate, atomic.Order.Relaxed) < 2 {
+            naps += 1
+            if naps > 50000 { panic("racy: the other task never reached the first gate (10 s)") }
+            discard usleep(200 as ffi.c_uint)
+        }
+        discard atomic.fetch_add(gate2, 1, atomic.Order.Relaxed)
+        let mut spins = 0
+        while atomic.load(gate2, atomic.Order.Relaxed) < 2 {
+            spins += 1
+            if spins > 1000000000 { panic("racy: the other task never reached the second gate") }
+        }
     }
     for _ in 0..1000 {
         unsafe { *p = *p + 1 }
@@ -282,11 +473,12 @@ fn cell() -> *mut i64 {
 fn main() {
     let p = cell()
     let gate = cell()
+    let gate2 = cell()
     let done = chan ()(2)
     let g = task.group()
     let (d1, d2) = (done, done)
-    g.start(fn() { bump(p, gate, d1) })
-    g.start(fn() { bump(p, gate, d2) })
+    g.start(fn() { bump(p, gate, gate2, d1) })
+    g.start(fn() { bump(p, gate, gate2, d2) })
     discard <-done
     discard <-done
     println("done")

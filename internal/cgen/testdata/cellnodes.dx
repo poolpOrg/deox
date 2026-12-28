@@ -1,0 +1,223 @@
+// A boxed field's cell whose value can hold a cycle candidate is a node
+// of the collector's graph, with a count of its own (#2036): a copy
+// shares the cell, and the collector traces to the cell, not through it.
+// Traced through, a cell a copy shared between a member of a garbage
+// cycle and a live value counted the edge to what it holds as the
+// member's alone, and the collection freed what the live copy still
+// reached. Each shape prints what the live copy reaches after the
+// collection, then that no box is left.
+import "runtime"
+
+struct Tree {
+    name: string
+    kids: List[shared Tree]
+}
+
+fn (t: own Tree) drop() => println(f"drop {t.name}")
+
+struct Node {
+    h: Option[shared Tree]
+    next: Option[Node]
+}
+
+struct Holder {
+    n: Node
+    back: Option[shared Holder]
+}
+
+fn tree(name: string) -> shared Tree => shared Tree{ name: name, kids: [] }
+
+fn chain(name: string) -> Node {
+    return Node{ h: None, next: Some(Node{ h: Some(tree(name)), next: None }) }
+}
+
+fn inner_name(n: Node) -> string {
+    match n.next {
+        Some(nx) => {
+            if let Some(t) = nx.h {
+                return t.name
+            }
+        }
+        None     => { }
+    }
+    return "none"
+}
+
+// A cycle, closed, whose Holder's cell a copy shares.
+fn cycle(name: string) -> shared Holder {
+    let h = shared Holder{ n: chain(name), back: None }
+    h.back = Some(h.copy())
+    return h
+}
+
+fn live(label: string, before: int) => println(f"{label}: live {runtime.live_boxes() - before}")
+
+// The copy taken after the cycle closes, and before.
+fn shared_with_a_copy() {
+    let before = runtime.live_boxes()
+    {
+        let h = cycle("after")
+        let keep = h.n.copy()
+        drop(h)
+        runtime.collect_cycles()
+        println(f"kept {inner_name(keep)}")
+    }
+    {
+        let h = shared Holder{ n: chain("before"), back: None }
+        let keep = h.n.copy()
+        h.back = Some(h.copy())
+        drop(h)
+        runtime.collect_cycles()
+        println(f"kept {inner_name(keep)}")
+    }
+    runtime.collect_cycles()
+    live("shared_with_a_copy", before)
+}
+
+// The cell inside an Option, a tuple and a List element.
+struct Many {
+    o: Option[Node]
+    t: (Node, int)
+    l: List[Node]
+}
+
+fn in_containers() {
+    let before = runtime.live_boxes()
+    {
+        let h = cycle("contained")
+        let m = Many{ o: Some(h.n.copy()), t: (h.n.copy(), 1), l: [h.n.copy()] }
+        drop(h)
+        runtime.collect_cycles()
+        let o = m.o or Node{ h: None, next: None }
+        println(f"kept {inner_name(o)} {inner_name(m.t.0)} {inner_name(m.l[0])}")
+    }
+    runtime.collect_cycles()
+    live("in_containers", before)
+}
+
+// Shared only by two members of one garbage cycle: collected with them.
+fn two_members() {
+    let before = runtime.live_boxes()
+    {
+        let a = shared Holder{ n: chain("two members"), back: None }
+        let b = shared Holder{ n: a.n.copy(), back: Some(a.copy()) }
+        a.back = Some(b.copy())
+        drop(a)
+        drop(b)
+        runtime.collect_cycles()
+    }
+    live("two_members", before)
+}
+
+// Written through the live copy while the shared cell is buffered as a
+// root: the copy on write takes a count from the buffered cell, and the
+// new cell is born unbuffered.
+fn copy_on_write() {
+    let before = runtime.live_boxes()
+    {
+        let h = cycle("old")
+        let mut keep = h.n.copy()
+        drop(h)
+        keep.next = Some(Node{ h: Some(tree("written")), next: None })
+        runtime.collect_cycles()
+        println(f"kept {inner_name(keep)}")
+    }
+    runtime.collect_cycles()
+    live("copy_on_write", before)
+}
+
+// A field replaced by a moved value whose cell the store offers, while
+// the replaced value, whose cell a copy shares, is dropped before the
+// statement's poll.
+fn replaced_while_offered() {
+    let before = runtime.live_boxes()
+    {
+        let h = cycle("replaced")
+        let keep = h.n.copy()
+        let other = chain("moved in")
+        h.n = other
+        drop(h)
+        runtime.collect_cycles()
+        println(f"kept {inner_name(keep)}")
+    }
+    runtime.collect_cycles()
+    live("replaced_while_offered", before)
+}
+
+// A cycle that runs through a cell.
+struct Up {
+    n: Link
+}
+
+struct Link {
+    up: Option[shared Up]
+    next: Option[Link]
+}
+
+fn through_a_cell() {
+    let before = runtime.live_boxes()
+    {
+        let u = shared Up{ n: Link{ up: None, next: None } }
+        u.n.next = Some(Link{ up: Some(u.copy()), next: None })
+        drop(u)
+        runtime.collect_cycles()
+    }
+    live("through_a_cell", before)
+}
+
+// The cell of a generic instance.
+struct Gen[T] {
+    v: T
+    next: Option[Gen[T]]
+}
+
+struct GHolder {
+    g: Gen[Option[shared Tree]]
+    back: Option[shared GHolder]
+}
+
+fn generic() {
+    let before = runtime.live_boxes()
+    {
+        let h = shared GHolder{ g: Gen{ v: None, next: Some(Gen{ v: Some(tree("generic")), next: None }) }, back: None }
+        h.back = Some(h.copy())
+        let keep = h.g.copy()
+        drop(h)
+        runtime.collect_cycles()
+        let name = match keep.next {
+            Some(nx) => match nx.v {
+                Some(t) => t.name
+                None    => "none"
+            }
+            None     => "none"
+        }
+        println(f"kept {name}")
+    }
+    runtime.collect_cycles()
+    live("generic", before)
+}
+
+// A long chain of cells: dropped without recursion.
+fn long_chain() {
+    let before = runtime.live_boxes()
+    {
+        let mut n = Node{ h: Some(tree("tail")), next: None }
+        for i in 0..100000 {
+            n = Node{ h: None, next: Some(n) }
+        }
+    }
+    runtime.collect_cycles()
+    live("long_chain", before)
+}
+
+fn main() {
+    shared_with_a_copy()
+    in_containers()
+    two_members()
+    copy_on_write()
+    replaced_while_offered()
+    through_a_cell()
+    generic()
+    long_chain()
+    println("end")
+}

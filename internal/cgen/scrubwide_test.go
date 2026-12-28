@@ -20,15 +20,15 @@ import (
 // compiler has no __builtin_stack_address) is 3 KiB above them, past
 // the slack (#1464). seed, stain and probe are generic, so that both
 // backends emit them in C, where the test puts its own bodies in.
-const scrubWideSource = `fn seed[T: numeric](x: T) -> T {
+const scrubWideSource = `pub fn seed[T: numeric](x: T) -> T {
     return x
 }
 
-fn stain[T: numeric](x: T) -> T {
+pub fn stain[T: numeric](x: T) -> T {
     return x
 }
 
-fn probe[T: numeric](x: T) -> T {
+pub fn probe[T: numeric](x: T) -> T {
     return x
 }
 

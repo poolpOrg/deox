@@ -291,6 +291,34 @@ check_paths() {
 	done
 }
 
+# The workflows' own guards, for a change to a workflow file that the
+# shared path list makes prose's (prose.yml, platforms.yml, release.yml):
+# ci.yml does not run for it, so its lint job's checks of the workflows
+# would wait for the ready mark. prose.yml's draft-time "prose (lint)"
+# runs these instead (main's review of #2144): the shared path list held
+# to itself (check_paths), every workflow parsed as YAML, and actionlint
+# where the runner has it. job_lint runs them all on every other change.
+job_workflows() {
+	local f
+	check_paths || return 1
+	if python3 -c 'import yaml' 2> /dev/null; then
+		# The local actions too: #2163's first push broke
+		# actions/tree-sitter's YAML, which only a run then said.
+		for f in .github/workflows/*.yml .github/actions/*/action.yml; do
+			python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))' "$f" || {
+				echo "$f: not YAML" >&2
+				return 1
+			}
+		done
+	elif [ "$strict" -eq 1 ]; then
+		echo "python3 has no yaml module: the workflows are not parsed" >&2
+		return 1
+	fi
+	if command -v actionlint > /dev/null 2>&1; then
+		actionlint
+	fi
+}
+
 # What a push of prose or editor support alone is checked by
 # (prose.yml): the guards over the tree, the generated lists, the pages
 # of docs/ against the programs they show, the grammar, and the
@@ -437,7 +465,14 @@ job_driver() {
 		read -r k n <<< "$part"
 		run=(-run "$(shard_pattern ./cmd/deox "$k" "$n" "$driver_weights")")
 	fi
-	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 20m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
+	# 30 minutes, the job's 40 above it with room for its setup (ci.yml),
+	# so this timeout, which lists the tests still running, fires first:
+	# on 2026-12-21 the second shard's job ran 947 to 1322 s across four
+	# runs of main, 1097 to 1322 s on code that did not change between
+	# the last three (GitHub's runners varying by a quarter), and timed
+	# out at 20 minutes on 41a5709b6. A stopgap: the shards' balance
+	# (driver_weights, 13 December) is its own change.
+	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 30m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
 	warn_weights "test-driver${part:+-$k}.log" "$driver_weights"
 }
 
@@ -987,6 +1022,7 @@ pr 30 TestWebSocket the host socket bridge under node
 pr 6 TestWebTests light: deox test for the web
 pr 1 TestWebTestsUsage light
 pr 6 TestWasm light: a wasm build runs
+pr 9 TestWasmEndCollect wasm task ends and main end collect until no cycle is left, per-task roots (#2047)
 pr 3 TestWasmPanicNamesItself light
 pr 13 TestWasmTraceNames light
 pr 10 TestWasmTraceFolded light
@@ -1444,6 +1480,8 @@ job_asan_pr() {
 # The standard library's tests under the address and undefined
 # behaviour sanitizers, built by the backend $SANITIZER_BACKEND names
 # (c, the default, or llvm: asan-llvm.yml's daily run).
+# LeakSanitizer's limits here: deox.c, above dx_lsan_stacks (a lone
+# leak can hide; nothing is checked after a panic).
 job_sanitizer() {
 	local driver backend=${SANITIZER_BACKEND:-c}
 	driver=$(build_driver)
@@ -1543,6 +1581,7 @@ job_native() {
 run_job() {
 	case "$1" in
 	lint) job_lint ;;
+	workflows) job_workflows ;;
 	prose) job_prose ;;
 	site) job_site ;;
 	fast) job_fast ;;

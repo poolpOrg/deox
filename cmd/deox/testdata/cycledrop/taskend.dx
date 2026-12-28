@@ -1,0 +1,77 @@
+// A task's end collects until no cycle is left, and its group or scope
+// counts it out only after (#2045). Each chain is three cycles deep:
+// the first cycle's drop closes the second, whose drop closes the
+// third. The end collected once in a group's or a scope's task, then
+// once more as the task left, so the third cycle stayed on roots the
+// finished task freed: its drop never ran and its boxes were never
+// freed. And the group's wait returned before the second collection,
+// so a drop of the task ran beside main, or not at all once main had
+// ended. Here every drop of a task prints before its wait returns: in
+// a group, in a scope, from a capture's drop (the task's end collects
+// again after its captures go), and, last, main's own end, whose
+// chain's drops print after main's last line.
+import "runtime"
+import "task"
+
+struct Q {
+    next: Option[shared Q]
+}
+
+struct C {
+    name: string
+    depth: int
+    me: Option[shared C]
+}
+
+fn (c: own C) drop() {
+    if c.depth < 3 {
+        chain(c.name, c.depth + 1)
+    }
+    println(f"drop {c.name} {c.depth}")
+}
+
+fn chain(name: string, depth: int) {
+    let c = shared C{ name: name, depth: depth, me: None }
+    c.me = Some(c.copy())
+}
+
+struct Capture {
+    name: string
+}
+
+fn (c: own Capture) drop() => chain(c.name, 1)
+
+fn scoped() -> ()! {
+    with s = task.scope() {
+        let h = s.start(fn() -> Result[int, Error] {
+            chain("scope", 1)
+            return Ok(1)
+        })
+        s.wait()?
+    }
+    return Ok(())
+}
+
+fn main() {
+    // Held to the end: a box counted out that was never counted in
+    // would show (runtime.live_boxes() stops at zero).
+    let ballast = [shared Q{ next: None }, shared Q{ next: None }]
+    let before = runtime.live_boxes()
+    let g = task.group()
+    g.start(fn() { chain("group", 1) })
+    g.wait()
+    println("group waited")
+    match scoped() {
+        Ok(_)  => println("scope waited")
+        Err(e) => println(f"scope failed: {e.message()}")
+    }
+    let cap = Capture{ name: "capture" }
+    let g2 = task.group()
+    g2.start(fn() { println(f"task holds {cap.name}") })
+    g2.wait()
+    println("capture waited")
+    println(f"live {runtime.live_boxes() - before}")
+    println(f"ballast {ballast.len()}")
+    chain("main", 1)
+    println("main returns")
+}

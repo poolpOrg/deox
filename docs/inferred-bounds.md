@@ -1,13 +1,13 @@
 # Inferred bounds: a plan for #608 step 14
 
-Status: being built (2026-12-21, main at 622a4c18b). Built: parts 1
+Status: built (2026-12-28). Built: parts 1
 (#1080), 2 (#1096), 5 (#1649) and 6 (#1109, and the language server's
-edit, #1975), and seven of the nine gaps the 14b measurement found (#1639,
-#1649, #1682, #1700); of the other two, G3 is decided in SPEC (#1790)
-and G9 is not a gap. Not to be built: parts 3 and 4, since
-questions 1 and 2 were decided (A) on 2026-12-14 (#1790). Left: the
-migration (14a) and the refusal (14b). Of the questions, 3
-is still open; the others are decided or settled by what was built.
+edit, #1975), seven of the nine gaps the 14b measurement found (#1639,
+#1649, #1682, #1700), the migration (14a, #1979) and the refusal (14b,
+#2001); of the other two gaps, G3 is decided in SPEC (#1790) and G9 is
+not a gap. Not to be built: parts 3 and 4, since questions 1 and 2
+were decided (A) on 2026-12-14 (#1790). Of the questions, 3 is still
+open; the others are decided or settled by what was built.
 
 ## What the step is
 
@@ -188,8 +188,9 @@ Each is a PR that only accepts what was refused, until the last two.
    chose for an inferred mode (#1062): a note beside the signature,
    not a bound printed in it, so that it is not read as written. The
    word "asks" is one constant, `checker.AsksWord`, for question 5.
-   Bounds learned while a signature is checked are not recorded in
-   `Info.Asked` yet, so `deox doc` and hovers do not show them.
+   A bound learned while a signature is checked, `K: hashable +
+   equatable` from a parameter `m: Map[K, V]`, is recorded in
+   `Info.Asked` with the signature's line, and shown with the rest.
 
    *The edit, done* (#1975): the language server's action "Make f
    pub, writing its bounds", offered on a private
@@ -229,7 +230,14 @@ Each is a PR that only accepts what was refused, until the last two.
 8. **The refusal (14b).** A marker bound written on a private
    function or method is an error with a fix that removes it, and the
    prose: SPEC §3.1's status, SYNTAX, the tutorial's chapter on
-   generics, the reference. Tick step 14.
+   generics, the reference. Tick step 14. *Done* (#2001), decided
+   2026-12-28: the chapters teach the rule as the language has it (a
+   private function shows no marker bound, a `pub` one writes it), and
+   a `copyable` no body asks is refused like the rest, all 17 sites
+   (12 in std by 14a, 5 in the tests). A `trivial` bound stays
+   written on a function whose body holds `unsafe` (audio's `stride`
+   and `slot`), since the checker cannot see what unsafe code relies
+   on; without `unsafe` in the body it is refused like the rest.
 
    *What 14b's measurement found, and where each stands (2026-12-21,
    from the syntax lane):* nine gaps the checker had to close first.

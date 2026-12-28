@@ -1,0 +1,15 @@
+// A tuple written as a type argument after an expression is checked as
+// the same tuple in an annotation is (#2151, values' review of #2154):
+// a slice in it is refused as kept in a tuple, at the element.
+
+struct Gs[T] {
+    x: Option[T]
+}
+
+fn none[T]() -> Option[T] => None
+
+fn main() {
+    let a: Gs[(int, []u8)] = Gs[(int, []u8)]{ x: None }  // ERROR "cannot be kept in a tuple" // ERROR "a slice is a borrow"
+    let b = Gs[(int, []u8)]{ x: None }  // ERROR "cannot be kept in a tuple" // ERROR "a slice is a borrow"
+    let c = none[(bool, []u8)]()  // ERROR "cannot be kept in a tuple" // ERROR "a slice is a borrow"
+}

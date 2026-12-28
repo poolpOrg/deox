@@ -1,0 +1,23 @@
+// A lock and a waiter (#2103): time.sleep_or waits on its stop channel
+// and a timer at once, and pushes the timer with the channel locked and
+// its waiter queued on it. Refused at dx_timer_try_push, the run panics
+// "out of memory"; the closer's drop, on the panic's way out, closes
+// that channel: it finds it unlocked and no waiter of a dead frame on
+// it (TestAllocSiteRows).
+import "time"
+
+struct Closer {
+    ch: chan ()
+}
+
+fn (c: own Closer) drop() {
+    close(c.ch)
+    println("closed")
+}
+
+fn main() {
+    let stop = chan ()(1)
+    let c = Closer{ ch: stop }
+    let passed = time.sleep_or(time.milliseconds(1), stop)
+    println(f"slept {passed}")
+}

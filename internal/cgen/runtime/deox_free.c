@@ -174,15 +174,20 @@ dx_pad *dx_pads;
  * root's push or a cell's release leaves the other context's own. */
 typedef struct dx_ctx_state {
 	dx_roots roots;
-	dx_cells cells;
+	dx_cells *cells;
 	dx_drops drops;
 } dx_ctx_state;
-static dx_ctx_state dx_state_of_host = { { NULL, 0, 0, 64, false }, { NULL, 0, 0, false } };
+static dx_ctx_state dx_state_of_host = { { NULL, 0, 0, 64, false }, NULL };
 static dx_ctx_state *dx_state_cur = &dx_state_of_host;
-dx_cells *dx_cells_cur = &dx_state_of_host.cells;
+dx_cells **dx_cells_slot = &dx_state_of_host.cells;
 dx_drops *dx_drops_cur = &dx_state_of_host.drops;
 
-dx_roots *dx_current_roots(void) { return &dx_state_cur->roots; }
+dx_roots *dx_roots_cur = &dx_state_of_host.roots;
+
+dx_roots *dx_current_roots(void) { return dx_roots_cur; }
+dx_roots *dx_host_roots(void) { return &dx_state_of_host.roots; }
+dx_drops *dx_host_drops(void) { return &dx_state_of_host.drops; }
+dx_cells **dx_host_cells(void) { return &dx_state_of_host.cells; }
 
 void dx_pad_push(dx_pad *p) {
 	p->prev = dx_pads;
@@ -256,8 +261,9 @@ void dx_context_switch(dx_context *save, const dx_context *load) {
 	dx_pads = (dx_pad *)(uintptr_t)pads;
 	dx_scrub_low = (uintptr_t)scrub;
 	dx_state_cur = next;
-	dx_cells_cur = &next->cells;
+	dx_cells_slot = &next->cells;
 	dx_drops_cur = &next->drops;
+	dx_roots_cur = &next->roots;
 }
 
 /* A context's roots and cell list, made ahead of its first switch by
@@ -299,11 +305,22 @@ static void dx_unwind(void) {
 	dx_scrub_low = 0;
 #if defined(DX_PANIC_NO_CLEANUP)
 	/* The frames are left as they are, the list of drops that wait too,
-	 * but not its head, which points into one of them (#1677). */
+	 * but not its head, which points into one of them (#1677), and a
+	 * release's list of cells likewise (#2078). */
 	dx_drop_abandoned();
+	dx_cells_abandoned();
+	/* A collection a member's drop panicked in is over, for a host that
+	 * goes on (#2112): its pad runs no more than the others do. */
+	dx_collect_unwound(NULL);
 	return;
 #endif
 	dx_drop_unwound();
+	/* A release the panic left: the cells it had queued are dropped, and
+	 * its list, on a frame that will not return, let go (#2078, #2101). */
+	dx_cells_unwound();
+	/* A collection a member's drop panicked in is over (#2112), unless
+	 * its pad, run below, drops the rest first (#2121). */
+	dx_collect_unwound(dx_pads);
 	while (dx_pads != NULL) {
 		dx_pad *p = dx_pads;
 		dx_pads = p->prev;

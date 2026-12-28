@@ -1083,3 +1083,91 @@ func TestTypeConstRefused(t *testing.T) {
 		t.Fatalf("let: %v", perr)
 	}
 }
+
+// TestTypeArgTypes: a type argument between the brackets after an
+// expression, a literal's or a call's, reads as the type the same text
+// is in an annotation (#2151): a tuple holding a handle, a pointer, a
+// channel or a function type, a nested one, an array type. Where the
+// text may be a value, in a tuple or as *T, the parser leaves the
+// expression for the checker, and exprAsType reads it as the type. A
+// key there stays a value: a dereference, an array literal, a closure.
+func TestTypeArgTypes(t *testing.T) {
+	for _, arg := range []string{
+		"(int, string)",
+		"(int, shared N)",
+		"(int, ref N)",
+		"(int, *int)",
+		"(int, **u8)",
+		"(int, *mut int)",
+		"(int, chan int)",
+		"(int, fn(int) -> int)",
+		"(int, (bool, shared N))",
+		"(int, shared N)?",
+		"Option[(int, shared N)]",
+		"[3]int",
+		"[3](int, int)",
+		"(int, [2]u8)",
+		"(int, []int)",
+		"fn(int) -> (int, shared N)",
+		"*[4]u8",
+		"**[2]u8",
+		"*fn(int) -> int",
+		"*shared N",
+		"*(int, fn(int) -> int)",
+		"*(int, []u8)",
+		"(int, *[2]u8)",
+		"(int, *fn(int) -> int)",
+	} {
+		ann := parseOK(t, "let x: G["+arg+"] = 0").Decls[0].(*ast.ValueDecl).Type.(*ast.NamedType).Args[0]
+		want := ast.Sprint(ann)
+		for _, src := range []string{"let x = G[" + arg + "]{}", "let x = f[" + arg + "](y)"} {
+			v := parseOK(t, src).Decls[0].(*ast.ValueDecl).Value
+			var ix *ast.IndexExpr
+			switch v := v.(type) {
+			case *ast.StructLit:
+				ix, _ = v.Type.(*ast.IndexExpr)
+			case *ast.CallExpr:
+				ix, _ = v.Fun.(*ast.IndexExpr)
+			}
+			if ix == nil || len(ix.Index) != 1 {
+				t.Errorf("%s: read as %s", src, ast.Sprint(v))
+				continue
+			}
+			got := exprAsType(ix.Index[0])
+			if got == nil {
+				t.Errorf("%s: the argument is no type: %s", src, ast.Sprint(ix.Index[0]))
+			} else if s := ast.Sprint(got); s != want {
+				t.Errorf("%s: the argument reads as\n%s\nwant, as in an annotation,\n%s", src, s, want)
+			}
+		}
+	}
+	// A dereference stays one, in a tuple key or alone; so do an array
+	// literal and a closure called there.
+	for _, src := range []string{
+		"let x = m[(1, k)]",
+		"let x = m[(1, *p + 1)]",
+		"let x = m[(*p, 2)]",
+		"let x = xs[*p]",
+		"let x = xs[**q]",
+		"let x = xs[*(p)]",
+		"let x = m[(1, *(p))]",
+		"let x = m[([3]int{1, 2, 3}, 1)]",
+		"let x = m[[2]u8{1, 2}]",
+		"let x = m[([], 1)]",
+		"let x = xs[(fn(i: int) -> int => i + 1)(0)]",
+		"let x = m[(1, (fn() -> int { return 2 })())]",
+	} {
+		ix := parseOK(t, src).Decls[0].(*ast.ValueDecl).Value.(*ast.IndexExpr)
+		var elems []ast.Expr
+		if tl, ok := ix.Index[0].(*ast.TupleLit); ok {
+			elems = tl.Elems
+		} else {
+			elems = ix.Index
+		}
+		for _, el := range elems {
+			if _, ok := el.(*ast.TypeExpr); ok {
+				t.Errorf("%s: the key reads as a type: %s", src, ast.Sprint(ix.Index[0]))
+			}
+		}
+	}
+}

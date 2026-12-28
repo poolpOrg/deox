@@ -333,6 +333,17 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 		case p.Mode == ast.Own:
 			c.chapterf(chapterKernels, at, "a kernel's parameters are borrowed: write %s: %s, without own", p.Name, p.Type)
 			ok = false
+		case !isSlice && isNamedSlice(p.Type):
+			// The device and the dispatch take a buffer written as
+			// one: a named slice is passed converted (#2153), unless
+			// what it holds is no buffer's element either.
+			u := types.Underlying(p.Type).(*types.Slice)
+			if !kernelScalar(u.Elem) {
+				c.chapterf(chapterKernels, at, "%s is a %s%s, a named type over %s, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: %s", p.Name, modeText(p.Mode), p.Type, u, kernelTypeWhy(u.Elem))
+			} else {
+				c.chapterf(chapterKernels, at, "%s is a %s%s, a named type over %s, and a kernel's buffer is written []T or mut []T: write %s: %s%s, and pass the value as %s", p.Name, modeText(p.Mode), p.Type, u, p.Name, modeText(p.Mode), u, u)
+			}
+			ok = false
 		case isSlice && !kernelScalar(st.Elem):
 			c.chapterf(chapterKernels, at, "%s is a %s%s, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: %s", p.Name, modeText(p.Mode), p.Type, kernelTypeWhy(st.Elem))
 			ok = false
@@ -354,12 +365,22 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 // ([]T, mut []T) of any of them. The checker refuses such a parameter
 // (#1636), and the generators assert it never reaches them (cgen's
 // gpu.cpu() dispatch, gpugen), so that a hole in the checker fails the
-// build rather than copying a secret where nothing wipes it.
+// build rather than copying a secret where nothing wipes it. A named
+// buffer type is the buffer it names (#2153).
 func KernelParamSecret(t types.Type) bool {
-	if st, ok := t.(*types.Slice); ok {
+	if st, ok := types.Underlying(t).(*types.Slice); ok {
 		t = st.Elem
 	}
 	return types.StoresSecret(t)
+}
+
+// isNamedSlice reports whether t is a named type over a slice.
+func isNamedSlice(t types.Type) bool {
+	if _, ok := t.(*types.Named); !ok {
+		return false
+	}
+	_, ok := types.Underlying(t).(*types.Slice)
+	return ok
 }
 
 // KernelValueSecret reports whether a value of type t in a kernel's
@@ -712,6 +733,16 @@ func (k *kernelPass) walk(fn *types.Func) {
 				if _, isFn := t.(*types.Signature); !isFn && !kernelValue(t) {
 					if kernelHeap(t) {
 						refuse(e.Pos(), "a kernel cannot allocate: %s", kernelTypeWhy(t))
+					} else if isNamedSlice(t) {
+						// A buffer by another name, as a parameter of it is
+						// refused (#2153), or a slice of what no buffer
+						// holds.
+						u := types.Underlying(t).(*types.Slice)
+						if kernelScalar(u.Elem) {
+							refuse(e.Pos(), "a kernel cannot hold a value of type %s, a named type over %s: a kernel's buffer is written []T or mut []T, so keep the value a %s", t, u, u)
+						} else {
+							refuse(e.Pos(), "a kernel cannot hold a value of type %s, a named type over %s, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: %s", t, u, kernelTypeWhy(u.Elem))
+						}
 					} else {
 						refuse(e.Pos(), "a kernel cannot hold a value of type %s: %s", t, kernelTypeWhy(t))
 					}

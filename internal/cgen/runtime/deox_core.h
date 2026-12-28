@@ -270,6 +270,54 @@ static inline void *dx_xrealloc(void *old, size_t n) {
 }
 /* The same for the LLVM backend's IR, which calls a function. */
 void *dx_xmalloc_ext(size_t n);
+/* A test build's refusal by site (#2103): built with -DDX_TEST_ALLOC_FAIL
+ * on an ELF host, every allocation the runtime makes through the names
+ * above, dx_malloc and the rest, the dx_x ones, strdup and the C
+ * library's own where DX_LIBC_SITE names it, is a site,
+ * its function and line, kept in the section dx_asites: the table the
+ * build itself makes, which a new call joins without being named.
+ * $DEOX_TEST_ALLOC_SITE=FUNC[:LINE][@K[!]] refuses the sites of FUNC (at
+ * LINE) from their K-th call on, as the C library out of memory does,
+ * or with ! the K-th alone;
+ * =list prints the table, and each site the first time it is reached
+ * (deox.c, dx_asite_refused; cmd/deox, TestAllocSites). No build the
+ * driver makes defines the macro, and without it nothing here exists. */
+#if defined(DX_TEST_ALLOC_FAIL) && defined(DX_ALLOC_DEFINED) && defined(__ELF__)
+#define DX_ASITES 1
+#define DX_ASITE_MAGIC 0x6574697361786400ull
+typedef struct dx_asite {
+	_Alignas(8) uint64_t magic;
+	const char *func;
+	const char *file;
+	int line;
+	int hits;
+} dx_asite;
+bool dx_asite_refused(dx_asite *s);
+#define DX_ASITE_REFUSED() __extension__ ({ \
+	static dx_asite dx_asite_ __attribute__((section("dx_asites"), used)) = { DX_ASITE_MAGIC, __func__, __FILE__, __LINE__, 0 }; \
+	dx_asite_refused(&dx_asite_); })
+/* A refused dx_x allocation panics as a refused C library's would; one
+ * of no bytes is not refused, as dx_xmalloc(0) does not panic. */
+__attribute__((noreturn)) static inline void *dx_asite_xrefused(void) {
+	dx_panic_cstr("out of memory");
+}
+#define dx_malloc(n) (DX_ASITE_REFUSED() ? NULL : dx_malloc(n))
+#define dx_calloc(count, n) (DX_ASITE_REFUSED() ? NULL : dx_calloc(count, n))
+#define dx_realloc(p, n) (DX_ASITE_REFUSED() ? NULL : dx_realloc(p, n))
+#define dx_xmalloc(n) ((n) != 0 && DX_ASITE_REFUSED() ? dx_asite_xrefused() : dx_xmalloc(n))
+#define dx_xcalloc(count, n) ((count) != 0 && (n) != 0 && DX_ASITE_REFUSED() ? dx_asite_xrefused() : dx_xcalloc(count, n))
+#define dx_xrealloc(p, n) ((n) != 0 && DX_ASITE_REFUSED() ? dx_asite_xrefused() : dx_xrealloc(p, n))
+#undef strdup
+#undef strndup
+#define strdup(s) (DX_ASITE_REFUSED() ? NULL : strdup(s))
+#define strndup(s, n) (DX_ASITE_REFUSED() ? NULL : strndup(s, n))
+/* The C library's own allocator, called as (calloc)(...) where
+ * dx_malloc's count or check must not run, or the system's map of a
+ * task stack (dx_os_stack_map): still a site. */
+#define DX_LIBC_SITE(call) (DX_ASITE_REFUSED() ? NULL : (call))
+#else
+#define DX_LIBC_SITE(call) (call)
+#endif
 /* The wipe (docs/secrets.md): zeros that no optimiser may drop. A
  * hook, which the hosted runtime and the freestanding one define. */
 void dx_rt_wipe(void *p, dx_size n);
@@ -324,8 +372,10 @@ enum {
 	                         * collector kept): it never runs again (SPEC 2.4) */
 	DX_RELEASED = 1u << 13, /* its fields are released too (a drop that took its
 	                         * receiver): the collector frees it without more */
-	DX_MEMBER = 1u << 14    /* a member of the cycle being collected; DX_WHITE is
+	DX_MEMBER = 1u << 14,   /* a member of the cycle being collected; DX_WHITE is
 	                         * trial deletion's colour, which a box can keep */
+	DX_OFFERED = 1u << 15   /* buffered by a move's offer (dx_cbox_offer), not by a
+	                         * decrement: collected after the decremented roots */
 };
 
 /* A box's count of handles is a pointer's width: no more handles than
@@ -504,7 +554,23 @@ typedef struct dx_box_desc {
 	/* The drop takes its receiver whole (let T{...} = x): it cannot
 	 * leave the fields in place, and runs, fused, after the others. */
 	bool consumes;
+	/* The box of an interface value (dx_box_raw), not counted among the
+	 * live boxes: its end does not count it out (#2010). */
+	bool uncounted;
 } dx_box_desc;
+
+/* A closure's environment, behind the third word of a function value
+ * { env, fn, desc } (#1995): NULL for a value with no environment of its
+ * own to free (a function, a closure that captures nothing or borrows
+ * from its caller's frame), else one static descriptor per environment
+ * type. drop releases what the environment holds and frees it. trace and
+ * drop_shallow are the collector's, as a box descriptor's, for an
+ * environment whose captures can close a cycle; NULL for every other. */
+typedef struct dx_fn_desc {
+	void (*drop)(void *env);
+	void (*trace)(void *env, void (*visit)(dx_hdr *, void *), void *ctx);
+	void (*drop_shallow)(void *env);
+} dx_fn_desc;
 
 typedef struct dx_cbox {
 	dx_hdr hdr;
@@ -553,12 +619,25 @@ static inline dx_size dx_box_live(void) { return (dx_size)__atomic_load_n(&dx_li
  * been dropped: frees the memory, or keeps it while the root buffer
  * names it, for the collector to free. */
 void dx_box_dead(dx_hdr *h);
+/* The same for a box dx_box_raw made, which was never counted in: the
+ * candidate box of an interface value (#2010). */
+void dx_box_dead_raw(dx_hdr *h);
 /* Release a strong reference to a box that cannot be in a cycle. Returns
  * true when the caller must drop the value and then call dx_box_dead. */
 static inline bool dx_box_dec(dx_hdr *h) { return dx_dec(h); }
 /* Release a strong reference to a cycle-candidate box. */
 void dx_cbox_release(dx_hdr *h);
+void dx_cbox_zero(dx_hdr *h);
+/* Offer a cycle-candidate box to the collector as a possible root, its
+ * count unchanged: a visit function for a type's trace helper, called
+ * right after a store of a handle a variable's last use moved into a
+ * place that outlives it, which no decrement marks (#1992). It never
+ * collects: past the threshold it asks, and dx_cbox_poll, after the
+ * statement, collects. */
+void dx_cbox_offer(dx_hdr *h, void *ctx);
+void dx_cbox_poll(void);
 void dx_collect_cycles(void);
+dx_size dx_collect_members(void);
 
 /* The cycle collector's buffer of candidate roots (SPEC §2.4): per
  * task in a hosted build, so that it needs no lock, and one for the one
@@ -569,8 +648,33 @@ typedef struct dx_roots {
 	/* A collection is running: a release of one of its members only
 	 * counts, and no collection starts inside it. */
 	bool collecting;
+	/* An offer passed the threshold: the next poll, at the end of a
+	 * statement, collects (dx_cbox_poll, #1992). */
+	bool pending;
 } dx_roots;
 dx_roots *dx_current_roots(void);
+struct dx_pad;
+/* A panic's cleanup: a collection whose member's drop panicked is over,
+ * unless its pad, on the list pads heads, ends it (deox_core.c). */
+void dx_collect_unwound(struct dx_pad *pads);
+
+/* The cells of recursive values whose last count went while another
+ * cell was being freed: freed by the outermost release, one after
+ * another (deox_core.c, dx_cell_release). The list is on the stack of
+ * that release; the running task, or a freestanding context, holds a
+ * pointer to it while the release runs, NULL otherwise (#2078). */
+typedef struct { dx_hdr *h; void (*free_cell)(dx_hdr *); } dx_cell_job;
+typedef struct dx_cells {
+	dx_cell_job *jobs;
+	dx_size njobs, capjobs;
+} dx_cells;
+void dx_cells_unwound(void);
+void dx_cells_abandoned(void);
+/* A task's or a context's end: collections until no cycle is left, a
+ * trap past DX_END_COLLECTIONS (#2045, #2047). */
+void dx_collect_rounds(dx_roots *r);
+void dx_collect_end(void);
+extern void (*dx_end_rounds)(dx_roots *r);
 
 /* What ffi.into_raw keeps of a shared handle for C (docs/gui.md): its
  * box, whose count it holds, and the task the count belongs to, by the
@@ -579,6 +683,14 @@ typedef struct dx_raw_ref {
 	void *box;
 	dx_roots *task;
 } dx_raw_ref;
+
+/* A number no earlier call gave in this process (std/internal/ids). */
+uint64_t dx_next_id(void);
+/* ffi.Handle's table, the runtime's (deox_core.c, #2074): a number,
+ * then the type key and into_raw's record under it. */
+void dx_ffi_handle_put(uint64_t id, uint64_t key, dx_size raw);
+bool dx_ffi_handle_get(uint64_t id, uint64_t *key, dx_size *raw);
+bool dx_ffi_handle_take(uint64_t id, uint64_t *key, dx_size *raw);
 
 /* ------------------------------------------------------------------ */
 /* Panics and checks (SPEC §7.6)                                       */
@@ -595,6 +707,8 @@ typedef struct dx_pad {
 	struct dx_pad *prev;
 } dx_pad;
 
+/* Hooks: the core pushes a pad of its own around a collection's member
+ * drops (deox_core.c, dx_collect_pad, #2121). */
 void dx_pad_push(dx_pad *p);
 void dx_pad_pop(void);
 /* What the code made pushes and pops a frame's pad with: inline where
@@ -2943,6 +3057,13 @@ __attribute__((import_module("deox_js"), import_name("func_drop"))) void dx_js_f
  * js.Funcs, in which nothing parks; and the string result of an export,
  * held until the host has read it. */
 extern int dx_js_depth;
+/* A page's ways in from JavaScript, as an export is C's (SPEC §11.16):
+ * the live js.Funcs, counted by std/js's func_value and func_free; and
+ * whether a unit exports a function to JavaScript, a symbol such a
+ * unit defines, whose address is 0 when none does. While either is
+ * there, a page waits for a call rather than report a deadlock. */
+extern int dx_js_ways_in;
+extern const char dx_js_exports __attribute__((weak));
 char *dx_js_ret(dx_string s);
 uintptr_t dx_js_enter(void);
 void dx_js_leave(uintptr_t old);

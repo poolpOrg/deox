@@ -61,7 +61,7 @@ fn (s: Shape) name() -> string {
 
 fn shout(x: Named) -> string => strings.to_upper(x.name())
 
-fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
+pub fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
     let mut best = xs[0]
     for x in xs {
@@ -354,11 +354,14 @@ ada
 job true
 ```
 
-Generics are monomorphised. A bare `T` can only be moved: a function
-that copies, compares, orders, hashes or shares one says so in its
-bound, `[T: copyable]`, `[T: ordered + copyable]`; the markers are
-`copyable shareable trivial equatable hashable ordered numeric
-formattable`, and a type has them when its fields do. A `Map` key is
+Generics are monomorphised. In a `pub` function a bare `T` can only be
+moved: one that copies, compares, orders, hashes or shares it says so
+in its bound, `pub fn largest[T: ordered + copyable]`; a function that
+is not `pub` writes no such bound, the compiler reading it from the
+body (one written is refused, with a fix that removes it; an interface
+bound is written either way). The markers are `copyable shareable
+trivial equatable hashable ordered numeric formattable`, and a type has
+them when its fields do. A `Map` key is
 `hashable + equatable`. An interface is also a type of a value,
 `fn show(x: Named)`; `where` clauses follow the result. SYNTAX §7.
 

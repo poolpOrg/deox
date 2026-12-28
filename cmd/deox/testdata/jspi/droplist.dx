@@ -1,0 +1,124 @@
+// The running drop list of a page's tasks and calls in (#2068). On
+// WebAssembly a release past DX_DROP_DEPTH drains its drops through the
+// list. Task A releases a chain whose drops park, so A parks with the
+// list still being drained. While A is parked, task B releases a chain,
+// and so does a call from the page (a js.Func queued as a microtask).
+// Each release must be done when it returns, every drop once, a call
+// in's on its own stack: the list is the running task's, or the
+// program's between two runs, never a parked task's.
+import "ffi"
+import "js"
+import "task"
+import "time"
+
+let mut dropped: [3]int = [3]int{}
+let mut elsewhere: int = 0
+let mut callin_lo: int = 0
+let mut callin_hi: int = 0
+
+@noinline fn here() -> int {
+    let mut x = 0
+    let mut a = 0
+    unsafe { a = ffi.address[int](&x) }
+    return a + x
+}
+
+struct Item {
+    owner: int
+    park: bool
+    ch: chan int
+    parked: chan int
+}
+
+fn (i: own Item) drop() {
+    if i.park {
+        i.parked <- 1
+        discard <-i.ch or 0
+    }
+    unsafe {
+        dropped[i.owner] += 1
+        if i.owner == 2 {
+            let f = here()
+            if f < callin_lo || f > callin_hi { elsewhere += 1 }
+        }
+    }
+}
+
+struct Link {
+    next: Option[ref Link]
+    items: List[ref Item]
+}
+
+// A chain of n links, three items each, let go when it returns: its
+// drops are past DX_DROP_DEPTH, so they go through the running list.
+fn release(owner: int, n: int, parks: bool, ch: chan int, parked: chan int) {
+    let mut head: Option[ref Link] = None
+    for i in 0..n {
+        let mut items = List[ref Item].with_capacity(3)
+        for k in 0..3 {
+            items.push(ref Item{ owner: owner, park: parks && k == 1 && i % 500 == 0, ch: ch, parked: parked })
+        }
+        head = Some(ref Link{ next: head, items: items })
+    }
+}
+
+fn count(owner: int) -> int {
+    let mut d = 0
+    unsafe { d = dropped[owner] }
+    return d
+}
+
+fn main() {
+    let ch = chan int(6)
+    let parked = chan int(6)
+    let bdone = chan int(1)
+    let cdone = chan int(1)
+    let cb = js.func(fn(v: js.Value) -> js.Value {
+        let b = here()
+        unsafe {
+            callin_lo = b - 1024 * 1024
+            callin_hi = b + 4096
+        }
+        release(2, 1000, false, ch, parked)
+        let mut e = 0
+        unsafe { e = elsewhere }
+        println(f"C, a call-in, released its chain: {count(2)} of 3000 dropped, {e} on another stack")
+        select {
+            cdone <- 1 => {}
+            _          => {}
+        }
+        return js.undefined()
+    })
+    // The js.Func lives as long as main; B queues its value.
+    let call = cb.value()
+    let g = task.group()
+    g.start(fn() {
+        release(0, 3000, true, ch, parked)
+        println(f"A released its chain: {count(0)} of 9000 dropped")
+    })
+    g.start(fn() {
+        // A is parked inside a drop of its chain.
+        discard <-parked
+        release(1, 3000, false, ch, parked)
+        println(f"B released its chain: {count(1)} of 9000 dropped")
+        discard js.global().call("queueMicrotask", [call.copy()])
+        bdone <- 1
+    })
+    g.start(fn() {
+        discard <-bdone
+        // The call-in's chain, while A is still parked; a sleeper is
+        // there meanwhile, which the runtime counts.
+        let mut got = false
+        while !got {
+            select {
+                <-cdone => got = true
+                _       => time.sleep(time.millisecond)
+            }
+        }
+        for _ in 0..6 { ch <- 1 }
+    })
+    g.wait()
+    let mut e = 0
+    unsafe { e = elsewhere }
+    println(f"at the end: A {count(0)}, B {count(1)}, C {count(2)}, {e} of C's on another stack")
+}

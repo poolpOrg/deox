@@ -48,6 +48,7 @@ on:
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/platforms.yml'
+      - '.github/workflows/prose.yml'
       - '.github/workflows/release.yml'
 
 # Main's run in progress finishes, as in ci.yml; GitHub keeps one run

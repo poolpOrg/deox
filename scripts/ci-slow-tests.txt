@@ -51,12 +51,15 @@ cmd/deox TestWebSocket 29
 cmd/deox TestReproducibleBuilds 29 pr
 cmd/deox TestOptionOrder 29
 cmd/deox TestWasmTests 26
+cmd/deox TestPanicKeepsHolds 26
 cmd/deox TestCShared 25 pr
 cmd/deox TestBoot 24
 cmd/deox TestWebPageBudget 24
 cmd/deox TestWasmPageNoPrintf 23
 cmd/deox TestUIBench 22
 cmd/deox TestJupyter 21
+cmd/deox TestAllocSites 21
+cmd/deox TestAllocSiteRows 21
 cmd/deox TestCoverLLVMBuild 20
 cmd/deox TestHandoffStress 19
 cmd/deox TestUINestedBrowser 19
@@ -78,6 +81,7 @@ cmd/deox TestFastCache 14
 cmd/deox TestHTTPSender 14
 cmd/deox TestWasmTraceNames 13
 cmd/deox TestWasmTraceFolded 13
+cmd/deox TestAllocSiteRowsSim 13
 cmd/deox TestParkDropNative 12
 cmd/deox TestCPUProfileHotFunction 12
 cmd/deox TestTwinsKeepTheirNames 12

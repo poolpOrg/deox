@@ -613,10 +613,10 @@ In order, each step shipping on its own:
    as a literal's immortal buffer, a list as an array of its items in
    read-only data with the list `{ items, len, len }` over it, which
    nothing frees since a package-level value is never dropped and a
-   copy of one copies, and a `ref T` as an immortal box, writable so
-   that a weak handle can count itself in its header. A box whose type
-   may be part of a cycle is left to the initialiser, since the
-   collector would visit it. `staticGlobal` takes a string, a `List`
+   copy of one copies, and a `ref T` as an immortal box, writable since
+   a borrow through a handle on it counts itself in its header. A box
+   whose type may be part of a cycle is left to the initialiser, since
+   the collector would visit it. `staticGlobal` takes a string, a `List`
    and a `ref` as it takes an aggregate, so a `let` of a string
    literal is static data too.
 

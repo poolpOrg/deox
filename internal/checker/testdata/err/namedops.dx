@@ -1,0 +1,54 @@
+// What a named type does not keep (SPEC §3.3): the methods of what it
+// is declared over, and so a List's, a Map's and a Set's operations,
+// which are theirs; and what is reached through a handle or a pointer,
+// the object's fields and methods. The conversion back gives them all
+// (#2150). close() and * look through a name only to a channel and a
+// raw pointer.
+type CellRef = shared Cell
+type CellPtr = *Cell
+type Ints = List[int]
+type Table = Map[string, int]
+type Bag = Set[int]
+type Count = int
+
+struct Cell {
+    n: int
+}
+
+fn handles(c: CellRef) -> int {
+    return c.n  // ERROR "CellRef has no method n"
+}
+
+fn pointers(p: CellPtr) -> int {
+    unsafe {
+        return p.n  // ERROR "CellPtr has no method n"
+    }
+}
+
+fn lists(xs: Ints) -> int {
+    let a = xs[0]  // ERROR "cannot index Ints"
+    for x in xs {  // ERROR "cannot iterate a value of type Ints"
+    }
+    return a + xs.len()  // ERROR "Ints has no method len"
+}
+
+fn tables(m: Table) -> int {
+    for (k, v) in m {  // ERROR "cannot iterate a value of type Table"
+    }
+    return m["a"]  // ERROR "cannot index Table"
+}
+
+fn bags(b: Bag) {
+    for x in b {  // ERROR "cannot iterate a value of type Bag"
+    }
+}
+
+fn counts(n: Count) {
+    close(n)  // ERROR "cannot infer T for close" // ERROR "cannot use a value of type Count as chan T"
+    unsafe {
+        let m = *n  // ERROR "cannot dereference Count"
+    }
+}
+
+fn main() {
+}

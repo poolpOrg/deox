@@ -18,6 +18,8 @@ import (
 // host, which runs the next input inside it. So each input's frame is
 // nested in the one before, as the session's blocks are, and its values
 // live until it returns: when the session ends, or when the input fails.
+// Next takes the values its input declared and drops, at the end, those
+// no later input took (emitREPLNext).
 type REPL struct {
 	Input *types.Func // fn(values...) -> Result[(), Error]
 	Next  *types.Func // fn(values...) -> bool: false when the session ends
@@ -37,7 +39,18 @@ type REPL struct {
 func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	g := newGen(info)
 	g.repl = &r
+	// A later input may box anything into an interface, and the values
+	// of earlier ones stay: the session's map is the widest one, set
+	// before anything is generated (#2010).
+	if g.ifaces != nil {
+		panic("cgen: the interface map was read before the REPL's was set")
+	}
+	g.ifaces = types.OpenIfaceImpls()
 	g.pre.WriteString("typedef struct dx_unit_ { char _; } dx_unit_;\n")
+	// The slots the host entered the input with, which Next passes on
+	// for the values of earlier inputs (emitREPLNext).
+	g.pre.WriteString("static void **dx_repl_in_;\nvoid dx_repl_take(void *p);\n")
+	g.pre.WriteString("void *dx_repl_global(const char *key, size_t size);\nint dx_repl_package(const char *path);\n")
 	inst := g.instance(r.Input, nil)
 	// Every function of the session is in every unit, so that loading
 	// the unit after a redefinition sets the function's slot, which
@@ -66,12 +79,21 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	}
 	var out strings.Builder
 	g.writeUnit(&out)
-	out.WriteString("\nint dx_repl_enter(void **slots) {\n\t(void)slots;\n\tstatic int ready;\n\tif (!ready) {\n\t\tready = 1;\n")
+	out.WriteString("\nint dx_repl_enter(void **slots) {\n\t(void)slots;\n\tdx_repl_in_ = slots;\n\tstatic int ready;\n\tif (!ready) {\n\t\tready = 1;\n")
 	var inits strings.Builder
 	// The unit's functions are the session's newest: an earlier unit's
 	// copy calls them, through the slot, from here on.
 	for _, sl := range g.replSlots {
 		fmt.Fprintf(&out, "\t\t%s__slot = dx_repl_slot(%q);\n\t\t*%s__slot = (void *)%s;\n", sl.name, sl.key, sl.name, sl.name)
+	}
+	// The imported packages' values are the session's (replGlobal):
+	// the unit points at them, and runs a package's initialiser only
+	// when it is the first unit of the session to load the package.
+	for _, gl := range g.replGlobals {
+		fmt.Fprintf(&out, "\t\t%s = dx_repl_global(%q, sizeof *%s);\n", gl.ptr, gl.key, gl.ptr)
+	}
+	for _, p := range g.replPkgs {
+		fmt.Fprintf(&out, "\t\t%s = dx_repl_package(%q);\n", replFresh(p), p.Path)
 	}
 	g.callInits(&inits)
 	out.WriteString(strings.ReplaceAll(inits.String(), "\t", "\t\t"))
@@ -79,6 +101,11 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	var args []string
 	for i, p := range inst.sig.Params {
 		ct := g.cType(p.Type)
+		// A value the input takes is the input's to end: its owner's
+		// frame no longer drops it (#2046).
+		if p.Mode == ast.Own {
+			fmt.Fprintf(&out, "\tdx_repl_take(slots[%d]);\n", i)
+		}
 		if p.Mode == ast.Mut || g.byPtr(inst, p) {
 			args = append(args, fmt.Sprintf("(%s *)slots[%d]", ct, i))
 		} else {
@@ -94,6 +121,31 @@ func GenerateInput(info *checker.Info, r REPL) (string, error) {
 // replFn is a function of the session's package in an input's unit,
 // and the key of its slot.
 type replFn struct{ name, key string }
+
+// replGlobal is a package-level value of an imported package in an
+// input's unit: ptr names the unit's pointer to it, and key the host's
+// storage for it, the package's path, the value's name and its type.
+// Each unit had a copy of its own, so that a package's state set in one
+// input was not seen by the next: log.set_level, ffi's handle table and
+// grad's tape counter before they became the runtime's (#2074, #2075).
+// Now one storage serves the session, the host's (dx_repl_global), and
+// the package's initialiser runs in the first unit to load it
+// (dx_repl_package). A compiled program is as it was: a REPL unit only.
+// What a value holds lives until the host exits, as a package's values
+// live until the process does, and no destructor runs for it, in a
+// session as in a program.
+type replGlobal struct{ ptr, key string }
+
+// replShares reports whether an input's unit keeps p's package-level
+// values in the host's storage: every imported package's, in a REPL
+// unit. The session's own package declares no package-level value.
+func (g *Gen) replShares(p *types.Package) bool {
+	return g.repl != nil && p != nil && p != g.main
+}
+
+// replFresh is the unit's flag that says it is the first of the
+// session to load p, and so runs p's initialiser.
+func replFresh(p *types.Package) string { return "dx_repl_fresh_" + pkgTag(p) }
 
 // replSlot returns the prologue of a function of the session's package
 // in an input's unit, or nothing for any other. Every input's unit is
@@ -154,12 +206,7 @@ func (g *Gen) emitREPLFunc(inst *fnInst) bool {
 		}
 	}
 	if inst.fn == g.repl.Next {
-		if len(addrs) == 0 {
-			addrs = []string{"NULL"}
-		}
-		g.w("void *slots[] = { %s };", strings.Join(addrs, ", "))
-		g.w("return dx_repl_wait(slots);")
-		fmt.Fprintf(&g.pre, "dx_bool dx_repl_wait(void **slots);\n")
+		g.emitREPLNext(inst, addrs)
 	} else {
 		g.w("dx_sb sb_ = dx_sb_new();")
 		g.pushShown("sb_", inst.sig.Params[0].Type, vals[0], 0)
@@ -173,6 +220,67 @@ func (g *Gen) emitREPLFunc(inst *fnInst) bool {
 	fs.noCheck = true
 	g.funcs.WriteString(g.assemble(g.signatureC(inst), fs, inst.name))
 	return true
+}
+
+// emitREPLNext writes Next's body (#2046). A value the input declared
+// Next takes, by own: Next's frame keeps it for the session, and drops
+// it when the session ends unless a later input took it (dx_repl_take),
+// the last declared first. A value of an earlier input is passed on at
+// the address the input was given, which its owner's frame holds: a
+// later input that takes it is then found to have taken it there.
+func (g *Gen) emitREPLNext(inst *fnInst, addrs []string) {
+	in := map[string]int{}
+	for i, p := range g.repl.Input.Sig.Params {
+		in[p.Name] = i
+	}
+	var live []string
+	var owned []int
+	for k, p := range inst.sig.Params {
+		if p.Mode == ast.Own {
+			live = append(live, "true")
+			owned = append(owned, k)
+		} else {
+			live = append(live, "false")
+			if i, ok := in[p.Name]; ok {
+				addrs[k] = fmt.Sprintf("dx_repl_in_[%d]", i)
+			}
+		}
+	}
+	if len(addrs) == 0 {
+		// Not NULL, which is the host's own wait (dx_repl_main).
+		addrs = []string{"NULL"}
+	}
+	g.w("void *slots[] = { %s };", strings.Join(addrs, ", "))
+	if len(owned) == 0 {
+		g.w("return dx_repl_wait(slots);")
+		fmt.Fprintf(&g.pre, "dx_bool dx_repl_wait(void **slots);\n")
+		return
+	}
+	// The drops, the session's end's and a panic's: a pad, as for any
+	// frame's values, each flag cleared before its value is dropped.
+	var drops strings.Builder
+	drops.WriteString("struct dx_repl_next_ { void **slots; dx_bool *live; };\n")
+	drops.WriteString("static void dx_repl_next_drop_(void *p) {\n\tstruct dx_repl_next_ *f = p;\n\t(void)f;\n")
+	for i := len(owned) - 1; i >= 0; i-- {
+		k := owned[i]
+		t := inst.sig.Params[k].Type
+		if d := g.dropStmt(t, fmt.Sprintf("(*(%s *)f->slots[%d])", g.cType(t), k)); d != "" {
+			fmt.Fprintf(&drops, "\tif (f->live[%d]) { f->live[%d] = false; %s }\n", k, k, d)
+		}
+	}
+	drops.WriteString("}\n\n")
+	g.funcs.WriteString(drops.String())
+	g.w("dx_bool live_[] = { %s };", strings.Join(live, ", "))
+	g.w("struct dx_repl_next_ f_ = { slots, live_ };")
+	g.w("dx_pad pad_ = { dx_repl_next_drop_, &f_, NULL };")
+	g.w("DX_PAD_PUSH(&pad_);")
+	g.w("dx_repl_hold(slots, live_, %d);", len(addrs))
+	g.w("dx_bool r_ = dx_repl_wait(slots);")
+	g.w("dx_repl_unhold();")
+	g.w("dx_repl_next_drop_(&f_);")
+	g.w("DX_PAD_POP();")
+	g.w("return r_;")
+	fmt.Fprintf(&g.pre, "dx_bool dx_repl_wait(void **slots);\nvoid dx_repl_hold(void **slots, dx_bool *live, int n);\nvoid dx_repl_unhold(void);\n")
 }
 
 // How much of a value the session shows: nested values to this depth,

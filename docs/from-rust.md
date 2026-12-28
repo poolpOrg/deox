@@ -31,7 +31,7 @@ which the test suite compiles.
 | `trait Area { fn area(&self) -> f64; }` | `interface Area {` with `fn area() -> float` inside |
 | `impl Area for Shape` | nothing: having `fn (s: Shape) area() -> float` is enough |
 | `fn total<T: Area>(xs: &[T]) -> f64` | `fn total[T: Area](xs: []T) -> float` |
-| `T: PartialOrd + Clone` | `fn largest[T: ordered + copyable](xs: []T) -> Option[T]` |
+| `T: PartialOrd + Clone` | `pub fn largest[T: ordered + copyable](xs: []T) -> Option[T]` |
 | `Result<i32, ParseError>` | `Result[int, ParseError]` |
 | `let x = digits(a)?;` | `let x = digits(a)?` |
 | `digits("42").unwrap_or(0)` | `let n = digits("42") or 0` |

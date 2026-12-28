@@ -1,0 +1,17 @@
+// Values between the brackets after an expression which a type argument
+// could be read as (#2151): a dereference in a tuple key, and a closure
+// called there, in a tuple or alone. Each must stay the value.
+
+fn main() {
+    let xs = [10, 20, 30]
+    let mut i = 1
+    let m = [(int, int), string]{(1, 2): "one two", (2, 1): "two one"}
+    unsafe {
+        let mut p: *mut int = &i
+        println(f"{m[(1, *p + 1)]} {m[(*p + 1, *p)]}")
+        let q: *mut *mut int = &p
+        println(f"{m[(**q, 2)]}")
+    }
+    println(f"{xs[(fn(x: int) -> int => x + 1)(0)]} {xs[(fn(x: int) -> int { return x })(2)]}")
+    println(f"{m[(1, (fn() -> int => 2)())]}")
+}

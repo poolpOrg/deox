@@ -42,6 +42,52 @@ func literalAdapts(op *operand, want types.Type) bool {
 	return named && op.typ != nil && types.Identical(types.Underlying(want), op.typ)
 }
 
+// literalForNamed reports whether op, an argument of an inferred
+// generic call, is a literal written for a parameter whose type pt is a
+// named type: it is of that type (SPEC §3.3, "a literal adapts") as in
+// a call whose type arguments are written, and the argument check gives
+// it the type once they are known (#2169). Only a parameter whose
+// declared type mentions none of the call's type parameters: a literal
+// for a KT[T] says nothing of T, as on main, since inferring T through
+// the name would widen inference. A value that has a type already does
+// not adapt, inferred or not.
+func literalForNamed(declared types.Type, sig *types.Signature, pt types.Type, op *operand) bool {
+	if declaredOver(pt) == nil || op.mode != value || op.typ == nil || !adaptingLit(op.expr) {
+		return false
+	}
+	return !mentionsParam(declared, func(tp *types.TypeParam) bool {
+		for _, sp := range sig.TypeParams {
+			if sp == tp {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// adaptingLit reports whether e is written as a literal that takes a
+// named type wanted of it (SPEC §3.3): a number, a string, an f-string,
+// a bool, a closure, or a tuple or array literal.
+func adaptingLit(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+			continue
+		case *ast.UnaryExpr:
+			if numberLit(x) != nil {
+				return true
+			}
+			return false
+		case *ast.BasicLit, *ast.FString, *ast.FuncLit:
+			return true
+		case *ast.TupleLit, *ast.ArrayLit:
+			return isCompositeLit(x)
+		}
+		return false
+	}
+}
+
 // declaredOver is the type a `type T = U` declaration names: U, or nil
 // for a struct, an enum, an interface or anything that is not such a
 // named type.

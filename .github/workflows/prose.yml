@@ -24,10 +24,12 @@ on:
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/platforms.yml'
+      - '.github/workflows/prose.yml'
       - '.github/workflows/release.yml'
   pull_request:
-    # A draft runs nothing: it is not for review yet, and a run of every
-    # job for each of its pushes kept the queue full. Marking it ready
+    # A draft runs only its lint (prose (lint), seconds on GitHub's
+    # runners): it is not for review yet, and a run of every job for
+    # each of its pushes kept the queue full. Marking it ready
     # (ready_for_review) runs all of it, and every push after.
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -44,6 +46,7 @@ on:
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/platforms.yml'
+      - '.github/workflows/prose.yml'
       - '.github/workflows/release.yml'
   # A merge group of main's merge queue: ci.yml runs all of it, so this
   # workflow only takes the gate's other name (below) and stops.
@@ -108,6 +111,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge's main parent, for the stale-merge warning.
+          fetch-depth: 2
+      # A warning, never a failure: this run's merge was made with an
+      # older main, and this job's tests read the whole tree (#2156's
+      # ready run tested a merge from before #2158's fix).
+      - name: Whether main moved since this run's merge
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CI_STALE_ANY: '1'
+        run: scripts/ci-stale-merge.sh
       # As ci.yml's lint job: a pull request's title and commit
       # messages write an at-sign word in backticks.
       - name: At-sign words in backticks (title, commit messages)
@@ -117,9 +132,10 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: scripts/ci-at-words.sh "$PR"
       - name: Is this push ci.yml's?
-        # The changed paths, asked of the API (the checkout is one
-        # commit deep). Where they cannot be had the checks run: they
-        # are short, and ci.yml may not have been started.
+        # The changed paths, asked of the API (the checkout is two
+        # commits deep, too shallow for a diff from the branch point).
+        # Where they cannot be had the checks run: they are short, and
+        # ci.yml may not have been started.
         id: changes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -182,6 +198,51 @@ jobs:
           path: test-*.log
           retention-days: 7
 
+  # The prose's lint, as ci.yml's "quick (lint)" is the code's: a job of
+  # its own that a draft runs too. A pull request that changes only
+  # prose runs nothing of ci.yml, and its draft ran nothing here either
+  # (prose and editor support waits for the ready mark), so no check
+  # judged it before the ready mark and the lanes' ready gate, which
+  # reads a draft-time lint by name, could not pass it (#2143). The
+  # checks a docs change has missed, each seconds: at-sign words in the
+  # title and commits, the pages' mentions (TestMarkdownMentions), the
+  # generated lists (internal/lists) and the chapters' budget and
+  # pointers (TestChapters). The chapters' programs need the fast job's
+  # packages and stay in prose and editor support, after the ready mark.
+  prose-lint:
+    name: prose (lint)
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # The pull request's commits, for scripts/ci-at-words.sh.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: At-sign words in backticks (title, commit messages)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: scripts/ci-at-words.sh "$PR"
+      # The fast job's cache: main's pushes save it, and these packages
+      # are among the ones it builds.
+      - uses: ./.github/actions/go
+        with:
+          name: fast
+      # A change to prose.yml, platforms.yml or release.yml alone runs
+      # nothing of ci.yml (the shared path list): the workflows' own
+      # guards, check_paths above all, run here before its ready mark.
+      - name: The workflows (the shared path list, YAML, actionlint)
+        run: scripts/test.sh ci-job workflows
+      - name: Mentions, the generated lists, the chapters' budget
+        run: |
+          go test -run '^TestMarkdownMentions$' .
+          go test ./internal/lists
+          go test -run '^TestChapters$' ./internal/tutorial
+
   # The one check main's ruleset requires; ci.yml has a job of the same
   # name for the pushes it runs for. When a change is ci.yml's too
   # (heavy), this job takes another name: the ruleset takes the first
@@ -190,7 +251,7 @@ jobs:
   all:
     name: ${{ needs.prose.outputs.heavy == 'true' && 'prose gate (ci.yml decides)' || 'all checks' }}
     if: ${{ always() }}
-    needs: [ready, prose]
+    needs: [ready, prose, prose-lint]
     # Seconds of work, and the required check: where ci.yml's "all
     # checks" runs, on the verdict runner (deox-verdict) when
     # VERDICT_RUNNER is 1, on GitHub's runners otherwise; never queued
@@ -210,6 +271,13 @@ jobs:
       - name: The prose job passed
         env:
           RESULT: ${{ needs.prose.result }}
+        run: |
+          echo "$RESULT"
+          [ "$RESULT" = success ] || [ "$RESULT" = skipped ]
+      # Skipped for a merge group and a push, which have no pull request.
+      - name: The prose's lint passed
+        env:
+          RESULT: ${{ needs.prose-lint.result }}
         run: |
           echo "$RESULT"
           [ "$RESULT" = success ] || [ "$RESULT" = skipped ]

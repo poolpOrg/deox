@@ -1,0 +1,156 @@
+// A move that closes a cycle offers its box to the collector without a
+// decrement (#1992), right after the store, and the collection that
+// offer may ask for runs after the statement (dx_cbox_poll). Offered at
+// the move, before the store, the box would be kept by any collection
+// the statement ran before its store, the moved handle counting as
+// outside, and unbuffered, and the store would then close a cycle
+// nothing offers again (values' and asm's review). Collected in the
+// offer, after the store, the cycle would be freed while the statement
+// still used it, through the hold of a call on a field of it (the push
+// below, under ASan).
+// Here 64 cycles fill the buffer to its starting threshold, and the
+// 65th's offer, after a store and then after a push, passes it: all 65
+// are collected before the call returns, with no
+// runtime.collect_cycles(). A loop that closes its cycles only by moves,
+// with no decrement anywhere, stays bounded (the leader's condition).
+// Then collections that run in the statement that closes a cycle by a
+// move, before its store: the old value's drop, a copy dropped in the
+// right side, a call in the right side whose decrements start one
+// (values' review) or several, and a call that offers and polls itself
+// (the leader's). Each box is collected; one box is left, the one held.
+// Both backends give this output (TestLLVMBackend).
+import "runtime"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct Bag {
+    items: List[shared Bag]
+}
+
+struct Held {
+    name: string
+    next: Option[shared Held]
+}
+
+fn (h: own Held) drop() => println(f"drop held {h.name}")
+
+fn closed_by_store() {
+    let n = shared Node{ next: None }
+    n.next = Some(n)
+}
+
+fn closed_by_push() {
+    let b = shared Bag{ items: [] }
+    b.items.push(b)
+}
+
+// The old value's drop, before the store, is the decrement that passes
+// the threshold: kept is still held, so its count drops but not to zero.
+fn old_value_drop(kept: shared Held) {
+    let a = shared Held{ name: "old value", next: Some(kept.copy()) }
+    a.next = Some(a)
+}
+
+fn release(k: shared Held) -> int {
+    let c = k.copy()
+    return 0
+}
+
+// A decrement in the right side, after the handle moved into the tuple
+// and before the store: release's copy of kept, dropped as it returns.
+fn right_side_drop(kept: shared Held) {
+    let a = shared Held{ name: "right side", next: None }
+    a.next = (Some(a), release(kept)).0
+}
+
+// Buffers n roots by decrements, each box then freed: a copy dropped,
+// its count down to one, then the box itself. Past the threshold, the
+// decrement starts a collection, here in the middle of the caller's
+// statement.
+fn churn(n: int) -> int {
+    for _ in 0..n {
+        let p = shared Node{ next: None }
+        let q = p.copy()
+    }
+    return 0
+}
+
+// values' shape: the collection churn starts runs between the move into
+// the tuple and the store.
+fn churned() {
+    let a = shared Held{ name: "churned", next: None }
+    a.next = (Some(a), churn(70)).0
+}
+
+// Several collections before the store (the leader's condition).
+fn churned_twice() {
+    let a = shared Held{ name: "churned twice", next: None }
+    a.next = (Some(a), churn(300), churn(300)).0
+}
+
+// A call between the move and the store that offers and, past the
+// threshold, collects at the end of its own statement.
+fn closer() -> int {
+    closed_by_store()
+    return 0
+}
+
+fn closed_inside() {
+    let a = shared Held{ name: "closed inside", next: None }
+    a.next = (Some(a), closer()).0
+}
+
+fn fill(n: int) {
+    for _ in 0..n {
+        closed_by_store()
+    }
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    for _ in 0..64 {
+        closed_by_store()
+    }
+    println(f"at the threshold: {runtime.live_boxes() - before} alive")
+    closed_by_store()
+    println(f"past it at a store: {runtime.live_boxes() - before} alive")
+    for _ in 0..64 {
+        closed_by_push()
+    }
+    println(f"at the threshold: {runtime.live_boxes() - before} alive")
+    closed_by_push()
+    println(f"past it at a push: {runtime.live_boxes() - before} alive")
+    let mut most = 0
+    for _ in 0..10000 {
+        closed_by_store()
+        closed_by_push()
+        let n = runtime.live_boxes() - before
+        if n > most {
+            most = n
+        }
+    }
+    println(f"20000 cycles closed by moves: at most {most} alive")
+    runtime.collect_cycles()
+    println(f"after the loop: {runtime.live_boxes() - before} alive")
+    let kept = shared Held{ name: "kept", next: None }
+    fill(63)
+    old_value_drop(kept)
+    runtime.collect_cycles()
+    println(f"an old value's drop past it: {runtime.live_boxes() - before} alive")
+    fill(63)
+    right_side_drop(kept)
+    runtime.collect_cycles()
+    println(f"a right side's drop past it: {runtime.live_boxes() - before} alive")
+    churned()
+    runtime.collect_cycles()
+    println(f"a collection in the right side: {runtime.live_boxes() - before} alive")
+    churned_twice()
+    runtime.collect_cycles()
+    println(f"collections in the right side: {runtime.live_boxes() - before} alive")
+    fill(64)
+    closed_inside()
+    runtime.collect_cycles()
+    println(f"a callee's own offer and poll: {runtime.live_boxes() - before} alive")
+}
