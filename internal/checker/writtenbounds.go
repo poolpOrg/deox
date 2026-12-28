@@ -176,10 +176,6 @@ func (c *Checker) keptBound(fd *funcDecl, tp *types.TypeParam, marker string) (s
 		if hasUnsafe(fd.decl.Body) {
 			return "an unsafe body relies on it", true
 		}
-	case "copyable":
-		// Pending the user's word (Q9): a written copyable fixes how
-		// a T parameter is passed (SPEC §2.9). Kept until decided.
-		return "it fixes how a parameter is passed (pending)", true
 	}
 	return "", false
 }
