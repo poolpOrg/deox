@@ -989,7 +989,8 @@ pub struct Point {
 // by the checker, and the three text forms say it beside the
 // declaration, which stays as it is written (SPEC §3.1, #608 step 14).
 // A pub function states its bounds and has nothing added; a package
-// that is not checked says nothing of it.
+// that is not checked says nothing of it. A bound asked by a parameter's
+// type, in the signature, is said as one asked by the body is.
 func TestDocAsks(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -1014,6 +1015,9 @@ struct Box[T] {
     items: List[T]
 }
 
+/// How many keys m has.
+fn keys[K, V](m: Map[K, V]) -> int => m.len()
+
 /// Whether the box has x.
 fn (b: Box[T]) holds(x: T) -> bool => has(b.items, x)
 
@@ -1021,7 +1025,7 @@ fn (b: Box[T]) holds(x: T) -> bool => has(b.items, x)
 pub fn two[T: copyable](x: T) -> (T, T) => twice(x)
 
 fn main() {
-    println(f"{two(1).0} {has([1], 1)} {Box{ items: [2] }.holds(2)} {both(1, 2).0}")
+    println(f"{two(1).0} {has([1], 1)} {Box{ items: [2] }.holds(2)} {both(1, 2).0} {keys([int, int]{})}")
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "asks.dx"), []byte(src), 0o644); err != nil {
@@ -1037,6 +1041,7 @@ fn main() {
 		"fn has[T](xs: List[T], x: T) -> bool  // asks T: equatable\n",
 		"fn both[T](x: T, y: T) -> (T, T)  // asks T: equatable + copyable\n",
 		"    fn (b: Box[T]) holds(x: T) -> bool  // asks T: equatable\n",
+		"fn keys[K, V](m: Map[K, V]) -> int  // asks K: hashable + equatable\n",
 		"pub fn two[T: copyable](x: T) -> (T, T)\n",
 	} {
 		if !strings.Contains(got, want) {
