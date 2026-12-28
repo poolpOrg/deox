@@ -930,19 +930,21 @@ each instance divides as its type does:
 `fn half[T](x: T) -> T => x / 2` gives 3 for 7 and 3.5 for 7.0 (a
 float constant, `x / 0.5`, asks `floating`, whose `/` is the float's).
 And a function whose body holds an `unsafe` block keeps a written
-`trivial` bound: what unsafe code relies on of a `T`, such as a raw
-copy or an address taken from its layout, is no operation the checker
-can see, so it cannot read the bound from the body, and the bound that
-makes the block sound stays written. The same function with no
-`unsafe` in its body is refused like the rest. Any other marker bound written on a function or a method that is not
-`pub`, in its brackets or in a `where` on one of its own type
-parameters, is an error whose fix removes it (#608 step 14b),
-`copyable` included: a written `copyable` would fix how a `T`
-parameter is passed (§2.9), which is a `pub` function's to state.
-`deox explain`
-and the language server show the inferred bounds, and the language
-server writes them out as an edit, which is how a function becomes
-`pub`.
+`trivial` bound: what unsafe code relies on of a `T`, such as a raw copy
+or an address taken from its layout, is no operation the checker can
+see, so it cannot read the bound from the body, and the bound that makes
+the block sound stays written. The same function with no `unsafe` in its
+body is refused like the rest. Any other marker bound written on a
+function or a method that is not `pub`, in its brackets or in a `where`
+on one of its own type parameters, is an error whose fix removes it
+(#608 step 14b), `copyable` included: a written `copyable` would fix how
+a `T` parameter is passed (§2.9), which is a `pub` function's to state.
+A `where` on a method's receiver type's parameter is not on one of the
+method's own: it says which instances have the method (§11.8). A
+function on a type, `fn Stack[T].repeat`, has the type's parameters as
+its own, so its `where` is. `deox explain` and the language server show
+the inferred bounds, and the language server writes them out as an edit,
+which is how a function becomes `pub`.
 
 **Marker properties are bounds.** Trivial, copyable (a value, §2.1),
 and shareable across tasks are nameable as bounds. A channel of `T`
@@ -1310,9 +1312,12 @@ makes a `Point` is found under `Point` and two types may each have an
 parameters, under the names the declaration writes, `fn List[T].filled`,
 and then in its own, `fn Stack[T].mapped[U]`. The parameters are the
 function's own, with the bounds the type declares: a `where` clause
-narrows one for this function alone (`where T: copyable`), which a
-method cannot do, since a method's receiver already is a value of the
-type as declared. At a call the type's arguments are written,
+narrows one for this function alone, with an interface bound,
+`where T: Named`, or with a marker bound on a `pub` one,
+`where T: copyable`; one that is not `pub` leaves a marker to its body
+(§3.1). A method's `where` narrows the receiver type's parameters too,
+and says which instances have the method (§11.8). At a call the type's
+arguments are written,
 `List[int].with_capacity(8)`, or inferred like any type argument, from
 the value arguments and from the type wanted. Like a method it is
 declared only in the package of its type (below, on methods of foreign
