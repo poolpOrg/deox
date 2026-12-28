@@ -1,0 +1,22 @@
+// A closure written with its parameter types says the call's T wherever
+// it stands among the closures: one without them, before it, takes T
+// from it (#2172; this overflowed the checker's stack).
+fn use_[T](f: fn(T) -> T, g: fn(T) -> T) -> T => g(f(1))
+
+fn use3[T](f: fn(T) -> T, g: fn(T) -> T, h: fn(T) -> T) -> T => h(g(f(1)))
+
+fn chain[T, U](f: fn(T) -> U, g: fn(U) -> T, h: fn(T) -> int) -> int => h(g(f(1)))
+
+fn pair[T](f: fn(T) -> (T, int), g: fn(T) -> T) -> (T, int) {
+    let p = f(1)
+    return (g(p.0), p.1)
+}
+
+fn main() {
+    let a = use_(fn(x) => x + 1, fn(x: int) -> int => x * 10)
+    let b = use_(fn(x: int) -> int => x * 10, fn(x) => x + 1)
+    let c = use3(fn(x) => x + 1, fn(x) => x * 3, fn(x: int) -> int => x - 1)
+    let d = chain(fn(x) => x + 4, fn(y) => y * 2, fn(z: int) -> int => z)
+    let e = pair(fn(x) => (x, 5), fn(x: int) -> int => x + 1)
+    println(f"closure order {a} {b} {c} {d} {e.0} {e.1}")
+}
