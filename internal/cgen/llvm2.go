@@ -1529,9 +1529,9 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 			}
 		}
 	}
-	dropName := "null"
+	desc := "null"
 	if ci.Escapes && len(caps) > 0 {
-		dropName = envName + "_drop"
+		dropName := envName + "_drop"
 		var d strings.Builder
 		fmt.Fprintf(&d, "void %s(void *p) { struct %s *env = p;", dropName, envName)
 		for i, c := range caps {
@@ -1555,8 +1555,14 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		}
 		d.WriteString(" free(env); }\n")
 		l.g.funcs.WriteString(d.String())
-		l.declare(dropName, fmt.Sprintf("declare void @%s(ptr)", dropName))
-		dropName = "@" + dropName
+		// The value's third word, the environment's descriptor (#1995),
+		// defined beside its drop in the C unit, as the C backend's; hidden,
+		// as an IR function is (DX_IR_FN): the program's own, never another
+		// module's, reached PC-relative.
+		descName := envName + "_desc"
+		fmt.Fprintf(&l.g.funcs, "DX_IR_FN const dx_fn_desc %s = { %s, NULL, NULL };\n", descName, dropName)
+		l.declare(descName, fmt.Sprintf("@%s = external hidden constant ptr", descName))
+		desc = "@" + descName
 	}
 	// The C thunk and the IR body; one that holds a secret marks, and
 	// the thunk, what the value points at, scrubs (#1699).
@@ -1573,7 +1579,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	p := l.allocaFor(sig, "closure")
 	l.emit("store ptr %s, ptr %s", env, p)
 	l.emit("store ptr @%s, ptr %s", cThunk, l.gep(p, l.ptrBytes()))
-	l.emit("store ptr %s, ptr %s", dropName, l.gep(p, 2*l.ptrBytes()))
+	l.emit("store ptr %s, ptr %s", desc, l.gep(p, 2*l.ptrBytes()))
 	return llVal{t: sig, v: p, tmp: l.newTemp(sig, p)}
 }
 

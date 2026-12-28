@@ -108,6 +108,12 @@ type Gen struct {
 	main        *types.Package
 	repl        *REPL    // an input of deox repl: the functions whose bodies are the session's (repl.go)
 	replSlots   []replFn // the session's functions an input's unit has, for dx_repl_enter to set
+	// replGlobals are the package-level values of the imported packages
+	// an input's unit keeps in the host's storage, one for the session
+	// (replGlobal), and replPkgs the packages whose initialisers run in
+	// it only when it is the first unit to load them.
+	replGlobals []replGlobal
+	replPkgs    []*types.Package
 
 	pre      strings.Builder // forward declarations
 	vars     strings.Builder // package-level variables, after the types are complete
@@ -1421,13 +1427,14 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			}
 			break
 		}
-		// A closure: an environment, the code, and how to free the
-		// environment (NULL for one that borrows from the caller's frame).
+		// A closure: an environment, the code, and the environment's
+		// descriptor, how to free it (NULL for one that borrows from the
+		// caller's frame, or captures nothing; dx_fn_desc, #1995).
 		fmt.Fprintf(&sb, "struct %s { void *env; %s (*fn)(void *", name, g.resultCType(x))
 		for _, p := range x.Params {
 			fmt.Fprintf(&sb, ", %s", g.paramCType(p))
 		}
-		sb.WriteString("); void (*drop)(void *); };\n")
+		sb.WriteString("); const dx_fn_desc *desc; };\n")
 	case *types.Slice:
 		fmt.Fprintf(&sb, "struct %s { %s *ptr; dx_size len; };\n", name, g.cType(x.Elem))
 	case *types.Array:
@@ -2037,7 +2044,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Chan:
 		fmt.Fprintf(sb, "\tdx_chan_drop(%s);\n", path)
 	case *types.Signature:
-		fmt.Fprintf(sb, "\tif (%s.drop) DX_DROP_PTR(%s.drop, %s.env);\n", path, path, path)
+		fmt.Fprintf(sb, "\tif (%s.desc) DX_DROP_PTR(%s.desc->drop, %s.env);\n", path, path, path)
 	case *types.Ref:
 		if g.canCycle(x.Elem) {
 			if !g.shallow {
@@ -3837,7 +3844,17 @@ func (g *Gen) emitGlobals() {
 			continue
 		}
 		if v.Pkg != pkg {
+			if g.replShares(pkg) {
+				g.w("}")
+			}
 			pkg, ran = v.Pkg, false
+			if g.replShares(pkg) {
+				// The package's initialiser runs once a session, in the
+				// first input's unit that loads it (replGlobal).
+				g.replPkgs = append(g.replPkgs, pkg)
+				fmt.Fprintf(&g.vars, "static int %s;\n", replFresh(pkg))
+				g.w("if (%s) {", replFresh(pkg))
+			}
 		}
 		vd := d.Decl.(*ast.ValueDecl)
 		name := g.uniqueName("dxg_" + sanitize(v.Name()))
@@ -3861,6 +3878,12 @@ func (g *Gen) emitGlobals() {
 			if k := g.constGlobal(v); k != nil && (k.kind == constInt || k.kind == constFloat || k.kind == constBool) {
 				c = k
 			}
+		}
+		shared := g.replShares(v.Pkg) && !placed && exportName(vd.Attrs) == ""
+		if shared && vd.Mutable {
+			// Its first value is the host storage's, stored by the one
+			// initialiser that runs: no unit's own data.
+			c = nil
 		}
 		if vd.Mutable && ran && !placed {
 			// An earlier initialiser may have stored into this variable,
@@ -3888,16 +3911,30 @@ func (g *Gen) emitGlobals() {
 			// host stored in it.
 			g.errorf("%s: %s is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant: write a literal, and set the rest from code", d.File, v.Name())
 		}
-		// Not among the forward declarations: a variable of a struct
-		// type that is not complete yet is an error in ISO C when its
-		// linkage is internal, and clang says so.
-		if vd.Value != nil && !strings.Contains(attrs, "used") {
-			// The value lives until the process exits. A static that
-			// nothing reads would lose its store to the C compiler,
-			// and what the initialiser allocated would leak.
-			attrs += " __attribute__((used))"
+		if shared {
+			// The value is the session's, in the host's storage, which
+			// dx_repl_enter points the unit at before any initialiser.
+			// The key spells the deox type, not the C one: a C type's
+			// name can take a suffix in one unit and not in another
+			// (uniqueName), which would give that unit storage of its
+			// own, zeroed, with no initialiser to fill it.
+			ct := g.cType(v.Type)
+			fmt.Fprintf(&g.vars, "static %s *%s__p;\n", ct, name)
+			cv.name = "(*" + name + "__p)"
+			name = cv.name
+			g.replGlobals = append(g.replGlobals, replGlobal{ptr: cv.name[2 : len(cv.name)-1], key: v.Pkg.Path + "." + v.Name() + "|" + v.Type.String()})
+		} else {
+			// Not among the forward declarations: a variable of a struct
+			// type that is not complete yet is an error in ISO C when its
+			// linkage is internal, and clang says so.
+			if vd.Value != nil && !strings.Contains(attrs, "used") {
+				// The value lives until the process exits. A static that
+				// nothing reads would lose its store to the C compiler,
+				// and what the initialiser allocated would leak.
+				attrs += " __attribute__((used))"
+			}
+			fmt.Fprintf(&g.vars, "%s%s %s%s;\n", link, g.cType(v.Type), name, attrs)
 		}
-		fmt.Fprintf(&g.vars, "%s%s %s%s;\n", link, g.cType(v.Type), name, attrs)
 		if vd.Value == nil {
 			continue
 		}
@@ -3926,6 +3963,9 @@ func (g *Gen) emitGlobals() {
 			}
 		}
 		g.flushTemps()
+	}
+	if g.replShares(pkg) {
+		g.w("}")
 	}
 	fs.pos = token.Pos{}
 	g.fn.scopes = g.fn.scopes[:0]

@@ -31,9 +31,9 @@ fn lend(f: fn(Conn) -> Holder) -> int => 0
 
 fn bound[F: fn(Conn) -> Holder](f: F) -> int => 0
 
-fn each[F: fn(own Conn) -> int + realtime](f: F) -> int => f(Conn{ id: 1, name: "one" })
+pub fn each[F: fn(own Conn) -> int + realtime](f: F) -> int => f(Conn{ id: 1, name: "one" })
 
-fn flags[F: fn(own Flag) -> int + realtime](f: F) -> int => f(Flag{ on: true })
+pub fn flags[F: fn(own Flag) -> int + realtime](f: F) -> int => f(Flag{ on: true })
 
 fn main() {
     println(lend(keeps))  // ERROR "keeps has type fn(own Conn) -> Holder, not fn(Conn) -> Holder; the type only lends c, and the function keeps it"

@@ -559,6 +559,19 @@ typedef struct dx_box_desc {
 	bool uncounted;
 } dx_box_desc;
 
+/* A closure's environment, behind the third word of a function value
+ * { env, fn, desc } (#1995): NULL for a value with no environment of its
+ * own to free (a function, a closure that captures nothing or borrows
+ * from its caller's frame), else one static descriptor per environment
+ * type. drop releases what the environment holds and frees it. trace and
+ * drop_shallow are the collector's, as a box descriptor's, for an
+ * environment whose captures can close a cycle; NULL for every other. */
+typedef struct dx_fn_desc {
+	void (*drop)(void *env);
+	void (*trace)(void *env, void (*visit)(dx_hdr *, void *), void *ctx);
+	void (*drop_shallow)(void *env);
+} dx_fn_desc;
+
 typedef struct dx_cbox {
 	dx_hdr hdr;
 	const dx_box_desc *desc;

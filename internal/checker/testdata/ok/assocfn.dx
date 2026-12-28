@@ -26,8 +26,9 @@ fn Stack[T].of(x: T) -> Stack[T] {
     return s
 }
 
-// A where clause narrows the type's parameter for this function alone.
-fn Stack[T].repeat(x: T, n: int) -> Stack[T] where T: copyable {
+// A where clause narrows the type's parameter for this function alone;
+// a function that is not pub would leave copyable to its body.
+pub fn Stack[T].repeat(x: T, n: int) -> Stack[T] where T: copyable {
     let mut s = Stack[T].with_limit(n)
     for _ in 0..n {
         s.items.push(x)

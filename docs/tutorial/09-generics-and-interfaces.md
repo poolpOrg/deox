@@ -28,8 +28,9 @@ fn (t: Team) score() -> int {
 fn (t: Team) name() -> string => f"team of {t.members.len()}"
 
 // Generic over any Scored type; compiled once per type it is used with.
-// Keeping one of the elements copies it, so the bound says copyable.
-fn best[T: Scored + copyable](xs: []T) -> Option[T] {
+// Keeping one of the elements copies it, which asks copyable of T: the
+// compiler reads that from the body, so only the interface is written.
+fn best[T: Scored](xs: []T) -> Option[T] {
     let mut top: Option[T] = None
     for x in xs {
         let better = match top {
@@ -49,8 +50,9 @@ struct Stack[T] {
 fn (s: mut Stack[T]) push(x: T) => s.items.push(x)
 fn (s: mut Stack[T]) pop() -> Option[T] => s.items.pop()
 
-// Comparing a T needs the bound that says it can be compared.
-fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
+// Comparing a T with > asks ordered, and keeping one asks copyable:
+// both read from the body.
+fn largest[T](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
     let mut m = xs[0]
     for x in xs {
@@ -104,7 +106,10 @@ arguments are inferred at the call: `best(players)`.
 
 In a `pub` function, a bare `T` can only be moved, and anything more is
 asked for in the bound. A private function leaves the built-in bounds
-below unwritten: the compiler reads them from its body.
+below unwritten: the compiler reads them from its body, and one
+written there is an error whose fix removes it. An interface bound,
+`T: Scored`, is written either way. `deox explain` lists what each
+body asks.
 
 ```dx fails=code/09_bound.dx
 pub fn is_sorted[T](xs: []T) -> bool {

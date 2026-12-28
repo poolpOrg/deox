@@ -19,7 +19,7 @@ import "strings"
 import "crypto/subtle"
 
 // Any hash, fed in two pieces: what the Hash interface is for.
-fn fingerprint[H: hash.Hash + copyable](h: H, a: string, b: string) -> string {
+fn fingerprint[H: hash.Hash](h: H, a: string, b: string) -> string {
     let mut state = h
     state.update(a)
     state.update(b)

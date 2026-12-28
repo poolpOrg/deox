@@ -4,7 +4,7 @@ fn half[T: float](x: T) -> int {  // ERROR "float is a type, not a bound: the bo
     return 0
 }
 
-fn twice[T: floating](x: T) -> T {
+pub fn twice[T: floating](x: T) -> T {
     return x + x
 }
 
