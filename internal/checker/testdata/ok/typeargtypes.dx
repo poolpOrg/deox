@@ -31,6 +31,9 @@ fn main() {
     let q: Option[(int, fn(int) -> int)] = none[(int, fn(int) -> int)]()
     let r: Option[[3]int] = none[[3]int]()
     let s: Option[(bool, [2]u8)] = none[(bool, [2]u8)]()
+    let t: Option[*[4]u8] = none[*[4]u8]()
+    let u: Option[(int, *fn(int) -> int)] = none[(int, *fn(int) -> int)]()
+    let v: Option[*(int, shared N)] = none[*(int, shared N)]()
 
     // A tuple of values between brackets is still a key.
     let m = [(int, int), string]{(1, 2): "one two"}
@@ -40,4 +43,5 @@ fn main() {
     println(f"{a.x.is_some()} {b.x.is_none()} {c.x.is_none()} {d.x.is_some()} {e.x.is_none()}")
     println(f"{f.x.is_some()} {g.x.is_none()} {h.x.is_some()} {i.x.is_none()} {j.x.is_none()}")
     println(f"{p.is_none()} {q.is_none()} {r.is_none()} {s.is_none()} {n.v}")
+    println(f"{t.is_none()} {u.is_none()} {v.is_none()}")
 }

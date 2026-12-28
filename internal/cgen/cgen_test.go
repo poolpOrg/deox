@@ -394,7 +394,7 @@ func TestPrograms(t *testing.T) {
 			// annotation: tuples holding a handle, a channel, a pointer
 			// or a function type, nested, with ?, and array types (#2151).
 			file:    "typeargtypes.dx",
-			wantOut: "one two\ntrue true true true true\ntrue true true true true\ntrue true true true 1\n",
+			wantOut: "one two\ntrue true true true true\ntrue true true true true\ntrue true true true 1\ntrue true true\n",
 		},
 		{
 			// A dereference alone between brackets indexes (#2151).

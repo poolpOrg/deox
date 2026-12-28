@@ -1109,6 +1109,14 @@ func TestTypeArgTypes(t *testing.T) {
 		"(int, [2]u8)",
 		"(int, []int)",
 		"fn(int) -> (int, shared N)",
+		"*[4]u8",
+		"**[2]u8",
+		"*fn(int) -> int",
+		"*shared N",
+		"*(int, fn(int) -> int)",
+		"*(int, []u8)",
+		"(int, *[2]u8)",
+		"(int, *fn(int) -> int)",
 	} {
 		ann := parseOK(t, "let x: G["+arg+"] = 0").Decls[0].(*ast.ValueDecl).Type.(*ast.NamedType).Args[0]
 		want := ast.Sprint(ann)
@@ -1141,6 +1149,8 @@ func TestTypeArgTypes(t *testing.T) {
 		"let x = m[(*p, 2)]",
 		"let x = xs[*p]",
 		"let x = xs[**q]",
+		"let x = xs[*(p)]",
+		"let x = m[(1, *(p))]",
 		"let x = m[([3]int{1, 2, 3}, 1)]",
 		"let x = m[[2]u8{1, 2}]",
 		"let x = m[([], 1)]",
