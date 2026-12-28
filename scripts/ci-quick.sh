@@ -517,7 +517,8 @@ edited() {
 #   each runtime allocation site a program reaches refused in turn under
 #   ASan and UBSan, C and LLVM (TestAllocSites, 26 s), and a program per
 #   kind of state a refusal leaves behind (TestAllocSiteRows, 16 s;
-#   #2108, #2117).
+#   #2108, #2117); the simulator's rows (TestAllocSiteRowsSim, -DDX_SIM,
+#   runtime C only) run on this row and not the code generator's.
 #   The other runtime readers (TestDropCompletes, TestDropOrder,
 #   TestDropsInDrops) run with the package (runtime_pkgs).
 #   The code generator, the packages it imports (go list -deps: the
@@ -543,7 +544,7 @@ edited() {
 #   against the Borrowed reading over the checker's ok programs and
 #   std's packages and tests (#2038).
 guard_tests='^internal/cgen/runtime/ internal/testrun TestConnectionLifetimeFrames|TestDeepDrops|TestDropPanics
-^internal/cgen/runtime/ cmd/deox TestAllocFailure|TestAllocSiteRows|TestAllocSites|TestCycleDropPhases|TestDeadlockDumpASan|TestDropPanicOnce|TestGDBLLVM|TestGDBTasks|TestLLDBTasks|TestTaskDump|TestTaskDumpClangAliases|TestThreadSanitizerSeesTasks
+^internal/cgen/runtime/ cmd/deox TestAllocFailure|TestAllocSiteRows|TestAllocSiteRowsSim|TestAllocSites|TestCycleDropPhases|TestDeadlockDumpASan|TestDropPanicOnce|TestGDBLLVM|TestGDBTasks|TestLLDBTasks|TestTaskDump|TestTaskDumpClangAliases|TestThreadSanitizerSeesTasks
 ^(internal/cgen/|internal/(lexer|token|parser|ast|bind|types|checker|target|gpugen)/|std/.+\.dx$) internal/cgen TestOwnershipAgrees
 ^(internal/cgen/[^/]+\.go|std/prelude/.+\.dx)$ cmd/deox TestAllocFailure|TestAllocSiteRows|TestAllocSites|TestDropPanicOnce
 ^(internal/(lexer|token|parser|ast|bind|types|checker|target)/|std/.+\.dx$) internal/checker TestLentAgrees'
