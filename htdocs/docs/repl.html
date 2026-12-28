@@ -424,16 +424,22 @@ the generator's frames, drops and unwinding are those of any
 function. An input's unit is the whole program, every function
 static, <code>dlopen</code>ed with <code>RTLD_LOCAL</code>, so an input's functions are
 its own copy of the session's declarations at the time, an import
-is in the first unit that needs it and every later one, and a
-package's initialisers run once in each unit that has them, over a
-copy of the package's values. So a package-level <code>let mut</code> is each
-input's own: <code>log.set_level</code> in one input is not seen by the next.
-ffi.Handle's table is the runtime's, not std/ffi's, and so is the
-counter std/internal/ids gives handles and gradient tapes their
-numbers from: a handle made in one input is found in the next, and
-tapes of two inputs never share a number (#2074, #2075).
-The sketch's shared object per imported package, loaded once, is
-what would fix it, and is left for when a session needs it. A redefined
+is in the first unit that needs it and every later one. An imported
+package's values are the session's, not each unit's: the host keeps
+one storage for each (<code>dx_repl_global</code>, keyed by the package, the
+value's name and its type), every unit points at it before its
+initialisers run, and a package's initialiser runs once a session,
+in the first unit that loads the package (<code>dx_repl_package</code>). So
+<code>log.set_level</code> in one input is seen by the next, as are a package's
+cells and counters; ffi.Handle's table and the numbers std gives
+handles and gradient tapes were already the runtime's (#2074,
+#2075). What a package's value holds lives until the host exits and
+no destructor runs for it, as a program's package values live until
+the process does. <code>:reset</code> starts a new host, with every package
+fresh; a panic in an initialiser ends the host as any panic does,
+and the next input that imports the package runs it again in the
+new one. This stands in for the sketch's shared object per imported
+package: a compiled program is as it was. A redefined
 function is therefore reached by every later input, and by the
 functions of later inputs that call it; what step 4 still has to
 do is a closure or a method table an earlier input's value holds.
