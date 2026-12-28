@@ -503,6 +503,7 @@ got=$(editors_any 'editors/tree-sitter-deox/grammar.js')
 [ "$got" = 'editors=true parse=false' ] || { echo "FAIL: editors-any on grammar.js: '$got', want 'editors=true parse=false'" >&2; status=1; }
 # The corpus is editors_test.go's.
 want=$(sed -n '/^var corpus = \[\]string{/,/^}/p' editors/editors_test.go | grep -oE '"[^"]+"' | tr -d '"' | paste -sd' ')
+# shellcheck disable=SC2154 # editors_corpus is set by the eval of ci-quick.sh's line
 got=$(eval "$(grep -E '^editors_corpus=' scripts/ci-quick.sh)"; echo "$editors_corpus")
 { [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "FAIL: ci-quick.sh's editors_corpus '$got' is not editors_test.go's corpus '$want'" >&2; status=1; }
 # The parse row fails on a .dx the grammar refuses (a stub tree-sitter

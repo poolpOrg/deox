@@ -968,6 +968,14 @@ lint() {
 	if grep -q '^scripts/' <<< "$changed"; then
 		run scripts/test.sh dry-run
 	fi
+	# The workflows and the local actions parsed as YAML, the shared
+	# path list held to itself, actionlint where the runner has it
+	# (test.sh's workflows job, prose.yml's draft lint), when anything
+	# under .github/ changes: #2163's first push broke
+	# actions/tree-sitter's YAML, and only its run said so.
+	if grep -q '^\.github/' <<< "$changed"; then
+		run scripts/test.sh ci-job workflows
+	fi
 	run data_reads_agree
 	# A change to the code between a source and its diagnostic
 	# (frontend_changed's packages, and target's build conditions and
@@ -1457,7 +1465,7 @@ editors_any() {
 # shared one, which another checkout's grammar may have built
 # (editors_test.go's libDir).
 editors_part() {
-	local files list out lib
+	local files list out lib f
 	if ! command -v tree-sitter > /dev/null 2>&1; then
 		echo "::warning title=tree-sitter::tree-sitter is not installed (not in main's cache): the grammar is not checked against this change here; main's full job runs ./editors"
 	fi
@@ -1474,7 +1482,7 @@ editors_part() {
 	lib="$(git rev-parse --absolute-git-dir)/tree-sitter/quick"
 	mkdir -p -- "$lib" || { status=1; return; }
 	list=$(mktemp) || { status=1; return; }
-	sed "s|^|$PWD/|" <<< "$files" > "$list"
+	while IFS= read -r f; do echo "$PWD/$f"; done <<< "$files" > "$list"
 	echo "+ tree-sitter parse --quiet --stat, $(wc -l <<< "$files") changed .dx of the grammar's corpus" >&2
 	if ! out=$(cd editors/tree-sitter-deox && TREE_SITTER_LIBDIR=$lib tree-sitter parse --quiet --stat --paths "$list" 2>&1); then
 		echo "the grammar (editors/tree-sitter-deox) does not parse a changed .dx: fix the grammar, or write the program another way" >&2
@@ -1482,6 +1490,7 @@ editors_part() {
 	fi
 	# Less the lines about a configuration file it does not need, as
 	# editors_test.go's run drops them.
+	# shellcheck disable=SC2016 # the backticks are tree-sitter's text
 	grep -vE 'You have not configured any parser directories|^Please run `tree-sitter init-config`|^configuration file to indicate|^language grammars\.|^$' <<< "$out"
 	rm -f -- "$list"
 }
