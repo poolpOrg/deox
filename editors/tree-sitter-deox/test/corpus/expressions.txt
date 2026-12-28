@@ -1174,3 +1174,83 @@ fn main() {
             (field_initializer
               (field_identifier)
               (identifier))))))))
+
+====================
+a slice type in a tuple type argument, alone and behind a pointer, and an empty list in a tuple key
+====================
+
+fn main() {
+    let a: Gs[(int, []u8)] = Gs[(int, []u8)]{ x: None }
+    let b = none[([]u8, bool)]()
+    let c = Gs[(int, [][]u8)]{}
+    let d = f[(int, *mut []u8)](1)
+    let e = m[(1, [])]
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (tuple_type
+              (type_identifier)
+              (slice_type
+                (type_identifier)))))
+        (struct_literal
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (identifier)
+              (slice_type
+                (type_identifier))))
+          (field_initializer_list
+            (field_initializer
+              (field_identifier)
+              (identifier)))))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (slice_type
+                (type_identifier))
+              (identifier)))
+          (arguments)))
+      (let_declaration
+        (binding_pattern)
+        (struct_literal
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (identifier)
+              (slice_type
+                (slice_type
+                  (type_identifier)))))
+          (field_initializer_list)))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (identifier)
+              (pointer_type
+                (slice_type
+                  (type_identifier)))))
+          (arguments
+            (integer_literal))))
+      (let_declaration
+        (binding_pattern)
+        (index_expression
+          (identifier)
+          (tuple_expression
+            (integer_literal)
+            (array_literal)))))))
