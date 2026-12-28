@@ -210,6 +210,78 @@ void dx_repl_take(void *p) {
 	abort();
 }
 
+/* The imported packages' values, one storage each for the session
+ * (cgen's replGlobal): each input's unit is the whole program, with its
+ * own copy of every package's values, so a package's state set in one
+ * input was not seen by the next. A unit points its values here before
+ * its initialisers run, and runs a package's initialiser only when it
+ * is the first unit to load that package. The storage lives until the
+ * host exits: what it holds is never dropped, as a program's package
+ * values are not. The key is the package's path, the value's name and
+ * its type; a key asked for with another size is a fault of the
+ * generator's, or a package changed on disk during the session, and
+ * stops the host rather than share a wrong layout. Only the size is
+ * compared: a layout changed at the same size is not caught. */
+struct dx_repl_global {
+	char *key;
+	size_t size;
+	void *p;
+	struct dx_repl_global *next;
+};
+static struct dx_repl_global *dx_repl_globals;
+
+void *dx_repl_global(const char *key, size_t size) {
+	for (struct dx_repl_global *g = dx_repl_globals; g != NULL; g = g->next) {
+		if (strcmp(g->key, key) != 0) continue;
+		if (g->size != size) {
+			fprintf(stderr, "deox repl: %s is laid out otherwise in this input than in an earlier one\n", key);
+			abort();
+		}
+		return g->p;
+	}
+	struct dx_repl_global *g = malloc(sizeof *g);
+	char *k = strdup(key);
+	void *p = calloc(1, size == 0 ? 1 : size);
+	if (g == NULL || k == NULL || p == NULL) {
+		free(g);
+		free(k);
+		free(p);
+		dx_panic_cstr("out of memory");
+	}
+	*g = (struct dx_repl_global){ k, size, p, dx_repl_globals };
+	dx_repl_globals = g;
+	return p;
+}
+
+/* Whether this is the first time a unit of the session loads path: then
+ * that unit runs the package's initialiser, and no later one does. The
+ * package counts as loaded before its initialiser runs, which is sound
+ * because a panic in an input ends the host: an initialiser that panics
+ * runs again in the next host. Were a REPL ever to recover an input's
+ * panic, a half-run initialiser would leave its values zeroed and the
+ * package marked as loaded. */
+struct dx_repl_package {
+	char *path;
+	struct dx_repl_package *next;
+};
+static struct dx_repl_package *dx_repl_packages;
+
+int dx_repl_package(const char *path) {
+	for (struct dx_repl_package *p = dx_repl_packages; p != NULL; p = p->next) {
+		if (strcmp(p->path, path) == 0) return 0;
+	}
+	struct dx_repl_package *p = malloc(sizeof *p);
+	char *s = strdup(path);
+	if (p == NULL || s == NULL) {
+		free(p);
+		free(s);
+		dx_panic_cstr("out of memory");
+	}
+	*p = (struct dx_repl_package){ s, dx_repl_packages };
+	dx_repl_packages = p;
+	return 1;
+}
+
 /* A command, read on the thread's system stack: the read blocks. */
 struct dx_repl_line {
 	char buf[4096];
