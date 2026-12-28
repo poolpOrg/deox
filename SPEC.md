@@ -3186,6 +3186,27 @@ for ever, and none waits much longer than a millisecond plus its turn
 while the holders keep giving their thread up; a task that never parks
 keeps its thread whatever it holds (§6.2).
 
+A function that panics while `lock` or `get` runs it **poisons** the
+mutex (#2105). Each task keeps the list of the mutexes it holds through
+`lock` and `get`, and a panic, before any cleanup of its frames runs,
+marks each of them with its message and releases it. A later `lock`,
+`get` or `swap` of a poisoned mutex, by a cleanup of that panic or by
+another task, a task already parked on it among them, takes the lock
+and panics with `poisoned mutex: a function panicked holding its lock:`
+and the first panic's message (§11.16), so the half-changed value is
+never read, and nothing waits for a lock no task will release. A
+`sync.Once` whose function panics is poisoned so, through the mutex
+`run` takes. A poisoned mutex stays poisoned: there is no way to clear
+the mark. The list costs an uncontended `lock` or `get` a few
+instructions: a read of the running task's head, a push before the
+function and a pop after it, and the check. A cleanup's `onexit` in
+the function that panicked still reaches the value through its borrow,
+after the release; no task can be inside then, as each panics on the
+mark once it takes the lock, without touching the value. With
+`-DDX_PANIC_NO_CLEANUP` (docs/freestanding.md) the frames' cleanups do
+not run, and the mutexes are poisoned and released all the same: they
+are the runtime's state, not the frames'.
+
 ### 6.4 Channels and select
 
 Typed, optionally buffered, with the usual send/receive/close and a `select`
@@ -7145,6 +7166,7 @@ that opens the report (§7.6):
 | a change through one `shared` handle while a borrow through another lives (§2.3) | `exclusivity violation: ...` |
 | a copy of an interface value whose box holds a resource (§3.1) | `copy of an interface value that holds a resource: ...` |
 | a `sync.WaitGroup` count below zero | `wait group count went negative` |
+| `lock`, `get` or `swap` of a `sync.Mutex` a function panicked holding, and `Once.run` through one (§6.3) | `poisoned mutex: a function panicked holding its lock: MSG`, MSG the first panic's, or `poisoned mutex: a function panicked holding its lock, and its message could not be kept` |
 | a C callback that would wait | `a callback from C cannot wait: ...` |
 | no memory for a new task's stack | `cannot allocate a task stack` |
 | stack exhausted | `stack overflow` |

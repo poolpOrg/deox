@@ -176,10 +176,13 @@ typedef struct dx_ctx_state {
 	dx_roots roots;
 	dx_cells *cells;
 	dx_drops drops;
+	/* The mutexes held through lock and get (deox_free.h, #2105). */
+	dx_mutex *held;
 } dx_ctx_state;
 static dx_ctx_state dx_state_of_host = { { NULL, 0, 0, 64, false }, NULL };
 static dx_ctx_state *dx_state_cur = &dx_state_of_host;
 dx_cells **dx_cells_slot = &dx_state_of_host.cells;
+dx_mutex **dx_held_slot = &dx_state_of_host.held;
 dx_drops *dx_drops_cur = &dx_state_of_host.drops;
 
 dx_roots *dx_roots_cur = &dx_state_of_host.roots;
@@ -188,6 +191,15 @@ dx_roots *dx_current_roots(void) { return dx_roots_cur; }
 dx_roots *dx_host_roots(void) { return &dx_state_of_host.roots; }
 dx_drops *dx_host_drops(void) { return &dx_state_of_host.drops; }
 dx_cells **dx_host_cells(void) { return &dx_state_of_host.cells; }
+struct dx_mutex **dx_host_held(void) { return &dx_state_of_host.held; }
+
+/* With no tasks' runtime there is no mutex, and the list stays empty;
+ * deox_tasks.c's walks it (#2105). */
+__attribute__((weak)) void dx_held_poison(const char *msg, size_t len) {
+	(void)msg;
+	(void)len;
+	*dx_held_slot = NULL;
+}
 
 void dx_pad_push(dx_pad *p) {
 	p->prev = dx_pads;
@@ -262,6 +274,7 @@ void dx_context_switch(dx_context *save, const dx_context *load) {
 	dx_scrub_low = (uintptr_t)scrub;
 	dx_state_cur = next;
 	dx_cells_slot = &next->cells;
+	dx_held_slot = &next->held;
 	dx_drops_cur = &next->drops;
 	dx_roots_cur = &next->roots;
 }
@@ -288,7 +301,13 @@ uint64_t dx_context_margin(void) { return DX_STACK_MARGIN; }
  * whose cleanups take locks the failed code may hold, builds with
  * -DDX_PANIC_NO_CLEANUP through $DEOX_CFLAGS: the host is told at once,
  * with every frame as the panic found it. */
-static void dx_unwind(void) {
+static void dx_unwind(const char *msg, size_t len) {
+	/* The mutexes the running task holds through lock and get, before
+	 * any cleanup and with none too: poisoned with the panic's message
+	 * and released (#2105). They are runtime state, not the frames',
+	 * and a host that goes on finds them refusing with that message,
+	 * where they would stay locked for good. */
+	dx_held_poison(msg, len);
 	/* How deep the panic's frames go, and on which stack, for a host
 	 * that goes on and calls dx_panic_scrub: here, or the scrub's mark
 	 * where it is deeper. The cleanups below run deeper still, but each
@@ -343,7 +362,7 @@ static void dx_note_panic(const char *msg, size_t len) {
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
 	DX_PANIC_MASK();
 	dx_note_panic(dx_str_data(msg), msg.len);
-	dx_unwind();
+	dx_unwind(dx_str_data(msg), msg.len);
 	dx_panic_unwinding_len = 0;
 	dx_host_panic(dx_str_data(msg), msg.len);
 }
@@ -351,7 +370,7 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	DX_PANIC_MASK();
 	dx_note_panic(msg, __builtin_strlen(msg));
-	dx_unwind();
+	dx_unwind(msg, __builtin_strlen(msg));
 	dx_panic_unwinding_len = 0;
 	dx_host_panic(msg, __builtin_strlen(msg));
 }

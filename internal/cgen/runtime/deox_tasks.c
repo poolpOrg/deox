@@ -77,6 +77,9 @@ struct dx_task {
 	 * release's stack, NULL otherwise; the running slot while it runs
 	 * (dx_cells_slot): a release may park in a drop (#2078). */
 	dx_cells *cells;
+	/* The head of its list of mutexes held through lock and get, the
+	 * running one while it runs (dx_held_slot): f may park (#2105). */
+	dx_mutex *held;
 	/* Its cycle roots, the running ones while it runs (dx_roots_cur):
 	 * the collector is per task, as in a hosted build (SPEC §2.4,
 	 * #2047), and a task's end collects its own. */
@@ -149,6 +152,7 @@ static void dx_jspi_give_back(void) {
 	dx_roots_cur = dx_host_roots();
 	dx_drops_cur = dx_host_drops();
 	dx_cells_slot = dx_host_cells();
+	dx_held_slot = dx_host_held();
 }
 
 static void dx_jspi_take(dx_task *t) {
@@ -159,6 +163,7 @@ static void dx_jspi_take(dx_task *t) {
 	dx_roots_cur = &t->roots;
 	dx_drops_cur = &t->drops;
 	dx_cells_slot = &t->cells;
+	dx_held_slot = &t->held;
 }
 #endif
 
@@ -1118,6 +1123,8 @@ void dx_wg_free(dx_wg *w) {
 void dx_mutex_init(dx_mutex *m) {
 	m->state = 0;
 	m->head = m->tail = NULL;
+	m->poison = NULL;
+	m->held_next = NULL;
 }
 
 void dx_mutex_lock(dx_mutex *m) {
@@ -1150,7 +1157,55 @@ void dx_mutex_unlock(dx_mutex *m) {
 #endif
 }
 
-void dx_mutex_destroy(dx_mutex *m) { (void)m; }
+/* What a poisoned mutex panics with (#2105), as a hosted one's
+ * (deox.c, dx_mutex_poison_keep): the first panic's message after a
+ * head, copied, or with no memory for it a fixed text. */
+static const char dx_poison_head[] = "poisoned mutex: a function panicked holding its lock: ";
+static const char dx_poison_fixed[] = "poisoned mutex: a function panicked holding its lock, and its message could not be kept";
+
+void dx_mutex_destroy(dx_mutex *m) {
+	if (m->poison != NULL && m->poison != dx_poison_fixed) dx_free(m->poison);
+}
+
+static char *dx_mutex_poison_keep(const char *msg, size_t len) {
+	size_t head = sizeof dx_poison_head - 1;
+	char *p = len > (size_t)-1 - head - 1 ? NULL : dx_malloc(head + len + 1);
+	if (p == NULL) return (char *)dx_poison_fixed;
+	__builtin_memcpy(p, dx_poison_head, head);
+	__builtin_memcpy(p + head, msg, len);
+	p[head + len] = 0;
+	return p;
+}
+
+/* A panic's first act (deox_free.c, dx_unwind): the running task's
+ * mutexes held through lock or get, poisoned and released, innermost
+ * first; a waiter given one wakes to the mark. */
+void dx_held_poison(const char *msg, size_t len) {
+	dx_mutex **hp = dx_held_slot;
+	dx_mutex *m = *hp;
+	*hp = NULL;
+	while (m != NULL) {
+		dx_mutex *next = m->held_next;
+		m->held_next = NULL;
+		if (m->poison == NULL) m->poison = dx_mutex_poison_keep(msg, len);
+		dx_mutex_unlock(m);
+		m = next;
+	}
+}
+
+/* A lock that took a poisoned mutex: handed to the next waiter, and a
+ * panic with the message, copied first to this frame, which outlives
+ * the cleanups: the host is told after them, and a cleanup may drop the
+ * mutex's last handle. As long as dx_panic_unwinding keeps. */
+__attribute__((noreturn, noinline, cold)) void dx_mutex_poisoned(dx_mutex *m) {
+	char msg[sizeof dx_panic_unwinding + 1];
+	size_t n = __builtin_strlen(m->poison);
+	if (n > sizeof dx_panic_unwinding) n = sizeof dx_panic_unwinding;
+	__builtin_memcpy(msg, m->poison, n);
+	msg[n] = 0;
+	dx_mutex_unlock(m);
+	dx_panic_cstr(msg);
+}
 
 static void __attribute__((noinline)) dx_wasm_enter(dx_task *t) {
 	void (*volatile fn)(void *) = t->fn;
@@ -1352,6 +1407,8 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		dx_drops_cur = &t->drops;
 		dx_cells **cells_before = dx_cells_slot;
 		dx_cells_slot = &t->cells;
+		dx_mutex **held_before = dx_held_slot;
+		dx_held_slot = &t->held;
 		dx_roots *roots_before = dx_roots_cur;
 		dx_roots_cur = &t->roots;
 		dx_stack_limit = (uintptr_t)t->stack;
@@ -1367,6 +1424,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		dx_wasm_set_sp(sp);
 		dx_drops_cur = drops_before;
 		dx_cells_slot = cells_before;
+		dx_held_slot = held_before;
 		dx_wasm_cur = &dx_wasm_none;
 		dx_stack_limit = limit_before;
 		dx_roots_cur = roots_before;

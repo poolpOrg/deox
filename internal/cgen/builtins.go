@@ -684,11 +684,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// is only for what is not a call site.
 		body = "return self.p->val;"
 	case "sync.Mutex.lock":
-		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); p_f.fn(p_f.env, &self.p->val);%s dx_mutex_unlock(&self.p->mu);", g.shareCall(mutexElem(sig.Recv.Type), "&self.p->val"))
+		body = fmt.Sprintf("%s p_f.fn(p_f.env, v_);\n\t*hp_ = was_;%s dx_mutex_unlock(m_);", mutexHeld, g.shareCall(mutexElem(sig.Recv.Type), "v_"))
 	case "sync.Mutex.get":
-		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); %s r = p_f.fn(p_f.env, &self.p->val);%s%s dx_mutex_unlock(&self.p->mu); return r;", g.cType(sig.Result), g.shareCall(mutexElem(sig.Recv.Type), "&self.p->val"), g.shareCall(sig.Result, "&r"))
+		body = fmt.Sprintf("%s %s r = p_f.fn(p_f.env, v_);\n\t*hp_ = was_;%s%s dx_mutex_unlock(m_); return r;", mutexHeld, g.cType(sig.Result), g.shareCall(mutexElem(sig.Recv.Type), "v_"), g.shareCall(sig.Result, "&r"))
 	case "sync.Mutex.swap":
-		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu);%s %s old = self.p->val; self.p->val = p_v;%s dx_mutex_unlock(&self.p->mu); return old;", g.shareCall(sig.Result, "&p_v"), g.cType(sig.Result), g.wipeMovedParam(sig.Result, "p_v"))
+		body = fmt.Sprintf("%s%s %s old = self.p->val; self.p->val = p_v;%s dx_mutex_unlock(m_); return old;", mutexTake, g.shareCall(sig.Result, "&p_v"), g.cType(sig.Result), g.wipeMovedParam(sig.Result, "p_v"))
 	case "sync..atomic":
 		body = fmt.Sprintf("dx_atomic *a = dx_xmalloc(sizeof *a); dx_hdr_init(&a->hdr); __atomic_store_n(&a->v, p_v, __ATOMIC_SEQ_CST); return (%s){ a };", g.cType(sig.Result))
 	case "atomic..fence":
@@ -1734,3 +1734,20 @@ func (g *Gen) offerWrapper(inst *fnInst, callee string) string {
 	fmt.Fprintf(&g.funcs, "static %s %s(%s) {\n\t%s\n}\n", ret, name, strings.Join(params, ", "), body)
 	return name
 }
+
+// mutexTake is how Mutex's lock, get and swap take the lock: a mutex a
+// function panicked holding is poisoned, and taking it panics with the
+// message that names that panic (#2105, runtime/deox.c,
+// dx_mutex_poisoned). The check reads the mark under the lock, where
+// the panic's release set it.
+const mutexTake = "dx_mutex *m_ = &self.p->mu;\n\tdx_mutex_lock(m_);\n\tif (__builtin_expect(m_->poison != NULL, 0)) dx_mutex_poisoned(m_);"
+
+// mutexHeld takes the lock for lock and get, which run f holding it: the
+// mutex goes on the running task's list of those it holds (deox.h,
+// dx_mu_held), which a panic in f poisons and releases before its cleanups
+// run. The head's address is read once, before f, and the pop goes
+// through it, since f may park and go on on another thread: the address
+// is the task's. Pushes and pops nest, so the pop puts back the head the
+// push found. v_ is the value, read through a local, so that the store
+// to the head does not make the compiler read self.p again.
+const mutexHeld = mutexTake + "\n\tdx_mutex **hp_ = DX_HELD_SLOT();\n\tdx_mutex *was_ = *hp_;\n\tm_->held_next = was_;\n\t*hp_ = m_;\n\t__typeof__(self.p->val) *v_ = &self.p->val;"

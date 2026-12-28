@@ -461,12 +461,52 @@ typedef struct dx_mutex {
 	uint32_t sema;
 	pthread_mutex_t mu;
 	dx_waiter *head, *tail;
+	/* What a later lock panics with, once a function that held it
+	 * panicked (#2105): the whole message, naming that panic, or NULL.
+	 * Set under the lock and never cleared. */
+	char *poison;
+	/* The next mutex the holding task holds through lock or get, on its
+	 * list (dx_held_slot_now): under the lock, the holder's. */
+	struct dx_mutex *held_next;
 } dx_mutex;
 
 void dx_mutex_init(dx_mutex *m);
 void dx_mutex_lock(dx_mutex *m);
 void dx_mutex_unlock(dx_mutex *m);
 void dx_mutex_destroy(dx_mutex *m);
+
+/* The mutexes a task holds through Mutex.lock and get (#2105): a list
+ * through held_next, innermost first, whose head is the running task's
+ * (struct dx_task, held), or a thread's own outside any task. The body
+ * of lock and get takes the head's address once, after the lock and
+ * before f, pushes the mutex there and pops it through the same
+ * address after f: f may park and go on on another thread, and the
+ * address is the task's, not the thread's. A panic walks the list
+ * before any cleanup runs, poisons each mutex with its message and
+ * releases it (dx_held_poison), so that a cleanup or another task that
+ * locks it next panics naming the first panic, where it waited for
+ * ever. dx_mu_held is the thread's pointer to the head: the running
+ * task's, set where the scheduler switches to it (dx_pads_in), the
+ * thread's own off a task, or NULL until a call of dx_held_slot_now
+ * sets it. Inline it is read as dx_pads is, in a volatile asm that
+ * reads the thread pointer afresh (DX_PADS_SLOT); elsewhere through
+ * the call. */
+dx_mutex **dx_held_slot_now(void);
+__attribute__((noreturn)) void dx_mutex_poisoned(dx_mutex *m);
+#ifdef DX_PADS_INLINE
+#if defined(__x86_64__)
+#define DX_HELD_ADDR() ({ dx_mutex ***dx_ha_; __asm__ __volatile__( \
+	"{movq dx_mu_held@gottpoff(%%rip), %0\n\taddq %%fs:0, %0|mov %0, QWORD PTR [rip + dx_mu_held@gottpoff]\n\tadd %0, QWORD PTR fs:0}" \
+	: "=r"(dx_ha_) : : "memory"); dx_ha_; })
+#else
+#define DX_HELD_ADDR() ({ dx_mutex ***dx_ha_; uintptr_t dx_ho_; __asm__ __volatile__( \
+	"mrs %0, tpidr_el0\n\tadrp %1, :gottprel:dx_mu_held\n\tldr %1, [%1, #:gottprel_lo12:dx_mu_held]\n\tadd %0, %0, %1" \
+	: "=&r"(dx_ha_), "=&r"(dx_ho_) : : "memory"); dx_ha_; })
+#endif
+#define DX_HELD_SLOT() ({ dx_mutex **dx_hs_ = *DX_HELD_ADDR(); __builtin_expect(dx_hs_ == NULL, 0) ? dx_held_slot_now() : dx_hs_; })
+#else
+#define DX_HELD_SLOT() dx_held_slot_now()
+#endif
 
 typedef struct dx_atomic {
 	dx_hdr hdr;
