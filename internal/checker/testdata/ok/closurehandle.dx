@@ -13,9 +13,7 @@ struct Cell {
     n: int
 }
 
-fn (c: mut Cell) bump() {
-    c.n += 1
-}
+fn (c: mut Cell) bump() => c.n += 1
 
 struct Box {
     k: int
