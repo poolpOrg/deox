@@ -219,7 +219,9 @@ void dx_repl_take(void *p) {
  * host exits: what it holds is never dropped, as a program's package
  * values are not. The key is the package's path, the value's name and
  * its type; a key asked for with another size is a fault of the
- * generator's, which stops the host rather than share a wrong layout. */
+ * generator's, or a package changed on disk during the session, and
+ * stops the host rather than share a wrong layout. Only the size is
+ * compared: a layout changed at the same size is not caught. */
 struct dx_repl_global {
 	char *key;
 	size_t size;
@@ -252,7 +254,12 @@ void *dx_repl_global(const char *key, size_t size) {
 }
 
 /* Whether this is the first time a unit of the session loads path: then
- * that unit runs the package's initialiser, and no later one does. */
+ * that unit runs the package's initialiser, and no later one does. The
+ * package counts as loaded before its initialiser runs, which is sound
+ * because a panic in an input ends the host: an initialiser that panics
+ * runs again in the next host. Were a REPL ever to recover an input's
+ * panic, a half-run initialiser would leave its values zeroed and the
+ * package marked as loaded. */
 struct dx_repl_package {
 	char *path;
 	struct dx_repl_package *next;

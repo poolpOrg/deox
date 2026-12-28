@@ -117,3 +117,57 @@ boom.answer
 		t.Errorf("a value of a package whose initialiser panicked was read as zero:\n%s", out)
 	}
 }
+
+// A package's value that holds the heap, a list behind a lock (a
+// package-level let mut may hold only scalars), grown by a later input
+// than the one that made it, then read, cleared and grown again: each
+// unit works on what an earlier unit allocated, in the host's storage.
+func TestPackageHeapAcrossInputs(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, text string) {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("deox.mod", "module example.com/replheap\n")
+	write("names/names.dx", `import "sync"
+
+let names = sync.mutex([string][])
+
+pub fn add(s: string) => names.lock(fn(l: mut List[string]) { l.push(s) })
+
+/// Adds n names, which grows the list past what it had.
+pub fn fill(n: int) {
+    for i in 0..n {
+        add(f"x{i}")
+    }
+}
+
+pub fn count() -> int => names.get(fn(l: mut List[string]) -> int => l.len())
+
+pub fn last() -> string => names.get(fn(l: mut List[string]) -> string => l[l.len() - 1])
+
+pub fn clear() => names.lock(fn(l: mut List[string]) { l.clear() })
+`)
+	in := `import "example.com/replheap/names"
+names.add("first")
+names.fill(40)
+println(f"count {names.count()} last {names.last()}")
+names.clear()
+names.add("again")
+println(f"count {names.count()} last {names.last()}")
+`
+	out, errs := runSessionIn(t, dir, in)
+	first := strings.Index(out, "count 41 last x39")
+	again := strings.Index(out, "count 1 last again")
+	if first < 0 || again < first {
+		t.Errorf("want the list grown across inputs, then cleared and grown again:\nout:\n%s\nerrs:\n%s", out, errs)
+	}
+	if strings.Contains(errs, "panic") {
+		t.Errorf("a panic:\n%s", errs)
+	}
+}
