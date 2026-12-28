@@ -24,6 +24,7 @@ on:
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/platforms.yml'
+      - '.github/workflows/prose.yml'
       - '.github/workflows/release.yml'
   pull_request:
     # A draft runs only its lint (prose (lint), seconds on GitHub's
@@ -45,6 +46,7 @@ on:
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/platforms.yml'
+      - '.github/workflows/prose.yml'
       - '.github/workflows/release.yml'
   # A merge group of main's merge queue: ci.yml runs all of it, so this
   # workflow only takes the gate's other name (below) and stops.

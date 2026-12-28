@@ -30,6 +30,7 @@ on:
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/platforms.yml'
+      - '.github/workflows/prose.yml'
       - '.github/workflows/release.yml'
   pull_request:
     # A draft runs nothing: it is not for review yet, and a run of every
@@ -50,6 +51,7 @@ on:
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/platforms.yml'
+      - '.github/workflows/prose.yml'
       - '.github/workflows/release.yml'
   # By hand, on any branch (gh workflow run ci.yml --ref BRANCH): the
   # run a pull request gets, on the branch's head; with platforms, also
