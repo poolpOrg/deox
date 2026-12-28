@@ -29,7 +29,7 @@ const (
 	cellEndOut        = "waited: 2000 2000 2000 2000 of 2000 each; live boxes 0\n"
 	cellNestedOut     = "outer release returned: 1000 of 1000, inner 500 of 500\nwaited: 1000 of 1000, 500 of 500, 1000 of 1000; live boxes 0\n"
 	cellThreadsOut    = "tasks with a short release: 0 of 16\ntotal 80000 of 80000; live boxes 0\nend\n"
-	closureOut        = "drop field\nfield: 0 left\ndrop two-boxes holder\ndrop two-boxes link\ntwo boxes: 0 left\ndrop payload\npayload: 0 left\ndrop list\ndrop map\ncontainers: 0 left\ndrop nested\nnested: 0 left\ndrop generic\ngeneric: 0 left\ndrop named type\nnamed type: 0 left\ndrop named tuple\nnamed tuple: 0 left\ndrop not-a-cycle\nafter not-a-cycle\nnot a cycle: 0 left\n"
+	closureOut        = "drop field\nfield: 0 left\ndrop two-boxes holder\ndrop two-boxes link\ntwo boxes: 0 left\ndrop payload\npayload: 0 left\ndrop list\ndrop map\ncontainers: 0 left\ndrop nested\nnested: 0 left\ndrop generic\ngeneric: 0 left\ndrop named type\nnamed type: 0 left\ndrop named tuple\nnamed tuple: 0 left\ndrop named array\nnamed array: 0 left\ndrop named handle\nnamed handle: 0 left\ndrop not-a-cycle\nafter not-a-cycle\nnot a cycle: 0 left\n"
 	dropWaitsOut      = "drop waiter: starts a task and waits\ndrop inner 1\ndrop inner 2\ndrop inner 3\ndrop waiter: waited\nlive 0\ndrop waiter: starts a task and waits\ndrop inner 1\ndrop inner 2\ndrop inner 3\ndrop waiter: waited\ntask with a waiting drop waited\nlive 0\nballast 2\n"
 )
 
@@ -106,9 +106,10 @@ func TestCycleDropPhases(t *testing.T) {
 		// Cycles through a closure's captures (#1995): the holder, a
 		// second box, an enum payload, a list and a map, a captured
 		// function value, a generic capture and a named function type,
-		// each collected; a named tuple type holding a handle, which
+		// each collected; a named tuple, a named array and a named
+		// handle type holding a handle, the tuple's and the array's
 		// leaked before #1995 for the same reason as the named function
-		// type (values' probes); and a
+		// type (values' probes): a named type over each kind; and a
 		// closure that captures no handle, whose holder is no candidate
 		// and goes with its last handle.
 		{file: "closure.dx", out: closureOut, unordered: true},
