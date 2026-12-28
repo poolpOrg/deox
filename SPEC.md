@@ -1396,6 +1396,13 @@ of `U`.
   `equals()` or `compare()` is compared through it, and is a map key
   under the pairing rule of §3.1; without them it compares and hashes as
   `U` does.
+- **Channels and pointers keep their operators; the rest is methods.**
+  A named channel type is sent on, received from, selected on, closed
+  and iterated, and a named raw pointer type is dereferenced with `*`.
+  A `List`, a `Map` and a `Set` index and iterate through what they
+  are, and a handle or a pointer reaches its object's fields and
+  methods, so a named type over one does neither: `xs as List[int]`,
+  `c as shared Cell` give them back.
 
 Implementation status: in. Both backends give a named type the layout
 of what it is declared over, so a conversion is a move and nothing else.

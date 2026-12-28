@@ -1625,6 +1625,11 @@ func (c *Checker) isPreludeSet(n *types.Named) bool {
 	return n.Obj != nil && n.Obj.Name() == "Set" && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" && len(n.Args) == 1
 }
 
+// isPreludeClose reports whether fn is the prelude's close(ch).
+func isPreludeClose(fn *types.Func) bool {
+	return fn != nil && fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Name == "prelude" && fn.Name() == "close"
+}
+
 // fmtReason is why a type that would derive its format does not, as a
 // clause after the error: the part in the way (#608 step 13).
 func fmtReason(t types.Type, why string) string {
@@ -1701,7 +1706,9 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if x.mode == invalid {
 			return x
 		}
-		p, ok := x.typ.(*types.Ptr)
+		// Through a name, as a receive is: a named pointer type keeps
+		// its dereference (SPEC §3.3, #2150).
+		p, ok := types.Underlying(x.typ).(*types.Ptr)
 		if !ok {
 			c.errorf(e.At, "cannot dereference %s; * needs a raw pointer", x.typ)
 			return c.invalidOp(e.At)
@@ -4932,6 +4939,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			c.escaping = true
 			if ops[i].mode == invalid {
 				continue
+			}
+			if isPreludeClose(callee.fn) {
+				// close() takes a named channel type as the channel it
+				// names: a named type keeps its representation's
+				// operations (SPEC §3.3), and a send, a receive, a select
+				// and a for already look through the name (#2150). Both
+				// backends pass the handle as it is.
+				if ch, ok := types.Underlying(ops[i].typ).(*types.Chan); ok {
+					ops[i].typ = ch
+				}
 			}
 			if tp, ok := pt.(*types.TypeParam); ok && !isClosure && ops[i].mode == value {
 				// A function that lends, for a parameter whose bound
