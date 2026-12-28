@@ -1093,3 +1093,84 @@ fn main() {
             (identifier)
             (arguments
               (identifier))))))))
+
+====================
+a dereference of a literal's element, in a tuple key and alone, and a pointer to an array in a tuple type argument
+====================
+
+fn main() {
+    let a = m[(1, *[p][0])]
+    let b = *[2]*int{p, q}[0]
+    let c = *[]{p}[0]
+    let d = none[(int, *[4]u8)]()
+    let e = Gs[(int, *[4]u8)]{ x: None }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (index_expression
+          (identifier)
+          (tuple_expression
+            (integer_literal)
+            (unary_expression
+              (collection_literal
+                (collection_types
+                  (identifier))
+                (list_elements
+                  (integer_literal)))))))
+      (let_declaration
+        (binding_pattern)
+        (unary_expression
+          (index_expression
+            (typed_array_literal
+              (array_type
+                (integer_literal)
+                (pointer_type
+                  (type_identifier)))
+              (array_elements
+                (identifier)
+                (identifier)))
+            (integer_literal))))
+      (let_declaration
+        (binding_pattern)
+        (unary_expression
+          (index_expression
+            (collection_literal
+              (collection_types)
+              (set_elements
+                (identifier)))
+            (integer_literal))))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (identifier)
+              (pointer_type
+                (array_type
+                  (integer_literal)
+                  (type_identifier)))))
+          (arguments)))
+      (let_declaration
+        (binding_pattern)
+        (struct_literal
+          (index_expression
+            (identifier)
+            (tuple_expression
+              (identifier)
+              (pointer_type
+                (array_type
+                  (integer_literal)
+                  (type_identifier)))))
+          (field_initializer_list
+            (field_initializer
+              (field_identifier)
+              (identifier))))))))
