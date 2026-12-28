@@ -348,3 +348,5 @@ the address and undefined-behaviour sanitizers
 `scripts/release.sh` builds the driver for linux and darwin on amd64
 and arm64, and the archives and their `SHA256SUMS` are attested and
 published. `install.sh` at the root installs from a release.
+
+This line is a probe of prose (lint) (#2144) and is not merged.
