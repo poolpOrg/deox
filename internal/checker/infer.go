@@ -662,6 +662,12 @@ func (c *Checker) learnFromSignatures(from int) {
 					c.infer.origins[n.tp] = map[string]*boundOrigin{}
 				}
 				c.infer.origins[n.tp][n.marker] = &boundOrigin{file: e.File, pos: e.Pos, via: n.via}
+				// Said with what the body asks: deox doc and the hover
+				// read Info.Asked, and a bound a parameter's type asks is
+				// as much the function's as one its body does.
+				if op.fd != nil && op.fd.obj != nil {
+					c.info.Asked[op.fd.obj] = append(c.info.Asked[op.fd.obj], AskedBound{Param: n.tp.Name, Marker: n.marker, File: e.File, Line: e.Pos.Line})
+				}
 			}
 		}
 		if !all {
