@@ -3,8 +3,9 @@
 // does where they are written and in a call that is not generic (SPEC
 // §3.3): a closure, a string, an f-string, a bool, a number, a tuple and
 // an array, for a named type that mentions none of the call's type
-// parameters (#2169); and, for one that does, the forms main accepts.
-// Both backends print the same (TestLLVMBackend).
+// parameters (#2169); and, for one that does, once another argument says
+// T, whatever the order of the arguments. Both backends print the same
+// (TestLLVMBackend).
 type Step = fn(int) -> int
 type Name = string
 type Flag = bool
@@ -15,6 +16,7 @@ type Trio = [3]int
 type StepOf[T] = fn(T) -> T
 type PairOf[T] = (T, int)
 type TrioOf[T] = [3]T
+type SmallOf[T] = (T, u8)
 
 fn apply[T](f: Step, x: T) -> int => f(1)
 
@@ -38,6 +40,13 @@ fn first[T](x: T, p: PairOf[T]) -> T => p.0
 
 fn mid[T](x: T, t: TrioOf[T]) -> T => t[1]
 
+// The literal comes first; the argument after it says T.
+fn first2[T](p: PairOf[T], x: T) -> T => p.0
+
+fn mid2[T](t: TrioOf[T], x: T) -> T => t[1]
+
+fn small[T](p: SmallOf[T], x: T) -> u8 => p.1
+
 // A generic caller passes its own type parameter on.
 fn outer[U](u: U) -> int => apply(fn(x: int) -> int => x * 3, u)
 
@@ -50,5 +59,6 @@ fn main() {
     println(f"{trio([1, 2, 3], false)} {last(true, fn(x: int) -> int => x - 1)}")
     println(f"{run[int](fn(x: int) -> int => x * 2, 21)}")
     println(f"{first(0, (7, 8))} {mid("z", ["a", "b", "c"])}")
+    println(f"{run(fn(x: int) -> int => x * 2, 21)} {first2((7, 8), 0)} {mid2(["a", "b", "c"], "z")} {small((1, 200), 5)}")
     println(f"{outer(1)}")
 }
