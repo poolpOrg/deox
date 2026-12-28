@@ -28,6 +28,10 @@ fn id[T](x: T) -> T => x
 
 fn pick[E](a: E, b: E) -> E => a
 
+fn one[E](o: Option[E]) -> E => o or panic("none")
+
+fn say(v: Named) -> string => v.name()
+
 fn circ(n: int) -> Circle => Circle{ r: n, label: f"circle {n}" }
 
 struct Box {
@@ -61,4 +65,9 @@ fn main() {
     let mk = Maker[Circle]{ f: circ }
     let f = keep_named(id(mk.at(8)))
     println(f"{a.v.name()}; {b.v.name()}; {c.v.name()}; {d.v.name()}; {e.name()}; {f.v.name()}")
+    // A variant takes its type from what is wanted: one's E is the
+    // wanted Named, as before #2073 (not run).
+    if a.v.name() == "" {
+        discard say(one(Some(circ(9))))
+    }
 }
