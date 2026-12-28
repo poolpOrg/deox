@@ -216,7 +216,7 @@ td_check '' guard_testrun internal/testrun/x_test.go
 # And cmd/deox's runtime readers (the collector's drop phases, TSan,
 # allocation failure, the debuggers' task table, the task dump), alone:
 # cmd/deox is not otherwise tested, unless the change touches its Go.
-td_check 'TestAllocFailure TestAllocSiteRows TestAllocSiteRowsSim TestAllocSites TestCycleDropPhases TestDeadlockDumpASan TestDropPanicOnce TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' guard_cmd internal/cgen/runtime/deox_cycle.c
+td_check 'TestAllocFailure TestAllocSiteRows TestAllocSiteRowsSim TestAllocSites TestCycleDropPhases TestDeadlockDumpASan TestDropPanicOnce TestGDBLLVM TestGDBTasks TestLLDBTasks TestPanicKeepsHolds TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' guard_cmd internal/cgen/runtime/deox_cycle.c
 td_check ./cmd/deox edited_only_pkgs internal/cgen/runtime/deox_cycle.c
 td_check '' edited_only_pkgs internal/cgen/runtime/deox_cycle.c cmd/deox/main.go
 td_check '' edited_only_pkgs cmd/deox/main.go
@@ -332,6 +332,7 @@ td_named() {
 td_named 'cmd/deox/allocsites_test.go TestAllocSites' cmd/deox/testdata/allocsites/sweep.dx
 td_named 'cmd/deox/allocsites_test.go TestAllocSiteRows' cmd/deox/testdata/allocsites/timer.dx
 td_named 'cmd/deox/allocsites_test.go TestAllocSiteRowsSim' cmd/deox/testdata/allocsites/simqueue.dx
+td_named 'cmd/deox/cycledrop_test.go TestPanicKeepsHolds' cmd/deox/testdata/cycledrop/holds.dx
 # A name beside a filepath.Join of literal segments (order_test.go's
 # orderPrograms, read through Join("..", "checker", "testdata", "ok",
 # name)): the slow-listed TestEvalOrderCompilers reads ok/evalorder.dx.
