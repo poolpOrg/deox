@@ -1,10 +1,10 @@
 // Sleepers in a group, whose sleeps watch the group's stop, wake in
-// their deadlines' order (#2130): 300, 200 and 100 ms after one instant
-// for 0, 1 and 2, while a fourth task holds the page from 150 to 350 ms,
-// as a stalled runner would. When it lets go, 1 and 0 are both due:
-// 1, the earlier, wakes first. Before, a sleep that watched a stop slept
-// a millisecond at a time and was due at its last look, not its deadline,
-// and the two woke in the order they had last looked: 201.
+// their deadlines' order (#2130): 500, 400, 300, 200 and 100 ms after
+// one instant for 0 to 4, while a sixth task holds the page from 150 to
+// 650 ms, as a stalled runner would. When it lets go, 0 to 3 are all
+// due, and wake earliest deadline first. Before, a sleep that watched a
+// stop slept a millisecond at a time and was due at its last look, not
+// its deadline, and the four woke in the order they had last looked.
 import "task"
 import "time"
 
@@ -12,19 +12,19 @@ fn main() {
     let c = chan int()
     let g = task.group()
     let start = time.now()
-    for i in 0..3 {
+    for i in 0..5 {
         let tx = c
         g.start(fn() {
-            let wake = time.milliseconds(100 * (3 - i)) - time.since(start)
+            let wake = time.milliseconds(100 * (5 - i)) - time.since(start)
             if wake > time.milliseconds(0) { time.sleep(wake) }
             tx <- i
         })
     }
     g.start(fn() {
         time.sleep(time.milliseconds(150))
-        while time.since(start) < time.milliseconds(350) {}
+        while time.since(start) < time.milliseconds(650) { }
     })
     let mut order = 0
-    for _ in 0..3 { order = order * 10 + (<-c or 9) }
+    for _ in 0..5 { order = order * 10 + (<-c or 9) }
     println(f"woke in order {order}")
 }

@@ -120,7 +120,7 @@ func TestWebJSPI(t *testing.T) {
 		// Sleepers that watch their group's stop wake in deadline order
 		// after the page stalls past several deadlines, and a cancel
 		// still ends such a sleep at once (#2130).
-		{"sleeporder.dx", "woke in order 210\ncode 0 jspi "},
+		{"sleeporder.dx", "woke in order 43210\ncode 0 jspi "},
 		{"sleepcancel.dx", "woke at the cancel: true\nwaited\ncode 0 jspi "},
 		// A call from the page runs in no task between two runs (#2079):
 		// a group it opens is no child of the task that ran last, so
