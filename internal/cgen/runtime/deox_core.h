@@ -640,9 +640,10 @@ typedef struct dx_roots {
 	bool pending;
 } dx_roots;
 dx_roots *dx_current_roots(void);
-/* A panic's cleanup: a collection whose member's drop panicked is over
- * (deox_core.c). */
-void dx_collect_unwound(void);
+struct dx_pad;
+/* A panic's cleanup: a collection whose member's drop panicked is over,
+ * unless its pad, on the list pads heads, ends it (deox_core.c). */
+void dx_collect_unwound(struct dx_pad *pads);
 
 /* The cells of recursive values whose last count went while another
  * cell was being freed: freed by the outermost release, one after
@@ -693,6 +694,8 @@ typedef struct dx_pad {
 	struct dx_pad *prev;
 } dx_pad;
 
+/* Hooks: the core pushes a pad of its own around a collection's member
+ * drops (deox_core.c, dx_collect_pad, #2121). */
 void dx_pad_push(dx_pad *p);
 void dx_pad_pop(void);
 /* What the code made pushes and pops a frame's pad with: inline where

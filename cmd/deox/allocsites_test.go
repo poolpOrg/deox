@@ -74,9 +74,15 @@ func TestAllocSiteRows(t *testing.T) {
 		absent          string   // in no run's output
 		want            []string // lines the output has, in order
 	}{
-		{src: "timer.dx", site: "dx_timer_push@1", kind: "a lock held"},
+		{src: "timer.dx", site: "dx_timer_try_push@1", kind: "a lock held"},
+		{src: "sleepor.dx", site: "dx_timer_try_push@1", kind: "a channel's lock held, its waiter queued", asan: true, absent: "slept", want: []string{"closed\n"}},
 		{src: "pollwait.dx", site: "dx_fd_grow@1", kind: "the poller's lock held", asan: true, absent: "accepted"},
 		{src: "box.dx", site: "dx_box_mem@2", kind: "a pointer left NULL"},
+		// ffi.Handle's table at its second growth, that refusal alone
+		// (a get's re-put on the way out may grow it again): #2107's fix
+		// held by name, as TestAllocFailure's handles.dx holds it by
+		// number. Every handle made is found, naming its own value.
+		{src: "handles.dx", site: "dx_ffi_handle_put@2!", kind: "a capacity claimed, the handle table's", asan: true, want: []string{"found 12 of 12\n"}},
 		// The simulator's run queue: refused when full, a readied task was
 		// on no queue, and the group counted it waited for it, a second
 		// panic, "a deadlock". Its room is now taken at the task's making.

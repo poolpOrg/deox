@@ -52,8 +52,9 @@ func TestCycleDropPhases(t *testing.T) {
 		// Each drop keeps a handle to the other member in a sink main
 		// holds: both are kept, each drop has run once, and both read.
 		{file: "resurrect.dx", out: "drop b\ndrop a\nkept 2\nkept id a\nkept id b\n"},
-		// A drop that panics in a collection ends the program.
-		{file: "panic.dx", out: "drop b\n", panic: "panic: drop b"},
+		// A drop that panics in a collection ends the program, once the
+		// panic's cleanup has dropped the other member (#2121).
+		{file: "panic.dx", out: "drop b\ndrop a\n", panic: "panic: drop b"},
 		// A chain that is no cycle: the head's drop reads the leaf before
 		// the leaf is dropped, as it always did.
 		{file: "chain.dx", out: "end\ndrop head h, leaf l\ndrop leaf l\n"},
@@ -150,11 +151,19 @@ func TestCycleDropPhases(t *testing.T) {
 		// (#2101). What the panic did not reach stays, counted.
 		{file: "cellunwind.dx", out: "keep 100 of 100; the panicking chain 24 of 50; live boxes 52\n", panic: "panic: an item's drop panics"},
 		{file: "cellqueued.dx", out: "keep 100 of 100; the panicking chain 48 of 50; live boxes 3\n", panic: "panic: an item's drop panics"},
-		// A member's drop that panics leaves its collection over: the
-		// report's, in the panic's cleanup, drops a second cycle (#2112).
-		// Before, the first stayed marked as running and the second
-		// collection returned at once: live 4.
-		{file: "collectagain.dx", out: "drop b\ndrop d\ndrop c\nlive 2\n", panic: "panic: drop b"},
+		// A member's drop that panics: the panic's cleanup drops the
+		// collection's other members (#2121), and the report's
+		// collection in it drops a second cycle (#2112). Before #2112
+		// the second collection returned at once (live 4); before #2121
+		// a was left (live 2).
+		{file: "collectagain.dx", out: "drop b\ndrop a\ndrop d\ndrop c\nlive 0\n", panic: "panic: drop b"},
+		// Two members' drops that panic in one collection: each drop
+		// runs once, each field is dropped once (#2121).
+		// A member's drop in the drain keeps another member: both are
+		// alive again, neither drop runs twice, and the report reads
+		// them (#2121).
+		{file: "collectkeep.dx", out: "drop b\ndrop a\nkept 1\nkept id b, next a\n", panic: "panic: drop b"},
+		{file: "collecttwice.dx", out: "drop b\ndrop a\ntag of 1b, on the heap long enough\ntag of 1a, on the heap long enough\ndrop d\ndrop c\ntag d\ntag c\nlive 0\n", panic: "panic: drop a"},
 		{file: "guestend.dx", out: "drop guest 1\ndrop guest 2\ndrop guest 3\njoined\n", posix: true},
 	}
 	backends := []string{"c"}

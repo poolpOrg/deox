@@ -1,0 +1,33 @@
+// A capacity (#2103, #2107): ffi.Handle's table grows while handles
+// are made. Refused where it grows, the run panics "out of memory"; the
+// guard's drop, on the panic's way out, gets every handle made so far
+// back through the table: each is found, and each still names its own
+// value (TestAllocSiteRows, ASan). Before #2107 the growth had already
+// published its doubled size and lost the table, and a get probed NULL.
+import "ffi"
+
+struct Counter {
+    n: int
+}
+
+struct Guard {
+    hs: List[ffi.Handle[Counter]]
+}
+
+fn (g: own Guard) drop() {
+    let mut found = 0
+    let mut i = 0
+    for h in g.hs {
+        if ffi.Handle[Counter].get(h.ptr()).n == i { found += 1 }
+        i += 1
+    }
+    println(f"found {found} of {g.hs.len()}")
+}
+
+fn main() {
+    let mut g = Guard{ hs: List[ffi.Handle[Counter]].with_capacity(64) }
+    for i in 0..40 {
+        g.hs.push(ffi.Handle[Counter].new(shared Counter{ n: i }))
+    }
+    println(f"made {g.hs.len()}")
+}

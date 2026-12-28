@@ -1,10 +1,13 @@
 // A member's drop that panics in a collection, on a host that goes on
-// after the panic (#2112): main closes cycles until the collector's
-// threshold collects them, and the first member's drop panics there.
-// The host then calls after_panic, which closes as many again: the
-// collections they start run and drop them. Before, the panicked
-// collection stayed marked as running, and every later one on the
-// context returned at once: none was dropped.
+// after the panic (#2112, #2121): main closes cycles until the
+// collector's threshold collects them, and the first member's drop
+// panics there. With cleanups, the panic's drops the collection's other
+// members (by the panic: 65 dropped); without, the frames, and the
+// members with them, are left as they are (1). The host then calls
+// after_panic, which closes as many cycles again: the collections they
+// start run and drop them. Before #2112, the panicked collection stayed
+// marked as running, and every later one on the context returned at
+// once: none was dropped.
 struct C {
     id: int
     me: Option[shared C]
@@ -39,5 +42,6 @@ fn main() {
 fn after_panic() {
     let before = dropped
     cycles(1000)
+    println(f"by the panic: {before} dropped")
     println(f"after the panic: {dropped - before} dropped")
 }

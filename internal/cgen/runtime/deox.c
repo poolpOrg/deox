@@ -2365,8 +2365,9 @@ static void dx_unwind(void) {
 	dx_cells_unwound();
 	dx_worker *w = dx_worker_now();
 	if (w == NULL || w->current == NULL) return;
-	/* A collection a member's drop panicked in is over (#2112). */
-	dx_collect_unwound();
+	/* A collection a member's drop panicked in is over (#2112), unless
+	 * its pad, run below, drops the rest first (#2121). */
+	dx_collect_unwound(dx_pads_now());
 	/* The running task's head is the thread's; each pad comes off it
 	 * before its handler runs. Read afresh each time round: a handler
 	 * that parks (a task group's drop) may come back on another thread,
@@ -7385,19 +7386,14 @@ static void dx_timer_down(int i) {
 	dx_timer_place(t, i);
 }
 
-/* Adds t; true when it is now the first to fire. Every caller holds
- * dx_timer_mu, which out of memory lets go before the panic: a drop on
- * the panic's way out may sleep (#2103, TestAllocSiteRows). Not yet
- * what else a caller holds: dx_sleep_on's channel locks and the waiters
- * it queued on them (#2103's second change). */
-static bool dx_timer_push(dx_timer *t) {
+/* Adds t: 1 when it is now the first to fire, 0 when not, and -1 when
+ * the heap cannot grow, t not added and dx_timer_mu still held, for a
+ * caller that has more to give back before its panic (dx_sleep_on). */
+static int dx_timer_try_push(dx_timer *t) {
 	if (dx_ntimers == dx_ctimers) {
 		int cap = dx_ctimers ? dx_ctimers * 2 : 64;
 		dx_timer **grown = realloc(dx_timers, sizeof(dx_timer *) * (dx_size)cap);
-		if (grown == NULL) {
-			pthread_mutex_unlock(&dx_timer_mu);
-			dx_panic_cstr("out of memory");
-		}
+		if (grown == NULL) return -1;
 		dx_timers = grown;
 		dx_ctimers = cap;
 	}
@@ -7405,6 +7401,18 @@ static bool dx_timer_push(dx_timer *t) {
 	t->at = dx_ntimers++;
 	dx_timer_up(t->at);
 	return t->at == 0;
+}
+
+/* Adds t; true when it is now the first to fire. Every caller holds
+ * dx_timer_mu, which out of memory lets go before the panic: a drop on
+ * the panic's way out may sleep (#2103, TestAllocSiteRows). */
+static bool dx_timer_push(dx_timer *t) {
+	int r = dx_timer_try_push(t);
+	if (r < 0) {
+		pthread_mutex_unlock(&dx_timer_mu);
+		dx_panic_cstr("out of memory");
+	}
+	return r;
 }
 
 /* Takes t out, wherever it is. */
@@ -7909,7 +7917,21 @@ static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
 		dx_wq_push(&chs[i]->recvq, &chs[i]->recvq_tail, &cw[i]);
 	}
 	pthread_mutex_lock(&dx_timer_mu);
-	if (dx_timer_push(&t)) pthread_cond_signal(&dx_timer_cv);
+	int first = dx_timer_try_push(&t);
+	if (first < 0) {
+		/* Out of memory: everything given back before the panic, the
+		 * waiters, on this frame, off the channels and their locks
+		 * let go, so that a drop on the panic's way out may send or
+		 * close there (#2103, TestAllocSiteRows' sleepor.dx). */
+		pthread_mutex_unlock(&dx_timer_mu);
+		for (int i = 0; i < nc; i++) dx_wq_remove(&chs[i]->recvq, &chs[i]->recvq_tail, &cw[i]);
+		if (hi != NULL) pthread_mutex_unlock(&hi->mu);
+		pthread_mutex_unlock(&lo->mu);
+		for (int i = 0; i < nc; i++)
+			if (buf[i] != tmp[i]) free(buf[i]);
+		dx_panic_cstr("out of memory");
+	}
+	if (first) pthread_cond_signal(&dx_timer_cv);
 	pthread_mutex_t *mus[3] = { &dx_timer_mu, &lo->mu, hi != NULL ? &hi->mu : NULL };
 	dx_park(DX_WAIT_SLEEP, NULL, mus, hi != NULL ? 3 : 2);
 	/* Woken by one side; take the others down. */
