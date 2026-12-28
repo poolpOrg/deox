@@ -568,7 +568,8 @@ type ClosureInfo struct {
 	Copies map[*types.Var]bool
 	// mutated are the captures the body assigns, mutates or moves;
 	// copyChanged those it changes in its own copy, by a place not
-	// reached through a shared handle (#2155).
+	// reached through a handle, by a field or a method's receiver
+	// (#2155).
 	mutated     map[*types.Var]bool
 	copyChanged map[*types.Var]bool
 }

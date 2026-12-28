@@ -452,7 +452,10 @@ func (c *Checker) checkMutableOp(op *operand, what string, pos token.Pos) bool {
 func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos token.Pos) bool {
 	for _, p := range places {
 		c.noteMutated(p.root)
-		if !p.mutHop {
+		if !p.mutHop && p.depth == 0 {
+			// Not inside an object behind a handle: a field selected
+			// through one (mutHop) or a method's receiver reached
+			// through one (depth, throughOf) is the one object's.
 			c.noteCopyChanged(p.root)
 		}
 		c.noteFirstChange(p, what, pos)
