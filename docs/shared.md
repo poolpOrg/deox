@@ -164,7 +164,10 @@ SPEC §2.3 in full; here as the rules a reader of the code needs.
   program hands to C or to the JavaScript host, or through a function
   value crossing a separately built library's interface, is outside
   the collector's graph and is not collected (SPEC §2.4); the program
-  breaks it by hand.
+  breaks it by hand. One through a generic type's field of its type
+  parameter, when that is bound to a handle, an interface or a function
+  type (`Slot[F]{ f: Option[F] }` holding a closure that captures the
+  slot), is not collected yet either (#2142).
 
 ## What it is not
 

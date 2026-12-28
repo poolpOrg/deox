@@ -246,7 +246,12 @@ interface of a library built on its own (`deox lib`), which is a
 program of its own. (Implementation status, 2026-12-21: a cycle
 through a value of one interface given where another is wanted, or
 through an error `wrap` wrapped, whose box holding the value is not
-traced, is not collected yet, #2042.)
+traced, is not collected yet, #2042. 2026-12-28: nor one through a
+field of a generic type whose type names the type's parameter, a
+`T` or an `fn() -> T`, closure or not, when the parameter is bound to
+a handle, an interface or a function type: the collector judges such
+a type by its declaration, where the parameter is bound to nothing,
+#2142.)
 
 **Trigger.** The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible

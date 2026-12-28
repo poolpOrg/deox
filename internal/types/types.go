@@ -2505,6 +2505,11 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 			for _, d := range ifaces.of(x) {
 				strongRefTargets(&Ref{Elem: d}, out, seen, mut, ifaces)
 			}
+		case *Signature, *Tuple, *Array:
+			// A named type over a signature (type Cb = fn() -> string),
+			// a tuple or an array holds what that type holds (values'
+			// probes of #2140; the tuple's leaked before #1995 too).
+			strongRefTargets(u, out, seen, mut, ifaces)
 		}
 	case *Signature:
 		// A function value owns its closure's environment, when it has
