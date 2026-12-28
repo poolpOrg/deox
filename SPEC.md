@@ -1267,8 +1267,9 @@ method, not generic itself, on a variable whose type binds the
 receiver: with `xs` a `List[Circle]`, `xs.get(0)` is an
 `Option[Circle]`, whatever is wanted of it (#2073). Any other argument,
 a generic call, an empty literal, `None`, a variant, a function on a
-type (`Point.origin()`) or a method on a call or a field, leaves `E` to
-the expected type, as before; write `first[Circle](...)` there. No
+type (`Point.origin()`), a method on a call or a field, or a call
+through a variable that holds a function, a closure among them, leaves
+`E` to the expected type, as before; write `first[Circle](...)` there. No
 inference across statements: `let x = Err("e")` and `let y = None` are
 errors, since nothing in the statement says the `T` they leave open; annotate
 the variable, `let x: Result[int, string] = Err("e")`. So is such a value as
