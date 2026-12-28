@@ -5000,6 +5000,12 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				} else {
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
+				if !ok && literalForNamed(p.Type, sig, pt, ops[i]) {
+					// A literal where a named type is wanted is of that
+					// type, the call's type arguments written or not
+					// (SPEC §3.3): the argument check below gives it.
+					ok = true
+				}
 				if !ok && bindUnitsOnly(pt, ops[i].typ, binds) {
 					// Another number: the argument check below says
 					// which conversion, as for a function not generic.
