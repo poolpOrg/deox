@@ -1067,6 +1067,9 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 		c.resolveSignature(p, fd)
 	}
 	c.deferBounds = false
+	// A private generic type's fields ask its parameters' markers,
+	// learned before any instance is checked against them.
+	c.inferTypeBounds(p, late)
 	// A signature of a non-pub generic function may ask a bound of its
 	// parameters, -> Set[T]: that is learned as the body's are.
 	c.collectInferred(p)

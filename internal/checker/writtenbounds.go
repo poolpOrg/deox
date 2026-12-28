@@ -1,7 +1,6 @@
 package checker
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -220,39 +219,10 @@ func hasUnsafe(body any) bool {
 // that stay: the interfaces, and the markers keptBound keeps. Nil when
 // the source does not read as the declaration says.
 func (c *Checker) writtenMarkersFix(fd *funcDecl, atp *ast.TypeParam, tp *types.TypeParam, src []byte) *token.Fix {
-	off := atp.At.Offset
-	if src == nil || off < 0 || off+len(atp.Name) > len(src) || string(src[off:off+len(atp.Name)]) != atp.Name {
-		return nil
-	}
-	end, ok := boundListEnd(src, off)
-	if !ok {
-		return nil
-	}
-	item := string(src[off:end])
-	colon := strings.Index(item, ":")
-	if colon < 0 {
-		return nil
-	}
-	parts := splitTopPlus(item[colon+1:])
-	if len(parts) != len(atp.Bounds) {
-		return nil
-	}
-	var stay []string
-	for j, part := range parts {
-		if j < len(tp.Bounds) {
-			if m := markerOf(tp.Bounds[j]); m != "" {
-				if _, ok := c.keptBound(fd, tp, m); !ok {
-					continue
-				}
-			}
-		}
-		stay = append(stay, strings.TrimSpace(part))
-	}
-	text := atp.Name
-	if len(stay) > 0 {
-		text += ": " + strings.Join(stay, " + ")
-	}
-	return &token.Fix{Title: fmt.Sprintf("Remove the marker bounds of %s", atp.Name), Edits: []token.Edit{{File: fd.file, Off: off, End: end, New: text}}}
+	return boundItemFix(fd.file, atp, tp, src, func(m string) bool {
+		_, kept := c.keptBound(fd, tp, m)
+		return !kept
+	})
 }
 
 // splitTopPlus splits s at the + signs outside brackets.
