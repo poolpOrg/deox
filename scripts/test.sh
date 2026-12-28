@@ -291,6 +291,32 @@ check_paths() {
 	done
 }
 
+# The workflows' own guards, for a change to a workflow file that the
+# shared path list makes prose's (prose.yml, platforms.yml, release.yml):
+# ci.yml does not run for it, so its lint job's checks of the workflows
+# would wait for the ready mark. prose.yml's draft-time "prose (lint)"
+# runs these instead (main's review of #2144): the shared path list held
+# to itself (check_paths), every workflow parsed as YAML, and actionlint
+# where the runner has it. job_lint runs them all on every other change.
+job_workflows() {
+	local f
+	check_paths || return 1
+	if python3 -c 'import yaml' 2> /dev/null; then
+		for f in .github/workflows/*.yml; do
+			python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))' "$f" || {
+				echo "$f: not YAML" >&2
+				return 1
+			}
+		done
+	elif [ "$strict" -eq 1 ]; then
+		echo "python3 has no yaml module: the workflows are not parsed" >&2
+		return 1
+	fi
+	if command -v actionlint > /dev/null 2>&1; then
+		actionlint
+	fi
+}
+
 # What a push of prose or editor support alone is checked by
 # (prose.yml): the guards over the tree, the generated lists, the pages
 # of docs/ against the programs they show, the grammar, and the
@@ -1553,6 +1579,7 @@ job_native() {
 run_job() {
 	case "$1" in
 	lint) job_lint ;;
+	workflows) job_workflows ;;
 	prose) job_prose ;;
 	site) job_site ;;
 	fast) job_fast ;;
