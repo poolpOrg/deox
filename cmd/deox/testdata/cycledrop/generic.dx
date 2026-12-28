@@ -1,0 +1,158 @@
+// Cycles through a generic holder whose type parameter is bound to
+// something that can refer back (#2142): a handle, an interface value,
+// a function type whose closure captures the holder, a field whose type
+// names the parameter, a holder nested in another, and a holder made in
+// a generic function. A generic type is one node of the collector's
+// graph, its declaration's: a field of its parameter holds what each
+// type the program binds the parameter to holds, so each such holder is
+// a candidate and its cycle collected. And the negative: G[int] and
+// G[string], whose binds hold no handle, are no candidates and go with
+// their last handle. Counted by live_boxes and drop lines, as
+// closure.dx's shapes.
+import "runtime"
+
+struct Gs[T] {
+    name: string
+    x: Option[T]
+}
+
+fn (g: own Gs[T]) drop() => println(f"drop {g.name}")
+
+struct Node {
+    name: string
+    g: Option[shared Gs[shared Node]]
+}
+
+fn (n: own Node) drop() => println(f"drop {n.name}")
+
+interface Named {
+    fn nm() -> string
+}
+
+struct Leaf {
+    n: shared Gs[Named]
+}
+
+fn (l: Leaf) nm() -> string => "leaf"
+
+// A field whose type names the parameter: fn() -> T, at T = Back.
+struct Gf[T] {
+    name: string
+    f: Option[fn() -> T]
+}
+
+fn (g: own Gf[T]) drop() => println(f"drop {g.name}")
+
+struct Back {
+    owner: Option[shared Gf[Back]]
+}
+
+// The same with the parameter in a parameter: fn(T) -> string.
+struct Gp[T] {
+    name: string
+    f: Option[fn(T) -> string]
+}
+
+fn (g: own Gp[T]) drop() => println(f"drop {g.name}")
+
+// Bound to a handle: the holder holds a node that holds the holder.
+fn handle_arg() {
+    let n = shared Node{ name: "handle arg node", g: None }
+    let g = shared Gs[shared Node]{ name: "handle arg", x: Some(n.copy()) }
+    n.g = Some(g)
+}
+
+// Bound to an interface: the holder holds a value that holds it.
+fn iface_arg() {
+    let g = shared Gs[Named]{ name: "iface arg", x: None }
+    g.x = Some(Leaf{ n: g.copy() })
+}
+
+// Bound to a function type, a closure that captures the holder.
+fn fn_arg() {
+    let g = shared Gs[fn() -> string]{ name: "fn arg", x: None }
+    let h = g.copy()
+    g.x = Some(fn() -> string { return h.name })
+}
+
+// A field fn() -> T at T = Back, whose closure holds the holder.
+fn fn_result() {
+    let g = shared Gf[Back]{ name: "fn result", f: None }
+    let back = Back{ owner: Some(g.copy()) }
+    g.f = Some(fn() -> Back { return back.copy() })
+}
+
+// A field fn(T) -> string at T = int, whose closure holds the holder.
+fn fn_param() {
+    let g = shared Gp[int]{ name: "fn param", f: None }
+    let h = g.copy()
+    g.f = Some(fn(k: int) -> string { return h.name })
+}
+
+// A holder inside a holder: Gs[Gs[shared Node2]], the inner holding a
+// node that holds the outer.
+struct Node2 {
+    name: string
+    outer: Option[shared Gs[Gs[shared Node2]]]
+}
+
+fn (n: own Node2) drop() => println(f"drop {n.name}")
+
+fn nested() {
+    let n = shared Node2{ name: "nested node", outer: None }
+    let inner = Gs[shared Node2]{ name: "nested inner", x: Some(n.copy()) }
+    let outer = shared Gs[Gs[shared Node2]]{ name: "nested outer", x: Some(inner) }
+    n.outer = Some(outer)
+}
+
+// Made in a generic function, its parameter bound at the call.
+fn close_over[T](x: T) {
+    let g = shared Gs[fn() -> string]{ name: "generic function", x: None }
+    let h = g.copy()
+    g.x = Some(fn() -> string {
+        discard x
+        return h.name
+    })
+}
+
+// Not a cycle: G[int] and G[string] hold no handle; they go when their
+// last handle does, before the line after.
+fn negative() {
+    let a = shared Gs[int]{ name: "negative int", x: Some(1) }
+    let b = shared Gs[string]{ name: "negative string", x: Some("s") }
+    discard a.x
+    discard b.x
+}
+
+fn check(name: string, before: int) {
+    runtime.collect_cycles()
+    println(f"{name}: {runtime.live_boxes() - before} left")
+}
+
+fn main() {
+    let mut before = runtime.live_boxes()
+    handle_arg()
+    check("handle arg", before)
+    before = runtime.live_boxes()
+    iface_arg()
+    check("iface arg", before)
+    before = runtime.live_boxes()
+    fn_arg()
+    check("fn arg", before)
+    before = runtime.live_boxes()
+    fn_result()
+    check("fn result", before)
+    before = runtime.live_boxes()
+    fn_param()
+    check("fn param", before)
+    before = runtime.live_boxes()
+    nested()
+    check("nested", before)
+    before = runtime.live_boxes()
+    close_over(7)
+    check("generic function", before)
+    before = runtime.live_boxes()
+    negative()
+    println("after negative")
+    check("negative", before)
+}

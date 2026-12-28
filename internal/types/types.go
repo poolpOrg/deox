@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"sync"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -2461,7 +2462,8 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 	case *Ref:
 		m := mut || x.Mut
 		if n, ok := x.Elem.(*Named); ok {
-			out[n.Origin()] = out[n.Origin()] || m
+			k := ifaces.node(n)
+			out[k] = out[k] || m
 		} else {
 			// A box of an unnamed type: look through it, its edges as
 			// mutable as the boxes on the way to them. The named types
@@ -2471,7 +2473,7 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 			// again, which the graph, having no node for the tuple,
 			// did not see (#1981).
 			strongRefTargets(x.Elem, out, seen, m, ifaces)
-			boxedNamed(x.Elem, out, m)
+			boxedNamed(x.Elem, out, m, ifaces)
 		}
 	case *Tuple:
 		for _, e := range x.Elems {
@@ -2515,6 +2517,19 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 			// #1995 too).
 			strongRefTargets(u, out, seen, mut, ifaces)
 		}
+	case *TypeParam:
+		// A type parameter's own node: a generic declaration's, walked
+		// where a type names it unbound (an instance's fields are its
+		// binds' already). It holds what each type the program binds
+		// it to holds (#2142).
+		if ifaces == nil || ifaces.open {
+			return
+		}
+		for _, b := range ifaces.expand(x) {
+			if b != Type(x) {
+				strongRefTargets(b, out, seen, mut, ifaces)
+			}
+		}
 	case *Signature:
 		// A function value owns its closure's environment, when it has
 		// one, as a value holds its fields: its edges are those of the
@@ -2550,19 +2565,20 @@ var anyBox = &Named{}
 // whose own fields reach nothing back, Option or List, adds a node and no
 // cycle. It enters no box and no named type's fields, so it ends with t's
 // own structure: strongRefTargets finds the boxes.
-func boxedNamed(t Type, out map[*Named]bool, mut bool) {
+func boxedNamed(t Type, out map[*Named]bool, mut bool, ifaces *IfaceImpls) {
 	switch x := t.(type) {
 	case *Named:
-		out[x.Origin()] = out[x.Origin()] || mut
+		k := ifaces.node(x)
+		out[k] = out[k] || mut
 		for _, a := range x.Args {
-			boxedNamed(a, out, mut)
+			boxedNamed(a, out, mut, ifaces)
 		}
 	case *Tuple:
 		for _, e := range x.Elems {
-			boxedNamed(e, out, mut)
+			boxedNamed(e, out, mut, ifaces)
 		}
 	case *Array:
-		boxedNamed(x.Elem, out, mut)
+		boxedNamed(x.Elem, out, mut, ifaces)
 	}
 }
 
@@ -2768,6 +2784,78 @@ type IfaceImpls struct {
 	// KeyString, owns in its environment, anywhere in the program
 	// (#1995): a function value of that signature holds one of them.
 	fns map[string][]Type
+	// concretes is a type with each type parameter in it replaced by
+	// each type the program binds it to (checker's concretes): a field
+	// fn(T) -> string of a generic type holds what the closures of each
+	// of its instances own (#2142).
+	concretes func(Type) []Type
+	// nodes interns the instances of generic types by KeyString: an
+	// instance is a node of the collector's graph of its own, so that
+	// Gs[shared Node] is a candidate and Gs[int] is not (#2142).
+	mu    sync.Mutex
+	nodes map[string]*Named
+}
+
+// node is n's node in CanCycle's graph: a generic type's instance whose
+// arguments name no type parameter, interned by KeyString, its fields
+// read through its binds; any other named type's origin (#2142).
+func (s *IfaceImpls) node(n *Named) *Named {
+	if s == nil || len(n.Args) == 0 || hasTypeParam(n, map[Type]bool{}) {
+		return n.Origin()
+	}
+	k := KeyString(n)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.nodes == nil {
+		s.nodes = map[string]*Named{}
+	}
+	if m, ok := s.nodes[k]; ok {
+		return m
+	}
+	s.nodes[k] = n
+	return n
+}
+
+// hasTypeParam reports whether t names a type parameter.
+func hasTypeParam(t Type, seen map[Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch x := t.(type) {
+	case *TypeParam, *AssocRef:
+		return true
+	case *Ref:
+		return hasTypeParam(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if hasTypeParam(e, seen) {
+				return true
+			}
+		}
+	case *Array:
+		return hasTypeParam(x.Elem, seen)
+	case *Slice:
+		return hasTypeParam(x.Elem, seen)
+	case *Chan:
+		return hasTypeParam(x.Elem, seen)
+	case *Ptr:
+		return hasTypeParam(x.Elem, seen)
+	case *Signature:
+		for _, p := range x.Params {
+			if hasTypeParam(p.Type, seen) {
+				return true
+			}
+		}
+		return hasTypeParam(x.Result, seen)
+	case *Named:
+		for _, a := range x.Args {
+			if hasTypeParam(a, seen) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // NewIfaceImpls seals m, the concrete types boxed into each interface,
@@ -2776,14 +2864,30 @@ type IfaceImpls struct {
 func NewIfaceImpls(m map[*Named][]Type) *IfaceImpls { return &IfaceImpls{m: m} }
 
 // WithCaptures adds fns, the types the closures of each signature own in
-// their environments, keyed by the signature's KeyString (#1995), to s.
-func (s *IfaceImpls) WithCaptures(fns map[string][]Type) *IfaceImpls {
-	s.fns = fns
+// their environments, keyed by the signature's KeyString (#1995), and
+// concretes, a type's instances by the program's binds (#2142), to s.
+func (s *IfaceImpls) WithCaptures(fns map[string][]Type, concretes func(Type) []Type) *IfaceImpls {
+	s.fns, s.concretes = fns, concretes
 	return s
 }
 
-// capturesOf is the types closures of sig own in their environments.
-func (s *IfaceImpls) capturesOf(sig *Signature) []Type { return s.fns[KeyString(sig)] }
+// expand is t's instances by the program's binds; t alone without them.
+func (s *IfaceImpls) expand(t Type) []Type {
+	if s.concretes == nil {
+		return []Type{t}
+	}
+	return s.concretes(t)
+}
+
+// capturesOf is the types closures of sig own in their environments, of
+// each of its instances when it names a type parameter.
+func (s *IfaceImpls) capturesOf(sig *Signature) []Type {
+	var out []Type
+	for _, c := range s.expand(sig) {
+		out = append(out, s.fns[KeyString(c)]...)
+	}
+	return out
+}
 
 // FnCycles reports whether a function value of sig can hold a closure
 // whose environment can be part of a cycle: its environment is then

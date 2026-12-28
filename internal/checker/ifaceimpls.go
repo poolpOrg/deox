@@ -132,7 +132,67 @@ func IfaceImpls(info *Info) *types.IfaceImpls {
 			}
 		}
 	}
-	return types.NewIfaceImpls(m).WithCaptures(closureCaptures(info, binds))
+	fnBinds := instanceBinds(info, binds)
+	return types.NewIfaceImpls(m).WithCaptures(closureCaptures(info, fnBinds), func(t types.Type) []types.Type { return concretes(t, fnBinds) })
+}
+
+// instanceBinds is binds with, besides, the arguments of every instance
+// of a generic type the program's expressions name anywhere in their
+// types, not only at the top: a `shared Typed[int]` binds Typed's T to
+// int (values' probe of #2140). Read by the closures' map and by a type
+// parameter's node in CanCycle's graph (#2142); the interface map keeps
+// its own binds.
+func instanceBinds(info *Info, binds map[*types.TypeParam]map[types.Type]bool) map[*types.TypeParam]map[types.Type]bool {
+	out := map[*types.TypeParam]map[types.Type]bool{}
+	for tp, bs := range binds {
+		out[tp] = map[types.Type]bool{}
+		for b := range bs {
+			out[tp][b] = true
+		}
+	}
+	seen := map[types.Type]bool{}
+	var walk func(t types.Type)
+	walk = func(t types.Type) {
+		if t == nil || seen[t] {
+			return
+		}
+		seen[t] = true
+		switch x := t.(type) {
+		case *types.Ref:
+			walk(x.Elem)
+		case *types.Tuple:
+			for _, e := range x.Elems {
+				walk(e)
+			}
+		case *types.Array:
+			walk(x.Elem)
+		case *types.Slice:
+			walk(x.Elem)
+		case *types.Chan:
+			walk(x.Elem)
+		case *types.Signature:
+			for _, p := range x.Params {
+				walk(p.Type)
+			}
+			walk(x.Result)
+		case *types.Named:
+			o := x.Origin()
+			for i, a := range x.Args {
+				if i < len(o.TypeParams) {
+					tp := o.TypeParams[i]
+					if out[tp] == nil {
+						out[tp] = map[types.Type]bool{}
+					}
+					out[tp][a] = true
+				}
+				walk(a)
+			}
+		}
+	}
+	for _, t := range info.Types {
+		walk(t)
+	}
+	return out
 }
 
 // closureCaptures is, for each signature by its KeyString, the types the
@@ -228,6 +288,15 @@ func typeParamsIn(t types.Type, seen map[types.Type]bool) []*types.TypeParam {
 			out = append(out, typeParamsIn(a, seen)...)
 		}
 		return out
+	case *types.Signature:
+		// A signature's parameters and result: fn(T) -> string, a
+		// generic holder's field, has an instance per bind of T (#1995,
+		// values' probe of #2140).
+		var out []*types.TypeParam
+		for _, p := range x.Params {
+			out = append(out, typeParamsIn(p.Type, seen)...)
+		}
+		return append(out, typeParamsIn(x.Result, seen)...)
 	}
 	return nil
 }
