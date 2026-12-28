@@ -5549,9 +5549,11 @@ func (c *Checker) boundVar(e ast.Expr) *types.Var {
 	return v
 }
 
-// selfTyped reports whether e is a place rooted at a variable, whose
-// type does not depend on the type wanted of it: not None, a variant
-// or a function named alone, which take theirs from what is wanted.
+// selfTyped reports whether e's type does not depend on the type wanted
+// of it: a place rooted at a variable, or a call whose result type is
+// fixed without it (fixedResult, #2073). Not None, a variant, a function
+// named alone or an empty literal, which take theirs from what is
+// wanted, nor a generic call.
 func (c *Checker) selfTyped(e ast.Expr) bool {
 	for {
 		p, ok := e.(*ast.ParenExpr)
@@ -5571,8 +5573,54 @@ func (c *Checker) selfTyped(e ast.Expr) bool {
 		return c.selfTyped(x.X)
 	case *ast.IndexExpr:
 		return c.selfTyped(x.X)
+	case *ast.CallExpr:
+		return c.fixedResult(x)
 	}
 	return false
+}
+
+// fixedResult reports whether call's result type is fixed without the
+// type wanted of it (#2073): a call of a function, a package's or a
+// local, that is not generic, or of a method on a variable whose type
+// binds the receiver's parameters, the method not generic itself; the
+// result, with the receiver's arguments applied, names no type
+// parameter. A generic call is not counted, even where its own
+// arguments would fix its result: that would make the rule recursive,
+// which #2073 chose not to.
+func (c *Checker) fixedResult(call *ast.CallExpr) bool {
+	if call.As || c.fn == nil || c.fn.scope == nil {
+		return false
+	}
+	var sig *types.Signature
+	switch f := unparenExpr(call.Fun).(type) {
+	case *ast.Ident:
+		if fn, ok := c.fn.scope.Lookup(f.Name).(*types.Func); ok {
+			sig = fn.Sig
+		}
+	case *ast.SelectorExpr:
+		id, ok := unparenExpr(f.X).(*ast.Ident)
+		if !ok {
+			return false
+		}
+		switch o := c.fn.scope.Lookup(id.Name).(type) {
+		case *types.PkgName:
+			if fn, ok := o.Pkg.Scope.Lookup(f.Sel).(*types.Func); ok {
+				sig = fn.Sig
+			}
+		case *types.Var:
+			// A method of the variable's type: xs.get(0), with xs a
+			// List[Circle], gives an Option[Circle].
+			if o.Type != nil && !containsParam(o.Type) {
+				if m := c.lookupMethod(o.Type, f.Sel); m != nil {
+					sig = m.sig
+				}
+			}
+		}
+	}
+	if sig == nil || len(sig.TypeParams) > 0 || sig.Result == nil {
+		return false
+	}
+	return !containsParam(sig.Result)
 }
 
 // resultBoxedInto reports whether a call's result, a bare type parameter,
@@ -5588,9 +5636,10 @@ func (c *Checker) resultBoxedInto(sig *types.Signature, want types.Type, params 
 	}
 	// Only where the arguments say what it is: each argument given to
 	// a parameter that mentions it is a place, a variable, a field or
-	// an element, whose type it has without a wanted one. An empty
-	// literal or a generic call types itself from what is wanted, so
-	// there the wanted type still binds it, as it did (#2031's review).
+	// an element, or a call whose result type is fixed (fixedResult,
+	// #2073), each with its type without a wanted one. An empty literal
+	// or a generic call types itself from what is wanted, so there the
+	// wanted type still binds it, as it did (#2031's review).
 	inArgs := false
 	for i, p := range params {
 		if !holdsParam(p.Type, tp) {
