@@ -2141,14 +2141,15 @@ func (p *Parser) derefAhead() bool {
 // an expression, as an argument is (parseBracketArg), `shared N` and
 // `*T` among them, which the checker reads as types where the tuple is a
 // type argument, and as values where it is a key, m[(1, *p)]; but a type
-// no expression spells is read as one: a function type, `*mut T`, `[]T`,
-// and `[N]T` without its elements. `chan T` is a type unless parentheses
-// follow it, `chan T()` or `chan T(n)`, the channel made: a value is
-// written so, deox fmt writes a bare one so.
+// no expression spells is read as one: a function type, `*mut T`, `[]T`
+// (not `[]` alone, the empty literal), and `[N]T` without its elements.
+// `chan T` is a type unless parentheses follow it, `chan T()` or
+// `chan T(n)`, the channel made: a value is written so, deox fmt writes
+// a bare one so.
 func (p *Parser) parseTupleArg() ast.Expr {
 	if p.is(token.FN) && p.funcTypeAhead() ||
 		(p.is(token.MUL) || p.is(token.POW)) && p.peek(1).Kind == token.MUT ||
-		p.is(token.LBRACK) && p.peek(1).Kind == token.RBRACK {
+		p.is(token.LBRACK) && p.peek(1).Kind == token.RBRACK && startsType(p.peek(2).Kind) {
 		return &ast.TypeExpr{T: p.parseType()}
 	}
 	if p.is(token.CHAN) {

@@ -3448,7 +3448,18 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		// xs[*p] or m[(1, *p)] (parseBracketArg), and here is the type
 		// it spells.
 		if t := parser.ExprAsType(ix); t != nil {
-			return c.typeOf(t, c.fn.scope)
+			typ := c.typeOf(t, c.fn.scope)
+			if typ != types.Typ[types.Invalid] {
+				// The names in it as the tree has them, for hover and
+				// rename: typeOf saw only the type spelled from them.
+				switch a := ix.(type) {
+				case *ast.RefExpr:
+					c.typeArg(a.X)
+				case *ast.UnaryExpr:
+					c.typeArg(a.X)
+				}
+			}
+			return typ
 		}
 	}
 	if id, ok := ix.(*ast.Ident); ok {

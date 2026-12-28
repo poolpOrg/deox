@@ -2112,11 +2112,12 @@ fn (p: mut Parser) deref_ahead() -> bool {
 // argument is, shared N and *T among them, which the checker reads as
 // types where the tuple is a type argument and as values where it is a
 // key, m[(1, *p)]; but a type no expression spells is read as one: a
-// function type, *mut T, []T, and [N]T without its elements. chan T is
-// a type unless parentheses follow it, the channel made.
+// function type, *mut T, []T (not [] alone, the empty literal), and
+// [N]T without its elements. chan T is a type unless parentheses follow
+// it, the channel made.
 fn (p: mut Parser) parse_tuple_arg() -> Result[Expr, Bail] {
     let star_mut = (p.is(Kind.Mul) || p.is(Kind.Pow)) && p.peek(1).kind == Kind.Mut
-    let empty = p.is(Kind.Lbrack) && p.peek(1).kind == Kind.Rbrack
+    let empty = p.is(Kind.Lbrack) && p.peek(1).kind == Kind.Rbrack && starts_type(p.peek(2).kind)
     if p.is(Kind.Fn) && p.func_type_ahead() || star_mut || empty {
         return Ok(Expr.TypeExpr(TypeExpr{ t: Some(p.parse_type()?) }))
     }
