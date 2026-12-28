@@ -1268,11 +1268,19 @@ array length is still a literal or a parameter, not an expression:
 the expected type when there is one, so a constructor assigned to an
 annotated variable needs none. When neither suffices they are written.
 An expected interface does not say what a result that is a bare type
-parameter is, when the arguments that mention it are places, which
-have their types already: in `keep(first(cs))`, with `keep` taking a
-`Named` and `cs` a `List[Circle]`, `first`'s `E` is `Circle`, read
-from `cs`, and the `Circle` it returns is boxed into the `Named`
-(#2029). Any other argument, a call or a literal among them, leaves
+parameter is, when the arguments that mention it have their types
+already: in `keep(first(cs))`, with `keep` taking a `Named` and `cs`
+a `List[Circle]`, `first`'s `E` is `Circle`, read from `cs`, and the
+`Circle` it returns is boxed into the `Named` (#2029). An argument has
+its type already when it is a place (a variable, a field or an element
+of one), or a call whose result type is fixed without a wanted one: the
+call of a function that is not generic, `keep(id(circ()))`, or of a
+method, not generic itself, on a variable whose type binds the
+receiver: with `xs` a `List[Circle]`, `xs.get(0)` is an
+`Option[Circle]`, whatever is wanted of it (#2073). Any other argument,
+a generic call, an empty literal, `None`, a variant, a function on a
+type (`Point.origin()`), a method on a call or a field, or a call
+through a variable that holds a function, a closure among them, leaves
 `E` to the expected type, as before; write `first[Circle](...)` there. No
 inference across statements: `let x = Err("e")` and `let y = None` are
 errors, since nothing in the statement says the `T` they leave open; annotate
