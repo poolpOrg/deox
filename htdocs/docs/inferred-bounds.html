@@ -221,8 +221,9 @@ same sentence, each bound with its line. This is the form step 10
 chose for an inferred mode (#1062): a note beside the signature,
 not a bound printed in it, so that it is not read as written. The
 word "asks" is one constant, <code>checker.AsksWord</code>, for question 5.
-Bounds learned while a signature is checked are not recorded in
-<code>Info.Asked</code> yet, so <code>deox doc</code> and hovers do not show them.</p>
+A bound learned while a signature is checked, <code>K: hashable +
+equatable</code> from a parameter <code>m: Map[K, V]</code>, is recorded in
+<code>Info.Asked</code> with the signature's line, and shown with the rest.</p>
 <p><em>The edit, done</em> (#1975): the language server's action "Make f
 pub, writing its bounds", offered on a private
 generic function or method with a bound its declaration does not
