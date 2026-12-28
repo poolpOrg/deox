@@ -746,7 +746,12 @@ changes its copy of a variable, and the code outside reads that
 variable after the closure is made, not inside another closure (#1416).
 The message names the three ways out: pass the closure where it is
 called, to a borrowed `fn` parameter; keep the state in a `shared`
-value both read; or have the closure return what it computes.
+value both read; or have the closure return what it computes. A
+`shared` handle the closure captures is a copy like any other, the
+handle and not the object: assigning it, `h = shared T{...}`, or a
+tuple, struct or `Option` holding it, changes the copy, and is refused
+so; a change through it, `h.n = 9` or `t.1.n = 9`, changes the one
+object every copy names, which the code outside sees (#2155).
 
 #### Iteration
 
