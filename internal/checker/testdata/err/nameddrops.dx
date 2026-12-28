@@ -1,0 +1,187 @@
+// A drop's effects reach through a named type over any kind (#2157):
+// a named handle, tuple, array or channel type, a named closure type,
+// and a named tuple of a named handle. Each was accepted under the
+// promise, and the drop slept or allocated, where the unnamed type was
+// refused (effects.go's dropsOf and opaqueDrop1 looked into a named
+// struct or enum only).
+import "time"
+
+struct SleepHandle {
+    n: int
+}
+
+fn (s: own SleepHandle) drop() {
+    time.sleep(time.millisecond)  // ERROR "nb_handle is @noblock, but it drops a SleepHandleN, which calls SleepHandle.drop" // ERROR "rt_handle is @realtime, but it drops a SleepHandleN, which calls SleepHandle.drop"
+}
+
+struct AllocHandle {
+    n: int
+}
+
+fn (a: own AllocHandle) drop() {
+    discard f"{a.n}".len()  // ERROR "na_handle is @noalloc, but it drops a AllocHandleN, which calls AllocHandle.drop"
+}
+
+type SleepHandleN = shared SleepHandle
+type AllocHandleN = shared AllocHandle
+
+@noblock
+fn nb_handle(x: SleepHandleN) => drop(x)
+
+@realtime
+fn rt_handle(x: SleepHandleN) => drop(x)
+
+@noalloc
+fn na_handle(x: AllocHandleN) => drop(x)
+
+struct SleepTuple {
+    n: int
+}
+
+fn (s: own SleepTuple) drop() {
+    time.sleep(time.millisecond)  // ERROR "nb_tuple is @noblock, but it drops a SleepTupleN, which calls SleepTuple.drop" // ERROR "rt_tuple is @realtime, but it drops a SleepTupleN, which calls SleepTuple.drop"
+}
+
+struct AllocTuple {
+    n: int
+}
+
+fn (a: own AllocTuple) drop() {
+    discard f"{a.n}".len()  // ERROR "na_tuple is @noalloc, but it drops a AllocTupleN, which calls AllocTuple.drop"
+}
+
+type SleepTupleN = (SleepTuple, int)
+type AllocTupleN = (AllocTuple, int)
+
+@noblock
+fn nb_tuple(x: SleepTupleN) => drop(x)
+
+@realtime
+fn rt_tuple(x: SleepTupleN) => drop(x)
+
+@noalloc
+fn na_tuple(x: AllocTupleN) => drop(x)
+
+struct SleepArray {
+    n: int
+}
+
+fn (s: own SleepArray) drop() {
+    time.sleep(time.millisecond)  // ERROR "nb_array is @noblock, but it drops a SleepArrayN, which calls SleepArray.drop" // ERROR "rt_array is @realtime, but it drops a SleepArrayN, which calls SleepArray.drop"
+}
+
+struct AllocArray {
+    n: int
+}
+
+fn (a: own AllocArray) drop() {
+    discard f"{a.n}".len()  // ERROR "na_array is @noalloc, but it drops a AllocArrayN, which calls AllocArray.drop"
+}
+
+type SleepArrayN = [2]SleepArray
+type AllocArrayN = [2]AllocArray
+
+@noblock
+fn nb_array(x: SleepArrayN) => drop(x)
+
+@realtime
+fn rt_array(x: SleepArrayN) => drop(x)
+
+@noalloc
+fn na_array(x: AllocArrayN) => drop(x)
+
+struct SleepChan {
+    n: int
+}
+
+fn (s: own SleepChan) drop() {
+    time.sleep(time.millisecond)  // ERROR "nb_chan is @noblock, but it drops a SleepChanN, which calls SleepChan.drop"
+}
+
+struct AllocChan {
+    n: int
+}
+
+fn (a: own AllocChan) drop() {
+    discard f"{a.n}".len()  // ERROR "na_chan is @noalloc, but it drops a AllocChanN, which calls AllocChan.drop"
+}
+
+type SleepChanN = chan SleepChan
+type AllocChanN = chan AllocChan
+
+@noblock
+fn nb_chan(x: SleepChanN) => drop(x)
+
+// Copying the channel to drop it is refused first under @realtime, as
+// on main.
+@realtime
+fn rt_chan(x: SleepChanN) {
+    drop(x)  // ERROR "rt_chan is @realtime, but it copies a SleepChanN, which moves a count"
+}
+
+@noalloc
+fn na_chan(x: AllocChanN) => drop(x)
+
+struct SleepNested {
+    n: int
+}
+
+fn (s: own SleepNested) drop() {
+    time.sleep(time.millisecond)  // ERROR "nb_nested is @noblock, but it drops a SleepNestedN, which calls SleepNested.drop" // ERROR "rt_nested is @realtime, but it drops a SleepNestedN, which calls SleepNested.drop"
+}
+
+struct AllocNested {
+    n: int
+}
+
+fn (a: own AllocNested) drop() {
+    discard f"{a.n}".len()  // ERROR "na_nested is @noalloc, but it drops a AllocNestedN, which calls AllocNested.drop"
+}
+
+type SleepNestedRef = shared SleepNested
+type SleepNestedN = (SleepNestedRef, int)
+type AllocNestedRef = shared AllocNested
+type AllocNestedN = (AllocNestedRef, int)
+
+@noblock
+fn nb_nested(x: SleepNestedN) => drop(x)
+
+@realtime
+fn rt_nested(x: SleepNestedN) => drop(x)
+
+@noalloc
+fn na_nested(x: AllocNestedN) => drop(x)
+
+// A named closure type: its environment's drop is not known. Under
+// @noalloc and @realtime, owning one is refused first, as on main.
+type Thunk = fn() -> int
+
+@noblock
+fn nb_closure(f: Thunk) {
+    drop(f)  // ERROR "nb_closure is @noblock, but it drops a Thunk, which holds a fn() -> int, a closure whose environment's drop is not known here"
+}
+
+@noalloc
+fn na_closure(f: Thunk) {  // ERROR "na_closure is @noalloc, but it owns a Thunk in f, and dropping it may free it"
+    drop(f)
+}
+
+@realtime
+fn rt_closure(f: Thunk) {  // ERROR "rt_closure is @realtime, but it owns a Thunk in f, and dropping it may free it"
+    drop(f)
+}
+
+// A named handle to what holds a closure.
+struct Holder {
+    f: fn() -> int
+}
+
+type HolderRef = shared Holder
+
+@noblock
+fn nb_holder(h: HolderRef) {
+    drop(h)  // ERROR "nb_holder is @noblock, but it drops a HolderRef, which holds a fn() -> int, a closure whose environment's drop is not known here"
+}
+
+fn main() {
+}
