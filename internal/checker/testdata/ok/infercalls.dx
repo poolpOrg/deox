@@ -1,0 +1,73 @@
+// A generic call's result, a bare type parameter, given where an
+// interface is wanted, with an argument that is a call whose result
+// type is fixed (SPEC Inference, #2073): a function that is not
+// generic, or a method on a variable whose type binds its receiver.
+// The type parameter is read from those, and the result is boxed into
+// the interface, as for a place (#2029, infernamed.dx). A generic
+// call, an empty literal or None still leaves it to the wanted type
+// (infernamed.dx).
+
+interface Named {
+    fn name() -> string
+}
+
+struct Circle {
+    r: int
+    label: string
+}
+
+fn (c: Circle) name() -> string => c.label
+
+struct KeepN {
+    v: Named
+}
+
+fn keep_named(v: Named) -> KeepN => KeepN{ v: v }
+
+fn id[T](x: T) -> T => x
+
+fn pick[E](a: E, b: E) -> E => a
+
+fn one[E](o: Option[E]) -> E => o or panic("none")
+
+fn say(v: Named) -> string => v.name()
+
+fn circ(n: int) -> Circle => Circle{ r: n, label: f"circle {n}" }
+
+struct Box {
+    c: Circle
+}
+
+// A generic type whose method's result names the receiver's parameter.
+struct Maker[T] {
+    f: fn(int) -> T
+}
+
+fn (m: Maker[T]) at(n: int) -> T => (m.f)(n)
+
+fn (b: Box) get() -> Circle => circ(b.c.r + 10)
+
+fn main() {
+    // A function that is not generic.
+    let a = keep_named(id(circ(1)))
+    // Two of them for one type parameter.
+    let b = keep_named(pick(circ(2), circ(3)))
+    // A method on a variable.
+    let bx = Box{ c: circ(4) }
+    let c = keep_named(id(bx.get()))
+    // A place and a call together.
+    let p = circ(5)
+    let d = keep_named(pick(p, circ(6)))
+    // A let's annotation is the wanted type too.
+    let e: Named = id(circ(7))
+    // A method of a generic type, its receiver bound by the variable:
+    // mk.at(8) is a Circle, Maker[Circle]'s T.
+    let mk = Maker[Circle]{ f: circ }
+    let f = keep_named(id(mk.at(8)))
+    println(f"{a.v.name()}; {b.v.name()}; {c.v.name()}; {d.v.name()}; {e.name()}; {f.v.name()}")
+    // A variant takes its type from what is wanted: one's E is the
+    // wanted Named, as before #2073 (not run).
+    if a.v.name() == "" {
+        discard say(one(Some(circ(9))))
+    }
+}

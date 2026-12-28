@@ -610,9 +610,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "js..func_new":
 		body = g.jsFuncNew(sig.Params[0].Type)
 	case "js..func_value":
-		body = "return dx_js_func_new((void *)(uintptr_t)p_closure);"
+		// A live js.Func is a way in (dx_js_ways_in): js.func calls
+		// this once per Func, and func_free ends it.
+		body = "dx_js_ways_in++;\n\treturn dx_js_func_new((void *)(uintptr_t)p_closure);"
 	case "js..func_free":
-		body = "struct { void *env; void *fn; const dx_fn_desc *desc; } *c = (void *)(uintptr_t)p_closure;\n\tdx_js_func_drop(c);\n\tif (c->desc != NULL) c->desc->drop(c->env);\n\tfree(c);"
+		body = "struct { void *env; void *fn; const dx_fn_desc *desc; } *c = (void *)(uintptr_t)p_closure;\n\tdx_js_func_drop(c);\n\tdx_js_ways_in--;\n\tif (c->desc != NULL) c->desc->drop(c->env);\n\tfree(c);"
 	case "os..cwd":
 		body = "return dx_rt_cwd();"
 	case "strings..last_index":

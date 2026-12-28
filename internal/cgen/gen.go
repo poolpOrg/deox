@@ -126,6 +126,7 @@ type Gen struct {
 	jsHelpers bool              // dx_js_string is in protos (js.go)
 	jsTakes   map[string]string // std/js's imports of the host's, by T's key or name (js.go)
 	jsInvoke  bool              // dx_js_invoke is written (js.go)
+	jsWayIn   bool              // dx_js_exports is defined: the unit exports to JavaScript (js.go)
 	jsRun     bool              // dxj_run, std/js's task of a closure, is written
 
 	typeNames  map[string]string // type key -> C name

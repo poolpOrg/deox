@@ -519,7 +519,12 @@ edited() {
 #   kind of state a refusal leaves behind (TestAllocSiteRows, 21 s;
 #   #2108, #2117); the simulator's rows (TestAllocSiteRowsSim, 13 s,
 #   -DDX_SIM, runtime C only) run on this row and not the code
-#   generator's. Figures from main's run 52296338563.
+#   generator's. Figures from main's run 52296338563. A panic inside
+#   an operation that holds a handle's object keeps the hold, and the
+#   report's collection keeps the cycle (TestPanicKeepsHolds, 26 s on
+#   main's run 52311829310, both backends, plain and under ASan; #2118):
+#   a documented behaviour, which main runs on every merge; on this row
+#   only, as the code generator's already runs about 42 s of these.
 #   The other runtime readers (TestDropCompletes, TestDropOrder,
 #   TestDropsInDrops) run with the package (runtime_pkgs).
 #   The code generator, the packages it imports (go list -deps: the
@@ -545,7 +550,7 @@ edited() {
 #   against the Borrowed reading over the checker's ok programs and
 #   std's packages and tests (#2038).
 guard_tests='^internal/cgen/runtime/ internal/testrun TestConnectionLifetimeFrames|TestDeepDrops|TestDropPanics
-^internal/cgen/runtime/ cmd/deox TestAllocFailure|TestAllocSiteRows|TestAllocSiteRowsSim|TestAllocSites|TestCycleDropPhases|TestDeadlockDumpASan|TestDropPanicOnce|TestGDBLLVM|TestGDBTasks|TestLLDBTasks|TestTaskDump|TestTaskDumpClangAliases|TestThreadSanitizerSeesTasks
+^internal/cgen/runtime/ cmd/deox TestAllocFailure|TestAllocSiteRows|TestAllocSiteRowsSim|TestAllocSites|TestCycleDropPhases|TestDeadlockDumpASan|TestDropPanicOnce|TestGDBLLVM|TestGDBTasks|TestLLDBTasks|TestPanicKeepsHolds|TestTaskDump|TestTaskDumpClangAliases|TestThreadSanitizerSeesTasks
 ^(internal/cgen/|internal/(lexer|token|parser|ast|bind|types|checker|target|gpugen)/|std/.+\.dx$) internal/cgen TestOwnershipAgrees
 ^(internal/cgen/[^/]+\.go|std/prelude/.+\.dx)$ cmd/deox TestAllocFailure|TestAllocSiteRows|TestAllocSites|TestDropPanicOnce
 ^(internal/(lexer|token|parser|ast|bind|types|checker|target)/|std/.+\.dx$) internal/checker TestLentAgrees'

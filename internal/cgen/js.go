@@ -207,9 +207,16 @@ func JSFiles(info *checker.Info) map[string]string {
 //     the host takes over.
 //
 // The call counts in dx_js_depth, under which a park panics: JavaScript
-// is below it on the stack.
+// is below it on the stack. The unit defines dx_js_exports, once: an
+// export is a way in, for which a page waits rather than report a
+// deadlock (SPEC §11.16, #2064). Weak, as every unit that exports
+// defines it.
 func (g *Gen) jsExport(inst *fnInst, name string) {
 	sig := inst.sig
+	if !g.jsWayIn {
+		g.jsWayIn = true
+		g.protos.WriteString("__attribute__((weak)) const char dx_js_exports = 1;\n")
+	}
 	if !g.jsHelpers {
 		g.jsHelpers = true
 		g.protos.WriteString("static inline dx_string dx_js_string(char *p) { dx_strbuf *b = (dx_strbuf *)(p - __builtin_offsetof(dx_strbuf, data)); return (dx_string){ b, 0, b->len }; }\n")

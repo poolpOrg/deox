@@ -8,11 +8,10 @@
 // only, so no "drop made by a call-in" may come before "waited". The
 // chain's cycles stay in the program's roots, which nothing ends. Its
 // later steps run while every task is parked: main waits for the last
-// one with a sleeper, which the runtime counts (#2062). Waiting on the
-// channel alone, which only a call-in feeds, the page finds every task
-// waiting and reports a deadlock, which a parked task's cleanups and
-// stack bound, the page's until #2062, reported as "stack overflow";
-// whether a live js.Func should count is #2064's question.
+// one with a sleeper, which the runtime counts (#2062). Before #2064 a
+// wait on the channel alone, which only a call-in feeds, was reported
+// as a deadlock (as "stack overflow" until #2062); a live js.Func now
+// keeps the page waiting for the call (functimer.dx).
 import "js"
 import "task"
 import "time"
