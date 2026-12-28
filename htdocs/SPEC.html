@@ -1325,6 +1325,15 @@ it, what already has a type keeps it.</li>
 <code>equals()</code> or <code>compare()</code> is compared through it, and is a map key
 under the pairing rule of §3.1; without them it compares and hashes as
 <code>U</code> does.</li>
+<li>**A named channel, handle or pointer keeps what takes the value
+whole, not what opens the object it reaches.** A named channel
+type is sent on, received from, selected on, closed and iterated, a
+named handle is copied, and a named raw pointer is dereferenced with
+<code>*</code>. The fields and methods of the object behind a handle or a
+pointer are not reached through the name. A <code>List</code>'s, a <code>Map</code>'s and
+a <code>Set</code>'s indexing and iteration are their own operations, as their
+methods are, so a named type over one does neither. <code>xs as List[int]</code>
+and <code>c as shared Cell</code> give them back.</li>
 </ul>
 <p>Implementation status: in. Both backends give a named type the layout
 of what it is declared over, so a conversion is a move and nothing else.
