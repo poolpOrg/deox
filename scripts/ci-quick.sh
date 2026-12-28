@@ -1425,9 +1425,20 @@ std_share() {
 
 # editors_corpus: the directories whose .dx files the grammar must parse,
 # editors/editors_test.go's corpus (ci-quick-test.sh holds the two
-# lists equal). internal/checker/testdata/err is not one: what is
-# refused there may be refused for its syntax.
+# lists equal).
 editors_corpus='std examples bench docs/tutorial/code internal/checker/testdata/ok'
+
+# editors_err_corpus: the fixtures a compiler stage refuses, which the
+# grammar must parse too, less editors_test.go's errSyntax, the
+# deliberate syntax errors (its errCorpus; ci-quick-test.sh holds the
+# two lists equal, #2165).
+editors_err_corpus='internal/checker/testdata/err internal/parser/testdata/errors'
+
+# editors_err_syntax: editors_test.go's errSyntax, a path a line, read
+# from the test so that there is one list.
+editors_err_syntax() {
+	sed -n '/^var errSyntax = map\[string\]bool{/,/^}/p' editors/editors_test.go | grep -oE '"[^"]+"' | tr -d '"'
+}
 
 # editors_grammar: whether the change touches editors/. Its tests then
 # run whole: the grammar or what reads it changed (#2160 changed
@@ -1436,16 +1447,28 @@ editors_grammar() {
 	grep -q '^editors/' <<< "$changed"
 }
 
-# editors_dx: the changed .dx files under editors_corpus that the tree
-# still has, a path a line.
+# editors_dx: the changed .dx files under editors_corpus, or under
+# editors_err_corpus and not in errSyntax, that the tree still has, a
+# path a line. A fixture's own directory only: errCorpus is globbed one
+# level deep, as editors_test.go does.
 editors_dx() {
-	local d f
+	local d f skip
+	skip=$(editors_err_syntax)
 	while IFS= read -r f; do
 		case $f in *.dx) ;; *) continue ;; esac
 		for d in $editors_corpus; do
 			case $f in
 			"$d"/*)
 				[ -f "$f" ] && echo "$f"
+				continue 2
+				;;
+			esac
+		done
+		for d in $editors_err_corpus; do
+			case $f in
+			"$d"/*/*) ;;
+			"$d"/*)
+				[ -f "$f" ] && ! grep -qxF -- "$f" <<< "$skip" && echo "$f"
 				break
 				;;
 			esac

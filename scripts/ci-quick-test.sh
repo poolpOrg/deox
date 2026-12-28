@@ -484,18 +484,21 @@ grep -q 'ran: .*TestOutputs' <<< "$got" && { echo "FAIL: edited_first ran TestOu
 grep -q 'ran: .*TestBlocks' <<< "$got" || { echo "FAIL: edited_first did not run TestBlocks: $got" >&2; status=1; }
 
 # The grammar's rows (editors-any): editors/ runs ./editors whole; a
-# changed .dx under each of the grammar's corpus directories is parsed;
-# one under internal/checker/testdata/err, one outside the corpus, a
-# deleted one and none are not.
+# changed .dx under each of the grammar's corpus directories, and an err
+# fixture the grammar parses, is parsed; an err fixture in errSyntax,
+# one outside the corpus, a deleted one and none are not.
 editors_any() { printf '%s' "$1" | scripts/ci-quick.sh editors-any - 2> /dev/null | paste -sd' '; }
-for d in std examples bench docs/tutorial/code internal/checker/testdata/ok; do
-	f=$(git ls-files -- "$d/*.dx" | head -1)
+err_syntax=$(sed -n '/^var errSyntax = map\[string\]bool{/,/^}/p' editors/editors_test.go | grep -oE '"[^"]+"' | tr -d '"')
+[ -n "$err_syntax" ] || { echo "FAIL: editors_test.go has no errSyntax entries to try the parse row with" >&2; status=1; }
+for d in std examples bench docs/tutorial/code internal/checker/testdata/ok internal/checker/testdata/err internal/parser/testdata/errors; do
+	f=$(git ls-files -- "$d/*.dx" | grep -vxF -- "$err_syntax" | head -1)
 	[ -n "$f" ] || { echo "FAIL: no .dx under $d to try the parse row with" >&2; status=1; continue; }
 	got=$(editors_any "$f")
 	[ "$got" = 'editors=false parse=true' ] || { echo "FAIL: editors-any on $f: '$got', want 'editors=false parse=true'" >&2; status=1; }
 done
-f=$(git ls-files -- 'internal/checker/testdata/err/*.dx' | head -1)
-for c in "$f" internal/cgen/testdata/x.dx std/no-such-file.dx docs/chapters/x.md ''; do
+syn_checker=$(grep '^internal/checker/' <<< "$err_syntax" | head -1)
+syn_parser=$(grep '^internal/parser/' <<< "$err_syntax" | head -1)
+for c in "$syn_checker" "$syn_parser" internal/checker/testdata/err/sub/x.dx internal/checker/testdata/err/no-such-file.dx internal/cgen/testdata/x.dx std/no-such-file.dx docs/chapters/x.md ''; do
 	got=$(editors_any "$c")
 	[ "$got" = 'editors=false parse=false' ] || { echo "FAIL: editors-any on '$c': '$got', want 'editors=false parse=false'" >&2; status=1; }
 done
@@ -506,6 +509,11 @@ want=$(sed -n '/^var corpus = \[\]string{/,/^}/p' editors/editors_test.go | grep
 # shellcheck disable=SC2154 # editors_corpus is set by the eval of ci-quick.sh's line
 got=$(eval "$(grep -E '^editors_corpus=' scripts/ci-quick.sh)"; echo "$editors_corpus")
 { [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "FAIL: ci-quick.sh's editors_corpus '$got' is not editors_test.go's corpus '$want'" >&2; status=1; }
+# The err corpus is editors_test.go's errCorpus.
+want=$(sed -n '/^var errCorpus = \[\]string{/,/^}/p' editors/editors_test.go | grep -oE '"[^"]+"' | tr -d '"' | paste -sd' ')
+# shellcheck disable=SC2154 # editors_err_corpus is set by the eval of ci-quick.sh's line
+got=$(eval "$(grep -E '^editors_err_corpus=' scripts/ci-quick.sh)"; echo "$editors_err_corpus")
+{ [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "FAIL: ci-quick.sh's editors_err_corpus '$got' is not editors_test.go's errCorpus '$want'" >&2; status=1; }
 # The parse row fails on a .dx the grammar refuses (a stub tree-sitter
 # that refuses every file), and only warns without tree-sitter.
 mkdir -p "$tmp/ts-refuses"

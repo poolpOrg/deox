@@ -755,16 +755,29 @@
           ]
         },
         {
-          "type": "STRING",
-          "value": "="
-        },
-        {
-          "type": "FIELD",
-          "name": "value",
-          "content": {
-            "type": "SYMBOL",
-            "name": "_expression"
-          }
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "="
+                },
+                {
+                  "type": "FIELD",
+                  "name": "value",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_expression"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         }
       ]
     },
@@ -3454,6 +3467,26 @@
           }
         },
         {
+          "type": "REPEAT",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "STRING",
+                "value": ","
+              },
+              {
+                "type": "FIELD",
+                "name": "pattern",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_pattern"
+                }
+              }
+            ]
+          }
+        },
+        {
           "type": "STRING",
           "value": "in"
         },
@@ -4554,6 +4587,14 @@
           "type": "PREC",
           "value": -1,
           "content": {
+            "type": "SYMBOL",
+            "name": "slice_type"
+          }
+        },
+        {
+          "type": "PREC",
+          "value": -1,
+          "content": {
             "type": "ALIAS",
             "content": {
               "type": "SYMBOL",
@@ -4597,6 +4638,10 @@
               {
                 "type": "SYMBOL",
                 "name": "array_type"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "slice_type"
               }
             ]
           }
@@ -6073,6 +6118,22 @@
               }
             ]
           }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "guard",
+              "content": {
+                "type": "SYMBOL",
+                "name": "match_guard"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         },
         {
           "type": "STRING",
