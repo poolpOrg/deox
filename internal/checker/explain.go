@@ -881,10 +881,11 @@ func (info *Info) letNotes(d ast.Decl) []Note {
 			return true
 		}
 		switch {
-		case copied && isSharedHandle(t) && src != "":
+		case copied && isSharedHandle(types.Underlying(t)) && src != "":
 			// A handle's copy is a count, not listed as a copy: what
-			// it means is that the two names reach one object.
-			out = append(out, Note{Pos: bp.At, Hint: "shares " + src, PadRight: true, Text: fmt.Sprintf("%s is a copy of the handle %s, an increment: both reach one %s, so a change through either is seen through the other", bp.Name, src, t.(*types.Ref).Elem)})
+			// it means is that the two names reach one object. A named
+			// handle type is copied as the handle it names (#2153).
+			out = append(out, Note{Pos: bp.At, Hint: "shares " + src, PadRight: true, Text: fmt.Sprintf("%s is a copy of the handle %s, an increment: both reach one %s, so a change through either is seen through the other", bp.Name, src, types.Underlying(t).(*types.Ref).Elem)})
 		case v.Borrowed && v.Root != nil && !v.IsParam && info.lentCall(e):
 			// A call's lent result bound by a let (#1623's case): a read
 			// of an element or a field is a borrow too, one that a later

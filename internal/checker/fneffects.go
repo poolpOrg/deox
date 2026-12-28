@@ -125,12 +125,13 @@ func (ef *effectFunc) keepOnly(pos token.Pos, kept Effect, what, fix string) {
 }
 
 // transparent reports whether v is a borrowed parameter of a plain fn
-// type, which a call of the function is checked with (step 6).
+// type, which a call of the function is checked with (step 6). A named
+// fn type is the fn type it names (#2153).
 func transparent(v *types.Var) bool {
 	if v == nil || !v.IsParam || v.Mode != ast.Borrow {
 		return false
 	}
-	_, ok := v.Type.(*types.Signature)
+	_, ok := types.Underlying(v.Type).(*types.Signature)
 	return ok
 }
 
@@ -191,7 +192,7 @@ func (e *effectsPass) passes(ef *effectFunc, x *ast.CallExpr, ci *CallInfo) {
 		if i >= len(ci.Args) || ci.Args[i] == nil || prm.Mode != ast.Borrow {
 			continue
 		}
-		if _, ok := prm.Type.(*types.Signature); !ok {
+		if _, ok := types.Underlying(prm.Type).(*types.Signature); !ok {
 			continue
 		}
 		e.fnArg(ef, ci.Args[i], "passes %s, which it calls")
@@ -201,7 +202,9 @@ func (e *effectsPass) passes(ef *effectFunc, x *ast.CallExpr, ci *CallInfo) {
 // fnArg adds what calling the function value a reaches: a closure
 // written here is in the reach already, a named function is a call of
 // it, a transparent parameter is checked by this function's callers, a
-// value of a type parameter keeps what its bound says.
+// value of a type parameter keeps what its bound says, and a value of
+// a C function pointer type what the type declares, as a call of it
+// does (valueCall).
 func (e *effectsPass) fnArg(ef *effectFunc, a ast.Expr, verb string) {
 	switch x := unparenExpr(a).(type) {
 	case *ast.FuncLit:
@@ -219,6 +222,13 @@ func (e *effectsPass) fnArg(ef *effectFunc, a ast.Expr, verb string) {
 				ef.keepOnly(a.Pos(), markerEffects(o.Type), fmt.Sprintf(verb, o.Name()), fmt.Sprintf("bound %s by the effect", o.Type))
 				return
 			}
+		}
+	}
+	if t := e.c.info.Types[a]; t != nil {
+		if s, ok := types.Underlying(t).(*types.Signature); ok && s.Extern != "" {
+			ef.keepOnly(a.Pos(), Effect(s.Effects), fmt.Sprintf(verb, "a value of "+t.String())+", whose type does not declare it",
+				"write the effect on the C function pointer type, @noblock extern \"c\" fn(...), if every function it points at keeps it")
+			return
 		}
 	}
 	ef.add(a.Pos(), allChecked, fmt.Sprintf(verb, "a function value")+", whose effects are not known", "pass a named function, or a closure written here")
@@ -347,7 +357,7 @@ func adaptedParam(info *Info, a ast.Expr, i int) bool {
 		case *types.Func:
 			have = o.Sig
 		case *types.Var:
-			have, _ = o.Type.(*types.Signature)
+			have, _ = types.Underlying(o.Type).(*types.Signature)
 		}
 	}
 	if have == nil {
