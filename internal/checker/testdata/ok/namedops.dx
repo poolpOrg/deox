@@ -1,0 +1,145 @@
+// The operations a named type keeps from what it is declared over
+// (SPEC §3.3), one kind at a time: a channel's send, receive, select,
+// close and for; a raw pointer's dereference; a handle's copy and
+// conversion; a tuple's fields, destructuring, patterns, == and
+// hashing; an array's and a slice's indexing, slicing and for; a
+// function's call; a string's indexing, slicing and ==; a number's
+// arithmetic; and the generic builtins drop, swap and replace on each.
+// close() and the dereference were refused through a name (#2150);
+// both backends print the same (TestLLVMBackend).
+type Pipe = chan int
+type IntPtr = *mut int
+type CellRef = shared Cell
+type Pair = (int, string)
+type Trio = [3]int
+type View = []int
+type Step = fn(int) -> int
+type Name = string
+type Meters = int
+
+struct Cell {
+    n: int
+}
+
+fn pipes() {
+    let p = chan int(4) as Pipe
+    p <- 1
+    let first = <-p or -1
+    p <- 2
+    select {
+        v = <-p => println(f"pipe select {v}")
+    }
+    p <- 3
+    p <- 4
+    close(p)
+    let mut sum = 0
+    for v in p {
+        sum += v
+    }
+    let after = <-p or -1
+    println(f"pipe {first} {sum} {after}")
+}
+
+fn pointers() {
+    let mut n = 1
+    unsafe {
+        let raw: *mut int = &n
+        let p = raw as IntPtr
+        *p = 5
+        *p += 2
+        println(f"pointer {*p}")
+    }
+    println(f"pointee {n}")
+}
+
+fn handles() {
+    let c = shared Cell{ n: 1 } as CellRef
+    let d = c.copy()
+    let h = d as shared Cell
+    h.n += 9
+    println(f"handle {(c as shared Cell).n}")
+}
+
+fn tuples() {
+    let p: Pair = (1, "one")
+    let (n, s) = p
+    match p {
+        (1, w) => println(f"tuple match {w}")
+        _      => println("tuple other")
+    }
+    let mut seen = [Pair, int]{}
+    seen[p] = 7
+    seen[(2, "two")] = 8
+    let q: Pair = (1, "one")
+    println(f"tuple {n} {s} {p.0} {p.1} {p == q} {seen[q]} {seen.len()}")
+}
+
+fn arrays() {
+    let mut t: Trio = [1, 2, 3]
+    t[0] = 5
+    t[1] += 10
+    let mut sum = 0
+    for x in t {
+        sum += x
+    }
+    let s = t[1..]
+    let u: Trio = [5, 12, 3]
+    println(f"array {sum} {s[0]} {s.len()} {t == u}")
+}
+
+fn views(v: View) {
+    let mut sum = 0
+    for x in v {
+        sum += x
+    }
+    let w = v[1..]
+    println(f"slice {v[0]} {w[0]} {sum}")
+}
+
+fn steps() {
+    let f: Step = fn(x: int) -> int => x * 2
+    let three = f(3)
+    let g = f
+    println(f"fn {three} {g(4)}")
+}
+
+fn names() {
+    let n: Name = "hello"
+    let m: Name = "hello"
+    println(f"string {n[1]} {n[1..3]} {n == m}")
+}
+
+fn numbers() {
+    let a: Meters = 3
+    let b: Meters = 4
+    let c = a * a + b * b
+    println(f"number {c as int} {a < b}")
+}
+
+fn generics() {
+    let mut a: Pair = (1, "a")
+    let mut b: Pair = (2, "b")
+    swap(&a, &b)
+    let old = replace(&a, (3, "c"))
+    drop(b)
+    let mut x = chan int(1) as Pipe
+    let mut y = chan int(1) as Pipe
+    swap(&x, &y)
+    x <- 1
+    let got = <-x or -1
+    println(f"generic {a.1} {old.1} {got}")
+}
+
+fn main() {
+    pipes()
+    pointers()
+    handles()
+    tuples()
+    arrays()
+    let xs = [1, 2, 3]
+    views(xs[..] as View)
+    steps()
+    names()
+    numbers()
+    generics()
+}
