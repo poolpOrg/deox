@@ -1299,8 +1299,9 @@ A literal says nothing of a type parameter its parameter's named type
 mentions: for `first[T](p: PairOf[T])`, `first((7, 8))` does not infer
 `T`, and neither does the type wanted of the result for a closure
 literal. Once another argument says `T`, the literal is of the named
-type at it, whatever the order of the arguments: for `first[T](p: PairOf[T], x: T)`, `first((7, 8), 0)` is
-`first[int]` and `(7, 8)` a `PairOf[int]`. Only a literal adapts: a
+type with that `T`, whatever the order of the arguments: for
+`first[T](p: PairOf[T], x: T)`, `first((7, 8), 0)` is `first[int]`,
+and `(7, 8)` a `PairOf[int]`. Only a literal adapts: a
 value of the declared-over type is refused, inferred or not, and is
 written with `as`.
 An expected interface does not say what a result that is a bare type

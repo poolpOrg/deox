@@ -4999,6 +4999,13 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				}
 			}
 			if generic {
+				// What was bound before this argument: a literal says
+				// only what it binds itself, not what it was typed from.
+				pre := map[*types.TypeParam]bool{}
+				mentionsParam(p.Type, func(tp *types.TypeParam) bool {
+					pre[tp] = binds[tp] != nil
+					return false
+				})
 				ok := false
 				if isOpen(ops[i]) {
 					ok = unifyOpen(pt, ops[i], binds)
@@ -5008,11 +5015,15 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				} else {
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
-				if _, named := ops[i].typ.(*types.Named); ok && !(named && adaptingLit(ops[i].expr)) {
-					// A literal that took a named type from what was
-					// wanted of it says nothing an argument says.
+				if ok {
+					// A literal typed from what was wanted of it, the
+					// result's T among it, says nothing of that T: it
+					// counts only for what it binds itself.
+					lit := adaptingLit(ops[i].expr)
 					mentionsParam(p.Type, func(tp *types.TypeParam) bool {
-						argFixed[tp] = true
+						if !lit || !pre[tp] {
+							argFixed[tp] = true
+						}
 						return false
 					})
 				}
