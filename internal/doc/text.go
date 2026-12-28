@@ -264,7 +264,11 @@ func asksLine(f *Func) string {
 	if len(f.Asks) == 0 {
 		return ""
 	}
-	return capital(checker.AsksWord) + " " + strings.Join(f.Asks, ", ") + ": read from the body, and a call's type must meet it."
+	from := f.AsksFrom
+	if from == "" {
+		from = "the body"
+	}
+	return capital(checker.AsksWord) + " " + strings.Join(f.Asks, ", ") + ": read from " + from + ", and a call's type must meet it."
 }
 
 // capital is s with its first letter in upper case.
