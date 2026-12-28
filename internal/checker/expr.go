@@ -4889,6 +4889,14 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	generic := len(sig.TypeParams) > 0
 	ops := make([]*operand, len(params))
 	opChg := make([][2]int, len(params))
+	adapted := make([]bool, len(params))
+	// argFixed holds the type parameters an argument says, as against
+	// the type wanted of the result: a literal for a KT[T] takes the T
+	// another argument fixes, not the result's (#2169).
+	argFixed := map[*types.TypeParam]bool{}
+	for k := range callee.binds {
+		argFixed[k] = true
+	}
 	if generic && want != nil && sig.Result != nil && !c.resultBoxedInto(sig, want, params, bound) {
 		types.Unify(sig.Result, want, binds)
 	}
@@ -5000,11 +5008,22 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				} else {
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
-				if !ok && literalForNamed(p.Type, sig, pt, ops[i]) {
+				if _, named := ops[i].typ.(*types.Named); ok && !(named && adaptingLit(ops[i].expr)) {
+					// A literal that took a named type from what was
+					// wanted of it says nothing an argument says.
+					mentionsParam(p.Type, func(tp *types.TypeParam) bool {
+						argFixed[tp] = true
+						return false
+					})
+				}
+				if !ok && literalForNamed(pt, ops[i]) {
 					// A literal where a named type is wanted is of that
 					// type, the call's type arguments written or not
-					// (SPEC §3.3): the argument check below gives it.
+					// (SPEC §3.3): the argument check below gives it,
+					// once the other arguments have said what T a
+					// KT[T] stands for. It says nothing of T itself.
 					ok = true
+					adapted[i] = true
 				}
 				if !ok && bindUnitsOnly(pt, ops[i].typ, binds) {
 					// Another number: the argument check below says
@@ -5050,6 +5069,28 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 	}
 	pass(true)
+	for i, p := range params {
+		if !adapted[i] || ops[i] == nil || ops[i].mode == invalid {
+			continue
+		}
+		// A literal for a KT[T] whose T only the type wanted of the
+		// result says is refused, as on main: inference from the result
+		// through the name waits on the user (#2169).
+		var fromWant *types.TypeParam
+		mentionsParam(p.Type, func(tp *types.TypeParam) bool {
+			for _, sp := range sig.TypeParams {
+				if sp == tp && !argFixed[tp] && binds[tp] != nil {
+					fromWant = tp
+				}
+			}
+			return false
+		})
+		if fromWant != nil {
+			unmatched = true
+			c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), types.Subst(p.Type, binds), p.Name, name)
+			ops[i] = c.invalidOp(ops[i].pos)
+		}
+	}
 	if generic {
 		// A closure that never says what a parameter is, one that only
 		// returns Err say, takes a type that still has a parameter in it
@@ -5142,6 +5183,12 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			}
 		}
 		c.fixOpen(op, p.Type)
+		if adapted[i] && op.mode == value && !types.Identical(op.typ, p.Type) {
+			// A tuple or an array literal checked before T was known,
+			// or a closure, is given the KT[int] its parameter is now
+			// (#2169).
+			c.literalTakes(op, p.Type)
+		}
 		switch p.Mode {
 		case ast.Mut:
 			if !op.mutRef {
