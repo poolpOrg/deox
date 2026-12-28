@@ -88,6 +88,12 @@ const fnValuesWant = "3 18 7 1\n"
 // functions undefined, no _GLOBAL_OFFSET_TABLE_.
 const ifaceCyclesWant = "kept 200, read back 200\nfirst named 0, a heap string long enough\n"
 
+// closureCyclesWant is what testdata/freestanding/closurecycles.dx prints
+// on the checking host: every kept holder's closure, its environment
+// traced through its descriptor while cycles around it were collected,
+// reads back whole (#1995).
+const closureCyclesWant = "kept 200, read back 200\n"
+
 // ifaceNodesWant is what testdata/freestanding/ifacenodes.dx prints on
 // the checking host: every value kept from a layer whose holder died in
 // a cycle through a forwarding box or a wrapped error reads back whole
@@ -135,6 +141,7 @@ func TestFreestanding(t *testing.T) {
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
 	lentShapes, _ := filepath.Abs("testdata/freestanding/lentshapes.dx")
 	ifaceCycles, _ := filepath.Abs("testdata/freestanding/ifacecycles.dx")
+	closureCycles, _ := filepath.Abs("testdata/freestanding/closurecycles.dx")
 	ifaceNodes, _ := filepath.Abs("testdata/freestanding/ifacenodes.dx")
 	endChains, _ := filepath.Abs("testdata/freestanding/endchains.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
@@ -453,6 +460,10 @@ func TestFreestanding(t *testing.T) {
 					out, err = build(ifaceCycles, c.name+"-ifacecycles", hooks)
 					if err != nil || out != ifaceCyclesWant {
 						t.Errorf("ifacecycles.dx on the checking host ended with %v and printed:\n%s\nwant:\n%s", err, out, ifaceCyclesWant)
+					}
+					out, err = build(closureCycles, c.name+"-closurecycles", hooks)
+					if err != nil || out != closureCyclesWant {
+						t.Errorf("closurecycles.dx on the checking host ended with %v and printed:\n%s\nwant:\n%s", err, out, closureCyclesWant)
 					}
 					out, err = build(ifaceNodes, c.name+"-ifacenodes", hooks)
 					if err != nil || out != ifaceNodesWant {

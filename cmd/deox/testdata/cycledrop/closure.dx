@@ -1,0 +1,136 @@
+// Cycles through a closure's captures (#1995): a box holds a function
+// value whose environment captures a handle that reaches the box. The
+// collector traces the environment through the value's descriptor
+// (dx_fn_desc) and frees it in the white pass, so each cycle is
+// collected and its drop runs once. Each shape is closed in a function
+// of its own and counted by live_boxes after a collection: a leak is a
+// count above zero, which LeakSanitizer alone would not report (the
+// environment and the box are reachable from each other).
+import "runtime"
+
+struct Holder {
+    name: string
+    f: Option[fn() -> string]
+}
+
+fn (h: own Holder) drop() => println(f"drop {h.name}")
+
+struct Link {
+    name: string
+    next: Option[shared Holder]
+}
+
+fn (l: own Link) drop() => println(f"drop {l.name}")
+
+enum Act {
+    Run(fn() -> string)
+    Idle
+}
+
+struct Actor {
+    name: string
+    act: Act
+}
+
+fn (a: own Actor) drop() => println(f"drop {a.name}")
+
+struct Bag {
+    name: string
+    fs: List[fn() -> string]
+    by: Map[string, fn() -> string]
+}
+
+fn (b: own Bag) drop() => println(f"drop {b.name}")
+
+// The closure captures the box it is stored in.
+fn field() {
+    let h = shared Holder{ name: "field", f: None }
+    let g = h
+    h.f = Some(fn() -> string { return g.name })
+}
+
+// Through a second box: the holder's closure captures a link that holds
+// the holder.
+fn two_boxes() {
+    let h = shared Holder{ name: "two-boxes holder", f: None }
+    let l = shared Link{ name: "two-boxes link", next: Some(h) }
+    h.f = Some(fn() -> string { return l.name })
+}
+
+// The function value in an enum's payload.
+fn payload() {
+    let a = shared Actor{ name: "payload", act: Idle }
+    let b = a
+    a.act = Run(fn() -> string { return b.name })
+}
+
+// In a list and in a map.
+fn containers() {
+    let b = shared Bag{ name: "list", fs: [], by: [string, fn() -> string]{} }
+    let c = b
+    b.fs.push(fn() -> string { return c.name })
+    let m = shared Bag{ name: "map", fs: [], by: [string, fn() -> string]{} }
+    let n = m
+    m.by["self"] = fn() -> string { return n.name }
+}
+
+// A closure that captures another function value, whose environment
+// holds the handle.
+fn nested() {
+    let h = shared Holder{ name: "nested", f: None }
+    let g = h
+    let inner = fn() -> string { return g.name }
+    h.f = Some(fn() -> string { return inner() })
+}
+
+fn hold[T](x: T) -> fn() -> string {
+    return fn() -> string {
+        discard x
+        return "generic"
+    }
+}
+
+// A generic closure: its capture is the type parameter, bound here to a
+// handle to the holder.
+fn generic() {
+    let h = shared Holder{ name: "generic", f: None }
+    h.f = Some(hold(h.copy()))
+}
+
+// Not a cycle: the closure captures a string. The holder is no
+// candidate and goes when its last handle does, before the line after.
+fn not_a_cycle() {
+    let label = "not-a-cycle"
+    let h = shared Holder{ name: label, f: None }
+    h.f = Some(fn() -> string { return label })
+}
+
+fn check(name: string, before: int) {
+    runtime.collect_cycles()
+    println(f"{name}: {runtime.live_boxes() - before} left")
+}
+
+fn main() {
+    let mut before = runtime.live_boxes()
+    field()
+    check("field", before)
+    before = runtime.live_boxes()
+    two_boxes()
+    check("two boxes", before)
+    before = runtime.live_boxes()
+    payload()
+    check("payload", before)
+    before = runtime.live_boxes()
+    containers()
+    check("containers", before)
+    before = runtime.live_boxes()
+    nested()
+    check("nested", before)
+    before = runtime.live_boxes()
+    generic()
+    check("generic", before)
+    before = runtime.live_boxes()
+    not_a_cycle()
+    println("after not-a-cycle")
+    check("not a cycle", before)
+}
