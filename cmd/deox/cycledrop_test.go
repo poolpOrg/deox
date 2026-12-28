@@ -21,7 +21,7 @@ import (
 // flags, and its output compared.
 // What testdata/cycledrop/taskend.dx, taskstart.dx, taskendsuspend.dx
 // and dropwaits.dx print, here and under ThreadSanitizer (tsan_test.go),
-// and closure.dx here.
+// and closure.dx and generic.dx here.
 const (
 	taskEndOut        = "drop group 1\ndrop group 2\ndrop group 3\ngroup waited\ndrop scope 1\ndrop scope 2\ndrop scope 3\nscope waited\ntask holds capture\ndrop capture 1\ndrop capture 2\ndrop capture 3\ncapture waited\nlive 0\nballast 2\nmain returns\ndrop main 1\ndrop main 2\ndrop main 3\n"
 	taskStartOut      = "drop first\ndrop starter\nstarted by a drop\nwaited\n"
@@ -30,6 +30,7 @@ const (
 	cellNestedOut     = "outer release returned: 1000 of 1000, inner 500 of 500\nwaited: 1000 of 1000, 500 of 500, 1000 of 1000; live boxes 0\n"
 	cellThreadsOut    = "tasks with a short release: 0 of 16\ntotal 80000 of 80000; live boxes 0\nend\n"
 	closureOut        = "drop field\nfield: 0 left\ndrop two-boxes holder\ndrop two-boxes link\ntwo boxes: 0 left\ndrop payload\npayload: 0 left\ndrop list\ndrop map\ncontainers: 0 left\ndrop nested\nnested: 0 left\ndrop generic\ngeneric: 0 left\ndrop named type\nnamed type: 0 left\ndrop named tuple\nnamed tuple: 0 left\ndrop named array\nnamed array: 0 left\ndrop not-a-cycle\nafter not-a-cycle\nnot a cycle: 0 left\n"
+	genericOut        = "drop handle arg\ndrop handle arg node\nhandle arg: 0 left\ndrop iface arg\niface arg: 0 left\ndrop fn arg\nfn arg: 0 left\ndrop fn result\nfn result: 0 left\ndrop fn param\nfn param: 0 left\ndrop nested inner\ndrop nested node\ndrop nested outer\nnested: 0 left\ndrop generic function\ngeneric function: 0 left\ndrop negative int\ndrop negative string\nafter negative\nnegative: 0 left\n"
 	dropWaitsOut      = "drop waiter: starts a task and waits\ndrop inner 1\ndrop inner 2\ndrop inner 3\ndrop waiter: waited\nlive 0\ndrop waiter: starts a task and waits\ndrop inner 1\ndrop inner 2\ndrop inner 3\ndrop waiter: waited\ntask with a waiting drop waited\nlive 0\nballast 2\n"
 )
 
@@ -119,6 +120,11 @@ func TestCycleDropPhases(t *testing.T) {
 		// A named handle type holding its cycle, collected since the
 		// named type is walked over every kind it can be.
 		{file: "namedhandle.dx", out: "drop named handle\nnamed handle: 0 left\n", noLLVM: "the LLVM backend cannot lay out a struct with a field of a named handle type (no layout for it), on main too"},
+		// Cycles through a generic holder whose type parameter is bound
+		// to a handle, an interface, a function type, named in a fn
+		// field's result or parameter, nested, or bound in a generic
+		// function (#2142); and G[int], G[string], no candidates.
+		{file: "generic.dx", out: genericOut, unordered: true},
 		// Four tasks collecting closure cycles at once.
 		{file: "closuretasks.dx", out: "live 0\n"},
 		// A drop that panics in a closure cycle's collection.
