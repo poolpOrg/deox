@@ -92,7 +92,14 @@ struct dx_task {
 	 * its own task and never joins itself (deox.c, #1855, #1851). */
 	bool cleaning_captures;
 	int64_t wake;           /* a sleeper's deadline */
-	dx_task *next;          /* in the run queue or among the sleepers */
+	dx_task *next;          /* in the run queue */
+	/* Among the sleepers, a link of its own: a sleep that also waits on
+	 * a stop channel (dx_sleep_on) is readied by the channel while it is
+	 * still among them, and leaves them when it runs (#2130). */
+	dx_task *sleep_next;
+	/* That sleep's claim, shared with its waiters on the stop channels:
+	 * its deadline wakes it only by claiming it first, or NULL. */
+	struct dx_sel *sleep_sel;
 	dx_scope *scope;        /* the task scope's node, or NULL (deox.h) */
 	dx_chan *stop;          /* and its stop channel */
 };
@@ -477,13 +484,16 @@ static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b);
 /* A sleeper waits in deadline order; the scheduler wakes it when the
  * clock has passed its deadline and sleeps the thread when nothing else
  * can run. */
-static void dx_wasm_sleep(int64_t ns) {
-	dx_task *t = dx_wasm_cur;
-	t->wake = dx_now_ns() + ns;
+static void dx_wasm_sleeper(dx_task *t, int64_t wake) {
+	t->wake = wake;
 	dx_task **p = &dx_wasm_sleepers;
-	while (*p && (*p)->wake <= t->wake) p = &(*p)->next;
-	t->next = *p;
+	while (*p && (*p)->wake <= wake) p = &(*p)->sleep_next;
+	t->sleep_next = *p;
 	*p = t;
+}
+
+static void dx_wasm_sleep(int64_t ns) {
+	dx_wasm_sleeper(dx_wasm_cur, dx_now_ns() + ns);
 	dx_wasm_park();
 }
 
@@ -602,28 +612,6 @@ bool dx_sleep_or(int64_t ns, dx_chan *stop) {
 	return dx_sleep_on(ns, stop, own == stop ? NULL : own);
 }
 
-/* The stop channels are looked at between sleeps of at most a
- * millisecond, which on one thread costs a wake-up a millisecond while
- * it waits. */
-static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
-	int64_t end = dx_now_ns() + ns;
-	dx_chan *chs[2] = { a, b };
-	for (;;) {
-		for (int i = 0; i < 2; i++) {
-			dx_chan *stop = chs[i];
-			if (stop == NULL) continue;
-			char tmp[64];
-			void *p = stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
-			int r = dx_chan_try_recv(stop, p);
-			if (r > 0 && stop->drop_elem) stop->drop_elem(p);
-			if (p != (void *)tmp) free(p);
-			if (r != 0) return false;
-		}
-		int64_t left = end - dx_now_ns();
-		if (left <= 0) return true;
-		dx_wasm_sleep(left < 1000000 ? left : 1000000);
-	}
-}
 
 
 /* A waiter is a parked task's place in a channel queue. For a select,
@@ -680,6 +668,86 @@ static dx_waiter *dx_wq_claim(dx_waiter **head, dx_waiter **tail) {
 		return w;
 	}
 	return NULL;
+}
+
+/* Sleeps for ns, or until a or b (when not NULL) is closed or has a
+ * value, which is taken: true when the time passed. One wait on both,
+ * as the hosted runtime's (deox.c): a waiter on each channel and the
+ * task among the sleepers at its deadline, sharing one claim. Whichever
+ * fires first claims it and readies the task, which takes the other
+ * down. Before #2130 the channels were looked at between sleeps of at
+ * most a millisecond: a sleep was due at its last look, not its
+ * deadline, so sleepers the page had stalled past woke in the order
+ * they had last looked, and a sleeping task woke every millisecond. */
+static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
+	dx_chan *chs[2] = { a, b };
+	int nc = b != NULL ? 2 : 1;
+	char tmp[2][64];
+	void *buf[2] = { NULL, NULL };
+	for (int i = 0; i < nc; i++) buf[i] = chs[i]->elem <= sizeof tmp[i] ? (void *)tmp[i] : dx_xmalloc(chs[i]->elem);
+	int fired = -1, r = 0;
+	for (int i = 0; i < nc && fired < 0; i++)
+		if ((r = dx_chan_try_recv(chs[i], buf[i])) != 0) fired = i;
+	if (fired >= 0 || ns <= 0 || dx_js_depth > 0) {
+		if (r > 0 && chs[fired]->drop_elem) chs[fired]->drop_elem(buf[fired]);
+		for (int i = 0; i < nc; i++)
+			if (buf[i] != tmp[i]) free(buf[i]);
+		/* A call from the page cannot wait: refused before anything is
+		 * queued (dx_wasm_refuse_js_park, #2113). */
+		if (fired < 0 && ns > 0) dx_wasm_refuse_js_park();
+		return fired < 0;
+	}
+	dx_task *t = dx_wasm_cur;
+	dx_sel sel = { 0, -1 };
+	dx_waiter cw[2];
+	__builtin_memset(cw, 0, sizeof cw);
+	for (int i = 0; i < nc; i++) {
+		cw[i].task = t;
+		cw[i].elem = buf[i];
+		cw[i].sel = &sel;
+		cw[i].index = i + 1;
+		dx_wq_push(&chs[i]->recvq, &chs[i]->recvq_tail, &cw[i]);
+	}
+	t->sleep_sel = &sel;
+	dx_wasm_sleeper(t, dx_now_ns() + ns);
+	dx_wasm_park();
+	/* Woken by one side: take the other down. A channel that fired
+	 * leaves the task among the sleepers, which its deadline would find
+	 * claimed; it leaves them now, before its claim leaves this frame. */
+	t->sleep_sel = NULL;
+	for (dx_task **p = &dx_wasm_sleepers; *p != NULL; p = &(*p)->sleep_next) {
+		if (*p == t) {
+			*p = t->sleep_next;
+			break;
+		}
+	}
+	for (int i = 0; i < nc; i++)
+		if (sel.index != i + 1) dx_wq_remove(&chs[i]->recvq, &chs[i]->recvq_tail, &cw[i]);
+	bool passed = sel.index == 0;
+	if (!passed) {
+		int i = sel.index - 1;
+		if (cw[i].ok && chs[i]->drop_elem) chs[i]->drop_elem(buf[i]);
+	}
+	for (int i = 0; i < nc; i++)
+		if (buf[i] != tmp[i]) free(buf[i]);
+	return passed;
+}
+
+/* Readies the sleepers whose deadline is past, in deadline order. A
+ * sleep that also waits on a channel is readied by its deadline only if
+ * that claims it first: a channel that fired has readied it already. */
+static void dx_wasm_wake_sleepers(int64_t now) {
+	while (dx_wasm_sleepers && dx_wasm_sleepers->wake <= now) {
+		dx_task *s = dx_wasm_sleepers;
+		dx_wasm_sleepers = s->sleep_next;
+		dx_sel *sel = s->sleep_sel;
+		if (sel != NULL) {
+			if (sel->fired) continue;
+			sel->fired = 1;
+			sel->index = 0;
+		}
+		dx_ready(s);
+	}
 }
 
 dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *)) {
@@ -1154,11 +1222,7 @@ int32_t dx_jspi_pick(void) {
 	uintptr_t here = dx_wasm_get_sp();
 	if (here < (uintptr_t)&__stack_low || here > (uintptr_t)&__stack_high) dx_panic_cstr("the page called into the module on a task's stack, not its own: the stack pointer was not given back between two tasks' runs");
 	int64_t now = dx_wasm_sleepers || dx_wasm_ctimers ? dx_now_ns() : 0;
-	while (dx_wasm_sleepers && dx_wasm_sleepers->wake <= now) {
-		dx_task *s = dx_wasm_sleepers;
-		dx_wasm_sleepers = s->next;
-		dx_ready(s);
-	}
+	dx_wasm_wake_sleepers(now);
 	dx_wasm_fire_ctimers(now);
 	dx_task *t = dx_wasm_runq;
 	if (t == NULL) return 0;
@@ -1221,11 +1285,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 	uintptr_t sp = dx_wasm_get_sp();
 	for (;;) {
 		int64_t now = dx_wasm_sleepers || dx_wasm_ctimers ? dx_now_ns() : 0;
-		while (dx_wasm_sleepers && dx_wasm_sleepers->wake <= now) {
-			dx_task *s = dx_wasm_sleepers;
-			dx_wasm_sleepers = s->next;
-			dx_ready(s);
-		}
+		dx_wasm_wake_sleepers(now);
 		dx_wasm_fire_ctimers(now);
 		dx_task *t = dx_wasm_runq;
 		if (t == NULL) {
