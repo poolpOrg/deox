@@ -700,7 +700,12 @@ changes its copy of a variable, and the code outside reads that
 variable after the closure is made, not inside another closure (#1416).
 The message names the three ways out: pass the closure where it is
 called, to a borrowed <code>fn</code> parameter; keep the state in a <code>shared</code>
-value both read; or have the closure return what it computes.</p>
+value both read; or have the closure return what it computes. A
+<code>shared</code> handle the closure captures is a copy like any other, the
+handle and not the object: assigning it, <code>h = shared T{...}</code>, or a
+tuple, struct or <code>Option</code> holding it, changes the copy, and is refused
+so; a change through it, <code>h.n = 9</code> or <code>t.1.n = 9</code>, changes the one
+object every copy names, which the code outside sees (#2155).</p>
 <h4 id="iteration"><a href="#iteration">Iteration</a></h4>
 <p><code>for x in xs</code> walks <code>xs</code> as it was when the loop began: the loop holds a
 copy, so the body may change <code>xs</code>, and the change is seen after the
