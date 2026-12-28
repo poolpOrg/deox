@@ -880,6 +880,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "41\n80\n1 2 3\n",
 		},
 		{
+			// A stored closure's change through a captured handle, plain
+			// or held in a tuple or a struct, is the one object's, which
+			// the code outside sees (SPEC §2.9, #2155).
+			file:    "closurehandle.dx",
+			wantOut: "through a handle 7\nthrough a tuple's handle 8\nthrough a struct's handle 9\nthe one object 10\npassed 11\nkept 2 3\n",
+		},
+		{
 			file:      "onexitborrow.dx",
 			wantOut:   "work noisy-2-with-a-long-name\ndefer sees noisy-1-with-a-long-name 2\ndefer item item-1-with-a-long-name\ndefer first item-1-with-a-long-name\n0\nwork noisy-1-with-a-long-name\ndefer sees noisy-1-with-a-long-name 1\ndefer item item-1-with-a-long-name\ndefer first item-1-with-a-long-name\n0\nwork noisy-2-with-a-long-name\ndefer sees noisy-1-with-a-long-name 2\ndefer item item-1-with-a-long-name\ndefer first item-1-with-a-long-name\ndrop noisy-2-with-a-long-name\ndrop noisy-1-with-a-long-name\n",
 			wantExit:  -1,
@@ -2982,6 +2989,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/onexitborrow.dx", must: true},
 		{file: "../checker/testdata/ok/onexitorder.dx", must: true},
 		{file: "../checker/testdata/ok/closuremut.dx", must: true},
+		{file: "../checker/testdata/ok/closurehandle.dx", must: true},
 		{file: "../checker/testdata/ok/namednum.dx", must: true},
 		{file: "../checker/testdata/ok/sliceborrow.dx", must: true},
 		{file: "../checker/testdata/ok/unitclosure.dx", must: true},
