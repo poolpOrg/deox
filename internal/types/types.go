@@ -2505,10 +2505,14 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 			for _, d := range ifaces.of(x) {
 				strongRefTargets(&Ref{Elem: d}, out, seen, mut, ifaces)
 			}
-		case *Signature, *Tuple, *Array:
-			// A named type over a signature (type Cb = fn() -> string),
-			// a tuple or an array holds what that type holds (values'
-			// probes of #2140; the tuple's leaked before #1995 too).
+		default:
+			// A named type over any other kind holds what that type
+			// holds: a signature (type Cb = fn() -> string), a tuple, an
+			// array, a handle; one over a number, a pointer, a slice or
+			// a channel reaches no box, as the type itself does not.
+			// Only the four kinds above were walked before (values'
+			// probes of #2140; the tuple's and the array's leaked before
+			// #1995 too).
 			strongRefTargets(u, out, seen, mut, ifaces)
 		}
 	case *Signature:
