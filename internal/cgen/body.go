@@ -6454,8 +6454,22 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		d.WriteString(" free(env); }\n")
 		fmt.Fprintf(&g.protos, "static void %s(void *p);\n", dropName)
 		// The value's third word (#1995): the environment's descriptor,
-		// its drop alone until the collector traces environments.
-		fmt.Fprintf(&g.protos, "static const dx_fn_desc %s_desc = { %s, NULL, NULL };\n", env, dropName)
+		// with the collector's trace and shallow drop when a capture it
+		// owns can be part of a cycle.
+		var names []string
+		var ts []types.Type
+		wipe := false
+		for _, c := range caps {
+			// Wiped as the drop wipes it (#1618).
+			wipe = wipe || (!c.ref && types.StoresSecret(c.t))
+			if c.ref || (c.v.Borrowed && !ci.Copies[c.v]) {
+				continue
+			}
+			names = append(names, c.name)
+			ts = append(ts, c.t)
+		}
+		trace, shallow := g.envCollector(env, names, ts, wipe, "static ")
+		fmt.Fprintf(&g.protos, "static const dx_fn_desc %s_desc = { %s, %s, %s };\n", env, dropName, trace, shallow)
 		desc = "&" + env + "_desc"
 		g.funcs.WriteString(d.String())
 	}

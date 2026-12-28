@@ -288,6 +288,7 @@ library internal/cgen/wire_test.go TestWireLayout
 library internal/cgen/zones_test.go zoneBinaries
 data internal/checker/checker_test.go TestOK
 library internal/checker/checker_test.go var stdRoot
+library internal/checker/closurecopy_test.go TestCapturingClosureNotCopied
 left internal/checker/concurrent_test.go TestConcurrent
 library internal/checker/freshhint_test.go TestFreshHintOnlyWhereFresh
 library internal/checker/lent_test.go TestLentAgrees

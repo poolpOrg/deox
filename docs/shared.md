@@ -5,12 +5,11 @@ holds (2026-12-28, main at 1177e4d98). Parts 1 to 8, 9's 9a, 9c-1,
 9c-2 and 9c-3A, and 10, the prose, are built; 9b was not needed; 9c-3B
 waits on the user's word ("keep weak for now, remove it later",
 2026-12-20), and with it SPEC's status line and the tick of step 12.
-The collector's open gaps are a cycle through a closure's captures
-(#1995: its layout is in, #2136, and the collection is #2140); one
-through a named tuple or named function type that holds a handle,
-which is not collected either (found in values' review of #2140, and
-fixed with it); and one through a generic holder (#2142) (see "How it
-would be built"). Part 1 is built: `shared` is a keyword,
+The collector's open gap is a cycle through a generic holder's field
+of its type parameter (#2142) (see "How it would be built"); one
+through a closure's captures (#1995, #2136 and #2140) and one through
+a named tuple, array, handle or function type that holds a handle
+(found in values' review of #2140) are collected since #2140. Part 1 is built: `shared` is a keyword,
 `shared T` and `shared x` were read as `ref mut T` and `ref mut x`
 until 9c-2 refused the old spelling, a kernel's group memory is written
 `group [N]T`, and std's names `shared` are renamed. Part 2 is built: a shared T, and a struct made of values and
@@ -166,6 +165,15 @@ SPEC §2.3 in full; here as the rules a reader of the code needs.
   The per-task collector of SPEC §2.4 frees the cycle; a type that
   cannot reach itself through handles carries no cycle bit and is
   never traced.
+
+  *Note, 2026-12-28:* not every cycle. One through a closure that the
+  program hands to C or to the JavaScript host, or through a function
+  value crossing a separately built library's interface, is outside
+  the collector's graph and is not collected (SPEC §2.4); the program
+  breaks it by hand. One through a generic type's field of its type
+  parameter, when that is bound to a handle, an interface or a function
+  type (`Slot[F]{ f: Option[F] }` holding a closure that captures the
+  slot), is not collected yet either (#2142).
 
 ## What it is not
 
@@ -498,9 +506,8 @@ The user's decision of 2026-12-14 (scope.md), on what part 9 refuses:
    and leaked until #1978's fix; it now collects it. SPEC §2.3 and
    SYNTAX §10b say it exactly. A cycle whose boxes are all tuples was
    not collected either until #1981's fix, nor one closed by moving
-   an object's last handle into it until #1992's. One through a
-   closure's captures is not collected yet (#1995, SPEC §2.4's status
-   line).
+   an object's last handle into it until #1992's, nor one through a
+   closure's captures until #1995's.
 7. **A former weak link keeps its object alive.** The cycle it closes
    is freed by the collector, when its candidates pass the threshold,
    at `runtime.collect_cycles()`, or when the task ends; the `drop` of

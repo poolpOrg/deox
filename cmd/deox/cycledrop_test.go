@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -19,7 +20,8 @@ import (
 // come from the box cache that keeps a size class in the header's
 // flags, and its output compared.
 // What testdata/cycledrop/taskend.dx, taskstart.dx, taskendsuspend.dx
-// and dropwaits.dx print, here and under ThreadSanitizer (tsan_test.go).
+// and dropwaits.dx print, here and under ThreadSanitizer (tsan_test.go),
+// and closure.dx here.
 const (
 	taskEndOut        = "drop group 1\ndrop group 2\ndrop group 3\ngroup waited\ndrop scope 1\ndrop scope 2\ndrop scope 3\nscope waited\ntask holds capture\ndrop capture 1\ndrop capture 2\ndrop capture 3\ncapture waited\nlive 0\nballast 2\nmain returns\ndrop main 1\ndrop main 2\ndrop main 3\n"
 	taskStartOut      = "drop first\ndrop starter\nstarted by a drop\nwaited\n"
@@ -27,6 +29,7 @@ const (
 	cellEndOut        = "waited: 2000 2000 2000 2000 of 2000 each; live boxes 0\n"
 	cellNestedOut     = "outer release returned: 1000 of 1000, inner 500 of 500\nwaited: 1000 of 1000, 500 of 500, 1000 of 1000; live boxes 0\n"
 	cellThreadsOut    = "tasks with a short release: 0 of 16\ntotal 80000 of 80000; live boxes 0\nend\n"
+	closureOut        = "drop field\nfield: 0 left\ndrop two-boxes holder\ndrop two-boxes link\ntwo boxes: 0 left\ndrop payload\npayload: 0 left\ndrop list\ndrop map\ncontainers: 0 left\ndrop nested\nnested: 0 left\ndrop generic\ngeneric: 0 left\ndrop named type\nnamed type: 0 left\ndrop named tuple\nnamed tuple: 0 left\ndrop named array\nnamed array: 0 left\ndrop not-a-cycle\nafter not-a-cycle\nnot a cycle: 0 left\n"
 	dropWaitsOut      = "drop waiter: starts a task and waits\ndrop inner 1\ndrop inner 2\ndrop inner 3\ndrop waiter: waited\nlive 0\ndrop waiter: starts a task and waits\ndrop inner 1\ndrop inner 2\ndrop inner 3\ndrop waiter: waited\ntask with a waiting drop waited\nlive 0\nballast 2\n"
 )
 
@@ -44,6 +47,12 @@ func TestCycleDropPhases(t *testing.T) {
 		panic   string // the panic's message, when the program ends in one
 		posix   bool   // calls pthread_create
 		workers string // DEOX_WORKERS, when the program asks for more than one
+		// unordered compares each run of consecutive "drop " lines as a
+		// set: SPEC §2.4 says each member's drop runs once, the cycle
+		// whole, and fixes no order among a cycle's members (#1995's
+		// rows; the leader's rule: a count and a set, not an order no
+		// rule states).
+		unordered bool
 	}{
 		// Each drop reads the other member's name.
 		{file: "neighbours.dx", out: "drop b -> a\ndrop a -> b\nlive 0\n"},
@@ -94,6 +103,23 @@ func TestCycleDropPhases(t *testing.T) {
 		// own (#2010, values' review): every unit reads the whole
 		// program's interface map, so the table's slots agree.
 		{file: "ifaceunits", out: "drop holder across\nacross units: 0 left\ndrop holder dropped there\ndropped in the other unit: 0 left\ndrop holder generic there\nconverted in the other unit: 0 left\ndrop holder forwarded there\nforwarded in the other unit: 0 left\ndrop holder wrapped there\nwrapped in the other unit: 0 left\n"},
+		// Cycles through a closure's captures (#1995): the holder, a
+		// second box, an enum payload, a list and a map, a captured
+		// function value, a generic capture and a named function type,
+		// each collected; a named tuple and a named array type holding a
+		// handle, which leaked before #1995 for the same reason as the
+		// named function type (values' probes); and a
+		// closure that captures no handle, whose holder is no candidate
+		// and goes with its last handle.
+		{file: "closure.dx", out: closureOut, unordered: true},
+		// A named handle type holding its cycle, collected since the
+		// named type is walked over every kind it can be; on the LLVM
+		// backend too since it lays one out (#2147).
+		{file: "namedhandle.dx", out: "drop named handle\nnamed handle: 0 left\n"},
+		// Four tasks collecting closure cycles at once.
+		{file: "closuretasks.dx", out: "live 0\n"},
+		// A drop that panics in a closure cycle's collection.
+		{file: "closurepanic.dx", out: "drop a\ndrop b\n", panic: "panic: drop b", unordered: true},
 		// A collection's lists are the collecting thread's, used up to
 		// its members' drops (#2017, kept within a task's size): a
 		// drop that collects again on the same thread, and drops that
@@ -210,13 +236,36 @@ func TestCycleDropPhases(t *testing.T) {
 					} else if err != nil {
 						t.Errorf("exit %v:\n%s", err, stderr.String())
 					}
-					if stdout.String() != tc.out {
+					got, want := stdout.String(), tc.out
+					if tc.unordered {
+						got, want = sortDropRuns(got), sortDropRuns(want)
+					}
+					if got != want {
 						t.Errorf("output:\n%s\nwant:\n%s", stdout.String(), tc.out)
 					}
 				})
 			}
 		}
 	}
+}
+
+// sortDropRuns sorts each run of consecutive lines that start with
+// "drop ": the drops of one collected cycle, whose order no rule fixes.
+func sortDropRuns(s string) string {
+	lines := strings.SplitAfter(s, "\n")
+	for i := 0; i < len(lines); {
+		j := i
+		for j < len(lines) && strings.HasPrefix(lines[j], "drop ") {
+			j++
+		}
+		if j > i {
+			sort.Strings(lines[i:j])
+			i = j
+		} else {
+			i++
+		}
+	}
+	return strings.Join(lines, "")
 }
 
 // TestNodeLayersShareCache builds, with one cache, a program without
