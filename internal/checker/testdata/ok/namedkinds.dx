@@ -109,8 +109,7 @@ fn main() {
     println(f"generic {n_of(g)} {gp.1} {gt[1]} {gs(1)}")
     let pairs: List[Pair] = [(1, "a") as Pair, (2, "b") as Pair]
     let trios: List[Trio] = [[1, 1, 1] as Trio, [2, 2, 2] as Trio]
-    let mut steps: List[Step] = []
-    steps.push(fn(x: int) -> int => x - 1)
+    let steps: List[Step] = [fn(x: int) -> int => x - 1]
     println(f"{pairs[1].1} {trios[1][0]} {steps[0](5)}")
 
     let mut by = [string, CellRef]{}

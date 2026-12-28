@@ -770,3 +770,127 @@ fn f() {
             (as_expression
               (identifier)
               (type_identifier))))))))
+
+====================
+list literals whose first element is a closure, and literals followed by as
+====================
+
+fn main() {
+    let a = [fn(x: int) -> int => x - 1]
+    let b = [fn(x) => x, fn(y: int) => y]
+    let c = [fn(a: int, b: own string) { return a }]
+    let e = [fn(int) -> int][fn(x: int) -> int => x]
+    let f = [[1, 1, 1] as Trio, [2, 2, 2] as Trio]
+    let g = (1, "a") as Pair
+    let h = [1, 2] as Items
+    let i = (fn(x: int) -> int => x)(0)
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (array_literal
+          (closure_expression
+            (closure_parameters
+              (closure_parameter
+                (identifier)
+                (type_identifier)))
+            (type_identifier)
+            (binary_expression
+              (identifier)
+              (integer_literal)))))
+      (let_declaration
+        (binding_pattern)
+        (array_literal
+          (closure_expression
+            (closure_parameters
+              (closure_parameter
+                (identifier)))
+            (identifier))
+          (closure_expression
+            (closure_parameters
+              (closure_parameter
+                (identifier)
+                (type_identifier)))
+            (identifier))))
+      (let_declaration
+        (binding_pattern)
+        (array_literal
+          (closure_expression
+            (closure_parameters
+              (closure_parameter
+                (identifier)
+                (type_identifier))
+              (closure_parameter
+                (identifier)
+                (mode)
+                (type_identifier)))
+            (block
+              (expression_statement
+                (return_expression
+                  (identifier)))))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (function_type
+              (function_type_parameter
+                (type_identifier))
+              (type_identifier)))
+          (list_elements
+            (closure_expression
+              (closure_parameters
+                (closure_parameter
+                  (identifier)
+                  (type_identifier)))
+              (type_identifier)
+              (identifier)))))
+      (let_declaration
+        (binding_pattern)
+        (array_literal
+          (as_expression
+            (array_literal
+              (integer_literal)
+              (integer_literal)
+              (integer_literal))
+            (type_identifier))
+          (as_expression
+            (array_literal
+              (integer_literal)
+              (integer_literal)
+              (integer_literal))
+            (type_identifier))))
+      (let_declaration
+        (binding_pattern)
+        (as_expression
+          (tuple_expression
+            (integer_literal)
+            (string_literal
+              (string_content)))
+          (type_identifier)))
+      (let_declaration
+        (binding_pattern)
+        (as_expression
+          (array_literal
+            (integer_literal)
+            (integer_literal))
+          (type_identifier)))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (parenthesized_expression
+            (closure_expression
+              (closure_parameters
+                (closure_parameter
+                  (identifier)
+                  (type_identifier)))
+              (type_identifier)
+              (identifier)))
+          (arguments
+            (integer_literal)))))))

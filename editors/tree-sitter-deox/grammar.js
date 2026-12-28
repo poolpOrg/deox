@@ -130,6 +130,13 @@ module.exports = grammar({
     // collection literal's types, `[fn() -> M][]`; what follows the
     // result decides.
     [$.closure_parameters, $.function_type],
+    // `fn(x` among a collection literal's brackets: x names a closure's
+    // parameter, `[fn(x: int) -> int => x]`, or is a function type's
+    // parameter type, `[fn(int) -> int][]`; the `=>` or the block after
+    // the result decides. At one precedence, so neither is dropped
+    // before it (#2159; namedkinds.dx:112 had main's tree fail).
+    [$.closure_parameter, $.function_type_parameter],
+    [$.closure_parameter, $._type],
   ],
 
   rules: {
@@ -321,14 +328,17 @@ module.exports = grammar({
 
     // name: mode Type, then the two forms a parameter may add: a
     // variadic `xs: ..T` and a default `p: T = expr`.
-    parameter: $ => seq(
+    // At closure_parameter's precedence, so that a script's `fn (`
+    // stays a method or a closure until what follows decides (see
+    // conflicts).
+    parameter: $ => prec(1, seq(
       field('name', $.identifier),
       ':',
       optional(choice($.mode, $.group_mode)),
       optional($.variadic_modifier),
       field('type', $._type),
       optional(seq('=', field('default', $._expression))),
-    ),
+    )),
 
     // tile: group [N]T, a kernel's workgroup memory; group is a word
     // only there.
@@ -834,10 +844,12 @@ module.exports = grammar({
     // both (see conflicts).
     closure_parameters: $ => prec(-2, seq('(', commaSep($.closure_parameter), ')')),
 
-    closure_parameter: $ => seq(
+    // At the precedence of a function type's parameter and of a
+    // function's, so that `fn(x` is tried as each (see conflicts).
+    closure_parameter: $ => prec(1, seq(
       field('name', $.identifier),
       optional(seq(':', optional($.mode), field('type', $._type))),
-    ),
+    )),
 
     if_expression: $ => seq(
       'if',
