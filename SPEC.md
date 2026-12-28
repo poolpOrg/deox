@@ -6986,12 +6986,12 @@ waits for its tasks. Written before it, it runs after that wait.
   `sort`, `push`, a program's own), the calls a `for` over a `shared`
   iterator makes of the iterator's `next`, an operand kept while later
   operands are evaluated, a method called through an interface value
-  that boxes a handle. What the held object reaches is not collected afterwards; a
-  change to it panics with an exclusivity violation, and, where the
-  hold was exclusive, so does a borrow of it. Both are seen in the
-  panic's own cleanups (a destructor that collects or reads it) and on
-  a freestanding host that goes on after the panic. A borrow bound to a
-  name by a `let`, a `for` or a `match` arm is given back, and an
+  that boxes a handle. What the held object reaches is not collected
+  afterwards; a change to it panics with an exclusivity violation, and,
+  where the hold was exclusive, so does a borrow of it. Both are seen in
+  the panic's own cleanups (a destructor that collects or reads it) and
+  on a freestanding host that goes on after the panic. A borrow bound to
+  a name by a `let`, a `for` or a `match` arm is given back, and an
   argument other than the receiver is not held across its call. Giving
   every hold back would put a cleanup on every such operation, and a
   panic ends a hosted process (#2118).
