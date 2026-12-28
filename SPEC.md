@@ -6985,8 +6985,8 @@ waits for its tasks. Written before it, it runs after that wait.
   method called through the handle or on a field of it (`Map.upsert`,
   `sort`, `push`, a program's own), the calls a `for` over a `shared`
   iterator makes of the iterator's `next`, an operand kept while later
-  ones run, a method called through an interface value that boxes a
-  handle. What the held object reaches is not collected afterwards; a
+  operands are evaluated, a method called through an interface value
+  that boxes a handle. What the held object reaches is not collected afterwards; a
   change to it panics with an exclusivity violation, and, where the
   hold was exclusive, so does a borrow of it. Both are seen in the
   panic's own cleanups (a destructor that collects or reads it) and on
