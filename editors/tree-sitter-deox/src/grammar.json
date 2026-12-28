@@ -4549,6 +4549,57 @@
             "type": "SYMBOL",
             "name": "array_type"
           }
+        },
+        {
+          "type": "PREC",
+          "value": -1,
+          "content": {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_tuple_pointer_type"
+            },
+            "named": true,
+            "value": "pointer_type"
+          }
+        }
+      ]
+    },
+    "_tuple_pointer_type": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "*"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "mut"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "FIELD",
+          "name": "element",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "function_type"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "array_type"
+              }
+            ]
+          }
         }
       ]
     },
@@ -8237,6 +8288,10 @@
     [
       "closure_parameter",
       "_type"
+    ],
+    [
+      "_type",
+      "_tuple_pointer_type"
     ]
   ],
   "precedences": [],

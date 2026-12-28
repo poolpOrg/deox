@@ -2233,6 +2233,17 @@ fn (e: Expr) as_type() -> Option[Type] {
         UnaryExpr(ue)    => {
             if ue.op == Kind.Mul {
                 let inner = ue.x or return None
+                if let ParenExpr(pe) = inner {
+                    // *(T): parentheses after * are a tuple's, as in an
+                    // annotation, a tuple of one.
+                    let px = pe.x or return None
+                    let pt = px.as_type() or return None
+                    let mut tt = TupleType.empty()
+                    tt.at = pe.at
+                    tt.end = pe.end
+                    tt.elems.push(pt)
+                    return Some(Type.PtrType(PtrType{ at: ue.at, mut_: false, elem: Some(Type.TupleType(tt)) }))
+                }
                 let t = inner.as_type() or return None
                 return Some(Type.PtrType(PtrType{ at: ue.at, mut_: false, elem: Some(t) }))
             }

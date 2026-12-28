@@ -1444,6 +1444,14 @@ func exprAsType(e ast.Expr) ast.Type {
 		return exprAsType(e.X)
 	case *ast.UnaryExpr:
 		if e.Op == token.MUL {
+			if pe, ok := e.X.(*ast.ParenExpr); ok {
+				// *(T): parentheses after * are a tuple's, as in an
+				// annotation, a tuple of one.
+				if t := exprAsType(pe.X); t != nil {
+					return &ast.PtrType{At: e.At, Elem: &ast.TupleType{At: pe.At, Elems: []ast.Type{t}, End: pe.End}}
+				}
+				return nil
+			}
 			if t := exprAsType(e.X); t != nil {
 				return &ast.PtrType{At: e.At, Elem: t}
 			}
