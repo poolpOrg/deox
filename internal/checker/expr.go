@@ -3437,9 +3437,13 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		// f[int?](x): T? where a type is parsed as an expression.
 		return c.preludeInst(c.optionType, []types.Type{c.typeArg(a.X)}, []token.Pos{a.X.Pos()})
 	case *ast.TupleLit:
+		// As typeOf reads a TupleType: what a tuple may not hold is
+		// refused at the element.
 		t := &types.Tuple{}
 		for _, el := range a.Elems {
-			t.Elems = append(t.Elems, c.typeArg(el))
+			et := c.typeArg(el)
+			c.noViewIn(et, "a tuple", el.Pos())
+			t.Elems = append(t.Elems, et)
 		}
 		return t
 	case *ast.RefExpr, *ast.UnaryExpr:
