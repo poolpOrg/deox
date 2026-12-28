@@ -1,9 +1,14 @@
 # Shared objects: a design sketch
 
-Status: being built (2026-12-21, main at 622a4c18b). Parts 1 to 8
-and 9's 9a, 9c-1, 9c-2 and 9c-3A are built; 9b was not needed; 9c-3B
-(the `weak` keyword) waits on the user; part 10, the prose, is left
-(see "How it would be built"). Part 1 is built: `shared` is a keyword,
+Status: built but for 9c-3B, the `weak` keyword, which the user
+holds (2026-12-28, main at 1177e4d98). Parts 1 to 8, 9's 9a, 9c-1,
+9c-2 and 9c-3A, and 10, the prose, are built; 9b was not needed; 9c-3B
+waits on the user's word ("keep weak for now, remove it later",
+2026-12-20), and with it SPEC's status line and the tick of step 12.
+The collector's last gap, a cycle through a closure's captures
+(#1995), is being closed: its layout is in (#2136), the collection is
+#2140, and a cycle through a generic holder is #2142 (see "How it
+would be built"). Part 1 is built: `shared` is a keyword,
 `shared T` and `shared x` were read as `ref mut T` and `ref mut x`
 until 9c-2 refused the old spelling, a kernel's group memory is written
 `group [N]T`, and std's names `shared` are renamed. Part 2 is built: a shared T, and a struct made of values and
@@ -378,13 +383,15 @@ files; 9 refuses; 10 is the prose.
    split: 9c-3A, #1893, `types.Weak` and the box header's weak count
    go; 9c-3B, removing the `weak` keyword from the parser, which
    9c-2's refusal and its fix still read, is the user's call.
-10. **The prose**, with part 9: see below. Tick step 12. *Left.* The
-   tutorial's chapter 10 is rewritten ("Handles: ref and shared", its
-   file name kept). Left: the passing `ref mut` of about 25 lines in
-   13 design pages and SYNTAX's keyword note (the rename lane's #1972),
-   and htdocs/security.html, the from-* pages and the reference (the
-   site lane). SPEC's status line (§0, line 62) already says what main
-   does, and changes only when 9c-3B lands.
+10. **The prose**, with part 9: see below. Tick step 12.
+
+   *Done*, but for the tick. The tutorial's chapter 10 is rewritten
+   ("Handles: ref and shared", its file name kept); the passing `ref
+   mut` of the design pages and SYNTAX's keyword note are `shared`
+   (#1972); htdocs/security.html, the from-* pages and the reference
+   say `shared T` is built (#1974). SPEC's status line (§0, line 62)
+   says what main does, and changes only when 9c-3B lands, as does the
+   tick of step 12.
 
 ## The prose that moves with it
 
