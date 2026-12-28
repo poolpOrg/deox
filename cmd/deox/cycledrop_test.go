@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -46,6 +47,12 @@ func TestCycleDropPhases(t *testing.T) {
 		panic   string // the panic's message, when the program ends in one
 		posix   bool   // calls pthread_create
 		workers string // DEOX_WORKERS, when the program asks for more than one
+		// unordered compares each run of consecutive "drop " lines as a
+		// set: SPEC §2.4 says each member's drop runs once, the cycle
+		// whole, and fixes no order among a cycle's members (#1995's
+		// rows; the leader's rule: a count and a set, not an order no
+		// rule states).
+		unordered bool
 	}{
 		// Each drop reads the other member's name.
 		{file: "neighbours.dx", out: "drop b -> a\ndrop a -> b\nlive 0\n"},
@@ -101,11 +108,11 @@ func TestCycleDropPhases(t *testing.T) {
 		// function value and a generic capture, each collected; and a
 		// closure that captures no handle, whose holder is no candidate
 		// and goes with its last handle.
-		{file: "closure.dx", out: closureOut},
+		{file: "closure.dx", out: closureOut, unordered: true},
 		// Four tasks collecting closure cycles at once.
 		{file: "closuretasks.dx", out: "live 0\n"},
 		// A drop that panics in a closure cycle's collection.
-		{file: "closurepanic.dx", out: "drop b\ndrop a\n", panic: "panic: drop b"},
+		{file: "closurepanic.dx", out: "drop a\ndrop b\n", panic: "panic: drop b", unordered: true},
 		// A collection's lists are the collecting thread's, used up to
 		// its members' drops (#2017, kept within a task's size): a
 		// drop that collects again on the same thread, and drops that
@@ -222,13 +229,36 @@ func TestCycleDropPhases(t *testing.T) {
 					} else if err != nil {
 						t.Errorf("exit %v:\n%s", err, stderr.String())
 					}
-					if stdout.String() != tc.out {
+					got, want := stdout.String(), tc.out
+					if tc.unordered {
+						got, want = sortDropRuns(got), sortDropRuns(want)
+					}
+					if got != want {
 						t.Errorf("output:\n%s\nwant:\n%s", stdout.String(), tc.out)
 					}
 				})
 			}
 		}
 	}
+}
+
+// sortDropRuns sorts each run of consecutive lines that start with
+// "drop ": the drops of one collected cycle, whose order no rule fixes.
+func sortDropRuns(s string) string {
+	lines := strings.SplitAfter(s, "\n")
+	for i := 0; i < len(lines); {
+		j := i
+		for j < len(lines) && strings.HasPrefix(lines[j], "drop ") {
+			j++
+		}
+		if j > i {
+			sort.Strings(lines[i:j])
+			i = j
+		} else {
+			i++
+		}
+	}
+	return strings.Join(lines, "")
 }
 
 // TestNodeLayersShareCache builds, with one cache, a program without

@@ -1767,6 +1767,12 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 		if g.canCycle(x.Elem) {
 			fmt.Fprintf(sb, "\tvisit(&%s->hdr, ctx);\n", path)
 		}
+	case *types.Signature:
+		if g.fnCycles(x) {
+			// The closure's environment, through its descriptor, when
+			// its captures can hold a member (#1995).
+			fmt.Fprintf(sb, "\tif (%s.desc && %s.desc->trace) %s.desc->trace(%s.env, visit, ctx);\n", path, path, path, path)
+		}
 	case *types.Tuple:
 		for i, e := range x.Elems {
 			g.traceBody(sb, e, fmt.Sprintf("%s._%d", path, i))
@@ -1809,6 +1815,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 				// The box, when the value's is a candidate (#2010).
 				fmt.Fprintf(sb, "\tif (%s.vt->trace) %s.vt->trace(%s.box, visit, ctx);\n", path, path, path)
 			}
+
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
@@ -2037,6 +2044,13 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Chan:
 		fmt.Fprintf(sb, "\tdx_chan_drop(%s);\n", path)
 	case *types.Signature:
+		if g.shallow && g.fnCycles(x) {
+			// The collector's white pass (#1995): an environment that
+			// can hold a member of the cycle drops all but its
+			// candidate children; any other drops whole.
+			fmt.Fprintf(sb, "\tif (%s.desc) { if (%s.desc->drop_shallow) %s.desc->drop_shallow(%s.env); else DX_DROP_PTR(%s.desc->drop, %s.env); }\n", path, path, path, path, path, path)
+			return
+		}
 		fmt.Fprintf(sb, "\tif (%s.desc) DX_DROP_PTR(%s.desc->drop, %s.env);\n", path, path, path)
 	case *types.Ref:
 		if g.canCycle(x.Elem) {
@@ -2324,6 +2338,10 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 	case *types.Signature:
 		// Only a plain function value is copyable (types.IsCopyable): it
 		// has no environment, so the struct copy already made is whole.
+		// An environment has one owner, the value that holds it: the
+		// collector's trace and white pass reach each capture once, from
+		// there (envCollector, #1995), which a shared environment would
+		// break (TestCapturingClosureNotCopied).
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
 			fmt.Fprintf(sb, "\tif %s {\n", g.optIsSome(x, src))
@@ -4030,6 +4048,53 @@ func (g *Gen) cyclingIface(iface *types.Named) bool {
 		g.ifaces = checker.IfaceImpls(g.info)
 	}
 	return g.ifaces.Cycles(iface)
+}
+
+// fnCycles reports whether a function value of sig can hold a closure
+// environment that is part of a cycle: traced and freed in part through
+// its descriptor (#1995).
+func (g *Gen) fnCycles(sig *types.Signature) bool {
+	if g.ifaces == nil {
+		g.ifaces = checker.IfaceImpls(g.info)
+	}
+	return g.ifaces.FnCycles(sig)
+}
+
+// envCollector writes a closure environment's trace and shallow drop
+// (#1995) when one of its owned captures, fields of struct env named as
+// given, can be part of a cycle, and returns their names; "NULL" and
+// "NULL" when none can. vis is the functions' linkage ("static " or "").
+// wipe says the environment holds a secret by value, wiped before it is
+// freed, as its drop does (#1618).
+func (g *Gen) envCollector(env string, names []string, ts []types.Type, wipe bool, vis string) (string, string) {
+	pays := false
+	for _, t := range ts {
+		if g.canCycle(t) {
+			pays = true
+		}
+	}
+	if !pays {
+		return "NULL", "NULL"
+	}
+	trace, shallow := env+"_trace", env+"_drop_shallow"
+	fmt.Fprintf(&g.protos, "%svoid %s(void *p, void (*visit)(dx_hdr *, void *), void *ctx);\n%svoid %s(void *p);\n", vis, trace, vis, shallow)
+	var tb, sb strings.Builder
+	fmt.Fprintf(&tb, "%svoid %s(void *p, void (*visit)(dx_hdr *, void *), void *ctx) {\n\tstruct %s *env = p;\n", vis, trace, env)
+	fmt.Fprintf(&sb, "%svoid %s(void *p) {\n\tstruct %s *env = p;\n", vis, shallow, env)
+	for i, t := range ts {
+		g.traceBody(&tb, t, "env->"+names[i])
+		if d := g.shallowDropStmt(t, "env->"+names[i]); d != "" {
+			sb.WriteString("\t" + d + "\n")
+		}
+	}
+	tb.WriteString("\t(void)env; (void)visit; (void)ctx;\n}\n")
+	if wipe {
+		sb.WriteString("\tdx_rt_wipe(env, sizeof *env);\n")
+	}
+	sb.WriteString("\tfree(env);\n}\n")
+	g.funcs.WriteString(tb.String())
+	g.funcs.WriteString(sb.String())
+	return trace, shallow
 }
 
 // offerVisit is the visitor a store's offer passes to a trace helper

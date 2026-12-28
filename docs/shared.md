@@ -160,6 +160,12 @@ SPEC §2.3 in full; here as the rules a reader of the code needs.
   cannot reach itself through handles carries no cycle bit and is
   never traced.
 
+  *Note, 2026-12-28:* not every cycle. One through a closure that the
+  program hands to C or to the JavaScript host, or through a function
+  value crossing a separately built library's interface, is outside
+  the collector's graph and is not collected (SPEC §2.4); the program
+  breaks it by hand.
+
 ## What it is not
 
 - **Not a value.** It has an identity, it is not compared with `==`
@@ -489,9 +495,8 @@ The user's decision of 2026-12-14 (scope.md), on what part 9 refuses:
    and leaked until #1978's fix; it now collects it. SPEC §2.3 and
    SYNTAX §10b say it exactly. A cycle whose boxes are all tuples was
    not collected either until #1981's fix, nor one closed by moving
-   an object's last handle into it until #1992's. One through a
-   closure's captures is not collected yet (#1995, SPEC §2.4's status
-   line).
+   an object's last handle into it until #1992's, nor one through a
+   closure's captures until #1995's.
 7. **A former weak link keeps its object alive.** The cycle it closes
    is freed by the collector, when its candidates pass the threshold,
    at `runtime.collect_cycles()`, or when the task ends; the `drop` of

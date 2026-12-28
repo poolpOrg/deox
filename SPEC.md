@@ -232,13 +232,21 @@ the program converts into that interface: its handles are those of
 every such concrete type, which the compiler knows from the whole
 program, so a struct holding an interface value is a candidate when
 one of those types can reach back, and the box of a value of such a
-type is traced through the interface's method table. (Implementation
-status, 2026-12-21: a cycle through a closure's captures, `h.f =
-Some(fn() { ... h ... })`, is not collected yet, since the compiler
-does not look through a function value for the handles it holds,
-#1995; nor one through a value of one interface given where another
-is wanted, or through an error `wrap` wrapped, whose box holding the
-value is not traced, #2042.)
+type is traced through the interface's method table. A function value
+holds what its closure captures: its handles are those of the
+captures of every closure of its signature the program makes, which
+the compiler knows from the whole program in the same way, so a struct
+holding a function value is a candidate when one of those captures can
+reach back, `h.f = Some(fn() { ... h ... })`, and the closure's
+environment is traced through the value's descriptor. A closure that
+the program hands outside it is outside the collector's graph, and a
+cycle through it is not collected: one C or the JavaScript host keeps
+(a callback, `js.func`), and a function value that crosses the C
+interface of a library built on its own (`deox lib`), which is a
+program of its own. (Implementation status, 2026-12-21: a cycle
+through a value of one interface given where another is wanted, or
+through an error `wrap` wrapped, whose box holding the value is not
+traced, is not collected yet, #2042.)
 
 **Trigger.** The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible
@@ -718,6 +726,14 @@ borrowed parameter or to a task scope's `start` (§6.1), reads what it
 captures where it lies instead, and may change a variable declared
 `let mut` outside it, as a `mut` argument would. The callee's parameter
 decides, and no annotation on the closure is written.
+
+A function value with an environment of its own, a closure that
+outlives the call and captures something, cannot be copied: it is
+moved, and its environment has one owner, which drops it. Only a
+function value with no environment (a function named as a value, a
+closure that captures nothing) is copyable. The collector relies on
+this: a cycle through a closure's captures is traced once, through
+that one owner (§2.4).
 
 A closure that outlives the call may change its own copy, a counter it
 keeps or a slot it takes a value out of once, and the tools show it

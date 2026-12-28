@@ -2506,6 +2506,23 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 				strongRefTargets(&Ref{Elem: d}, out, seen, mut, ifaces)
 			}
 		}
+	case *Signature:
+		// A function value owns its closure's environment, when it has
+		// one, as a value holds its fields: its edges are those of the
+		// captures of every closure of this signature the program makes
+		// (ifaces.captures, the whole program's, #1995), a captured
+		// function value's through its own signature in turn. Under an
+		// open map any closure may close a cycle.
+		if x.Extern != "" || ifaces == nil {
+			return
+		}
+		if ifaces.open {
+			out[anyBox] = true
+			return
+		}
+		for _, c := range ifaces.capturesOf(x) {
+			strongRefTargets(c, out, seen, mut, ifaces)
+		}
 	}
 }
 
@@ -2738,12 +2755,40 @@ func HasBoxedFields(t Type) bool {
 type IfaceImpls struct {
 	m    map[*Named][]Type
 	open bool
+	// fns is the types each closure of a signature, keyed by its
+	// KeyString, owns in its environment, anywhere in the program
+	// (#1995): a function value of that signature holds one of them.
+	fns map[string][]Type
 }
 
 // NewIfaceImpls seals m, the concrete types boxed into each interface,
 // keyed by the interface's origin. The order of each list is not
 // meaningful: Cycles reads them as a set.
 func NewIfaceImpls(m map[*Named][]Type) *IfaceImpls { return &IfaceImpls{m: m} }
+
+// WithCaptures adds fns, the types the closures of each signature own in
+// their environments, keyed by the signature's KeyString (#1995), to s.
+func (s *IfaceImpls) WithCaptures(fns map[string][]Type) *IfaceImpls {
+	s.fns = fns
+	return s
+}
+
+// capturesOf is the types closures of sig own in their environments.
+func (s *IfaceImpls) capturesOf(sig *Signature) []Type { return s.fns[KeyString(sig)] }
+
+// FnCycles reports whether a function value of sig can hold a closure
+// whose environment can be part of a cycle: its environment is then
+// traced and freed through the value's descriptor (cgen, #1995).
+// Always under an open map.
+func (s *IfaceImpls) FnCycles(sig *Signature) bool {
+	if sig.Extern != "" {
+		return false
+	}
+	if s.open {
+		return true
+	}
+	return CanCycle(sig, s)
+}
 
 // OpenIfaceImpls is the map of a program still being written, the
 // REPL's: a later input may box any type into any interface, and a
@@ -2787,6 +2832,15 @@ func (s *IfaceImpls) AnyCycles() bool {
 	for iface := range s.m {
 		if s.Cycles(iface) {
 			return true
+		}
+	}
+	// A closure's environment traced through its descriptor's slot, an
+	// indirect call as a table's is (#1995).
+	for _, caps := range s.fns {
+		for _, c := range caps {
+			if CanCycle(c, s) {
+				return true
+			}
 		}
 	}
 	return false
