@@ -88,7 +88,7 @@ func TestWebJSPI(t *testing.T) {
 		// made by a call-in, step 2" came between them). The whole
 		// output is held: main waits for the chain with a sleeper, as
 		// the runtime counts a wait (#2062; a page whose main waits on a
-		// js.Func alone is #2064's question).
+		// js.Func alone waits for it since #2064: functimer.dx).
 		{"window.dx", windowOut + "code 0 jspi "},
 		// The page's calls into the program between two tasks' runs
 		// (#2062). A call-in's panic runs its own cleanups, not the
@@ -129,6 +129,16 @@ func TestWebJSPI(t *testing.T) {
 		// call from the page cannot, and says so.
 		{"callingroup.dx", "the call-in's task: cancelled false\n"},
 		{"callindrop.dx", "panic: a function JavaScript called would park"},
+		// A live js.Func is a way in, as an export is for C (SPEC
+		// §11.16, #2064): main waiting on a channel only a callback
+		// feeds waits for it, where the page reported a deadlock before
+		// any came. A js.Func dropped before the wait leaves no way in,
+		// and a panic whose cleanup waits ends the page with the panic
+		// even while one is live.
+		{"functimer.dx", "woke with 1\ncode 0 jspi "},
+		{"funcclick.dx", "main waits for a click\nclick heard\nwoke with 1\ncode 0 jspi "},
+		{"funcdropped.dx", "panic: every task is waiting, and nothing can wake one: a deadlock\n"},
+		{"funcpanic.dx", "panic: main panics (and its cleanup waited: every task is waiting, and nothing can wake one)"},
 	} {
 		for _, backend := range wasmBackends {
 			for _, jspi := range []bool{false, true} {
@@ -166,7 +176,7 @@ func TestWebJSPI(t *testing.T) {
 					if c.prog == "callindrop.dx" && (strings.Contains(got, "without waiting") || !strings.Contains(got, "code 134 "+way)) {
 						t.Errorf("want the call-in's drop refused, and the page ended with 134, %s:\n%s", way, got)
 					}
-					if c.prog == "pagedeadlock.dx" && !strings.Contains(got, "code 134 "+way) {
+					if (c.prog == "pagedeadlock.dx" || c.prog == "funcdropped.dx" || c.prog == "funcpanic.dx") && !strings.Contains(got, "code 134 "+way) {
 						t.Errorf("want the page ended with 134, %s:\n%s", way, got)
 					}
 					if c.prog == "tasks.dx" && !strings.Contains(got, way) {
