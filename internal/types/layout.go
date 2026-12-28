@@ -87,13 +87,17 @@ func IsScalar(t Type) bool {
 	if IsNiche(t) {
 		return true
 	}
-	switch x := t.(type) {
+	// Through a name: a named handle type (type R = shared T) is a
+	// handle, as a named number is a number (#2147: the LLVM backend
+	// had no layout for one, and panicked).
+	u := Underlying(t)
+	switch x := u.(type) {
 	case *Ptr, *Chan, *Ref:
 		return true
 	case *Signature:
 		return x.Extern != ""
 	}
-	b, ok := Underlying(t).(*Basic)
+	b, ok := u.(*Basic)
 	if !ok {
 		return false
 	}
@@ -111,7 +115,7 @@ func (l *layouter) scalarSize(t Type) int64 {
 	if IsNiche(t) {
 		return l.ptr
 	}
-	switch t.(type) {
+	switch Underlying(t).(type) {
 	case *Ptr, *Chan, *Ref, *Signature:
 		return l.ptr
 	}

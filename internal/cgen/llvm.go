@@ -399,7 +399,9 @@ func (l *llGen) isScalar(t types.Type) bool {
 	if _, ok := l.g.optNiche(t); ok {
 		return true
 	}
-	switch x := t.(type) {
+	// Through a name, as types.IsScalar: a named handle type (type R =
+	// shared T) travels as the handle (#2147).
+	switch x := types.Underlying(t).(type) {
 	case *types.Ptr, *types.Chan, *types.Ref:
 		return true
 	case *types.Signature:
@@ -434,7 +436,7 @@ func (l *llGen) scalar(t types.Type) string {
 	if _, ok := l.g.optNiche(t); ok {
 		return "ptr"
 	}
-	switch x := t.(type) {
+	switch x := types.Underlying(t).(type) {
 	case *types.Ptr, *types.Chan, *types.Ref:
 		return "ptr"
 	case *types.Signature:
