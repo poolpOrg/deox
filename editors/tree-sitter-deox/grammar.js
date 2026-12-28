@@ -275,8 +275,9 @@ module.exports = grammar({
       'const',
       field('name', $.identifier),
       optional(seq(':', field('type', $._type))),
-      '=',
-      field('value', $._expression),
+      // Without a value the checker refuses it ("needs a value"); the
+      // parser takes it, and so does this (#2165).
+      optional(seq('=', field('value', $._expression))),
     ),
 
     function_declaration: $ => seq(
@@ -605,6 +606,9 @@ module.exports = grammar({
       loopAttributes($),
       'for',
       field('pattern', $._pattern),
+      // `for i, x in xs`: the parser takes the comma, for the checker to
+      // say the pair is a tuple from enumerate (#2165).
+      repeat(seq(',', field('pattern', $._pattern))),
       'in',
       field('iterator', $._expression),
       field('body', choice($.block, $.arrow_body)),
@@ -930,6 +934,9 @@ module.exports = grammar({
 
     type_arm: $ => seq(
       field('pattern', choice($.wildcard_pattern, sep1($._type, '|'))),
+      // The parser takes a guard, which the checker refuses on a type's
+      // arm: read here, so the rest of the match keeps its tree (#2165).
+      optional(field('guard', $.match_guard)),
       '=>',
       field('body', choice($._expression, $.assignment_statement, $.send_statement)),
     ),
