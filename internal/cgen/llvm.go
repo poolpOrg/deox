@@ -399,14 +399,14 @@ func (l *llGen) isScalar(t types.Type) bool {
 	if _, ok := l.g.optNiche(t); ok {
 		return true
 	}
-	switch x := t.(type) {
+	// Through a name, as types.IsScalar: a named handle type (type R =
+	// shared T) travels as the handle (#2147), as a named C function
+	// pointer (type T = extern "c" fn(...)) does.
+	switch x := types.Underlying(t).(type) {
 	case *types.Ptr, *types.Chan, *types.Ref:
 		return true
 	case *types.Signature:
 		return x.Extern != ""
-	}
-	if isExternFn(t) {
-		return true
 	}
 	b := basicOf(t)
 	if b == nil {
@@ -419,31 +419,18 @@ func (l *llGen) isScalar(t types.Type) bool {
 	return true
 }
 
-// isExternFn reports whether t is a named type over a C function
-// pointer, `type T = extern "c" fn(...)`, which travels as the pointer.
-func isExternFn(t types.Type) bool {
-	if _, ok := t.(*types.Named); !ok {
-		return false
-	}
-	s, ok := types.Underlying(t).(*types.Signature)
-	return ok && s.Extern != ""
-}
-
 // scalar returns the register type of a scalar.
 func (l *llGen) scalar(t types.Type) string {
 	if _, ok := l.g.optNiche(t); ok {
 		return "ptr"
 	}
-	switch x := t.(type) {
+	switch x := types.Underlying(t).(type) {
 	case *types.Ptr, *types.Chan, *types.Ref:
 		return "ptr"
 	case *types.Signature:
 		if x.Extern != "" {
 			return "ptr"
 		}
-	}
-	if isExternFn(t) {
-		return "ptr"
 	}
 	b := basicOf(t)
 	if b == nil {
