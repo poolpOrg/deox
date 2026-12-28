@@ -74,6 +74,7 @@ func TestAllocSiteRows(t *testing.T) {
 		want            []string // lines the output has, in order
 	}{
 		{src: "timer.dx", site: "dx_timer_push@1", kind: "a lock held"},
+		{src: "pollwait.dx", site: "dx_fd_grow@1", kind: "the poller's lock held", asan: true, absent: "accepted"},
 		{src: "box.dx", site: "dx_box_mem@2", kind: "a pointer left NULL"},
 		{src: "roots.dx", site: "dx_roots_push@1", kind: "a capacity claimed"},
 		{src: "roots.dx", site: "dx_roots_push@2", kind: "a capacity claimed, on growth"},

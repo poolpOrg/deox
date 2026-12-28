@@ -5260,18 +5260,23 @@ static int dx_nfds;
 
 /* The record of fd, made if need be; NULL for a number that is no
  * descriptor's. Under dx_poll_mu; good until the lock is released. */
+/* Grows the table to hold fd: false, the table as it was, when there is
+ * no memory, for the caller to give back what it holds before its panic
+ * (dx_poll_register, #2103). */
+static bool dx_fd_grow(int fd) {
+	int n = dx_nfds ? dx_nfds : 64;
+	while (n <= fd) n *= 2;
+	dx_fdrec *p = realloc(dx_fds, (size_t)n * sizeof *p);
+	if (p == NULL) return false;
+	memset(p + dx_nfds, 0, (size_t)(n - dx_nfds) * sizeof *p);
+	dx_fds = p;
+	dx_nfds = n;
+	return true;
+}
+
 static dx_fdrec *dx_fd_rec(int fd, bool make) {
 	if (fd < 0) return NULL;
-	if (fd >= dx_nfds) {
-		if (!make) return NULL;
-		int n = dx_nfds ? dx_nfds : 64;
-		while (n <= fd) n *= 2;
-		dx_fdrec *p = realloc(dx_fds, (size_t)n * sizeof *p);
-		if (p == NULL) dx_panic_cstr("out of memory");
-		memset(p + dx_nfds, 0, (size_t)(n - dx_nfds) * sizeof *p);
-		dx_fds = p;
-		dx_nfds = n;
-	}
+	if (fd >= dx_nfds && !(make && dx_fd_grow(fd))) return NULL;
 	return &dx_fds[fd];
 }
 
@@ -5369,9 +5374,12 @@ static void dx_poll_stop(void) {
 }
 
 /* dx_poll_register puts w among the waits of fd and arms the kernel
- * for it, under dx_poll_mu. */
+ * for it, under dx_poll_mu: 0, an errno, or -1 when the table cannot
+ * grow for fd, nothing registered, for the caller to let its locks go
+ * and panic (#2103, TestAllocSiteRows' pollwait.dx). */
 static int dx_poll_register(int fd, int events, dx_pollwait *w) {
-	dx_fdrec *r = dx_fd_rec(fd, true);
+	if (fd >= 0 && fd >= dx_nfds && !dx_fd_grow(fd)) return -1;
+	dx_fdrec *r = dx_fd_rec(fd, false);
 	if (r == NULL) return EBADF;
 	int d = DX_POLL_DIR(events);
 	w->next = r->q[d];
@@ -5476,6 +5484,7 @@ int dx_wait_fd(int fd, int events) {
 	int e = dx_poll_register(fd, events, &w);
 	if (e) {
 		pthread_mutex_unlock(&dx_poll_mu);
+		if (e < 0) dx_panic_cstr("out of memory");
 		return e;
 	}
 	pthread_mutex_t *mu = &dx_poll_mu;
@@ -5514,6 +5523,7 @@ int dx_wait_fd_or(int fd, int events, dx_chan *stop) {
 		pthread_mutex_unlock(&dx_poll_mu);
 		pthread_mutex_unlock(&stop->mu);
 		if (buf != tmp) free(buf);
+		if (e < 0) dx_panic_cstr("out of memory");
 		return e;
 	}
 	dx_waiter cw;
