@@ -1295,9 +1295,9 @@ A literal written where a named type is wanted is of that type (§3.3)
 whether the type arguments are written or inferred: with `type Step =
 fn(int) -> int`, `apply(fn(x: int) -> int => x + 1, true)` for
 `apply[T](f: Step, x: T)` compiles as `apply[bool](...)` does (#2169).
-A literal for a named type that mentions a type parameter says nothing
-of it itself: `first((7, 8))` for `first[T](p: PairOf[T])` does not
-infer `T`.
+A literal for a named type that mentions a type parameter says it
+where nothing else does, as the same literal does for a parameter with
+no name: `first((7, 8))` for `first[T](p: PairOf[T])` is `first[int]`.
 Once another argument says `T`, the literal is of the named type with
 that `T`, whatever the order of the arguments: for
 `first[T](p: PairOf[T], x: T)`, `first((7, 8), 0)` is `first[int]`,

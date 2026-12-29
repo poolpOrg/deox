@@ -150,9 +150,16 @@ var namedArgPinned = map[string]bool{
 	// for a tuple or an array literal (the user's answer, 2026-12-29):
 	// no twant form is pinned.
 
-	// The literal for a KT[T] is all that says T.
-	"tonly": true,
+	// The literal for a KT[T] is all that says T: it says it, as for a
+	// parameter with no name (the user's answer, 2026-12-29). No tonly
+	// cell is pinned; the two it cannot say are namedArgAlone's.
 }
+
+// namedArgAlone are the tonly cells that stay refused, as the same
+// literal does for a parameter with no name on main: fn(x) => x + 1
+// says nothing of T for an fn(T) -> T, and (1, 2) is an (int, int),
+// which a (T, u8) does not unify with.
+var namedArgAlone = map[string]bool{"fn-untyped tonly": true, "tuple-u8 tonly": true}
 
 // namedArgOutcome is "ok", or "refused" and the first error.
 func namedArgOutcome(t *testing.T, src string) string {
@@ -213,7 +220,7 @@ func TestNamedArgs(t *testing.T) {
 			t.Errorf("%s: main accepted it, now %s\n%s", c.name, got, c.src)
 		case (namedArgPinned[form] || namedArgPinned[kind+" "+form]) && got != w:
 			t.Errorf("%s: pinned to main's outcome, which waits on the user\n\tmain: %s\n\tnow:  %s\n%s", c.name, w, got, c.src)
-		case arg == "lit" && !namedArgUnadapted[kind] && !namedArgUnadapted[kind+" "+form] && !namedArgPinned[form] && !namedArgPinned[kind+" "+form] && got != "ok":
+		case arg == "lit" && !namedArgUnadapted[kind] && !namedArgUnadapted[kind+" "+form] && !namedArgAlone[kind+" "+form] && !namedArgPinned[form] && !namedArgPinned[kind+" "+form] && got != "ok":
 			t.Errorf("%s: a literal adapts in every call form, but %s\n%s", c.name, got, c.src)
 		case arg == "under" && got == "ok":
 			t.Errorf("%s: a value of the declared-over type is converted, but it is accepted\n%s", c.name, c.src)

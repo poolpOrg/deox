@@ -1,0 +1,22 @@
+// A literal for a parameter of a generic named type, KT[T], that is the
+// only thing saying T: it says T through what KT[T] is declared over,
+// as the same literal does for a parameter with no name (#2169, the
+// user's answer of 2026-12-29). Where another argument says T too, that
+// argument's T wins, whatever the order: the literal only fills what
+// is still open. Both backends print the same (TestLLVMBackend).
+type StepOf[T] = fn(T) -> T
+type PairOf[T] = (T, int)
+type TrioOf[T] = [3]T
+
+fn run[T](f: StepOf[T]) -> int => 2
+
+fn first[T](p: PairOf[T]) -> T => p.0
+
+fn mid[T](t: TrioOf[T]) -> T => t[1]
+
+fn first_or[T](p: PairOf[T], x: T) -> T => p.0
+
+fn main() {
+    println(f"{run(fn(x: int) -> int => x + 1)} {first((7, 8))} {mid(["a", "b", "c"])}")
+    println(f"{first_or((7, 8), 2.5)}")
+}

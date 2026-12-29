@@ -5064,6 +5064,15 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				delete(binds, tp)
 			}
 		}
+		// A literal for a KT[T] says T where nothing else does: its type,
+		// unified with what KT[T] is declared over, binds what is still
+		// open, as the same literal does for a parameter with no name,
+		// (T, int) or fn(T) -> T (#2169, the user's answer of 2026-12-29).
+		for i, p := range params {
+			if adapted[i] && ops[i] != nil && ops[i].mode != invalid {
+				c.literalBinds(types.Subst(p.Type, binds), ops[i], binds)
+			}
+		}
 		// A unit parameter only constants with no unit were passed for
 		// is no unit: sqrt(2.0) is the sqrt of an f64.
 		for _, tp := range sig.TypeParams {

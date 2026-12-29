@@ -287,3 +287,29 @@ func isStructType(t types.Type) bool {
 	_, ok := types.Underlying(t).(*types.Struct)
 	return ok
 }
+
+// literalBinds binds, from op, a literal written for a parameter of the
+// named type pt (literalForNamed), the type parameters pt's declared-
+// over type mentions that are still open: (7, 8) for a PairOf[T]
+// declared over (T, int) binds T to int, as it does for a parameter
+// (T, int) (#2169). Nothing is bound when the two do not unify, (1, 2)
+// for a (T, u8) among them, nor to a type that still has a parameter
+// in it, which an untyped closure's T is: the call cannot infer T then.
+func (c *Checker) literalBinds(pt types.Type, op *operand, binds map[*types.TypeParam]types.Type) {
+	over := declaredOver(pt)
+	if over == nil || op.isUntyped() {
+		return
+	}
+	try := map[*types.TypeParam]types.Type{}
+	for k, v := range binds {
+		try[k] = v
+	}
+	if !types.Unify(over, op.typ, try) {
+		return
+	}
+	for k, v := range try {
+		if _, had := binds[k]; !had && !c.hasFreeParam(v) {
+			binds[k] = v
+		}
+	}
+}
