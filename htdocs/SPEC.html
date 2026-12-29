@@ -6878,6 +6878,7 @@ that opens the report (§7.6):</p>
 <tr><td>closing a closed channel</td><td><code>close of closed channel</code> (not yet: see below)</td></tr>
 <tr><td>every task waiting and nothing able to wake one</td><td><code>every task is waiting, and nothing can wake one: a deadlock</code></td></tr>
 <tr><td>a change through one <code>shared</code> handle while a borrow through another lives (§2.3)</td><td><code>exclusivity violation: ...</code></td></tr>
+<tr><td>more borrows of one object through <code>shared</code> handles at once than its count holds (§11.21)</td><td><code>too many borrows of one object at once: ...</code></td></tr>
 <tr><td>a copy of an interface value whose box holds a resource (§3.1)</td><td><code>copy of an interface value that holds a resource: ...</code></td></tr>
 <tr><td>a <code>sync.WaitGroup</code> count below zero</td><td><code>wait group count went negative</code></td></tr>
 <tr><td><code>lock</code>, <code>get</code> or <code>swap</code> of a <code>sync.Mutex</code> a function panicked holding, and <code>Once.run</code> through one (§6.3)</td><td><code>poisoned mutex: a function panicked holding its lock: MSG</code>, MSG the first panic's, or <code>poisoned mutex: a function panicked holding its lock, and its message could not be kept</code></td></tr>
@@ -7019,8 +7020,17 @@ reports an error, never a crash or a hang, beyond what it accepts:</p>
 <tr><td>decimal exponent of a float literal</td><td>±10000</td></tr>
 <tr><td>frames printed by a panic</td><td>64</td></tr>
 <tr><td>frame of one function</td><td>any; a frame larger than the stack's guard margin is probed</td></tr>
+<tr><td>live borrows of one object through <code>shared</code> handles at once</td><td>2,147,483,647 on a 64-bit target; 32,767 on a 32-bit one</td></tr>
 </tbody>
 </table>
+<p>The count of an object's live borrows (§2.9) is in its header. A
+64-bit target's header holds 32 bits of it, in room the header has
+anyway, and no program's stack reaches that count before it ends. A
+32-bit target's header has no room for more than 16 bits without
+growing every object, so it holds 32,767 borrows of one object at
+once, which a recursion that borrows at each level can reach. The
+next borrow panics with "too many borrows of one object at once", not
+as an exclusivity violation, since nothing was modified.</p>
 <p>The depth to which generic instantiations may nest is limited, and an
 implementation says what its limit is; going past it is an error at
 the call that does.</p>
