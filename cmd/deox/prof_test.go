@@ -698,10 +698,44 @@ func TestTaskDumpParked(t *testing.T) {
 				t.Fatalf("%v\n%s", err, errb.String())
 			}
 			dump := errb.String()
-			if !strings.Contains(dump, "task dump: 17 tasks") {
-				t.Fatalf("the dump does not count 17 tasks:\n%s", dump)
+			if !strings.Contains(dump, "task dump: 18 tasks") {
+				t.Fatalf("the dump does not count 18 tasks:\n%s", dump)
 			}
 			blocks := strings.Split(dump, "\ntask ")[1:]
+			// A closure is one line: under the LLVM backend its C
+			// entry and its body are two frames of the same number,
+			// and the dump says it once; the closure that calls
+			// itself once before it parks, in a select on four
+			// channels, is two (#2191). Checked where the walk is
+			// exact: a scan for return addresses may find a stale one
+			// of the same closure, as the dump says when it scanned.
+			for _, blk := range blocks {
+				if !b.frames {
+					break
+				}
+				head, _, _ := strings.Cut(blk, "\n")
+				// The frame's name, without a debug build's file and
+				// line, which tell the levels of a recursion apart.
+				var names []string
+				for _, line := range strings.Split(blk, "\n") {
+					name, _, _ := strings.Cut(line, " (")
+					names = append(names, name)
+				}
+				repeats := 0
+				for i := 1; i < len(names); i++ {
+					if strings.HasPrefix(names[i], "  at <closure ") && names[i] == names[i-1] {
+						repeats++
+					}
+				}
+				switch want := 0; {
+				case strings.Contains(head, "[select on 4 channel operations]"):
+					if want = 1; repeats != want || !strings.Contains(blk, "  at "+b.fn("again_closure")) {
+						t.Errorf("the closure that calls itself once is not shown as two levels under again_closure:\n%s", dump)
+					}
+				case repeats != want:
+					t.Errorf("a closure is shown twice in a row:\n%s", dump)
+				}
+			}
 			for _, r := range rows {
 				t.Run(r.fn, func(t *testing.T) {
 					for _, blk := range blocks {
