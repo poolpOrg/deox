@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -122,6 +124,7 @@ func checkedCache(dir string, perm os.FileMode) string {
 	}
 	why := cacheRefused(dir)
 	if why == "" {
+		AdoptCache(dir)
 		return dir
 	}
 	cacheMu.Lock()
@@ -224,4 +227,110 @@ func cleanRefusal(isLink, isDir bool, owner uint32, uid int) string {
 		return fmt.Sprintf("it is owned by uid %d, not this user (uid %d)", owner, uid)
 	}
 	return ""
+}
+
+// CacheTag is the file deox writes in a cache root it trusts, by the
+// Cache Directory Tagging Specification (https://bford.info/cachedir/):
+// deox clean empties a root only when it holds one, or could be given
+// one, and backup tools pass the directory by (#2221).
+const CacheTag = "CACHEDIR.TAG"
+
+const cacheTagSignature = "Signature: 8a477f597d28d172789f06886806bc55"
+
+// CacheEntries is every name deox makes in a cache root, the build
+// cache's and the module cache's: a root with no tag that holds nothing
+// else is a cache deox made before it wrote tags, and is adopted.
+// TestCacheEntriesNamed holds the sources to it.
+var CacheEntries = []string{
+	"bin", "cc", "debug", "debugger", "fuzz", "mod", "obj", "repl",
+	"rt", "rt-test", "run", "script", "shim", "std",
+}
+
+// cacheTagged says whether dir holds the tag (CacheTag), signature
+// first.
+func cacheTagged(dir string) bool {
+	f, err := os.Open(filepath.Join(dir, CacheTag))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b := make([]byte, len(cacheTagSignature))
+	_, err = io.ReadFull(f, b)
+	return err == nil && string(b) == cacheTagSignature
+}
+
+// writeCacheTag writes the tag in dir; it never writes through a name
+// that is there, a link included.
+func writeCacheTag(dir string) error {
+	f, err := os.OpenFile(filepath.Join(dir, CacheTag), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(cacheTagSignature + "\n# This file is a cache directory tag created by deox.\n# For information about cache directory tags, see https://bford.info/cachedir/\n")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// cacheForeign is what dir holds that deox does not make (CacheEntries),
+// with an error when it cannot be read.
+func cacheForeign(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var foreign []string
+	for _, e := range entries {
+		if !slices.Contains(CacheEntries, e.Name()) {
+			foreign = append(foreign, e.Name())
+		}
+	}
+	return foreign, nil
+}
+
+// AdoptCache tags dir when it is trusted (cacheRefused), has no tag, and
+// is empty or holds only what deox makes: a new root, or a cache from
+// before the tag. A tag never makes a root trusted; it only says deox
+// clean may empty it.
+func AdoptCache(dir string) {
+	if cacheTagged(dir) || cacheRefused(dir) != "" {
+		return
+	}
+	if foreign, err := cacheForeign(dir); err == nil && len(foreign) == 0 {
+		writeCacheTag(dir)
+	}
+}
+
+// CleanRefusal says why deox clean leaves dir, "" when it may empty it
+// or it is not there: it must be the user's own as cleanOwnRefusal
+// says, and tagged, or hold only what deox makes (cleanTagRefusal).
+func CleanRefusal(dir string) string {
+	if why := cleanOwnRefusal(dir); why != "" {
+		return why
+	}
+	return cleanTagRefusal(dir)
+}
+
+// cleanTagRefusal says why deox clean leaves dir for what it holds, ""
+// when it holds the tag, or nothing deox does not make: a project or a
+// home set as DEOX_CACHE holds other things, and its own bin or run is
+// not deox's to remove (#2221). What it cannot tell is a directory that
+// holds only a bin, a run or other names of deox's own: that is taken
+// for a cache.
+func cleanTagRefusal(dir string) string {
+	if _, err := os.Lstat(dir); err != nil || cacheTagged(dir) {
+		return ""
+	}
+	foreign, err := cacheForeign(dir)
+	if err != nil {
+		return fmt.Sprintf("its entries cannot be read: %v", err)
+	}
+	if len(foreign) == 0 {
+		return ""
+	}
+	if len(foreign) > 3 {
+		foreign = append(foreign[:3], "…")
+	}
+	return fmt.Sprintf("it has no %s and holds %s, which deox does not make: it is not a cache deox made; remove what deox made in it by hand", CacheTag, strings.Join(foreign, ", "))
 }

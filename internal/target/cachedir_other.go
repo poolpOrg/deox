@@ -7,5 +7,6 @@ package target
 // owner and mode are not Unix's.
 func cacheRefused(dir string) string { return "" }
 
-// CleanRefusal lets deox clean empty every place off unix.
-func CleanRefusal(dir string) string { return "" }
+// cleanOwnRefusal lets deox clean empty every place off unix, as far
+// as its owner goes: what it holds is still asked (cleanTagRefusal).
+func cleanOwnRefusal(dir string) string { return "" }
