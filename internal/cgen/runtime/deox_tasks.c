@@ -1169,6 +1169,10 @@ void dx_mutex_destroy(dx_mutex *m) {
 
 static char *dx_mutex_poison_keep(const char *msg, size_t len) {
 	size_t head = sizeof dx_poison_head - 1;
+	/* A panic that is itself a poisoned lock's, a waiter's that held
+	 * another mutex, names the first panic already: kept as it is, not
+	 * under a second head (rename's review). */
+	if (len >= head && __builtin_memcmp(msg, dx_poison_head, head) == 0) head = 0;
 	char *p = len > (size_t)-1 - head - 1 ? NULL : dx_malloc(head + len + 1);
 	if (p == NULL) return (char *)dx_poison_fixed;
 	__builtin_memcpy(p, dx_poison_head, head);
