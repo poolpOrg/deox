@@ -5279,9 +5279,9 @@ a quiet one passes, which is why the timing is asked for. With
 `-ctrerun`, a test that passes with a |t| of 3 or more is timed again
 for six times as long, the report says whether that t grew by the
 square root of the length as a real difference's would, and the test
-fails if the rerun's |t| exceeds 10. It is the
-check of time behind the rules of secrets (§4.6); the targets without
-the hosted runtime run no timing tests.
+fails if the rerun's |t| exceeds 10 or the rerun gives no figure. It
+is the check of time behind the rules of secrets (§4.6); the targets
+without the hosted runtime run no timing tests.
 
 A test may run under the simulated scheduler (§6.2), once per seed.
 `deox test -sched=seed:N DIR` runs every test under the seed `N`, and

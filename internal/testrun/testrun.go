@@ -796,12 +796,20 @@ func runCtTests(bin, dir string, budget time.Duration, rerun bool, timeout time.
 	if err != nil {
 		return fmt.Errorf("listing timing tests: %v", err)
 	}
+	// With rerun, every run prints its classes' figures, which are said
+	// under the test only when DEOX_CT_STATS asked for them.
+	quietStats := rerun && os.Getenv("DEOX_CT_STATS") != "1"
 	for _, name := range strings.Fields(string(list)) {
 		res.Names = append(res.Names, "ct "+name)
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), budget+timeout)
 		cmd := exec.CommandContext(ctx, bin, "--ct", name, strconv.FormatFloat(budget.Seconds(), 'f', -1, 64))
 		cmd.Dir = dir
+		if quietStats {
+			// A rerun's guard compares this run's fractions cut with
+			// the rerun's; the binary prints them after the timing.
+			cmd.Env = append(os.Environ(), "DEOX_CT_STATS=1")
+		}
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -818,7 +826,8 @@ func runCtTests(bin, dir string, budget time.Duration, rerun bool, timeout time.
 		if n, _ := fmt.Sscanf(stdout.String(), "%s %g %d %g %g", &got, &t, &kept, &tz, &tf); n == 5 {
 			classes = fmt.Sprintf("; zeros %.1f, fixed %.1f", math.Abs(tz), math.Abs(tf))
 		}
-		again := "" // a rerun's line, under the test's figures
+		again := ""             // a rerun's line, under the test's figures
+		var againNotes []string // a failed rerun's standard error and death
 		switch {
 		case ctx.Err() == context.DeadlineExceeded:
 			res.Failed++
@@ -833,7 +842,8 @@ func runCtTests(bin, dir string, budget time.Duration, rerun bool, timeout time.
 		default:
 			if class := ctRerunClass(tz, tf, ctRerunLevel); rerun && class >= 0 {
 				short, _ := readCt(stdout.String())
-				line, failed := ctRerun(bin, dir, name, budget, timeout, short, class)
+				line, failed, notes := ctRerun(bin, dir, name, budget, timeout, short, class)
+				againNotes = notes
 				if failed {
 					res.Failed++
 					fmt.Fprintf(out, "FAIL ct %s (|t| = %.1f over %d calls, %s%s%s)\n", name, math.Abs(t), kept, elapsed, classes, line)
@@ -845,13 +855,18 @@ func runCtTests(bin, dir string, budget time.Duration, rerun bool, timeout time.
 			fmt.Fprintf(out, "ok   ct %s (|t| = %.1f over %d calls, %s%s)\n", name, math.Abs(t), kept, elapsed, classes)
 		}
 		for _, line := range ctStats(stdout.String()) {
-			fmt.Fprintf(out, "     %s\n", line)
+			if !quietStats {
+				fmt.Fprintf(out, "     %s\n", line)
+			}
 		}
 		for _, line := range ctCycles(stdout.String()) {
 			fmt.Fprintf(out, "     %s\n", line)
 		}
 		if again != "" {
 			fmt.Fprintf(out, "     %s\n", again)
+		}
+		for _, line := range againNotes {
+			fmt.Fprintf(out, "     %s\n", line)
 		}
 		if runErr != nil {
 			for _, line := range strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n") {
