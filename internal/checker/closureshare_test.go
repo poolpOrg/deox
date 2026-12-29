@@ -1,0 +1,202 @@
+package checker
+
+import (
+	"bufio"
+	"os"
+	"strings"
+	"testing"
+)
+
+// The table of a function value where shareable is asked (#2222): each
+// kind of function value, crossed with what a closure captures and with
+// where the value is used. SPEC §6.3: a function value is shareable when
+// its captures are and it changes none of them, which the checker knows
+// at a closure literal and at a let of one; a value of a written
+// function type, a parameter's, a field's or a channel's element, has no
+// captures the checker can see, and is not shareable.
+//
+// testdata/closureshare.golden holds the outcomes main's checker gave
+// (DEOX_UPDATE_CLOSURESHARE=1 writes it, at the merge base it was made
+// from). Every cell has the outcome closureShareWant says; none main
+// accepted is refused, and each main refused that is accepted now is
+// logged.
+
+const closureShareGolden = "testdata/closureshare.golden"
+
+// A closure's kind: a named function, a literal with no captures, one
+// that captures and changes nothing, and one that changes its copy.
+var closureShareKinds = []string{"named", "lit0", "lit", "litchg"}
+
+// What a capturing literal captures: a let of that kind, and the body
+// that reads it.
+var closureShareCaptures = []struct{ name, let, body string }{
+	{"int", "let k = 5", "return k * 2"},
+	{"string", `let k = "five"`, "return k.len()"},
+	{"list", "let k = [1, 2, 3]", "return k.len()"},
+	{"shared", "let k = shared H{ n: 5 }", "return k.n"},
+}
+
+// Where the value is used.
+var closureShareUses = []string{"bound", "letbound", "task", "reassign", "param", "field", "chan"}
+
+const closureSharePrelude = `import "task"
+
+pub fn par[F: fn() -> int + shareable](f: F) -> int {
+    let mut r = 0
+    with s = task.scope() {
+        s.start(fn() { r = f(); return Ok })
+        s.wait() or panic("x")
+    }
+    return r
+}
+
+struct H {
+    n: int
+}
+
+struct Box {
+    f: fn() -> int
+}
+
+fn seven() -> int => 7
+`
+
+type closureShareCell struct {
+	name, src string
+	// shareable is whether the value is shareable by SPEC §6.3 where
+	// its captures are known.
+	shareable bool
+	use       string
+}
+
+func closureShareCells() []closureShareCell {
+	var cells []closureShareCell
+	for _, kind := range closureShareKinds {
+		type form struct {
+			capture, let, lit string
+			shareable         bool
+		}
+		var forms []form
+		switch kind {
+		case "named":
+			forms = []form{{"-", "", "seven", true}}
+		case "lit0":
+			forms = []form{{"-", "", "fn() -> int { return 3 }", true}}
+		case "lit":
+			for _, c := range closureShareCaptures {
+				forms = append(forms, form{c.name, c.let, "fn() -> int { " + c.body + " }", c.name != "shared"})
+			}
+		case "litchg":
+			forms = []form{{"int", "let mut k = 5", "fn() -> int {\n        k += 1\n        return k\n    }", false}}
+		}
+		for _, f := range forms {
+			for _, use := range closureShareUses {
+				var body string
+				switch use {
+				case "bound":
+					body = "println(f\"{par(" + f.lit + ")}\")"
+				case "letbound":
+					body = "let f = " + f.lit + "\n    println(f\"{par(f)}\")"
+				case "task":
+					body = "let f = " + f.lit + "\n    let g = task.group()\n    g.start(fn() { println(f\"{f()}\") })"
+				case "reassign":
+					// A variable whose first closure is shareable, given
+					// this one: it stays shareable only if this one is.
+					body = "let k0 = 1\n    let mut f = fn() -> int { return k0 * 2 }\n    f = " + f.lit + "\n    println(f\"{par(f)}\")"
+				case "param":
+					body = "println(f\"{call(" + f.lit + ")}\")"
+				case "field":
+					body = "let b = Box{ f: " + f.lit + " }\n    let g = task.group()\n    g.start(fn() { println(f\"{(b.f)()}\") })"
+				case "chan":
+					body = "let c = chan fn() -> int(1)\n    c <- " + f.lit + "\n    let g = <-c"
+				}
+				src := closureSharePrelude
+				if use == "param" {
+					// A parameter of a written function type, handed on.
+					src += "\nfn call(f: fn() -> int) -> int => par(f)\n"
+				}
+				src += "\nfn main() {\n"
+				if f.let != "" {
+					src += "    " + f.let + "\n"
+				}
+				src += "    " + body + "\n}\n"
+				cells = append(cells, closureShareCell{name: kind + " " + f.capture + " " + use, src: src, shareable: f.shareable, use: use})
+			}
+		}
+	}
+	return cells
+}
+
+// closureShareWant is the outcome a cell must have: accepted where the
+// value is shareable and the checker can see its captures, refused
+// everywhere else.
+func closureShareWant(c closureShareCell) bool {
+	switch c.use {
+	case "bound", "letbound", "task", "reassign":
+		return c.shareable
+	}
+	return false
+}
+
+func closureShareOutcome(t *testing.T, src string) string {
+	_, errs := checkSource(t, src)
+	if len(errs) == 0 {
+		return "ok"
+	}
+	return "refused " + strings.Join(strings.Fields(errs[0].Msg), " ")
+}
+
+func TestClosureShareable(t *testing.T) {
+	cells := closureShareCells()
+	if os.Getenv("DEOX_UPDATE_CLOSURESHARE") != "" {
+		var b strings.Builder
+		for _, c := range cells {
+			b.WriteString(c.name + "\t" + closureShareOutcome(t, c.src) + "\n")
+		}
+		if err := os.WriteFile(closureShareGolden, []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	golden, err := os.Open(closureShareGolden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer golden.Close()
+	main := map[string]string{}
+	sc := bufio.NewScanner(golden)
+	for sc.Scan() {
+		cell, outcome, ok := strings.Cut(sc.Text(), "\t")
+		if !ok {
+			t.Fatalf("%s: a line with no tab: %q", closureShareGolden, sc.Text())
+		}
+		main[cell] = outcome
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(main) != len(cells) {
+		t.Errorf("%s has %d cells, the table %d", closureShareGolden, len(main), len(cells))
+	}
+	newly := 0
+	for _, c := range cells {
+		m, ok := main[c.name]
+		if !ok {
+			t.Errorf("%s: not in %s", c.name, closureShareGolden)
+			continue
+		}
+		got := closureShareOutcome(t, c.src)
+		switch {
+		case m == "ok" && got != "ok":
+			t.Errorf("%s: main accepted it, now %s\n%s", c.name, got, c.src)
+		case closureShareWant(c) && got != "ok":
+			t.Errorf("%s: shareable where its captures are known, but %s\n%s", c.name, got, c.src)
+		case !closureShareWant(c) && got == "ok":
+			t.Errorf("%s: must be refused, but it is accepted\n%s", c.name, c.src)
+		case m != "ok" && got == "ok":
+			newly++
+			t.Logf("newly accepted: %s (main: %s)", c.name, m)
+		}
+	}
+	t.Logf("%d cells, %d newly accepted", len(cells), newly)
+}

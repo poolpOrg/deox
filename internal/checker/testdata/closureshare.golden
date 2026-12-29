@@ -1,0 +1,49 @@
+named - bound	ok
+named - letbound	ok
+named - task	ok
+named - reassign	refused fn() -> int does not satisfy shareable: it is not shareable
+named - param	refused fn() -> int does not satisfy shareable: it is not shareable
+named - field	refused a task started in a scope or group captures b, of type Box, which is not shareable (SPEC §6.3): tasks run on other threads at once
+named - chan	refused chan fn() -> int: values of type fn() -> int are not shareable and cannot be sent between tasks (SPEC §6.3)
+lit0 - bound	ok
+lit0 - letbound	ok
+lit0 - task	ok
+lit0 - reassign	refused fn() -> int does not satisfy shareable: it is not shareable
+lit0 - param	refused fn() -> int does not satisfy shareable: it is not shareable
+lit0 - field	refused a task started in a scope or group captures b, of type Box, which is not shareable (SPEC §6.3): tasks run on other threads at once
+lit0 - chan	refused chan fn() -> int: values of type fn() -> int are not shareable and cannot be sent between tasks (SPEC §6.3)
+lit int bound	refused fn() -> int does not satisfy shareable: it is not shareable
+lit int letbound	refused fn() -> int does not satisfy shareable: it is not shareable
+lit int task	refused a task started in a scope or group captures f, of type fn() -> int, which is not shareable (SPEC §6.3): tasks run on other threads at once
+lit int reassign	refused fn() -> int does not satisfy shareable: it is not shareable
+lit int param	refused fn() -> int does not satisfy shareable: it is not shareable
+lit int field	refused a task started in a scope or group captures b, of type Box, which is not shareable (SPEC §6.3): tasks run on other threads at once
+lit int chan	refused chan fn() -> int: values of type fn() -> int are not shareable and cannot be sent between tasks (SPEC §6.3)
+lit string bound	refused fn() -> int does not satisfy shareable: it is not shareable
+lit string letbound	refused fn() -> int does not satisfy shareable: it is not shareable
+lit string task	refused a task started in a scope or group captures f, of type fn() -> int, which is not shareable (SPEC §6.3): tasks run on other threads at once
+lit string reassign	refused fn() -> int does not satisfy shareable: it is not shareable
+lit string param	refused fn() -> int does not satisfy shareable: it is not shareable
+lit string field	refused a task started in a scope or group captures b, of type Box, which is not shareable (SPEC §6.3): tasks run on other threads at once
+lit string chan	refused chan fn() -> int: values of type fn() -> int are not shareable and cannot be sent between tasks (SPEC §6.3)
+lit list bound	refused fn() -> int does not satisfy shareable: it is not shareable
+lit list letbound	refused fn() -> int does not satisfy shareable: it is not shareable
+lit list task	refused a task started in a scope or group captures f, of type fn() -> int, which is not shareable (SPEC §6.3): tasks run on other threads at once
+lit list reassign	refused fn() -> int does not satisfy shareable: it is not shareable
+lit list param	refused fn() -> int does not satisfy shareable: it is not shareable
+lit list field	refused a task started in a scope or group captures b, of type Box, which is not shareable (SPEC §6.3): tasks run on other threads at once
+lit list chan	refused chan fn() -> int: values of type fn() -> int are not shareable and cannot be sent between tasks (SPEC §6.3)
+lit shared bound	refused fn() -> int does not satisfy shareable: it is not shareable
+lit shared letbound	refused fn() -> int does not satisfy shareable: it is not shareable
+lit shared task	refused a task started in a scope or group captures f, of type fn() -> int, which is not shareable (SPEC §6.3): tasks run on other threads at once
+lit shared reassign	refused fn() -> int does not satisfy shareable: it is not shareable
+lit shared param	refused fn() -> int does not satisfy shareable: it is not shareable
+lit shared field	refused a task started in a scope or group captures b, of type Box, which is not shareable (SPEC §6.3): tasks run on other threads at once
+lit shared chan	refused chan fn() -> int: values of type fn() -> int are not shareable and cannot be sent between tasks (SPEC §6.3)
+litchg int bound	refused fn() -> int does not satisfy shareable: it is not shareable
+litchg int letbound	refused fn() -> int does not satisfy shareable: it is not shareable
+litchg int task	refused a task started in a scope or group captures f, of type fn() -> int, which is not shareable (SPEC §6.3): tasks run on other threads at once
+litchg int reassign	refused fn() -> int does not satisfy shareable: it is not shareable
+litchg int param	refused fn() -> int does not satisfy shareable: it is not shareable
+litchg int field	refused a task started in a scope or group captures b, of type Box, which is not shareable (SPEC §6.3): tasks run on other threads at once
+litchg int chan	refused chan fn() -> int: values of type fn() -> int are not shareable and cannot be sent between tasks (SPEC §6.3)
