@@ -86,6 +86,18 @@ func TestDeviceBuildRuntimeCache(t *testing.T) {
 	if len(objs) != 2 {
 		t.Errorf("the cache holds %d runtimes, want 2, one per set of flags: %v", len(objs), objs)
 	}
+	// No cache to be had: deox.c is compiled with the program, as it
+	// was before the cache, and the binary still links and runs. Its
+	// own flags, so that no runtime this run remembers is taken.
+	notDir := filepath.Join(work, "not-a-directory")
+	if err := os.WriteFile(notDir, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEOX_CACHE", notDir)
+	build("uncached", []string{"-DDX_DEVICE_TEST_NO_CACHE"})
+	if n := compiles(); n != 3 {
+		t.Errorf("no cache: %d compiles of deox.c in all, want 3", n)
+	}
 }
 
 // TestDeviceRuntimeKeyByTarget: the cached runtime's key covers the
