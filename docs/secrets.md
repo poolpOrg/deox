@@ -573,13 +573,15 @@ masks, shifts and an addition and no `%`, read 6.2 and 3.0 in two 60 s
 runs, still on zeros; and the `%` form with a fixed class that was not
 zeros read 3.1 (each byte XORed with 0x55) and 0.9 (mixed bytes), in
 single runs. A per-value measurement of `bounded`'s cycles then found
-no dependence on the value on any build (#1892), so what drives the
-zeros readings of both forms is not identified. Separately, a chain of
-64-bit multiplications and additions with carry, with no cryptography
-in it, ran about one tick (0.35 ns, 0.015% of a call) faster on all
-zeros than on random bytes, in five separate processes on each
-backend, with the core cycles equal and none of that size on a fixed
-non-zero input (window 29, 2026-12-21, in
+no dependence on the value at its resolution, on any build (#1892), so
+what drives the zeros readings of both forms is not identified.
+Separately, a chain of 64-bit multiplications and additions with
+carry, with no cryptography in it, ran about one tick (0.35 ns, 0.015%
+of a call) faster on all zeros than on random bytes, in five separate
+processes on each backend, with the core cycles equal; on a fixed
+non-zero input the difference was about a twelfth of that, excluding
+zero only on gcc with the slow tail cut, −0.06 ticks [−0.10, −0.02]
+(window 29, 2026-12-21, in
 [a comment on #1896](https://github.com/poolpOrg/deox/issues/1896#issuecomment-7903977756)).
 So a test prepares its input in one of two ways, and neither is shown
 to be enough alone:
@@ -589,13 +591,14 @@ to be enough alone:
   set the zeros apart, then brings it into the function's range with
   masks and shifts, and at most an addition of masked parts: no
   multiplication, division or remainder, which avoids what window 29
-  points at. It is not shown to remove the zeros reading: `bounded`'s
-  test in this form, `(x & 7) + (x >> 3 & 1)` for 0 to 8, is the one
-  that read 6.2 and 3.0. Window 29's chain took 3,648 steps of a
-  multiplication and two additions a call, so it does not show whether
-  one addition is safe either. The masks keep the function's whole
-  input range: a variant whose input covered only 0 to 7 could not
-  clear `bounded`, and its reading was retracted on #1892.
+  points at. It was tried on `bounded`'s test,
+  `(x & 7) + (x >> 3 & 1)` for 0 to 8, and it did not remove the zeros
+  reading there: 6.2 and 3.0 at 60 s under LLVM, against 7.1 for the
+  `%` form. Window 29's chain took 3,648 steps of a multiplication and
+  two additions a call, so it does not show whether one addition is
+  safe either. The masks keep the function's whole input range: a
+  variant whose input covered only 0 to 7 could not clear `bounded`,
+  and its reading was retracted on #1892.
 - **From a fixed pattern that is not zeros.** The test XORs its input
   with a non-zero constant before the arithmetic, as #1896's controls
   did with 0x5a in every byte, so that the preparation never runs on
@@ -605,10 +608,12 @@ to be enough alone:
   then need a test of their own whose preparation is masks and shifts,
   or none, read beside its controls.
 
-A zeros failure of a test whose preparation does arithmetic is first a
-question about the test: read it again with the preparation made one
-of these two ways, and against a fixed non-zero control, before taking
-it as the function's.
+The runner's fixed pattern (#1922) is such a control for every timing
+test. Zeros separating from random with the fixed pattern quiet, in a
+test whose preparation does arithmetic, points first at the test's own
+preparation; it is still a failure until a reading with the
+preparation made one of these two ways, beside its non-zero control,
+says otherwise.
 
 **What a timing test keeps.** At the release level a C compiler deletes
 what a function computes and nothing reads, and a timing test whose
