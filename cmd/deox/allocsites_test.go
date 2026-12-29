@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -31,8 +30,8 @@ func siteRun(t *testing.T, bin, site string, env ...string) (out string, aborted
 	cmd.Stdout, cmd.Stderr = &b, &b
 	err := cmd.Run()
 	if ee, ok := err.(*exec.ExitError); ok {
-		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			return b.String(), ws.Signal() == syscall.SIGABRT, -1
+		if signaled, aborted := signaledBy(ee); signaled {
+			return b.String(), aborted, -1
 		}
 		return b.String(), false, ee.ExitCode()
 	} else if err != nil {

@@ -170,8 +170,11 @@ func TestFileSelection(t *testing.T) {
 	cases := map[string]bool{
 		"a.dx": true, "a_test.dx": false, "a_" + runtime.GOOS + ".dx": true,
 		"a_" + runtime.GOARCH + ".dx": true, "a_" + runtime.GOOS + "_" + runtime.GOARCH + ".dx": true,
-		"a_plan9.dx": true, "snake_case.dx": true,
+		"snake_case.dx": true,
 	}
+	// Not an OS deox builds for, so a plain name; set apart from the
+	// literal, where on a plan9 host it is a_GOOS's key twice.
+	cases["a_plan9.dx"] = true
 	for _, os_ := range target.OSNames() {
 		if os_ != runtime.GOOS {
 			cases["a_"+os_+".dx"] = false

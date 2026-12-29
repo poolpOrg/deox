@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -127,8 +126,8 @@ func TestStackOverflow(t *testing.T) {
 				if !errors.As(err, &exit) {
 					t.Fatalf("%v: expected the process to abort, got %v and %q", tc.args, err, out)
 				}
-				if ws, ok := exit.Sys().(syscall.WaitStatus); ok {
-					if !ws.Signaled() || ws.Signal() != syscall.SIGABRT {
+				if readsSignals {
+					if signaled, aborted := signaledBy(exit); !signaled || !aborted {
 						t.Errorf("%v ended with %v, want the abort of a panic", tc.args, exit)
 					}
 				}

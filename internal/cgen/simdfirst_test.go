@@ -1,7 +1,6 @@
 package cgen
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,7 +8,6 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
@@ -285,18 +283,6 @@ func TestSimdFirstEdge(t *testing.T) {
 			t.Errorf("the IR copies no n bytes:\n%s", ll)
 		}
 	})
-}
-
-// faulted reports whether err is a program's end by a memory fault,
-// SIGSEGV or SIGBUS: what a read past a PROT_NONE page must do, and not
-// another failure (a missing library, an exit before the read).
-func faulted(err error) bool {
-	var ee *exec.ExitError
-	if !errors.As(err, &ee) {
-		return false
-	}
-	ws, ok := ee.Sys().(syscall.WaitStatus)
-	return ok && ws.Signaled() && (ws.Signal() == syscall.SIGSEGV || ws.Signal() == syscall.SIGBUS)
 }
 
 // disasmOf is the disassembly of fn in objdump's output.
