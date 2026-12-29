@@ -8,8 +8,8 @@ edit, #1975), seven of the nine gaps the 14b measurement found (#1639,
 not a gap. Not to be built: parts 3 and 4, since questions 1 and 2
 were decided (A) on 2026-12-14 (#1790). Question 3 was decided (A1) on
 2026-12-28 and built (#2174): a private type's parameters have the
-markers its fields ask inferred (internal/checker/typebounds.go). The others
-are decided or settled by what was built.
+markers its fields ask inferred (internal/checker/typebounds.go).
+The others are decided or settled by what was built.
 
 ## What the step is
 
