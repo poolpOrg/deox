@@ -1330,6 +1330,13 @@ Once another argument says `T`, the literal is of the named type with
 that `T`, whatever the order of the arguments: for
 `first[T](p: PairOf[T], x: T)`, `first((7, 8), 0)` is `first[int]`,
 and `(7, 8)` a `PairOf[int]`.
+A public value beside a secret makes `T` the secret, whatever the
+order of the arguments: with `k` a `Secret[u8]` and `p` a `u8`,
+`pick(k, p)` and `pick(p, k)` for `pick[T](a: T, b: T)` are
+`pick[Secret[u8]]`, and `p` is widened as an argument is (§4.6). Only
+a parameter of the bare `T` taken by value widens: a `T` that a public
+value fixed through a `[]T`, a `mut T` or a `List[T]` stays public,
+and a secret beside it is refused (#2229).
 The type wanted of the result says `T` for a closure literal as for a
 tuple or an array literal, which takes the type wanted of it.
 Only a literal adapts: a value of the declared-over type is refused,
