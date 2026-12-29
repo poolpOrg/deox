@@ -4875,13 +4875,6 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	ops := make([]*operand, len(params))
 	opChg := make([][2]int, len(params))
 	adapted := make([]bool, len(params))
-	// argFixed holds the type parameters an argument says, as against
-	// the type wanted of the result: a literal for a KT[T] takes the T
-	// another argument fixes, not the result's (#2169).
-	argFixed := map[*types.TypeParam]bool{}
-	for k := range callee.binds {
-		argFixed[k] = true
-	}
 	if generic && want != nil && sig.Result != nil && !c.resultBoxedInto(sig, want, params, bound) {
 		types.Unify(sig.Result, want, binds)
 	}
@@ -5008,13 +5001,6 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				}
 			}
 			if generic {
-				// What was bound before this argument: a literal says
-				// only what it binds itself, not what it was typed from.
-				pre := map[*types.TypeParam]bool{}
-				mentionsParam(p.Type, func(tp *types.TypeParam) bool {
-					pre[tp] = binds[tp] != nil
-					return false
-				})
 				ok := false
 				if isOpen(ops[i]) {
 					ok = unifyOpen(pt, ops[i], binds)
@@ -5024,29 +5010,19 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				} else {
 					ok = c.unifyArg(p, pt, ops[i].typ, binds)
 				}
-				if ok {
-					// An argument fixes T on its own when it has its type
-					// without a wanted one (selfTyped, #2073), when it is
-					// a constant for a bare T whose default type T is, or
-					// when T was open until it bound it. One typed from
-					// what was wanted of it, the result's T among it,
-					// says nothing of that T.
-					own := c.selfTyped(bound[i])
-					mentionsParam(p.Type, func(tp *types.TypeParam) bool {
-						if own || !pre[tp] || constFixes(ops[i], p.Type, tp, binds) {
-							argFixed[tp] = true
-						}
-						return false
-					})
-				}
 				if !ok && literalForNamed(pt, ops[i]) {
 					// A literal where a named type is wanted is of that
 					// type, the call's type arguments written or not
-					// (SPEC §3.3): the argument check below gives it,
-					// once the other arguments have said what T a
-					// KT[T] stands for. It says nothing of T itself.
+					// (SPEC §3.3): the argument check below gives it the
+					// type once the call's type arguments are known.
 					ok = true
 					adapted[i] = true
+					if isClosure {
+						// A closure literal for a KT[T] says T to the
+						// closures after it, as one for an fn(T) -> T
+						// does (#2169).
+						c.literalBinds(pt, ops[i], binds)
+					}
 				}
 				if !ok && bindUnitsOnly(pt, ops[i].typ, binds) {
 					// Another number: the argument check below says
@@ -5074,6 +5050,18 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 	}
 	pass(false)
+	if generic {
+		// A tuple or an array literal for a KT[T] says what is still
+		// open before the closures are typed, as the same literal does
+		// for a (T, int): an untyped closure beside it takes that T
+		// (#2169). Every other argument that is no closure is read by
+		// now, and keeps its T.
+		for i, p := range params {
+			if adapted[i] && ops[i] != nil && ops[i].mode != invalid {
+				c.literalBinds(types.Subst(p.Type, binds), ops[i], binds)
+			}
+		}
+	}
 	if generic {
 		// A closure's parameter types may name an associated type of a
 		// parameter the other arguments bound, such as I.Item: resolve
@@ -5107,28 +5095,6 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		writtenOnly = false
 	}
 	pass(true)
-	for i, p := range params {
-		if !adapted[i] || ops[i] == nil || ops[i].mode == invalid {
-			continue
-		}
-		// A literal for a KT[T] whose T only the type wanted of the
-		// result says is refused, as on main: inference from the result
-		// through the name waits on the user (#2169).
-		var fromWant *types.TypeParam
-		mentionsParam(p.Type, func(tp *types.TypeParam) bool {
-			for _, sp := range sig.TypeParams {
-				if sp == tp && !argFixed[tp] && binds[tp] != nil {
-					fromWant = tp
-				}
-			}
-			return false
-		})
-		if fromWant != nil {
-			unmatched = true
-			c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), types.Subst(p.Type, binds), p.Name, name)
-			ops[i] = c.invalidOp(ops[i].pos)
-		}
-	}
 	if generic {
 		// A closure that never says what a parameter is, one that only
 		// returns Err say, takes a type that still has a parameter in it
@@ -5138,6 +5104,15 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		for _, tp := range sig.TypeParams {
 			if b, ok := binds[tp]; ok && c.hasFreeParam(b) {
 				delete(binds, tp)
+			}
+		}
+		// A literal for a KT[T] says T where nothing else does: its type,
+		// unified with what KT[T] is declared over, binds what is still
+		// open, as the same literal does for a parameter with no name,
+		// (T, int) or fn(T) -> T (#2169, the user's answer of 2026-12-29).
+		for i, p := range params {
+			if adapted[i] && ops[i] != nil && ops[i].mode != invalid {
+				c.literalBinds(types.Subst(p.Type, binds), ops[i], binds)
 			}
 		}
 		// A unit parameter only constants with no unit were passed for

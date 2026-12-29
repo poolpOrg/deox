@@ -397,6 +397,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "circle 1; circle 2; circle 14; circle 5; circle 7; circle 8\n",
 		},
 		{
+			// A literal for a KT[T] that alone says T (#2169).
+			file:    "namedinferalone.dx",
+			wantOut: "2 7 b\n7\n8 8 8\n",
+		},
+		{
 			// A literal where a parameter of a named type is wanted, in
 			// a generic call whose type arguments are inferred: a
 			// closure, a string, a bool, a number, a tuple and an array,
@@ -404,6 +409,12 @@ func TestPrograms(t *testing.T) {
 			// it once another argument says T (#2169).
 			file:    "namedinfer.dx",
 			wantOut: "2\nhello deox\nhello de2ox\ntrue 8080\n1 one\n6 9\n42\n7 b\n42 7 b 200\n3\n",
+		},
+		{
+			// A closure literal for a KT[T] whose T only the wanted
+			// result says (#2169).
+			file:    "namedinferwant.dx",
+			wantOut: "true true true 7\n",
 		},
 		{
 			// Type arguments after an expression written as in an
@@ -2885,7 +2896,9 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/intoinner.dx", must: true},
 		{file: "../checker/testdata/ok/infercalls.dx", must: true},
 		{file: "../checker/testdata/ok/typeargtypes.dx", must: true},
+		{file: "../checker/testdata/ok/namedinferalone.dx", must: true},
 		{file: "../checker/testdata/ok/namedinfer.dx", must: true},
+		{file: "../checker/testdata/ok/namedinferwant.dx", must: true},
 		{file: "../checker/testdata/ok/derefindex.dx", must: true},
 		{file: "../checker/testdata/ok/bracketkeys.dx", must: true},
 		{file: "../checker/testdata/ok/matchmut.dx", must: true},

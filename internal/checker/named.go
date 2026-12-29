@@ -46,25 +46,12 @@ func literalAdapts(op *operand, want types.Type) bool {
 // generic call, is a literal written for a parameter whose type pt is a
 // named type: it is of that type (SPEC §3.3, "a literal adapts") as in
 // a call whose type arguments are written, and the argument check gives
-// it the type once they are known (#2169). It binds nothing: for a
-// KT[T], T is what another argument says, whatever the order of the
-// arguments, and a call where the literal alone would say it cannot
-// infer T, as on main; one where only the type wanted of the result
-// says it is refused, as on main (callSig). A value that
-// has a type already does not adapt, inferred or not.
+// it the type once they are known (#2169); what such a literal says of
+// a KT[T]'s T, and when the type wanted of the result says it, is
+// callSig's. A value that has a type already does not adapt, inferred
+// or not.
 func literalForNamed(pt types.Type, op *operand) bool {
 	return declaredOver(pt) != nil && op.mode == value && op.typ != nil && adaptingLit(op.expr)
-}
-
-// constFixes reports whether op, a constant with no type yet given to a
-// parameter of type T itself, would make T its default type on its own,
-// and T is that type: 2 for an x: T where T is int (#2169).
-func constFixes(op *operand, declared types.Type, tp *types.TypeParam, binds map[*types.TypeParam]types.Type) bool {
-	if declared != types.Type(tp) || !op.isUntyped() {
-		return false
-	}
-	b, ok := op.typ.(*types.Basic)
-	return ok && binds[tp] != nil && types.Identical(types.Default(b), binds[tp])
 }
 
 // adaptingLit reports whether e is written as a literal that takes a
@@ -299,4 +286,35 @@ func (c *Checker) namesType(e ast.Expr) bool {
 func isStructType(t types.Type) bool {
 	_, ok := types.Underlying(t).(*types.Struct)
 	return ok
+}
+
+// literalBinds binds, from op, a literal written for a parameter of the
+// named type pt (literalForNamed), the type parameters pt's declared-
+// over type mentions that are still open: (7, 8) for a PairOf[T]
+// declared over (T, int) binds T to int, as it does for a parameter
+// (T, int) (#2169). Nothing is bound when the two do not unify, (1, 2)
+// for a (T, u8) among them, nor to a type that still has a parameter
+// in it, which an untyped closure's T is: the call cannot infer T then.
+func (c *Checker) literalBinds(pt types.Type, op *operand, binds map[*types.TypeParam]types.Type) {
+	over := declaredOver(pt)
+	if over == nil || op.isUntyped() {
+		return
+	}
+	// A bind that still has a parameter in it, T to T from an untyped
+	// closure typed before T was known, is left out: it says nothing,
+	// and Unify would chase it for ever (#2172).
+	try := map[*types.TypeParam]types.Type{}
+	for k, v := range binds {
+		if !c.hasFreeParam(v) {
+			try[k] = v
+		}
+	}
+	if !types.Unify(over, op.typ, try) {
+		return
+	}
+	for k, v := range try {
+		if _, had := binds[k]; !had && !c.hasFreeParam(v) {
+			binds[k] = v
+		}
+	}
 }

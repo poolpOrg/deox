@@ -1,0 +1,25 @@
+// A closure literal for a parameter of a generic named type, KT[T],
+// whose T only the type wanted of the result says: it takes KT[int],
+// as a tuple or an array literal does (#2169, the user's answer of
+// 2026-12-29). Both backends print the same (TestLLVMBackend).
+type StepOf[T] = fn(T) -> T
+type PairOf[T] = (T, int)
+
+fn none_of[T](f: StepOf[T]) -> Option[T] => None
+
+fn apply_to[T](f: StepOf[T], o: Option[T]) -> Option[T] {
+    match o {
+        Some(v) => return Some(f(v))
+        None    => return None
+    }
+}
+
+fn first_of[T](p: PairOf[T]) -> Option[T] => Some(p.0)
+
+fn main() {
+    let a: Option[int] = none_of(fn(x: int) -> int => x)
+    let b: Option[int] = none_of(fn(x) => x + 1)
+    let c: Option[float] = apply_to(fn(x) => x * 2.0, None)
+    let d: Option[int] = first_of((7, 8))
+    println(f"{a.is_none()} {b.is_none()} {c.is_none()} {d or 0}")
+}

@@ -23,12 +23,9 @@ import (
 // from). A cell main accepted must be accepted now; one main refused
 // may be accepted now, which is the fix, and is logged. Every literal
 // cell is accepted now but for the handle, which has no literal, and
-// the call where the literal is the only thing that says the T of its
-// parameter's KT[T]: once another argument fixes T, a literal for a
-// KT[T] is a KT[int] whatever the order of the arguments (the user's
-// answer, 2026-12-28), but the literal itself says nothing of T. That
-// form, and a closure whose T only the type wanted of the result says,
-// are pinned to main's outcome.
+// the forms and cells namedArgPinned lists, which keep main's outcome.
+// Once another argument fixes T, a literal for a KT[T] is a KT[int]
+// whatever the order of the arguments (the user's answer, 2026-12-28).
 // Every value of the declared-over type is still refused.
 
 const namedArgsGolden = "testdata/namedargs.golden"
@@ -81,6 +78,8 @@ var namedArgForms = []struct{ name, decl, call string }{
 	{"twant-float", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn wantsf(o: Option[float]) -> int => 7", "wantsf(use_(A, 2))"},
 	{"twant-const", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, 2))"},
 	{"twant-fixed", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn two() -> int => 2\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, two()))"},
+	{"talone-closure", "fn use_[T](f: KT[T], g: fn(T) -> T) -> int => 7", "use_(A, fn(x) => x)"},
+	{"talone-closure-last", "fn use_[T](g: fn(T) -> T, f: KT[T]) -> int => 7", "use_(fn(x) => x, A)"},
 	{"tclosures", "fn use_[T](f: KT[T], g: fn(T) -> T) -> int => 7", "use_(A, fn(x: int) -> int => x)"},
 }
 
@@ -137,24 +136,32 @@ func namedArgCells() []namedArgCell {
 var namedArgUnadapted = map[string]bool{
 	// A handle has no literal: shared Cell{ n: 1 } is a value.
 	"handle": true,
+	// fn(x: int) -> int where the result says T is float: a KT[float]
+	// it is not.
+	"fn twant-float": true,
 }
 
 // namedArgPinned are the forms, or kinds and forms, whose outcome is
 // main's, whatever it is: they wait on the user (#2169).
 var namedArgPinned = map[string]bool{
-	// The literal for a KT[T] is all that says T.
-	"tonly": true,
-	// Only the type wanted of the result says T: accepted for tuples
-	// and arrays on main, which take the type wanted of them, refused
-	// for a closure.
-	"fn twant": true, "fn-untyped twant": true,
-	// The same, beside an untyped closure whose parameter types come
-	// from the result's T: it says nothing of T either.
-	"twant-closure": true,
-	// Beside an argument whose T, too, only the result says: None, a
-	// generic call, a literal, and a constant whose default type is not
-	// the result's T.
-	"twant-none": true, "twant-call": true, "twant-lit": true, "twant-float": true,
+	// The type wanted of the result says T for a closure literal as
+	// for a tuple or an array literal (the user's answer, 2026-12-29):
+	// no twant form is pinned.
+
+	// The literal for a KT[T] is all that says T: it says it, as for a
+	// parameter with no name (the user's answer, 2026-12-29). No tonly
+	// cell is pinned; the two it cannot say are namedArgAlone's.
+}
+
+// namedArgAlone are the tonly cells that stay refused, as the same
+// literal does for a parameter with no name on main: fn(x) => x + 1
+// says nothing of T for an fn(T) -> T, and (1, 2) is an (int, int),
+// which a (T, u8) does not unify with.
+var namedArgAlone = map[string]bool{
+	"fn-untyped tonly": true, "tuple-u8 tonly": true,
+	// The same beside an untyped closure, which says nothing either.
+	"fn-untyped talone-closure": true, "fn-untyped talone-closure-last": true,
+	"tuple-u8 talone-closure": true, "tuple-u8 talone-closure-last": true,
 }
 
 // namedArgOutcome is "ok", or "refused" and the first error.
@@ -234,7 +241,7 @@ func TestNamedArgs(t *testing.T) {
 		case (namedArgPinned[form] || namedArgPinned[kind+" "+form]) && got != w:
 			// main's outcome, in the argument check's words (#2172).
 			reworded++
-		case arg == "lit" && !namedArgUnadapted[kind] && !namedArgUnadapted[kind+" "+form] && !namedArgPinned[form] && !namedArgPinned[kind+" "+form] && got != "ok":
+		case arg == "lit" && !namedArgUnadapted[kind] && !namedArgUnadapted[kind+" "+form] && !namedArgAlone[kind+" "+form] && !namedArgPinned[form] && !namedArgPinned[kind+" "+form] && got != "ok":
 			t.Errorf("%s: a literal adapts in every call form, but %s\n%s", c.name, got, c.src)
 		case arg == "under" && got == "ok":
 			t.Errorf("%s: a value of the declared-over type is converted, but it is accepted\n%s", c.name, c.src)
