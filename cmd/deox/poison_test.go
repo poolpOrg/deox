@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // poisonShapes is what each shape of testdata/poison/poison.dx must
@@ -73,11 +75,18 @@ func TestMutexPoison(t *testing.T) {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
 				for _, c := range poisonShapes {
-					cmd := exec.Command(bin, c.shape)
+					// A bound per run: a wait the deadlock report misses
+					// fails here, not at the test's -timeout (asm's review).
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					cmd := exec.CommandContext(ctx, bin, c.shape)
 					cmd.Env = append(os.Environ(), "DEOX_WORKERS=4", "ASAN_OPTIONS=detect_leaks=0")
 					var stdout, stderr strings.Builder
 					cmd.Stdout, cmd.Stderr = &stdout, &stderr
 					err := cmd.Run()
+					if ctx.Err() != nil {
+						t.Errorf("%s: still running after 30 s, a wait the deadlock report missed:\n%s", c.shape, stderr.String())
+					}
+					cancel()
 					checkPoisonRun(t, c.shape, err, stdout.String(), stderr.String(), c.first, c.poisoned, c.stdout, true)
 				}
 			})
@@ -153,10 +162,15 @@ func TestWasmMutexPoison(t *testing.T) {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
 				for _, c := range poisonShapes {
-					cmd := exec.Command("wasmtime", "run", mod, c.shape)
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					cmd := exec.CommandContext(ctx, "wasmtime", "run", mod, c.shape)
 					var stdout, stderr strings.Builder
 					cmd.Stdout, cmd.Stderr = &stdout, &stderr
 					err := cmd.Run()
+					if ctx.Err() != nil {
+						t.Errorf("%s: still running after 30 s, a wait the deadlock report missed:\n%s", c.shape, stderr.String())
+					}
+					cancel()
 					poisoned, want := c.poisoned, c.stdout
 					if cflags != "" {
 						poisoned, want = "", ""
