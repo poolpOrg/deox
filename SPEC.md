@@ -235,8 +235,8 @@ program, so a struct holding an interface value is a candidate when
 one of those types can reach back, and the box of a value of such a
 type is traced through the interface's method table. A value of one
 interface given where another is wanted is held in a forwarding box,
-and an error that `wrap` wraps in a box of its own; each is traced as
-the value it holds, so a cycle through either is collected. A generic
+and an error that `wrap` wraps is held in a box of its own; each is
+traced as the value it holds, so a cycle through either is collected. A generic
 type's instance is judged with its arguments: `Gs[shared Node]`, whose
 field of the parameter holds a handle to a `Node` that holds the
 `Gs`, is a candidate, as is a `Gs` bound to an interface or a function
