@@ -126,7 +126,9 @@ func deviceCFlags(opts Options) []string {
 }
 
 // buildForDevice compiles the package's test binary for opts.Target in
-// tmp and returns its path.
+// tmp and returns its path. The runtime is the one compiled for every
+// package tested with these flags, from the cache the hosted runner
+// keeps (rtcache.go, #2203); its source when it cannot be cached.
 func buildForDevice(opts Options, info *checker.Info, tmp string) (string, error) {
 	c, err := cgen.GenerateTests(info)
 	if err != nil {
@@ -152,7 +154,11 @@ func buildForDevice(opts Options, info *checker.Info, tmp string) (string, error
 		}
 		prog = obj
 	}
-	args = append(args, "-o", bin, prog, filepath.Join(tmp, "deox.c"), "-I", tmp, "-lm")
+	runtime := runtimeObject(opts.CC, args, tmp, h, rt)
+	if runtime == "" {
+		runtime = filepath.Join(tmp, "deox.c")
+	}
+	args = append(args, "-o", bin, prog, runtime, "-I", tmp, "-lm")
 	// The link lines as a build links them: a framework: line is
 	// -framework, not a library of that name.
 	var libs []string
