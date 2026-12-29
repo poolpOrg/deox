@@ -23,7 +23,8 @@ import (
 //
 // Only the markers are inferred: a method called on a T still asks
 // for an interface bound, written. A pub declaration states its
-// bounds, and a private type writes them too.
+// bounds; a private type has those its fields ask inferred
+// (typebounds.go), and a method that asks more narrows the method.
 
 // need is a marker a type parameter being inferred lacks, for the
 // check an error reports; via is the bound of a callee that asked for
@@ -48,6 +49,9 @@ type boundOrigin struct {
 	pos   token.Pos
 	via   *types.TypeParam
 	viaFn *types.Func
+	// field is set for a bound a private type's field asks, via the
+	// parameter of the private type the field holds (typebounds.go).
+	field bool
 }
 
 // ownedParam is a type parameter whose bounds are inferred, and the
@@ -76,6 +80,9 @@ type inferState struct {
 	pub map[*types.TypeParam]bool
 	// origins says where each learned bound was asked for.
 	origins map[*types.TypeParam]map[string]*boundOrigin
+	// typeOwners names the private generic type whose parameter it is,
+	// for a parameter whose bounds its fields ask (typebounds.go).
+	typeOwners map[*types.TypeParam]string
 	// checkedLog lists the bodies checked, in order: a body checked
 	// again with what it was found to need undoes the bodies its first
 	// check reached.
@@ -585,8 +592,14 @@ func (c *Checker) dropErrorsOf(fd *funcDecl) {
 // marker: "" when the bound is written.
 func (c *Checker) askedAt(tp *types.TypeParam, marker string) string {
 	o := c.infer.origins[tp][marker]
+	if o == nil {
+		return ""
+	}
+	if name, ok := c.infer.typeOwners[tp]; ok {
+		return fmt.Sprintf("%s asks %s: %s at %s%s", name, tp.Name, marker, o.where(), c.through(o, marker))
+	}
 	op, ok := c.infer.owners[tp]
-	if o == nil || !ok {
+	if !ok {
 		return ""
 	}
 	return fmt.Sprintf("%s asks %s: %s at %s%s", op.fd.obj.Name(), tp.Name, marker, o.where(), c.through(o, marker))
@@ -610,6 +623,14 @@ func (c *Checker) through(o *boundOrigin, marker string) string {
 	}
 	op, ok := c.infer.owners[o.via]
 	if !ok {
+		if name, isType := c.infer.typeOwners[o.via]; isType && o.field {
+			// A field of another private type, B[T], whose own field
+			// asks (typebounds.go).
+			if inner := c.infer.origins[o.via][marker]; inner != nil {
+				return fmt.Sprintf(", holding it in %s, which asks it at %s", name, inner.where())
+			}
+			return fmt.Sprintf(", holding it in %s", name)
+		}
 		if o.viaFn == nil || o.viaFn.Recv == nil {
 			return ""
 		}

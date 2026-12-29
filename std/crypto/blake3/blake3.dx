@@ -541,7 +541,7 @@ fn (h: State[M]) xof() -> Stream[M] {
 /// and from any offset. It is also an io.Reader, one that never ends
 /// of its own accord, so read a counted number of bytes from it and
 /// do not hand it to `io.read_all`.
-struct Stream[M: copyable] {
+struct Stream[M] {
     node: Node[M]
     // The offset in the stream of the next byte to yield.
     pos: u64

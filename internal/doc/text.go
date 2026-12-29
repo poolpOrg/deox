@@ -44,7 +44,7 @@ func WriteText(w io.Writer, p *Package) error {
 		if t.Kind == "" {
 			sb.WriteString("// methods on " + t.Name + "\n")
 		} else {
-			sb.WriteString(t.Summary.String() + "\n")
+			sb.WriteString(t.Summary.String() + typeAsksNote(t) + "\n")
 		}
 		for _, m := range t.Methods {
 			sb.WriteString(textIndent + lastLine(m.Decl.String()) + usesNote(m) + "\n")
@@ -71,7 +71,7 @@ func WriteItems(w io.Writer, p *Package, items []Item) error {
 			if it.Kind == "" {
 				sb.WriteString("// methods on " + it.Name + "\n")
 			} else {
-				full(&sb, it.Decl, it.Doc)
+				full(&sb, it.Decl, withTypeAsks(it))
 			}
 			for _, m := range it.Methods {
 				sb.WriteString("\n")
@@ -155,7 +155,7 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 				if it.Kind == "" {
 					sb.WriteString("// methods on " + it.Name + "\n")
 				} else {
-					brief(&sb, "", it.Summary, it.Doc, "", "", nil)
+					brief(&sb, "", it.Summary, it.Doc, "", "", it.Asks)
 				}
 				for _, m := range it.Methods {
 					brief(&sb, textIndent, m.Decl, m.Doc, liesNote(m), m.Uses, m.Asks, m.Keeps...)
@@ -269,6 +269,29 @@ func asksLine(f *Func) string {
 		from = "the body"
 	}
 	return capital(checker.AsksWord) + " " + strings.Join(f.Asks, ", ") + ": read from " + from + ", and a call's type must meet it."
+}
+
+// typeAsksNote is what a listing writes after a private generic type
+// whose fields ask its parameters' markers.
+func typeAsksNote(t *Type) string {
+	if len(t.Asks) == 0 {
+		return ""
+	}
+	return "  // " + checker.AsksWord + " " + strings.Join(t.Asks, ", ")
+}
+
+// withTypeAsks is a type's doc with what its fields ask as its last
+// paragraph: the declaration is printed as it is written, and a bound
+// read from the fields is not written (SPEC §3.1).
+func withTypeAsks(t *Type) string {
+	if len(t.Asks) == 0 {
+		return t.Doc
+	}
+	line := capital(checker.AsksWord) + " " + strings.Join(t.Asks, ", ") + ": read from " + checker.TypeAsksFrom + ", and an instance's type must meet it."
+	if t.Doc == "" {
+		return line
+	}
+	return strings.TrimRight(t.Doc, "\n") + "\n\n" + line
 }
 
 // capital is s with its first letter in upper case.

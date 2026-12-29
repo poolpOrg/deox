@@ -1219,8 +1219,13 @@ pub fn two[T: copyable](x: T) -> (T, T) => twice(x)
 
 fn keys[K, V](m: Map[K, V]) -> int => m.len()
 
+struct Cache[K, V] {
+    m: Map[K, V]
+}
+
 fn main() {
     println(f"{two(1).0} {both(1, 2).0} {keys([int, int]{})}")
+    println(f"{Cache[int, int]{ m: [int, int]{} }.m.len()}")
 }
 `
 	dir := write(t, map[string]string{"main.dx": src})
@@ -1240,6 +1245,8 @@ fn main() {
 		{"both(1", "Asks `T: equatable` (line 4), `T: copyable` (line 4): read from the body", "[T: "},
 		{"two(1)", "pub fn two[T: copyable]", "Asks"},
 		{"keys([", "Asks `K: hashable` (line 10), `K: equatable` (line 10): read from the declaration", "[K: "},
+		// A private type's parameters, asked by its fields (Q3).
+		{"Cache[int", "Asks `K: hashable` (line 13), `K: equatable` (line 13): read from its fields, and an instance's type must meet it.", "[K: "},
 	} {
 		var h *Hover
 		c.must("textDocument/hover", where(path, at(t, src, tc.marker, 0, 0)), &h)

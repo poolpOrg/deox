@@ -481,7 +481,7 @@ faster by 0.0170% in ticks under gcc (95% interval -0.0269% to
 -0.0072%, 10% cut) and 0.0134% under LLVM (-0.0243% to -0.0025%, 1%
 cut), with core cycles equal within 0.0004% and instructions equal
 uncut (|t| under 2 in each run); its fixed non-zero control showed
-none uncut. On draft #2002, at 1983ae88f and not on main, pkey's
+none uncut. In #2002 (window 32), at 1983ae88f, pkey's
 `has_zero`, a branch-free fold of `((x | -x) >> 63) & 1` over 64 bytes
 with no multiply, failed in one 60 s run of 605 million calls: all
 zeros faster by 0.0282% ±0.0018% in ticks, the fixed pattern by
@@ -503,10 +503,53 @@ clock or power varying with the data, against which stands that the
 classes are interleaved call by call, about 20 ns a call, so it would
 need a cycle's length to differ between neighbouring calls, which no
 mechanism known to us does; and what memory and the caches do with
-all-zero data. Three null controls are written and not run: a constant
-input, a plain OR fold, and the same arithmetic on a byte that is
-never zero. They are what would separate the function's code from the
-harness's zero input.
+all-zero data. Three null controls were written to separate the
+function's code from the harness's zero input: a constant input, a
+plain OR fold, and the same arithmetic on a byte that is never zero.
+
+They were run on 2026-12-28, with `has_zero` (#2002), in windows 33
+and 34 on the same machine, 60 s a test, on the C backend under gcc
+and on LLVM (the window files are the source). What was measured: on
+C, `has_zero` failed again, all zeros faster in ticks by 0.0299% (|t|
+31.7, window 33) and 0.0266% ±0.0018% (|t| 28.7, window 34, the fixed
+pattern's |t| 0.4), with core cycles (about 162 a call) and
+instructions (359.0 a call) equal. In window 34 the zeros were faster
+by 0.0270% (t -28.8) in ticks over the 99.1% of calls the cycles' cut
+kept, so the difference is in ordinary calls, not the slow tail; and
+core cycles over every call, none cut, were equal (+0.0003%, t +0.59).
+The three controls passed on C in both windows (|t| at most 3.4), and
+all four tests passed on LLVM (`has_zero`'s |t| 1.0 and 0.1, its uncut
+cycles equal). The controls do not run `has_zero`'s instructions with
+other operands: on C the fold and the never-zero byte compile to other
+code (640 and 827 instructions a call, against 359), so the constant
+input rules out the harness (the same loop on non-zero data, 350.8)
+and the fold a plain byte loop, not every form of zeros in this exact
+code. The compiled code, read after window 33: gcc vectorises the fold
+with SSE2, widening each byte to a 64-bit lane (`psubq`, `por`,
+`pand`, `psrlq` by 63); LLVM compiles it to a `pcmpeqb` against zero;
+neither has a branch or an address that depends on a byte. What is
+inferred, not measured: that the ticks move because the closing fenced
+`rdtsc` lands at a different point against the retirement of gcc's
+SIMD loop on zero lanes, a shift of a fraction of a cycle (about 0.016
+ticks a call) inside a call whose total core cycles do not change,
+since the cycle counter's reads enclose the ticks' and saw no
+difference. What is not excluded: a power or clock effect that depends
+on the data and is below a call's resolution, which the user-mode
+cycle counter does not reflect; so that nothing outside the call can
+observe the difference holds only if the inference does.
+
+The test is left as it is, with its ticks verdict, by the user's
+decision of 2026-12-28: a hand `deox test -ct std/crypto/pkey` on a
+build with the C backend under gcc prints FAIL for
+`has_zero_takes_the_same_time`, and that FAIL is this record's, read
+and accepted, not a new finding. It is left so because each way to
+pass it would hide something later: a verdict on cycles hides the
+power and clock effects the ticks are there to catch, an allowance
+hides a regression smaller than itself, and a build that does not
+vectorise stops timing the code gcc ships. The early-exit form it
+replaces differed by about 43% (all zeros) and fails at once. A
+failure of this test on LLVM, or one on C well beyond this record's
+0.03%, is a finding.
 
 A failure against zeros alone is a failure: the code's time depends on
 an operand being zero, which is a time that depends on the value, and

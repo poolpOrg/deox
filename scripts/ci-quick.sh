@@ -1376,8 +1376,11 @@ unit() {
 # listed does when the install did not give it: nothing is skipped.
 # ci-quick-test.sh holds it to internal/testrun's needsLibrary: each
 # package listed there with a library of link_tools asks for its
-# toolset.
-link_tools="vulkan fast"
+# toolset. #2177 met asound: the image has no libasound.so either, and
+# std/audio links it on Linux (std/sync's dependents include it); the
+# fast list has libasound2-dev.
+link_tools="vulkan fast
+asound fast"
 
 # link_needs P: the toolset whose apt list P's test binary needs, when P,
 # or a std package it imports, directly or not, links a library of

@@ -167,6 +167,14 @@ for pkg in gpu tensor/device; do
 	got=$(CC="$tmp/cc/cc" link_needs "$tmp/std/$pkg")
 	[ "$got" = fast ] || { echo "FAIL: std/$pkg links vulkan (itself or through gpu), which does not link here, and asks for '$got', not fast" >&2; status=1; }
 done
+mkdir -p "$tmp/std/audio"
+printf 'package audio\n\nlink "asound"\n' > "$tmp/std/audio/alsa_linux.dx"
+got=$(CC="$tmp/cc/cc" link_needs "$tmp/std/audio")
+[ "$got" = fast ] || { echo "FAIL: std/audio links asound, which does not link here, and asks for '$got', not fast" >&2; status=1; }
+# The tree's std/audio too: needsLibrary adds it in an init (Linux
+# only), out of the map literal the loop below reads (#2177).
+got=$(CC="$tmp/cc/cc" link_needs std/audio)
+[ "$got" = fast ] || { echo "FAIL: the tree's std/audio asks for '$got', not fast, where asound does not link" >&2; status=1; }
 got=$(CC="$tmp/cc/cc" link_needs "$tmp/std/sql")
 [ -z "$got" ] || { echo "FAIL: a package linking sqlite3, which is not on link_tools, asks for '$got'" >&2; status=1; }
 # On the tree: every package internal/testrun's needsLibrary lists with

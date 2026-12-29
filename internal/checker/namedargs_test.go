@@ -3,6 +3,7 @@ package checker
 import (
 	"bufio"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -22,10 +23,13 @@ import (
 // from). A cell main accepted must be accepted now; one main refused
 // may be accepted now, which is the fix, and is logged. Every literal
 // cell is accepted now but for the handle, which has no literal, and
-// the inferred calls whose parameter is a KT[T]: inferring T through
-// the name from a literal widens inference, which waits on the user,
-// and those cells are pinned to main's outcome. Every value of the
-// declared-over type is still refused.
+// the call where the literal is the only thing that says the T of its
+// parameter's KT[T]: once another argument fixes T, a literal for a
+// KT[T] is a KT[int] whatever the order of the arguments (the user's
+// answer, 2026-12-28), but the literal itself says nothing of T. That
+// form, and a closure whose T only the type wanted of the result says,
+// are pinned to main's outcome.
+// Every value of the declared-over type is still refused.
 
 const namedArgsGolden = "testdata/namedargs.golden"
 
@@ -69,6 +73,15 @@ var namedArgForms = []struct{ name, decl, call string }{
 	{"tinferred", "fn use_[T](f: KT[T], x: T) -> int => 7", "use_(A, 1)"},
 	{"tinferred-last", "fn use_[T](x: T, f: KT[T]) -> int => 7", "use_(1, A)"},
 	{"tonly", "fn use_[T](f: KT[T]) -> int => 7", "use_(A)"},
+	{"twant", "fn use_[T](f: KT[T]) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A))"},
+	{"twant-closure", "fn use_[T](f: KT[T], g: fn(T) -> T) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, fn(x) => x))"},
+	{"twant-none", "fn use_[T](f: KT[T], o: Option[T]) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, None))"},
+	{"twant-call", "fn use_[T](f: KT[T], o: Option[T]) -> Option[T] => None\n\nfn mk[U]() -> Option[U] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, mk()))"},
+	{"twant-lit", "fn use_[T](f: KT[T], p: (T, int)) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, (1, 2)))"},
+	{"twant-float", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn wantsf(o: Option[float]) -> int => 7", "wantsf(use_(A, 2))"},
+	{"twant-const", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, 2))"},
+	{"twant-fixed", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn two() -> int => 2\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, two()))"},
+	{"tclosures", "fn use_[T](f: KT[T], g: fn(T) -> T) -> int => 7", "use_(A, fn(x: int) -> int => x)"},
 }
 
 type namedArgCell struct{ name, src string }
@@ -119,13 +132,30 @@ func namedArgCells() []namedArgCell {
 	return cells
 }
 
-// namedArgUnadapted are the literal cells that stay refused: a handle
-// has no literal, shared Cell{ n: 1 } is a value.
-var namedArgUnadapted = map[string]bool{"handle": true}
+// namedArgUnadapted are the literal cells that stay refused, by kind or
+// by kind and form.
+var namedArgUnadapted = map[string]bool{
+	// A handle has no literal: shared Cell{ n: 1 } is a value.
+	"handle": true,
+}
 
-// namedArgPinned are the forms whose outcome is main's, whatever it is:
-// an inferred call whose parameter's named type mentions T (#2169).
-var namedArgPinned = map[string]bool{"tinferred": true, "tinferred-last": true, "tonly": true}
+// namedArgPinned are the forms, or kinds and forms, whose outcome is
+// main's, whatever it is: they wait on the user (#2169).
+var namedArgPinned = map[string]bool{
+	// The literal for a KT[T] is all that says T.
+	"tonly": true,
+	// Only the type wanted of the result says T: accepted for tuples
+	// and arrays on main, which take the type wanted of them, refused
+	// for a closure.
+	"fn twant": true, "fn-untyped twant": true,
+	// The same, beside an untyped closure whose parameter types come
+	// from the result's T: it says nothing of T either.
+	"twant-closure": true,
+	// Beside an argument whose T, too, only the result says: None, a
+	// generic call, a literal, and a constant whose default type is not
+	// the result's T.
+	"twant-none": true, "twant-call": true, "twant-lit": true, "twant-float": true,
+}
 
 // namedArgOutcome is "ok", or "refused" and the first error.
 func namedArgOutcome(t *testing.T, src string) string {
@@ -135,6 +165,21 @@ func namedArgOutcome(t *testing.T, src string) string {
 	}
 	return "refused " + strings.Join(strings.Fields(errs[0].Msg), " ")
 }
+
+// namedArgWording is an outcome with inference's wording of a refused
+// argument read as the argument check's: since #2172 an argument refused
+// against a parameter type with no type parameter left in it gets the
+// check's message alone, "in argument p of f" where main's first was
+// "for parameter p of f", the same argument and the same types. A
+// pinned cell keeps main's outcome; the wording is not what waits. Only
+// those words change, the parameter's and the function's names kept: a
+// message that differs otherwise, a hint the check adds among it, does
+// not match. TestNamedArgs logs how many pinned cells match only so.
+func namedArgWording(s string) string {
+	return namedArgForParam.ReplaceAllString(s, "in argument $1 of $2")
+}
+
+var namedArgForParam = regexp.MustCompile(`for parameter (\S+) of (\S+)`)
 
 // TestNamedArgs: no cell main's checker accepted is refused now, a
 // literal is accepted in every call form, and a value of the type a
@@ -171,7 +216,7 @@ func TestNamedArgs(t *testing.T) {
 	if len(want) != len(cells) {
 		t.Errorf("%s has %d cells, the table %d", namedArgsGolden, len(want), len(cells))
 	}
-	newly := 0
+	newly, reworded := 0, 0
 	for _, c := range cells {
 		w, ok := want[c.name]
 		if !ok {
@@ -184,9 +229,12 @@ func TestNamedArgs(t *testing.T) {
 		switch {
 		case w == "ok" && got != "ok":
 			t.Errorf("%s: main accepted it, now %s\n%s", c.name, got, c.src)
-		case namedArgPinned[form] && got != w:
-			t.Errorf("%s: pinned to main's outcome until inference through a named type is decided\n\tmain: %s\n\tnow:  %s\n%s", c.name, w, got, c.src)
-		case arg == "lit" && !namedArgUnadapted[kind] && !namedArgPinned[form] && got != "ok":
+		case (namedArgPinned[form] || namedArgPinned[kind+" "+form]) && namedArgWording(got) != namedArgWording(w):
+			t.Errorf("%s: pinned to main's outcome, which waits on the user\n\tmain: %s\n\tnow:  %s\n%s", c.name, w, got, c.src)
+		case (namedArgPinned[form] || namedArgPinned[kind+" "+form]) && got != w:
+			// main's outcome, in the argument check's words (#2172).
+			reworded++
+		case arg == "lit" && !namedArgUnadapted[kind] && !namedArgUnadapted[kind+" "+form] && !namedArgPinned[form] && !namedArgPinned[kind+" "+form] && got != "ok":
 			t.Errorf("%s: a literal adapts in every call form, but %s\n%s", c.name, got, c.src)
 		case arg == "under" && got == "ok":
 			t.Errorf("%s: a value of the declared-over type is converted, but it is accepted\n%s", c.name, c.src)
@@ -195,5 +243,5 @@ func TestNamedArgs(t *testing.T) {
 			t.Logf("newly accepted: %s (main: %s)", c.name, w)
 		}
 	}
-	t.Logf("%d cells, %d newly accepted", len(cells), newly)
+	t.Logf("%d cells, %d newly accepted, %d pinned cells matched in the argument check's words (#2172)", len(cells), newly, reworded)
 }

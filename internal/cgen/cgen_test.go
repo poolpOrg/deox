@@ -242,6 +242,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "field 4, option 4\n1 one 3 42\nnone is none: true\ncell 4\npair 2 two\ntrio 15\nstep 30\nempty\ncells 3 sum 23\nindexed 8 7 false 3\ngeneric 8 five 2 3\nb 2 4\nmap cell 8\nmap pair nine\nmap trio 8\nmap step 36\nmap sizes 2 1 1 1\npipe 11\n",
 		},
 		{
+			// A private type's bounds read from its fields: a Map's key,
+			// a chain through another private type, an enum's payload,
+			// a type declaration and a tuple key (#608 step 14).
+			file:    "privatetypebounds.dx",
+			wantOut: "2 1 0 1 0 0\n42 true\n",
+		},
+		{
 			// The operations a named type keeps from what it is declared
 			// over, a kind at a time; close() on a named channel and *p
 			// through a named pointer were refused (#2150).
@@ -393,9 +400,10 @@ func TestPrograms(t *testing.T) {
 			// A literal where a parameter of a named type is wanted, in
 			// a generic call whose type arguments are inferred: a
 			// closure, a string, a bool, a number, a tuple and an array,
-			// for a named type without the call's T (#2169).
+			// for a named type without the call's T, and for one with
+			// it once another argument says T (#2169).
 			file:    "namedinfer.dx",
-			wantOut: "2\nhello deox\nhello de2ox\ntrue 8080\n1 one\n6 9\n42\n7 b\n3\n",
+			wantOut: "2\nhello deox\nhello de2ox\ntrue 8080\n1 one\n6 9\n42\n7 b\n42 7 b 200\n3\n",
 		},
 		{
 			// Type arguments after an expression written as in an
@@ -894,6 +902,12 @@ func TestPrograms(t *testing.T) {
 			// outside sees (SPEC §2.9, #2155).
 			file:    "closurehandle.dx",
 			wantOut: "through a handle 7\nthrough a tuple's handle 8\nthrough a struct's handle 9\nthrough a list's handle 12\nthrough an option's handle 13\nmethod through a handle 2\nmethod through a tuple's handle 2\npush through a handle 3\nthe one object 10\npassed 11\nkept 2 3\n",
+		},
+		{
+			// A closure without parameter types takes T from a typed one
+			// after it among the arguments (#2172).
+			file:    "closureinferorder.dx",
+			wantOut: "closure order 20 11 5 10 2 5\n",
 		},
 		{
 			// A borrowed parameter of a named fn type under @noalloc and
@@ -2854,6 +2868,8 @@ func TestLLVMBackend(t *testing.T) {
 		// A named handle or channel type laid out and passed as the
 		// handle (#2147), and the other named kinds.
 		{file: "../checker/testdata/ok/namedkinds.dx", must: true},
+		// A private type's bounds read from its fields (#608 step 14).
+		{file: "../checker/testdata/ok/privatetypebounds.dx", must: true},
 		// The operations a named type keeps, on both backends (#2150).
 		{file: "../checker/testdata/ok/namedops.dx", must: true},
 		{file: "testdata/ifacefromhandlexl.dx", must: true},
@@ -3008,6 +3024,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/closuremut.dx", must: true},
 		{file: "../checker/testdata/ok/closurehandle.dx", must: true},
 		{file: "../checker/testdata/ok/namedfneffects.dx", must: true},
+		{file: "../checker/testdata/ok/closureinferorder.dx", must: true},
 		{file: "../checker/testdata/ok/namednum.dx", must: true},
 		{file: "../checker/testdata/ok/sliceborrow.dx", must: true},
 		{file: "../checker/testdata/ok/unitclosure.dx", must: true},
