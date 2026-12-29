@@ -573,15 +573,25 @@ fn fill(xs: mut List[int], n: int) -> int {
 }
 
 // A carry chain over secret words takes the same time whatever they are
-// (deox test -ct): the chain is straight-line, ADC and SBB.
-@ct_test(64)
+// (deox test -ct): the chain is straight-line, ADC and SBB. Each word is
+// eight bytes of the input put together with shifts and ORs, no
+// arithmetic, so the chain is all the timed region computes on the
+// input's classes (docs/secrets.md, #2195); it once spread one byte
+// over a word by a multiplication.
+@ct_test(512)
 fn carry_chains_take_the_same_time(x: string) {
     let mut c: Secret[u64] = 0
     let mut acc: Secret[u64] = 0
     for i in 0..32 as int {
-        let w: Secret[u64] = x[i] as u64
-        let v: Secret[u64] = x[i + 32] as u64
-        let (s, o) = u64.add_carry(u64.wrapping_mul(w, 0x0101010101010101), ~v, c)
+        let mut w: Secret[u64] = 0
+        let mut v: Secret[u64] = 0
+        for k in 0..8 as int {
+            let wb: Secret[u64] = x[8 * i + k] as u64
+            let vb: Secret[u64] = x[256 + 8 * i + k] as u64
+            w = w | (wb << (8 * k) as u64)
+            v = v | (vb << (8 * k) as u64)
+        }
+        let (s, o) = u64.add_carry(w, ~v, c)
         let (t, p) = u64.sub_borrow(s, v, o)
         acc = acc ^ t
         c = p
