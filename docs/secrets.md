@@ -565,10 +565,41 @@ zeros against random says anything, and the other is as strong as the
 test's design.
 
 What a test does to its input before the code it times runs inside the
-timed region too: it converts its input to a `Secret` before any
-arithmetic on it, so that no compiler can branch on the preparation or
-set the zeros apart, and prepares it with masks, shifts and additions,
-no division.
+timed region too, on the same zeros, and arithmetic there can read as a
+leak of the function it times. In #1892 a test of mldsa's `bounded`
+that reduced its input with `% 9` and `% 15` before the call read up
+to 7.1 under LLVM in 60 s; the same test with a fixed class that was
+not zeros read 3.1 (each byte XORed with 0x55) and 0.9 (mixed
+bytes). And a chain of 64-bit multiplications and additions with
+carry, with no cryptography in it, ran about one tick
+(0.35 ns, 0.015% of a call) faster on all zeros than on random bytes,
+in five separate processes on each backend, with the core cycles
+equal and no such difference on a fixed non-zero input (window 29,
+2026-12-21, in [a comment on #1896](https://github.com/poolpOrg/deox/issues/1896#issuecomment-7903977756)).
+So a test prepares its input in one of two ways:
+
+- **Without arithmetic beyond masks.** It converts its input to a
+  `Secret` first, so that no compiler can branch on the preparation or
+  set the zeros apart, then brings it into the function's range with
+  masks and shifts, and at most an addition of masked parts: no
+  multiplication, division or remainder. mldsa's `bounded` test, as
+  #1892 left it, is the form: `(x & 7) + (x >> 3 & 1)` for 0 to 8.
+  Window 29's chain took 3,648 steps of a multiplication and two
+  additions a call, so it does not show whether one addition is safe.
+  The masks keep the function's whole input range: a variant whose
+  input covered only 0 to 7 could not clear `bounded`, and its reading
+  was retracted on #1892.
+- **From a fixed pattern that is not zeros.** Where the range cannot be
+  reached that way, the test XORs its input with a non-zero constant
+  before the arithmetic, as #1896's controls did with 0x5a in every
+  byte, so that the preparation never runs on zeros. Such a test no
+  longer gives the function zeros, and its zeros class is a second
+  fixed pattern; zeros then need a test of their own whose preparation
+  is masks and shifts, or none.
+
+A zeros failure of a test whose preparation does arithmetic is first a
+question about the test: read it again with the preparation made one
+of these two ways before taking it as the function's.
 
 **What a timing test keeps.** At the release level a C compiler deletes
 what a function computes and nothing reads, and a timing test whose
