@@ -1,0 +1,3 @@
+struct Node {
+    seen: Option[weak Node]
+}

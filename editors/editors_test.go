@@ -59,6 +59,7 @@ var errSyntax = map[string]bool{
 	"internal/checker/testdata/err/selectdiscard.dx": true,
 	"internal/checker/testdata/err/toplevelimpl.dx":  true,
 	"internal/checker/testdata/err/typeconst.dx":     true,
+	"internal/checker/testdata/err/weakkeyword.dx":   true,
 	"internal/parser/testdata/errors/message01.dx":   true,
 	"internal/parser/testdata/errors/message02.dx":   true,
 	"internal/parser/testdata/errors/message03.dx":   true,
@@ -92,6 +93,9 @@ var errSyntax = map[string]bool{
 	"internal/parser/testdata/errors/message42.dx":   true,
 	"internal/parser/testdata/errors/message45.dx":   true,
 	"internal/parser/testdata/errors/message46.dx":   true,
+	"internal/parser/testdata/errors/message47.dx":   true,
+	"internal/parser/testdata/errors/message48.dx":   true,
+	"internal/parser/testdata/errors/message49.dx":   true,
 	"internal/parser/testdata/errors/recovery.dx":    true,
 }
 
