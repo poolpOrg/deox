@@ -3010,7 +3010,11 @@ not otherwise, so a program whose calls into C are short, or that has a
 worker to spare, never wakes it. A worker whose thread it finds in the
 same foreign call twice, a hundred microseconds apart, has its queues
 given to another thread, which runs what is queued there and whatever
-becomes runnable: a timer, a socket, a task another one wakes. The
+becomes runnable: a timer, a socket, a task another one wakes. So a
+task queued behind a foreign call may run on another thread while the
+call is in progress, whatever `DEOX_WORKERS` is, one included; only
+`DEOX_MAX_THREADS` at the number of workers leaves the monitor no
+thread to give the queues to. The
 returning call finds its queues gone, puts its task on the global queue
 to be run by a thread that has some, and its thread waits to be given
 queues in its turn. A hundred microseconds is ten times what the

@@ -1,0 +1,49 @@
+// With one worker, a foreign call that lasts lets the task queued
+// behind it run on another thread while the call is in progress: the
+// call releases the proc, and the monitor hands it on (SPEC 6.2).
+// qsort's comparator computes for two milliseconds a comparison, so
+// the sort lasts long enough for that; when the task ran is timing,
+// and the comparator does not read what it writes, so the program
+// shows only that it ends, after the wait, with the numbers sorted.
+// cbyield.dx is the other half: with DEOX_MAX_THREADS=1 there is no
+// thread to hand the proc to.
+import "ffi"
+import "sync"
+import "time"
+import "task"
+
+let mut ran: int = 0
+
+fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
+    let t0 = time.now()
+    while time.since(t0) < 2 * time.millisecond { }
+    let mut x: ffi.c_int = 0
+    let mut y: ffi.c_int = 0
+    unsafe {
+        x = *ffi.as_ptr[ffi.c_int](a)
+        y = *ffi.as_ptr[ffi.c_int](b)
+    }
+    if x < y { return -1 as ffi.c_int }
+    if x > y { return 1 as ffi.c_int }
+    return 0 as ffi.c_int
+}
+
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+
+fn mark(done: sync.WaitGroup) {
+    ran = 1
+    done.done()
+}
+
+fn main() {
+    let done = sync.wait_group()
+    done.add(1)
+    let tasks = task.group()
+    let d = done.copy()
+    tasks.start(fn() { mark(d) })
+    let mut xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
+    unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 8, 4, cmp) }
+    done.wait()
+    println(f"after the wait: {ran}")
+    println(f"{xs[0] as int} {xs[1] as int} {xs[6] as int} {xs[7] as int}")
+}
