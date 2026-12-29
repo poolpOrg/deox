@@ -321,6 +321,8 @@ data internal/refeval/refeval_test.go var stdRoot
 library internal/repl/packages_test.go runSessionIn
 library internal/repl/repl_test.go newSession
 library internal/repl/repl_test.go TestSave
+library internal/testrun/batch_test.go TestBatchEntryHostedOnly
+library internal/testrun/batch_test.go TestBatchPackages
 library internal/testrun/bindnow_test.go TestBindNow
 library internal/testrun/connectionframes_test.go TestConnectionTaskFrames
 library internal/testrun/connectionlifetimes_test.go connectionLifetimeStd
