@@ -7747,6 +7747,54 @@ void dx_note_c_faces(void) { atomic_store(&dx_c_faces, 1); }
  * own (a console handler on Windows) no wait of a task's shows it. */
 static _Atomic int dx_signals_heard;
 
+/* deox test's batch (DEOX_TEST_BATCH, internal/testrun/batch.go,
+ * #2203): the named tests one after another in this process, each
+ * between two lines on the standard error that the runner reads, in
+ * the state a process of its own would start it in as far as the
+ * runtime sees it: the exit code cleared, the directory the batch
+ * started in, and, under $DEOX_TEST_TMPBASE, a TMPDIR of its own. A
+ * test that made os.notify heard ends the batch after its end line,
+ * with a break line: the deadlock check is off for good from then on,
+ * and the runner starts the rest in another process. */
+void dx_test_batch(int n, char **names, void (*run)(const char *)) {
+	/* The size dx_rt_cwd reads the directory with (os.cwd). */
+	char start_buf[4096];
+	const char *start = getcwd(start_buf, sizeof start_buf);
+#ifndef _WIN32
+	const char *base = getenv("DEOX_TEST_TMPBASE");
+#endif
+	for (int i = 0; i < n; i++) {
+		fflush(stdout);
+		if (start != NULL && chdir(start) != 0) fprintf(stderr, "cannot enter %s: %s\n", start, strerror(errno));
+#ifndef _WIN32
+		if (base != NULL && *base != 0) {
+			size_t len = strlen(base) + strlen(names[i]) + 2;
+			char *dir = malloc(len);
+			if (dir == NULL) dx_panic_cstr("out of memory");
+			snprintf(dir, len, "%s/%s", base, names[i]);
+			if (mkdir(dir, 0700) != 0 && errno != EEXIST) fprintf(stderr, "cannot make %s: %s\n", dir, strerror(errno));
+			setenv("TMPDIR", dir, 1);
+			free(dir);
+		}
+#endif
+		dx_exit_code = 0;
+		fprintf(stderr, "\036deox-test start %s\n", names[i]);
+		fflush(stderr);
+		int64_t t0 = dx_now_ns();
+		run(names[i]);
+		int64_t dt = dx_now_ns() - t0;
+		fflush(stdout);
+		fprintf(stderr, "\036deox-test end %s %d %lld\n", names[i], dx_exit_code, (long long)dt);
+		if (atomic_load(&dx_signals_heard) && i + 1 < n) {
+			fprintf(stderr, "\036deox-test break %s os.notify\n", names[i]);
+			fflush(stderr);
+			break;
+		}
+		fflush(stderr);
+	}
+	dx_exit_code = 0;
+}
+
 #define DX_DL_DELAY_NS 20000000 /* from the ask to the check */
 
 #if !defined(DX_SIM) && !defined(DX_LIB)
