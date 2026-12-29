@@ -139,13 +139,17 @@ func xcrunFinds(t *testing.T, dir string) int {
 // shim, xcrun or /usr/bin/cc, which runs the clang that xcode-select,
 // $DEVELOPER_DIR or an upgrade of Xcode chose; the runtime caches'
 // keys hold that clang too, not the shim alone, which stays the same
-// file whichever clang it runs (#2205). The shim is asked which clang
-// once a process, and a compiler that is no shim is never run.
+// file whichever clang it runs (#2205). The shim's answer is kept in
+// the cache by what chooses it, so that a warm process runs no xcrun,
+// and a compiler that is no shim is never run.
 func TestCCIdentityBehindTheShim(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in shim is a shell script")
 	}
 	t.Cleanup(ForgetCCIdentities)
+	t.Setenv("DEOX_CACHE", t.TempDir())
+	t.Setenv("DEVELOPER_DIR", "")
+	t.Setenv("TOOLCHAINS", "")
 	tools := t.TempDir()
 	clang16, clang17 := filepath.Join(tools, "clang16"), filepath.Join(tools, "clang17")
 	for _, c := range []string{clang16, clang17} {
@@ -153,11 +157,26 @@ func TestCCIdentityBehindTheShim(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// xcode-select's link, and the two Xcodes it may name.
+	savedLink, savedDefaults, savedDir := xcodeSelectLink, xcodeDefaults, shimDir
+	t.Cleanup(func() { xcodeSelectLink, xcodeDefaults, shimDir = savedLink, savedDefaults, savedDir })
+	xcodes := t.TempDir()
+	xcodeSelectLink = filepath.Join(xcodes, "xcode_select_link")
+	xcodeDefaults = nil
+	shimDir = ""
+	sel := func(name string) {
+		os.Remove(xcodeSelectLink)
+		if err := os.Symlink(filepath.Join(xcodes, name), xcodeSelectLink); err != nil {
+			t.Fatal(err)
+		}
+	}
 	shim := t.TempDir()
 	fakeXcrun(t, shim, clang16)
+	sel("Xcode16.app")
 	t.Setenv("PATH", shim)
 	flags := []string{"--sdk", "iphonesimulator", "clang", "--target=arm64-apple-ios17.0-simulator"}
 	key := func() string { return RuntimeObjectKey("xcrun", flags, "h", "rt") }
+	finds := func() int { return xcrunFinds(t, shim) }
 
 	ForgetCCIdentities()
 	first := key()
@@ -166,66 +185,108 @@ func TestCCIdentityBehindTheShim(t *testing.T) {
 			t.Fatalf("one shim running one clang has two keys")
 		}
 	}
-	if n := xcrunFinds(t, shim); n != 1 {
+	if n := finds(); n != 1 {
 		t.Errorf("six keys in one process asked the shim %d times, want 1", n)
 	}
-	// Another Xcode selected: the shim is the same file, its clang is not.
+	// A second process, warm: the answer is read from the cache.
+	ForgetCCIdentities()
+	if again := key(); again != first {
+		t.Errorf("a second process has another key")
+	}
+	if n := finds(); n != 1 {
+		t.Errorf("a warm process asked the shim %d times, want 0", n-1)
+	}
+	// Another Xcode selected: the link names it, the shim is asked once,
+	// and its clang is in the key.
 	pointXcrun(t, shim, clang17)
-	ForgetCCIdentities() // a new process, as each run is
-	if other := key(); other == first {
+	sel("Xcode17.app")
+	ForgetCCIdentities()
+	other := key()
+	if other == first {
 		t.Errorf("the shim running another clang keeps its key: an object of the old clang would be linked with the new one's")
 	}
-	// The clang it runs upgraded where it lies, within the process.
+	if n := finds(); n != 2 {
+		t.Errorf("another Xcode selected asked the shim %d times, want 1", n-1)
+	}
+	// $DEVELOPER_DIR, which xcrun reads before the link: asked once.
+	t.Setenv("DEVELOPER_DIR", filepath.Join(xcodes, "Xcode16.app"))
 	pointXcrun(t, shim, clang16)
 	ForgetCCIdentities()
+	if k := key(); k != first {
+		t.Errorf("$DEVELOPER_DIR naming the first Xcode does not give its key")
+	}
+	if n := finds(); n != 3 {
+		t.Errorf("a new $DEVELOPER_DIR asked the shim %d times, want 1", n-2)
+	}
+	t.Setenv("DEVELOPER_DIR", "")
+	// The clang it runs upgraded where it lies, within the process and
+	// in the next: its file is read on each call, the shim not asked.
 	before := key()
+	n := finds()
 	later := time.Now().Add(time.Hour)
-	if err := os.Chtimes(clang16, later, later); err != nil {
+	if err := os.Chtimes(clang17, later, later); err != nil {
 		t.Fatal(err)
 	}
 	if after := key(); after == before {
 		t.Errorf("the clang behind the shim replaced where it lies keeps its key")
 	}
-	// $DEVELOPER_DIR chooses another Xcode within the process: asked again.
-	finds := xcrunFinds(t, shim)
-	t.Setenv("DEVELOPER_DIR", "/Applications/Xcode-beta.app/Contents/Developer")
+	ForgetCCIdentities()
 	key()
-	if n := xcrunFinds(t, shim); n != finds+1 {
-		t.Errorf("a new $DEVELOPER_DIR asked the shim %d times, want 1", n-finds)
+	if m := finds(); m != n {
+		t.Errorf("an upgrade in place asked the shim %d times, want 0", m-n)
+	}
+	// A clang the cache names that is gone: asked again.
+	gone := filepath.Join(tools, "clang18")
+	if err := os.WriteFile(gone, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pointXcrun(t, shim, gone)
+	sel("Xcode18.app")
+	ForgetCCIdentities()
+	key()
+	n = finds()
+	os.Remove(gone)
+	pointXcrun(t, shim, clang16)
+	ForgetCCIdentities()
+	if k := key(); k != first {
+		t.Errorf("a cached clang that is gone did not give way to the shim's answer")
+	}
+	if m := finds(); m != n+1 {
+		t.Errorf("a cached clang that is gone asked the shim %d times, want 1", m-n)
+	}
+	// What the key cannot see: the shim made to run another clang by
+	// nothing it reads (no link, variable or default Xcode changed). The
+	// cached answer stands while its clang is there, and names it.
+	pointXcrun(t, shim, clang17)
+	ForgetCCIdentities()
+	if k := key(); k != first {
+		t.Errorf("a change outside the key's inputs changed the key: they are not what the test thinks")
 	}
 
 	// /usr/bin/cc is a shim too on macOS: a compiler of that name in the
-	// shims' directory is asked through the xcrun beside it.
-	saved := shimDir
-	t.Cleanup(func() { shimDir = saved })
+	// shims' directory is asked through the xcrun beside it, and so is a
+	// link to it from elsewhere.
 	shimDir = shim
 	if err := os.WriteFile(filepath.Join(shim, "cc"), []byte("#!/bin/sh\nexec '"+filepath.Join(shim, "xcrun")+"' cc \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pointXcrun(t, shim, clang16)
-	ForgetCCIdentities()
-	viaCC16 := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt")
-	pointXcrun(t, shim, clang17)
-	ForgetCCIdentities()
-	if viaCC17 := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt"); viaCC17 == viaCC16 {
-		t.Errorf("the shims' cc running another clang keeps its key")
-	}
-	// A link to that shim from elsewhere, as a /usr/local/bin/cc to
-	// /usr/bin/clang, is the shim.
 	linked := t.TempDir()
 	if err := os.Symlink(filepath.Join(shim, "cc"), filepath.Join(linked, "cc")); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", linked)
-	pointXcrun(t, shim, clang16)
-	ForgetCCIdentities()
-	viaLink16 := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt")
-	pointXcrun(t, shim, clang17)
-	ForgetCCIdentities()
-	if viaLink17 := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt"); viaLink17 == viaLink16 {
-		t.Errorf("a link to the shims' cc running another clang keeps its key")
+	for _, path := range []string{shim, linked} {
+		t.Setenv("PATH", path)
+		pointXcrun(t, shim, clang16)
+		sel("Xcode16.app")
+		ForgetCCIdentities()
+		via16 := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt")
+		pointXcrun(t, shim, clang17)
+		sel("Xcode17.app")
+		ForgetCCIdentities()
+		if via17 := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt"); via17 == via16 {
+			t.Errorf("the shims' cc, found in %s, running another clang keeps its key", path)
+		}
 	}
-	t.Setenv("PATH", shim)
 
 	// A compiler that is no shim is not run for its key: a cc that logs
 	// when it runs, keyed ten times, logs nothing.

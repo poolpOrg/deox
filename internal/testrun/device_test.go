@@ -330,10 +330,13 @@ func TestRuntimeCacheBehindTheShim(t *testing.T) {
 	if err := os.WriteFile(xcrun, []byte(shim), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Each clang its own Xcode, chosen by $DEVELOPER_DIR as xcrun reads
+	// it: the shim's answer is kept in the cache by that choice.
 	point := func(c string) {
 		if err := os.WriteFile(to, []byte(c+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		t.Setenv("DEVELOPER_DIR", filepath.Join(work, filepath.Base(c)+".app"))
 		target.ForgetCCIdentities() // a new process, as each run is
 	}
 	compiles := func() int {

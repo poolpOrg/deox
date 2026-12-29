@@ -54,12 +54,10 @@ var (
 //
 // A shim of macOS, xcrun or a compiler of shimDir, is the same file
 // whichever clang it runs: its identity adds that clang's, as above,
-// which xcrun --find names. That is one process, once in a process for
-// each shim and choice of Xcode ($DEVELOPER_DIR, $TOOLCHAINS), which
-// every deox process that builds on macOS pays, a cached one too;
-// xcrun answers from a cache of its own, and its cost there is to be
-// read from main's apple run (#2205). A compiler that is no shim runs
-// none.
+// which xcrun --find names (shimRuns). That is one process the first
+// time for each shim and choice of Xcode, kept in the cache directory:
+// a warm process reads the answer there and runs none, and a compiler
+// that is no shim runs none (#2205).
 func CCIdentity(cc string) string {
 	ccPathMu.Lock()
 	path, ok := ccPaths[cc]
@@ -131,21 +129,110 @@ func shimOf(path string) (xcrun, tool string) {
 	return "", ""
 }
 
-// shimRuns is the path of the tool xcrun runs, `xcrun --find tool`,
-// asked once in a process for each xcrun, tool and choice of Xcode.
+// xcodeSelectLink is the link `xcode-select -s` sets, which names the
+// Xcode xcrun runs from when $DEVELOPER_DIR does not; "" where there is
+// none. xcodeDefaults are the Xcodes xcrun falls back to without either.
+var (
+	xcodeSelectLink = darwinOnly("/var/db/xcode_select_link")
+	xcodeDefaults   = []string{darwinOnly("/Applications/Xcode.app"), darwinOnly("/Library/Developer/CommandLineTools")}
+)
+
+func darwinOnly(path string) string {
+	if runtime.GOOS == "darwin" {
+		return path
+	}
+	return ""
+}
+
+// xcodeChoice is what chooses the Xcode a shim runs from, read with no
+// process: $DEVELOPER_DIR and $TOOLCHAINS, the target of xcode-select's
+// link, and whether each default Xcode is there and when it was last
+// replaced.
+func xcodeChoice() string {
+	c := os.Getenv("DEVELOPER_DIR") + "\x00" + os.Getenv("TOOLCHAINS")
+	if xcodeSelectLink != "" {
+		to, err := os.Readlink(xcodeSelectLink)
+		if err != nil {
+			to = "(no link)"
+		}
+		c += "\x00" + to
+	}
+	for _, d := range xcodeDefaults {
+		if d == "" {
+			continue
+		}
+		if st, err := os.Stat(d); err == nil {
+			c += fmt.Sprintf("\x00%s %d", d, st.ModTime().UnixNano())
+		} else {
+			c += "\x00" + d + " (none)"
+		}
+	}
+	return c
+}
+
+// shimRuns is the path of the tool xcrun runs, `xcrun --find tool`. The
+// answer is kept in memory and in the cache directory, by the shim's
+// file, the tool and xcodeChoice: a process that finds it there, its
+// clang still where it says, runs no xcrun. What else could make xcrun
+// answer otherwise is not in the key: such a change keeps the old
+// clang's identity while that clang is there, as every key did before
+// #2205; removing the cache's shim directory asks again.
 func shimRuns(xcrun, tool string) string {
-	key := xcrun + "\x00" + tool + "\x00" + os.Getenv("DEVELOPER_DIR") + "\x00" + os.Getenv("TOOLCHAINS")
+	key := fileIdentity(xcrun) + "\x00" + tool + "\x00" + xcodeChoice()
 	shimMu.Lock()
 	defer shimMu.Unlock()
-	if p, ok := shimFound[key]; ok {
+	if p, ok := shimFound[key]; ok && (p == "" || exists(p)) {
 		return p
+	}
+	file := shimCacheFile(key)
+	if file != "" {
+		if b, err := os.ReadFile(file); err == nil {
+			if p := strings.TrimSpace(string(b)); p != "" && exists(p) {
+				shimFound[key] = p
+				return p
+			}
+		}
 	}
 	p := ""
 	if out, err := exec.Command(xcrun, "--find", tool).Output(); err == nil {
 		p = strings.TrimSpace(string(out))
 	}
 	shimFound[key] = p
+	// Not kept when xcrun found nothing: an Xcode installed later answers.
+	if p != "" && file != "" {
+		tmp := fmt.Sprintf("%s.%d", file, os.Getpid())
+		if os.WriteFile(tmp, []byte(p+"\n"), 0o644) == nil {
+			if os.Rename(tmp, file) != nil {
+				os.Remove(tmp)
+			}
+		}
+	}
 	return p
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// shimCacheFile is where shimRuns keeps the answer for key: under
+// $DEOX_CACHE when it is set, as the runtime caches are, else the
+// user's cache directory; "" when neither can be had.
+func shimCacheFile(key string) string {
+	dir := os.Getenv("DEOX_CACHE")
+	if dir == "" {
+		base, err := os.UserCacheDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(base, "deox")
+	}
+	dir = filepath.Join(dir, "shim")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(key))
+	return filepath.Join(dir, hex.EncodeToString(sum[:16]))
 }
 
 // ForgetCCIdentities drops the paths CCIdentity has found on PATH, and

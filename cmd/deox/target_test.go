@@ -414,10 +414,14 @@ func TestObjectKeyBehindTheShim(t *testing.T) {
 		t.Fatal(err)
 	}
 	flags := []string{"--sdk", "iphonesimulator", "clang", "--target=arm64-apple-ios17.0-simulator", "-O2"}
+	// Each clang its own Xcode, chosen by $DEVELOPER_DIR as xcrun reads
+	// it: the shim's answer is kept in the cache by that choice.
+	t.Setenv("DEOX_CACHE", t.TempDir())
 	key := func(clang string) string {
 		if err := os.WriteFile(to, []byte(clang+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		t.Setenv("DEVELOPER_DIR", filepath.Join(dir, filepath.Base(clang)+".app"))
 		target.ForgetCCIdentities() // a new process, as each build is
 		return objectKey(ios, "xcrun", flags, "header", "unit text")
 	}
