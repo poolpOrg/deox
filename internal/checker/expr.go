@@ -5033,9 +5033,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				if !ok && literalForNamed(pt, ops[i]) {
 					// A literal where a named type is wanted is of that
 					// type, the call's type arguments written or not
-					// (SPEC §3.3): the argument check below gives it,
-					// once the other arguments have said what T a
-					// KT[T] stands for. It says nothing of T itself.
+					// (SPEC §3.3): the argument check below gives it the
+					// type once the call's type arguments are known.
 					ok = true
 					adapted[i] = true
 				}

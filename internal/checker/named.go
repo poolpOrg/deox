@@ -46,12 +46,10 @@ func literalAdapts(op *operand, want types.Type) bool {
 // generic call, is a literal written for a parameter whose type pt is a
 // named type: it is of that type (SPEC §3.3, "a literal adapts") as in
 // a call whose type arguments are written, and the argument check gives
-// it the type once they are known (#2169). It binds nothing: for a
-// KT[T], T is what another argument says, whatever the order of the
-// arguments, and a call where the literal alone would say it cannot
-// infer T, as on main; one where only the type wanted of the result
-// says it is refused, as on main (callSig). A value that
-// has a type already does not adapt, inferred or not.
+// it the type once they are known (#2169); what such a literal says of
+// a KT[T]'s T, and when the type wanted of the result says it, is
+// callSig's. A value that has a type already does not adapt, inferred
+// or not.
 func literalForNamed(pt types.Type, op *operand) bool {
 	return declaredOver(pt) != nil && op.mode == value && op.typ != nil && adaptingLit(op.expr)
 }

@@ -22,12 +22,9 @@ import (
 // from). A cell main accepted must be accepted now; one main refused
 // may be accepted now, which is the fix, and is logged. Every literal
 // cell is accepted now but for the handle, which has no literal, and
-// the call where the literal is the only thing that says the T of its
-// parameter's KT[T]: once another argument fixes T, a literal for a
-// KT[T] is a KT[int] whatever the order of the arguments (the user's
-// answer, 2026-12-28), but the literal itself says nothing of T. That
-// form, and a closure whose T only the type wanted of the result says,
-// are pinned to main's outcome.
+// the forms and cells namedArgPinned lists, which keep main's outcome.
+// Once another argument fixes T, a literal for a KT[T] is a KT[int]
+// whatever the order of the arguments (the user's answer, 2026-12-28).
 // Every value of the declared-over type is still refused.
 
 const namedArgsGolden = "testdata/namedargs.golden"
@@ -146,8 +143,6 @@ var namedArgUnadapted = map[string]bool{
 // namedArgPinned are the forms, or kinds and forms, whose outcome is
 // main's, whatever it is: they wait on the user (#2169).
 var namedArgPinned = map[string]bool{
-	// The literal for a KT[T] is all that says T.
-	"tonly": true,
 	// Only the type wanted of the result says T: accepted for tuples
 	// and arrays on main, which take the type wanted of them, refused
 	// for a closure.
@@ -159,6 +154,9 @@ var namedArgPinned = map[string]bool{
 	// generic call, a literal, and a constant whose default type is not
 	// the result's T.
 	"twant-none": true, "twant-call": true, "twant-lit": true, "twant-float": true,
+
+	// The literal for a KT[T] is all that says T.
+	"tonly": true,
 }
 
 // namedArgOutcome is "ok", or "refused" and the first error.
