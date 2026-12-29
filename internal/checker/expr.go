@@ -2264,6 +2264,9 @@ func (c *Checker) howToCompare(t types.Type, marker, method string) string {
 		// be asked of one whose payload has no ==.
 		return fmt.Sprintf("%s is compared through what it holds, which has no ==; ask which variant it is with a match, or with == None, is_none() and is_some() on an Option", t)
 	}
+	if why := c.noMethodCompare(t, marker, method); why != "" {
+		return why
+	}
 	return fmt.Sprintf("give %s %s method", t, method)
 }
 
@@ -3979,6 +3982,10 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 			return c.invalidOp(e.At)
 		}
 		if !c.hasDefault(t) {
+			if n, ok := t.(*types.Named); ok && c.hiddenFields(n) {
+				c.errorf(e.At, "%s has no default value, and its fields are not exported outside package %s; %s", t, n.Obj.Pkg.Name, c.makeAdvice(n, false))
+				return c.invalidOp(e.At)
+			}
 			c.errorf(e.At, "%s has no default value; construct it with its fields", t)
 			return c.invalidOp(e.At)
 		}
@@ -6167,6 +6174,10 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 	if ok {
 		st, _ = n.Underlying().(*types.Struct)
 	}
+	if msg := c.collLitAdvice(tx.typ); msg != "" {
+		c.errorf(e.At, "%s", msg)
+		return c.invalidOp(e.At)
+	}
 	if st == nil {
 		c.errorf(e.At, "%s is not a struct", tx.typ)
 		return c.invalidOp(e.At)
@@ -6176,6 +6187,27 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 	}
 	if types.IsArenaType(n) && c.arenaLit != ast.Expr(e) {
 		c.chapterf(chapterArenas, e.At, "%s is an @arena struct, which an arena makes: write the literal in a.make(%s{ ... }), for an arena a", n, n)
+	}
+	if c.hiddenFields(n) {
+		// Each field it names would be refused, and each it leaves out
+		// is missing: one refusal says what can be written instead.
+		c.errorf(e.At, "%s", c.hiddenLit(n))
+		// The values are still read, each as its field's type where the
+		// field is known, so that an untyped one, [] for a List, adds
+		// no line of its own (values' review of #2241).
+		for _, fi := range e.Fields {
+			if fi.Value == nil {
+				continue
+			}
+			var want types.Type
+			for _, sf := range st.Fields {
+				if sf.Name == fi.Name && !containsParam(sf.Type) {
+					want = sf.Type
+				}
+			}
+			c.expr(fi.Value, want)
+		}
+		return c.invalidOp(e.At)
 	}
 	binds := map[*types.TypeParam]types.Type{}
 	open := len(n.TypeParams) > 0 && len(n.Args) == 0
