@@ -233,24 +233,28 @@ the program converts into that interface: its handles are those of
 every such concrete type, which the compiler knows from the whole
 program, so a struct holding an interface value is a candidate when
 one of those types can reach back, and the box of a value of such a
-type is traced through the interface's method table. A generic
-type's instance is judged with its arguments: `Gs[shared Node]`, whose
-field of the parameter holds a handle to a `Node` that holds the
-`Gs`, is a candidate, and `Gs[int]` is not. A function value
-holds what its closure captures: its handles are those of the
-captures of every closure of its signature the program makes, which
-the compiler knows from the whole program in the same way, so a struct
-holding a function value is a candidate when one of those captures can
-reach back, `h.f = Some(fn() { ... h ... })`, and the closure's
-environment is traced through the value's descriptor. A closure that
-the program hands outside it is outside the collector's graph, and a
-cycle through it is not collected: one C or the JavaScript host keeps
-(a callback, `js.func`), and a function value that crosses the C
-interface of a library built on its own (`deox lib`), which is a
-program of its own. (Implementation status, 2026-12-21: a cycle
-through a value of one interface given where another is wanted, or
-through an error `wrap` wrapped, whose box holding the value is not
-traced, is not collected yet, #2042.)
+type is traced through the interface's method table. A value of one
+interface given where another is wanted is held in a forwarding box,
+and an error that `wrap` wraps is held in a box of its own; each is
+traced as the value it holds, so a cycle through either is collected.
+A generic type's instance is judged with its arguments:
+`Gs[shared Node]`, whose field of the parameter holds a handle to a
+`Node` that holds the `Gs`, is a candidate, as is a `Gs` bound to an
+interface or a function type whose values can reach back, and
+`Gs[int]` is not. A named type is judged as the type it is declared
+over: a named handle, tuple, array or function type, or
+`type Kids = List[shared Node]`, holds what that type holds. A
+function value holds what its closure captures: its handles are those
+of the captures of every closure of its signature the program makes,
+which the compiler knows from the whole program in the same way, so a
+struct holding a function value is a candidate when one of those
+captures can reach back, `h.f = Some(fn() { ... h ... })`, and the
+closure's environment is traced through the value's descriptor. A
+closure that the program hands outside it is outside the collector's
+graph, and a cycle through it is not collected: one C or the
+JavaScript host keeps (a callback, `js.func`), and a function value
+that crosses the C interface of a library built on its own
+(`deox lib`), which is a program of its own.
 
 **Trigger.** The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible
