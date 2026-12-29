@@ -3098,6 +3098,14 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 		// in a kernel on the wide registers its SSE instructions would
 		// run between the 256-bit ones (#971).
 		return "DX_INLINE_KERNEL "
+	case inst.fn.Builtin && (builtinKey(inst) == "sync.Mutex.lock" || builtinKey(inst) == "sync.Mutex.get"):
+		// The lock taken around f, with the held list's push and pop
+		// (#2105): folded into its caller, as gcc did with the body
+		// before the list made it larger. Out of line it cost the
+		// caller's closure its inlining, and a call that ends a function
+		// became a jump, which took that function's frame out of a task
+		// dump (TestTaskDump's locker).
+		return "DX_INLINE "
 	case fnAttr(inst.fn, "cold"):
 		return "__attribute__((cold, noinline)) "
 	case fnAttr(inst.fn, "noinline"):

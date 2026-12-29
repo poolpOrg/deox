@@ -256,12 +256,11 @@ void dx_mutex_destroy(dx_mutex *m);
  * running task's head, or a context's, which the schedulers and
  * dx_context_switch switch (deox_tasks.c, deox_free.c). */
 extern dx_mutex **dx_held_slot;
-#define DX_HELD_SLOT() dx_held_slot
+#define DX_HELD_SLOT(after) ((void)(after), dx_held_slot)
 __attribute__((noreturn)) void dx_mutex_poisoned(dx_mutex *m);
-/* A panic's walk of the running list: the tasks' runtime's
- * (deox_tasks.c); a build with none has no mutex to hold, and a weak
- * one that does nothing (deox_free.c). */
-void dx_held_poison(const char *msg, size_t len);
+/* A panic's walk of the running list (deox_tasks.c), which the first
+ * mutex made sets (dx_mutex_init); NULL in a program that makes none. */
+extern void (*dx_held_walk)(const char *msg, size_t len);
 typedef struct dx_atomic {
 	dx_hdr hdr;
 	dx_int v;

@@ -194,14 +194,11 @@ dx_drops *dx_host_drops(void) { return &dx_state_of_host.drops; }
 dx_cells **dx_host_cells(void) { return &dx_state_of_host.cells; }
 struct dx_mutex **dx_host_held(void) { return &dx_state_of_host.held; }
 
-/* With no tasks' runtime there is no mutex, and the list stays empty;
- * deox_tasks.c's walks it (#2105). */
-void dx_held_poison(const char *msg, size_t len);
-__attribute__((weak)) void dx_held_poison(const char *msg, size_t len) {
-	(void)msg;
-	(void)len;
-	*dx_held_slot = NULL;
-}
+/* The walk of the held list (#2105): deox_tasks.c's, set by the first
+ * mutex made (dx_mutex_init), so that a program that makes none, a page
+ * that never locks, and a build with no tasks' runtime, links no walk.
+ * Its list is empty then. */
+void (*dx_held_walk)(const char *msg, size_t len);
 
 void dx_pad_push(dx_pad *p) {
 	p->prev = dx_pads;
@@ -309,7 +306,7 @@ static void dx_unwind(const char *msg, size_t len) {
 	 * and released (#2105). They are runtime state, not the frames',
 	 * and a host that goes on finds them refusing with that message,
 	 * where they would stay locked for good. */
-	dx_held_poison(msg, len);
+	if (dx_held_walk != NULL) dx_held_walk(msg, len);
 	/* How deep the panic's frames go, and on which stack, for a host
 	 * that goes on and calls dx_panic_scrub: here, or the scrub's mark
 	 * where it is deeper. The cleanups below run deeper still, but each

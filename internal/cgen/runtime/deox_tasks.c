@@ -1120,7 +1120,11 @@ void dx_wg_free(dx_wg *w) {
 }
 
 /* A mutex on one thread: taken, or the task waits its turn, in order. */
+static void dx_held_poison(const char *msg, size_t len);
+
 void dx_mutex_init(dx_mutex *m) {
+	/* The panic's walk, linked with the first mutex (deox_free.c). */
+	dx_held_walk = dx_held_poison;
 	m->state = 0;
 	m->head = m->tail = NULL;
 	m->poison = NULL;
@@ -1184,7 +1188,7 @@ static char *dx_mutex_poison_keep(const char *msg, size_t len) {
 /* A panic's first act (deox_free.c, dx_unwind): the running task's
  * mutexes held through lock or get, poisoned and released, innermost
  * first; a waiter given one wakes to the mark. */
-void dx_held_poison(const char *msg, size_t len) {
+static void dx_held_poison(const char *msg, size_t len) {
 	dx_mutex **hp = dx_held_slot;
 	dx_mutex *m = *hp;
 	*hp = NULL;

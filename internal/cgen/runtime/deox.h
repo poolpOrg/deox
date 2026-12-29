@@ -488,24 +488,31 @@ void dx_mutex_destroy(dx_mutex *m);
  * ever. dx_mu_held is the thread's pointer to the head: the running
  * task's, set where the scheduler switches to it (dx_pads_in), the
  * thread's own off a task, or NULL until a call of dx_held_slot_now
- * sets it. Inline it is read as dx_pads is, in a volatile asm that
- * reads the thread pointer afresh (DX_PADS_SLOT); elsewhere through
- * the call. */
+ * sets it. Inline it is read in a volatile asm that reads the thread
+ * pointer afresh, as DX_PADS_SLOT's does, after the lock is taken
+ * (DX_HELD_ADDR); elsewhere through the call. */
 dx_mutex **dx_held_slot_now(void);
 __attribute__((noreturn)) void dx_mutex_poisoned(dx_mutex *m);
 #ifdef DX_PADS_INLINE
+/* after is the mutex just taken: the asm reads a byte of it, so it
+ * stays after dx_mutex_lock, which may park and go on on another thread,
+ * as the memory clobber of DX_PADS_SLOT keeps that asm after every call.
+ * A clobber here would also have the compiler forget what it knows of
+ * the caller's locals in memory, f's closure among them, whose drop it
+ * then calls in full (#2105's cost). Volatile, it is never merged with
+ * another read. */
 #if defined(__x86_64__)
-#define DX_HELD_ADDR() ({ dx_mutex ***dx_ha_; __asm__ __volatile__( \
+#define DX_HELD_ADDR(after) ({ dx_mutex ***dx_ha_; __asm__ __volatile__( \
 	"{movq dx_mu_held@gottpoff(%%rip), %0\n\taddq %%fs:0, %0|mov %0, QWORD PTR [rip + dx_mu_held@gottpoff]\n\tadd %0, QWORD PTR fs:0}" \
-	: "=r"(dx_ha_) : : "memory"); dx_ha_; })
+	: "=r"(dx_ha_) : "m"(*(const char *)(after))); dx_ha_; })
 #else
-#define DX_HELD_ADDR() ({ dx_mutex ***dx_ha_; uintptr_t dx_ho_; __asm__ __volatile__( \
+#define DX_HELD_ADDR(after) ({ dx_mutex ***dx_ha_; uintptr_t dx_ho_; __asm__ __volatile__( \
 	"mrs %0, tpidr_el0\n\tadrp %1, :gottprel:dx_mu_held\n\tldr %1, [%1, #:gottprel_lo12:dx_mu_held]\n\tadd %0, %0, %1" \
-	: "=&r"(dx_ha_), "=&r"(dx_ho_) : : "memory"); dx_ha_; })
+	: "=&r"(dx_ha_), "=&r"(dx_ho_) : "m"(*(const char *)(after))); dx_ha_; })
 #endif
-#define DX_HELD_SLOT() ({ dx_mutex **dx_hs_ = *DX_HELD_ADDR(); __builtin_expect(dx_hs_ == NULL, 0) ? dx_held_slot_now() : dx_hs_; })
+#define DX_HELD_SLOT(after) ({ dx_mutex **dx_hs_ = *DX_HELD_ADDR(after); __builtin_expect(dx_hs_ == NULL, 0) ? dx_held_slot_now() : dx_hs_; })
 #else
-#define DX_HELD_SLOT() dx_held_slot_now()
+#define DX_HELD_SLOT(after) ((void)(after), dx_held_slot_now())
 #endif
 
 typedef struct dx_atomic {

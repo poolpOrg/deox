@@ -1750,4 +1750,4 @@ const mutexTake = "dx_mutex *m_ = &self.p->mu;\n\tdx_mutex_lock(m_);\n\tif (__bu
 // is the task's. Pushes and pops nest, so the pop puts back the head the
 // push found. v_ is the value, read through a local, so that the store
 // to the head does not make the compiler read self.p again.
-const mutexHeld = mutexTake + "\n\tdx_mutex **hp_ = DX_HELD_SLOT();\n\tdx_mutex *was_ = *hp_;\n\tm_->held_next = was_;\n\t*hp_ = m_;\n\t__typeof__(self.p->val) *v_ = &self.p->val;"
+const mutexHeld = mutexTake + "\n\tdx_mutex **hp_ = DX_HELD_SLOT(m_);\n\tdx_mutex *was_ = *hp_;\n\tm_->held_next = was_;\n\t*hp_ = m_;\n\t__typeof__(self.p->val) *v_ = &self.p->val;"
