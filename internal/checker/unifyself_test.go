@@ -41,10 +41,11 @@ func TestUnifySelfBindCells(t *testing.T) {
 		// closure returns.
 		{"through a tuple", "fn use_[T](f: fn(T) -> (T, int), g: fn(T) -> T) -> T => g(f(1).0)\n\n" + main("use_(fn(x) => (x, 1), fn(x: int) -> int => x)"), "ok T=int"},
 		{"through an Option", "fn use_[T](f: fn(T) -> Option[T], g: fn(T) -> T) -> T {\n    return match f(1) {\n        Some(v) => g(v),\n        None => g(1),\n    }\n}\n\n" + main("use_(fn(x) => Some(x), fn(x: int) -> int => x)"), "ok T=int"},
-		// The same through a named KT[T] parameter: refused, as on main
-		// (#2169 decides whether a literal infers T through a name).
-		{"KT[T], untyped, typed", kt + main("use_(fn(x) => x + 1, fn(x: int) -> int => x)"), "cannot infer T for use_"},
-		{"KT[T], typed, untyped", kt + main("use_(fn(x: int) -> int => x, fn(x) => x + 1)"), "cannot infer T for use_"},
+		// The same through a named KT[T] parameter: the typed closure
+		// literal says T through the name, as for an fn(T) -> T, in
+		// either order (#2169's (b), the user's answer of 2026-12-29).
+		{"KT[T], untyped, typed", kt + main("use_(fn(x) => x + 1, fn(x: int) -> int => x)"), "ok T=int"},
+		{"KT[T], typed, untyped", kt + main("use_(fn(x: int) -> int => x, fn(x) => x + 1)"), "ok T=int"},
 		// A generic function's call of itself binds its T to T: another
 		// type there is refused, the same T is not, and a larger type is
 		// refused as an instantiation without end.
