@@ -1291,6 +1291,11 @@ array length is still a literal or a parameter, not an expression:
 **Inference.** Type arguments are inferred from the value arguments and from
 the expected type when there is one, so a constructor assigned to an
 annotated variable needs none. When neither suffices they are written.
+A closure that writes its parameter types says the type arguments
+wherever it stands among the arguments; one that does not is typed after
+it, with what it said: for `use_[T](f: fn(T) -> T, g: fn(T) -> T)`,
+`use_(fn(x) => x + 1, fn(x: int) -> int => x)` infers `T = int`, as the
+arguments swapped do (#2172).
 A literal written where a named type is wanted is of that type (§3.3)
 whether the type arguments are written or inferred: with `type Step =
 fn(int) -> int`, `apply(fn(x: int) -> int => x + 1, true)` for
