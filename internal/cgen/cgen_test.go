@@ -399,6 +399,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "2\nhello deox\nhello de2ox\ntrue 8080\n1 one\n6 9\n42\n7 b\n42 7 b 200\n3\n",
 		},
 		{
+			// A closure literal for a KT[T] whose T only the wanted
+			// result says (#2169).
+			file:    "namedinferwant.dx",
+			wantOut: "true true true 7\n",
+		},
+		{
 			// Type arguments after an expression written as in an
 			// annotation: tuples holding a handle, a channel, a pointer
 			// or a function type, nested, with ?, and array types (#2151).
@@ -2871,6 +2877,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/infercalls.dx", must: true},
 		{file: "../checker/testdata/ok/typeargtypes.dx", must: true},
 		{file: "../checker/testdata/ok/namedinfer.dx", must: true},
+		{file: "../checker/testdata/ok/namedinferwant.dx", must: true},
 		{file: "../checker/testdata/ok/derefindex.dx", must: true},
 		{file: "../checker/testdata/ok/bracketkeys.dx", must: true},
 		{file: "../checker/testdata/ok/matchmut.dx", must: true},

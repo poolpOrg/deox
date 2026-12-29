@@ -133,6 +133,9 @@ func namedArgCells() []namedArgCell {
 var namedArgUnadapted = map[string]bool{
 	// A handle has no literal: shared Cell{ n: 1 } is a value.
 	"handle": true,
+	// fn(x: int) -> int where the result says T is float: a KT[float]
+	// it is not.
+	"fn twant-float": true,
 	// fn(x) => x + 1 is checked before the closure after it says T, and
 	// its x is a T then: closures are typed in their order. For a
 	// parameter fn(T) -> T with no name, main's checker overflows its
@@ -143,17 +146,9 @@ var namedArgUnadapted = map[string]bool{
 // namedArgPinned are the forms, or kinds and forms, whose outcome is
 // main's, whatever it is: they wait on the user (#2169).
 var namedArgPinned = map[string]bool{
-	// Only the type wanted of the result says T: accepted for tuples
-	// and arrays on main, which take the type wanted of them, refused
-	// for a closure.
-	"fn twant": true, "fn-untyped twant": true,
-	// The same, beside an untyped closure whose parameter types come
-	// from the result's T: it says nothing of T either.
-	"twant-closure": true,
-	// Beside an argument whose T, too, only the result says: None, a
-	// generic call, a literal, and a constant whose default type is not
-	// the result's T.
-	"twant-none": true, "twant-call": true, "twant-lit": true, "twant-float": true,
+	// The type wanted of the result says T for a closure literal as
+	// for a tuple or an array literal (the user's answer, 2026-12-29):
+	// no twant form is pinned.
 
 	// The literal for a KT[T] is all that says T.
 	"tonly": true,

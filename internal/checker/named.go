@@ -54,17 +54,6 @@ func literalForNamed(pt types.Type, op *operand) bool {
 	return declaredOver(pt) != nil && op.mode == value && op.typ != nil && adaptingLit(op.expr)
 }
 
-// constFixes reports whether op, a constant with no type yet given to a
-// parameter of type T itself, would make T its default type on its own,
-// and T is that type: 2 for an x: T where T is int (#2169).
-func constFixes(op *operand, declared types.Type, tp *types.TypeParam, binds map[*types.TypeParam]types.Type) bool {
-	if declared != types.Type(tp) || !op.isUntyped() {
-		return false
-	}
-	b, ok := op.typ.(*types.Basic)
-	return ok && binds[tp] != nil && types.Identical(types.Default(b), binds[tp])
-}
-
 // adaptingLit reports whether e is written as a literal that takes a
 // named type wanted of it (SPEC §3.3): a number, a string, an f-string,
 // a bool, a closure, or a tuple or array literal.
