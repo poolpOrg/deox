@@ -425,8 +425,8 @@ static inline void dx_hdr_init(dx_hdr *h) { h->count = 1; h->flags = 0; h->xl = 
 __attribute__((noreturn)) void dx_xl_panic(void);
 /* A borrow that finds the count at DX_XL_EXCL - 1 or above: held
  * exclusively, a violation, or full, which is none, since nothing was
- * modified (dx_xl_full_panic). One test on the way that is taken; the
- * trap tells the two apart. */
+ * modified. One test on the way that is taken; the trap tells the two
+ * apart. */
 __attribute__((noreturn, cold)) void dx_xl_trap(unsigned x);
 static inline void dx_xl_borrow(dx_hdr *h) {
 	if (__builtin_expect(h->xl >= DX_XL_EXCL - 1, 0)) dx_xl_trap(h->xl);

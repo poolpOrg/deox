@@ -7390,9 +7390,8 @@ anyway, and no program's stack reaches that count before it ends. A
 32-bit target's header has no room for more than 16 bits without
 growing every object, so it holds 32,767 borrows of one object at
 once, which a recursion that borrows at each level can reach. The
-next borrow panics
-with "too many borrows of one object at once", not as an exclusivity
-violation, since nothing was modified.
+next borrow panics with "too many borrows of one object at once", not
+as an exclusivity violation, since nothing was modified.
 
 The depth to which generic instantiations may nest is limited, and an
 implementation says what its limit is; going past it is an error at
