@@ -5199,7 +5199,12 @@ without either by its variant and payload, `ParseError.Bad(7, a stray
 comma)`.
 `deox test DIR` builds the test binary of the package in DIR and runs
 each test in a process of its own, so one test's panic cannot take the
-others down, and reports each with its output when it fails. The
+others down, and reports each with its output when it fails. On a
+phone's simulator or device, where a launch costs more than most tests,
+the package's tests share a process instead (`DEOX_TEST_BATCH`, off
+there with `=0`, on here with `=1`): each starts with the exit code
+cleared in the package's directory, and a test that ends the process
+has the verdict it has alone, the tests after it run in another. The
 standard library's packages carry their own tests this way.
 
 A doc comment may hold examples: under a line that is `Example:` and
@@ -6411,9 +6416,10 @@ later steps.
   `arm64-apple-ios15.0-simulator`. iOS is built on macOS with Xcode's
   clang and the SDK of the device or of the simulator, through `xcrun
   --sdk iphoneos|iphonesimulator`, for iOS 15, also fixed; `deox test
-  -target iossimulator/arm64` runs each test in the booted simulator
-  through `xcrun simctl spawn`, which sees this machine's files, with
-  the package's directory given as `$DEOX_TEST_DIR`. Android is built with the NDK's clang, from
+  -target iossimulator/arm64` runs the package's tests in the booted
+  simulator through `xcrun simctl spawn`, in one process (§8.5 on
+  `DEOX_TEST_BATCH`), which sees this machine's files, with the
+  package's directory given as `$DEOX_TEST_DIR`. Android is built with the NDK's clang, from
   `$ANDROID_NDK_HOME`, for API 29 (Android 10), the first with ELF
   thread-local storage; the level is fixed (docs/mobile.md). Its
   executables and shared libraries link liblog, which a panic's

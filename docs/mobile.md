@@ -516,9 +516,11 @@ Each step stands alone, with its own test:
    to spawn at all, and that is the error then. A shared library is
    linked without `-undefined dynamic_lookup`, which iOS deprecates:
    what it calls is linked with it. `deox test -target
-   iossimulator/arm64` runs each test in the booted simulator through
-   `xcrun simctl spawn` (`internal/testrun/device.go`, where the
-   Android runner now shares the build and the loop), which starts it
+   iossimulator/arm64` runs the package's tests in the booted simulator
+   through `xcrun simctl spawn` (`internal/testrun/device.go`, where the
+   Android runner now shares the build and the loop), all in one process
+   unless `DEOX_TEST_BATCH=0` (a launch is half a second, #2203; a test
+   that ends the process has its verdict, the rest run in another), which starts it
    elsewhere than the package's directory: a test binary enters
    `$DEOX_TEST_DIR` first when it is set (`emitTestMain`), and simctl
    passes it as `SIMCTL_CHILD_DEOX_TEST_DIR`. No booted simulator is

@@ -32,6 +32,11 @@ type device interface {
 	run(ctx context.Context, test string, args ...string) ([]byte, error)
 	// cleanup removes what setup made.
 	cleanup()
+	// batch is the command, and its environment, that runs the
+	// binary's --run-batch NAME... there, its arguments after these,
+	// each test with a $TMPDIR of its own (DEOX_TEST_TMPBASE); and the
+	// most bytes of names one launch may carry, 0 for no bound.
+	batch() (argv, env []string, most int)
 }
 
 // runOnDevice builds the package's tests for opts.Target and runs them
@@ -71,6 +76,15 @@ func runOnDevice(opts Options, dir string, info *checker.Info, out io.Writer) (*
 		return nil, err
 	}
 	defer dev.cleanup()
+	return runDeviceTests(opts, dev, info, out)
+}
+
+// runDeviceTests lists the tests on dev and runs them there: in one
+// process, a batch (batch.go), unless DEOX_TEST_BATCH=0 or the package
+// keeps a process per test (batchRefusal); each in a process of its
+// own then. A launch costs the simulator half a second, more than most
+// tests (#2203).
+func runDeviceTests(opts Options, dev device, info *checker.Info, out io.Writer) (*Result, error) {
 	bg := context.Background()
 	list, err := dev.run(bg, "", "--list")
 	if err != nil {
@@ -81,7 +95,34 @@ func runOnDevice(opts Options, dir string, info *checker.Info, out io.Writer) (*
 		timeout = 60 * time.Second
 	}
 	res := &Result{}
-	for _, name := range strings.Fields(string(list)) {
+	names := strings.Fields(string(list))
+	on, reverse, err := testBatch(true)
+	if err != nil {
+		return nil, err
+	}
+	if on && len(names) > 0 && batchRefusal(opts, info) == "" {
+		res.Names = append(res.Names, names...)
+		run := append([]string(nil), names...)
+		if reverse {
+			for i, j := 0, len(run)-1; i < j; i, j = i+1, j-1 {
+				run[i], run[j] = run[j], run[i]
+			}
+		}
+		argv, env, most := dev.batch()
+		var results []batchResult
+		for _, chunk := range chunkNames(run, most) {
+			results = append(results, runBatch(argv, "", env, chunk, timeout)...)
+		}
+		for i := range results {
+			// As a process of its own says here: adb's line ends made
+			// plain, and no line on how the process died.
+			results[i].output = bytes.ReplaceAll(results[i].output, []byte("\r\n"), []byte("\n"))
+			results[i].died = ""
+		}
+		reportBatch(results, timeout, opts.Verbose, res, out)
+		names = nil
+	}
+	for _, name := range names {
 		res.Names = append(res.Names, name)
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(bg, timeout)
@@ -228,6 +269,18 @@ func (a *adb) run(ctx context.Context, test string, args ...string) ([]byte, err
 
 func (a *adb) cleanup() { a.shell(context.Background(), "rm -rf "+a.remote) }
 
+// adbNames is the most bytes of test names one adb shell carries: adb
+// joins its arguments into one service request, which older adb and
+// adbd versions cap at 4 KiB, the command before the names included
+// (values' review of #2209; std/net's names alone are 14,796 bytes).
+const adbNames = 3000
+
+// batch is adb shell with the command line run: its arguments, the
+// batch's, are joined to it by adb.
+func (a *adb) batch() (argv, env []string, most int) {
+	return []string{a.adb, "shell", fmt.Sprintf("mkdir -p %s/tmp/batch && cd %s/pkg && TMPDIR=%s/tmp/batch DEOX_TEST_TMPBASE=%s/tmp %s/test", a.remote, a.remote, a.remote, a.remote, a.remote)}, nil, adbNames
+}
+
 // simulator is the booted iOS simulator, which sees this machine's
 // files: the binary runs where it was built, told the package's
 // directory by $DEOX_TEST_DIR (simctl starts it elsewhere), with a
@@ -261,6 +314,15 @@ func (s *simulator) run(ctx context.Context, test string, args ...string) ([]byt
 }
 
 func (s *simulator) cleanup() { os.RemoveAll(s.tmp) }
+
+// batch is simctl spawn, with the package's directory and the base of
+// each test's TMPDIR passed through as SIMCTL_CHILD_ variables.
+// The names are arguments of simctl and then of the binary, in a
+// process's argument space (ARG_MAX, 1 MiB on macOS), and std's most
+// for one package is 15 KB: no bound is needed.
+func (s *simulator) batch() (argv, env []string, most int) {
+	return []string{"xcrun", "simctl", "spawn", "booted", s.bin}, append(os.Environ(), "SIMCTL_CHILD_DEOX_TEST_DIR="+s.dir, "SIMCTL_CHILD_TMPDIR="+s.tmp, "SIMCTL_CHILD_DEOX_TEST_TMPBASE="+s.tmp), 0
+}
 
 func fileExists(p string) bool {
 	_, err := os.Stat(p)

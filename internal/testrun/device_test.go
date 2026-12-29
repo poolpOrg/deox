@@ -1,6 +1,8 @@
 package testrun
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -125,5 +127,169 @@ func TestDeviceRuntimeKeyByTarget(t *testing.T) {
 		if other == android {
 			t.Errorf("%s shares android/arm64's runtime key", name)
 		}
+	}
+}
+
+// hostDevice is a device that is this machine: the binary built as the
+// device path builds it, with this machine's compiler, run through a
+// logger of its launches.
+type hostDevice struct {
+	bin, dir, logger string
+	most             int // the most bytes of names a launch carries, as adb's
+}
+
+func (h *hostDevice) setup(bin, dir string) error { h.bin, h.dir = bin, dir; return nil }
+
+func (h *hostDevice) run(ctx context.Context, test string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, h.logger, append([]string{h.bin}, args...)...)
+	cmd.Dir = h.dir
+	return cmd.CombinedOutput()
+}
+
+func (h *hostDevice) cleanup() {}
+
+func (h *hostDevice) batch() (argv, env []string, most int) {
+	return []string{h.logger, h.bin}, append(os.Environ(), "DEOX_TEST_DIR="+h.dir), h.most
+}
+
+// TestDeviceBatch: on a device the package's tests run as one batch
+// unless DEOX_TEST_BATCH=0 says a process each, or the package keeps a
+// process per test (batchRefusal), with the verdicts of a process each
+// (#2203). Linux reaches no device: the device path runs here, the
+// binary built as for one, through hostDevice.
+func TestDeviceBatch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the launch logger is a shell script")
+	}
+	cc, err := exec.LookPath(target.HostCC(target.OnPath))
+	if err != nil {
+		t.Skipf("no C compiler: %v", err)
+	}
+	log := filepath.Join(t.TempDir(), "launches")
+	logger := launchLogger(t, log)[0]
+	most := 0
+	run := func(mode string, files map[string]string) (string, []string) {
+		t.Helper()
+		t.Setenv("DEOX_TEST_BATCH", mode)
+		dir := batchFixture(t, files)
+		info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Test: true}, dir)
+		if len(errs) > 0 {
+			t.Fatal(errs)
+		}
+		bin, err := buildForDevice(Options{CC: cc}, info, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dev := &hostDevice{logger: logger, most: most}
+		dev.setup(bin, dir)
+		var out strings.Builder
+		if _, err := runDeviceTests(Options{CC: cc}, dev, info, &out); err != nil {
+			t.Fatalf("DEOX_TEST_BATCH=%q: %v\n%s", mode, err, out.String())
+		}
+		return out.String(), launches(t, log)
+	}
+	plain := map[string]string{"plain_test.dx": `@test fn a_passes() {
+    println("from a")
+}
+
+@test fn b_panics() {
+    panic("b gives up")
+}
+
+@test fn c_passes() {
+    assert(1 + 1 == 2)
+}
+`}
+	want := map[string]string{"a_passes": "ok", "b_panics": "FAIL", "c_passes": "ok"}
+	for _, tc := range []struct {
+		mode     string
+		launches []string
+	}{
+		{"", []string{"--list", "--run-batch a_passes b_panics c_passes", "--run-batch c_passes"}},
+		{"1", []string{"--list", "--run-batch a_passes b_panics c_passes", "--run-batch c_passes"}},
+		{"reverse", []string{"--list", "--run-batch c_passes b_panics a_passes", "--run-batch a_passes"}},
+		{"0", []string{"--list", "--run a_passes", "--run b_panics", "--run c_passes"}},
+	} {
+		report, got := run(tc.mode, plain)
+		if strings.Join(got, "\n") != strings.Join(tc.launches, "\n") {
+			t.Errorf("DEOX_TEST_BATCH=%q: launches\n%s\nwant\n%s", tc.mode, strings.Join(got, "\n"), strings.Join(tc.launches, "\n"))
+		}
+		v := verdicts(report)
+		for name, w := range want {
+			if v[name] != w {
+				t.Errorf("DEOX_TEST_BATCH=%q: %s is %q, want %q:\n%s", tc.mode, name, v[name], w, report)
+			}
+		}
+		if !strings.Contains(report, "     panic: b gives up\n") || strings.Contains(report, "the test's process died") {
+			t.Errorf("DEOX_TEST_BATCH=%q: the panic, as a process of its own reports it here:\n%s", tc.mode, report)
+		}
+	}
+	// A device that carries few names a launch (adb) runs the batch in
+	// runs that fit (values' review of #2209): a_passes and b_panics,
+	// 18 bytes, then c_passes.
+	most = 20
+	if report, got := run("", plain); strings.Join(got, "\n") != "--list\n--run-batch a_passes b_panics\n--run-batch c_passes" || verdicts(report)["c_passes"] != "ok" {
+		t.Errorf("at most 20 bytes of names a launch: launches %q:\n%s", got, report)
+	}
+	most = 0
+
+	// A package that keeps a process per test does so on a device too.
+	report, got := run("", map[string]string{"globals_test.dx": `let mut count = 0
+
+@test fn first() {
+    count += 1
+    assert(count == 1)
+}
+
+@test fn second() {
+    count += 1
+    assert(count == 1)
+}
+`})
+	if v := verdicts(report); v["first"] != "ok" || v["second"] != "ok" || strings.Join(got, "\n") != "--list\n--run first\n--run second" {
+		t.Errorf("a package-level let mut on a device: %v, launches %q:\n%s", v, got, report)
+	}
+}
+
+// TestBatchChunks: chunkNames keeps the names' order and each run's
+// names within the bound; adb's command, the names joined to it, stays
+// under the 4 KiB that older adb and adbd take, for as many names as
+// std/net has (values' review of #2209).
+func TestBatchChunks(t *testing.T) {
+	for _, tc := range []struct {
+		names []string
+		most  int
+		want  string
+	}{
+		{[]string{"aa", "bbb", "c"}, 0, "aa bbb c"},
+		{[]string{"aa", "bbb", "c"}, 7, "aa bbb|c"},
+		{[]string{"aa", "bbb", "c"}, 6, "aa|bbb c"},
+		{[]string{"a_long_name", "b"}, 4, "a_long_name|b"},
+		{nil, 4, ""},
+	} {
+		var runs []string
+		for _, c := range chunkNames(tc.names, tc.most) {
+			runs = append(runs, strings.Join(c, " "))
+		}
+		if got := strings.Join(runs, "|"); got != tc.want {
+			t.Errorf("chunkNames(%q, %d) = %q, want %q", tc.names, tc.most, got, tc.want)
+		}
+	}
+	var names []string
+	for i := 0; i < 220; i++ {
+		names = append(names, fmt.Sprintf("a_test_name_as_long_as_std_nets_longest_are_on_average_%03d", i))
+	}
+	a := &adb{adb: "adb", remote: "/data/local/tmp/deox-test-0123456789ab"}
+	argv, _, most := a.batch()
+	total := 0
+	for _, c := range chunkNames(names, most) {
+		line := strings.Join(append(append(append([]string{}, argv[2:]...), "--run-batch"), c...), " ")
+		if len(line) > 4096 {
+			t.Errorf("an adb shell of %d bytes, over 4 KiB", len(line))
+		}
+		total += len(c)
+	}
+	if total != len(names) {
+		t.Errorf("%d names in the runs, want %d", total, len(names))
 	}
 }

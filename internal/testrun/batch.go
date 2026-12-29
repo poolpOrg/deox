@@ -38,13 +38,20 @@ import (
 
 const batchMark = "\x1edeox-test "
 
-// testBatch reads DEOX_TEST_BATCH: unset, empty or 0 is a process per
-// test, as without it; 1 a batch in the tests' order; reverse a batch
-// from the last test to the first, for a run that looks for a test that
-// passes only after another.
-func testBatch() (on, reverse bool, err error) {
+// batchGrace is how long the pipe is read after the process ended:
+// what is left in it, unless a child the test started holds it open.
+var batchGrace = 2 * time.Second
+
+// testBatch reads DEOX_TEST_BATCH: 0 is a process per test; 1 a batch
+// in the tests' order; reverse a batch from the last test to the first,
+// for a run that looks for a test that passes only after another; unset
+// or empty, def: a batch on a phone's simulator or device, a process per
+// test on this machine.
+func testBatch(def bool) (on, reverse bool, err error) {
 	switch v := os.Getenv("DEOX_TEST_BATCH"); v {
-	case "", "0":
+	case "":
+		return def, false, nil
+	case "0":
 		return false, false, nil
 	case "1":
 		return true, false, nil
@@ -203,6 +210,28 @@ func mayChange(t types.Type, seen map[*types.Named]bool) string {
 	return ""
 }
 
+// chunkNames splits names, in their order, into runs whose names take
+// at most most bytes with a space after each, for a launch that cannot
+// carry more (adb); a name longer than most is a run of its own; most 0
+// is one run.
+func chunkNames(names []string, most int) [][]string {
+	if most <= 0 || len(names) == 0 {
+		return [][]string{names}
+	}
+	var chunks [][]string
+	var cur []string
+	size := 0
+	for _, n := range names {
+		if len(cur) > 0 && size+len(n)+1 > most {
+			chunks = append(chunks, cur)
+			cur, size = nil, 0
+		}
+		cur = append(cur, n)
+		size += len(n) + 1
+	}
+	return append(chunks, cur)
+}
+
 // batchResult is one test's verdict in a batch.
 type batchResult struct {
 	name     string
@@ -256,20 +285,37 @@ func batchLaunch(argv []string, dir string, env []string, names []string, timeou
 	}
 	w.Close()
 	events := make(chan batchEvent, 64)
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
+		defer r.Close()
 		br := bufio.NewReader(r)
 		for {
 			line, err := br.ReadBytes('\n')
 			if len(line) > 0 {
-				events <- batchEvent{line: line}
+				select {
+				case events <- batchEvent{line: line}:
+				case <-done:
+					return
+				}
 			}
 			if err != nil {
-				events <- batchEvent{eof: true}
-				r.Close()
+				select {
+				case events <- batchEvent{eof: true}:
+				case <-done:
+				}
 				return
 			}
 		}
 	}()
+	// The process's end, apart from the pipe's: a child it started may
+	// hold the pipe open after it, and the pipe is then read for
+	// batchGrace more and no longer (values' review of #2206).
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	var waitErr error
+	waited := false
+	var grace <-chan time.Time
 
 	var results []batchResult
 	var output bytes.Buffer // the current test's, or before the first start line
@@ -279,10 +325,11 @@ func batchLaunch(argv []string, dir string, env []string, names []string, timeou
 	// The launch is timed out of a test as in one: the package's
 	// initialisers before the first start line, and the end of the
 	// process after an end line, are what a process of its own spends
-	// under --run's timeout too (main's review of #2206).
+	// under --run's timeout too (main's and values' reviews of #2206).
 	timer := time.After(timeout)
 	stopped := false // a break line: the process ends of its own accord
 	timedOut := false
+read:
 	for {
 		var ev batchEvent
 		select {
@@ -292,6 +339,15 @@ func batchLaunch(argv []string, dir string, env []string, names []string, timeou
 			cmd.Process.Kill()
 			timer = nil
 			continue
+		case waitErr = <-exited:
+			// The process has ended: nothing is left to time out, and
+			// what is left in the pipe is read until its end or for
+			// batchGrace.
+			waited, exited, timer = true, nil, nil
+			grace = time.After(batchGrace)
+			continue
+		case <-grace:
+			break read
 		}
 		if ev.eof {
 			break
@@ -299,8 +355,8 @@ func batchLaunch(argv []string, dir string, env []string, names []string, timeou
 		line := ev.line
 		// The runtime writes its lines after what the test wrote, which
 		// may not end in a newline: a print("x") puts the mark in the
-		// middle of the line, after the test's own bytes (main's review
-		// of #2206).
+		// middle of the line, after the test's own bytes (main's and
+		// values' reviews of #2206).
 		if k := bytes.Index(line, []byte(batchMark)); k > 0 {
 			output.Write(line[:k])
 			line = line[k:]
@@ -313,8 +369,15 @@ func batchLaunch(argv []string, dir string, env []string, names []string, timeou
 			running, started = true, time.Now()
 			timer = time.After(timeout)
 			// What came before the first test's line (the inits') is
-			// that test's, as it is in a process of its own.
+			// that test's, as it is in a process of its own; what came
+			// between an end line and this start is the test that ended,
+			// written to standard output before its end line but carried
+			// after it (simctl and adb pass the two streams apart).
 			if next > 0 {
+				if output.Len() > 0 {
+					last := &results[len(results)-1]
+					last.output = append(last.output, output.Bytes()...)
+				}
 				output.Reset()
 			}
 		case running && len(f) == 4 && f[0] == "end" && f[1] == names[next]:
@@ -341,7 +404,13 @@ func batchLaunch(argv []string, dir string, env []string, names []string, timeou
 			output.Write(line)
 		}
 	}
-	waitErr := cmd.Wait()
+	// The reader may still wait on a pipe that a child holds: closing
+	// it here ends that read, the pipe going through the poller (main's
+	// review of #2209).
+	r.Close()
+	if !waited {
+		waitErr = <-exited
+	}
 	switch {
 	case running || len(results) == 0:
 		// The test that was running, or the first that never started,

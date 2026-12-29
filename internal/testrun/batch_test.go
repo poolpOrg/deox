@@ -39,6 +39,9 @@ func fakeBatchBinary(t *testing.T, log string) string {
 		"  noise*) printf '\\036deox-test end other 0 1\\n' >&2; echo \"after noise\" ;;\n" +
 		"  breaks*) printf '\\036deox-test end %s 0 1000\\n\\036deox-test break %s os.notify\\n' \"$n\" \"$n\" >&2; exit 0 ;;\n" +
 		"  nonl*) printf 'partial %s' \"$n\" ;;\n" +
+		"  lateout*) printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2; echo \"late out of $n\"; continue ;;\n" +
+		"  childexit*) sleep 30 & printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2; exit 0 ;;\n" +
+		"  childhang*) sleep 30 & exec sleep 30 ;;\n" +
 		"  late*) printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2; echo 'leak report' >&2; exit 23 ;;\n" +
 		"  exithang*) printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2; exec sleep 30 ;;\n" +
 		"  esac\n" +
@@ -72,8 +75,22 @@ func TestBatchRunner(t *testing.T) {
 		// A process that fails after a test's end line, as
 		// LeakSanitizer's exit does: that test fails (values' review of
 		// #2206).
-		"late_x", "pass_y"}
+		"late_x", "pass_y",
+		// What a test wrote before its end line but came after it, as
+		// simctl and adb may carry it, is still that test's.
+		"lateout_z", "pass_zz",
+		// A child that holds the pipe after the process ended, of its own
+		// accord or killed at its timeout: the pipe is read for
+		// batchGrace more, not until the child ends (values' review of
+		// #2206).
+		"childexit_t", "pass_u", "childhang_v", "pass_w"}
+	start := time.Now()
 	got := runBatch([]string{bin}, dir, nil, names, 2*time.Second)
+	// Each hang and held pipe costs its timeout or batchGrace, not the
+	// 30 s of the sleeps that hold them.
+	if took := time.Since(start); took > 25*time.Second {
+		t.Errorf("the batch took %s: a pipe held by a child was waited for", took)
+	}
 	if len(got) != len(names) {
 		t.Fatalf("%d verdicts for %d tests: %+v", len(got), len(names), got)
 	}
@@ -83,27 +100,33 @@ func TestBatchRunner(t *testing.T) {
 		not                    []string // none of these
 	}
 	wants := map[string]want{
-		"pass_a":     {output: []string{"out of pass_a\n"}, not: []string{"fail_b"}},
-		"fail_b":     {failed: true, output: []string{"error: fail_b failed\n"}, not: []string{"pass_a", "dies_c"}},
-		"dies_c":     {failed: true, died: true, output: []string{"panic: dies_c\n"}},
-		"pass_d":     {output: []string{"out of pass_d\n"}},
-		"hangs_e":    {failed: true, timedOut: true},
-		"exits0_f":   {output: []string{"exits0_f leaves\n"}},
-		"pass_g":     {output: []string{"out of pass_g\n"}},
-		"exits3_h":   {failed: true},
-		"noise_i":    {output: []string{"\x1edeox-test end other 0 1\n", "after noise\n"}},
-		"breaks_j":   {},
-		"nostart_l":  {failed: true, output: []string{"usage: no --run-batch here\n"}},
-		"pass_k":     {output: []string{"out of pass_k\n"}},
-		"nonl_m":     {output: []string{"partial nonl_m"}, not: []string{"pass_p", "dies_n", "deox-test"}},
-		"pass_p":     {output: []string{"out of pass_p\n"}, not: []string{"nonl_m"}},
-		"dies_n":     {failed: true, died: true, output: []string{"panic: dies_n\n"}},
-		"inithang_r": {failed: true, timedOut: true},
-		"pass_s":     {output: []string{"out of pass_s\n"}},
-		"exithang_q": {failed: true, timedOut: true},
-		"pass_o":     {output: []string{"out of pass_o\n"}},
-		"late_x":     {failed: true, output: []string{"leak report\n"}},
-		"pass_y":     {output: []string{"out of pass_y\n"}, not: []string{"leak report"}},
+		"pass_a":      {output: []string{"out of pass_a\n"}, not: []string{"fail_b"}},
+		"fail_b":      {failed: true, output: []string{"error: fail_b failed\n"}, not: []string{"pass_a", "dies_c"}},
+		"dies_c":      {failed: true, died: true, output: []string{"panic: dies_c\n"}},
+		"pass_d":      {output: []string{"out of pass_d\n"}},
+		"hangs_e":     {failed: true, timedOut: true},
+		"exits0_f":    {output: []string{"exits0_f leaves\n"}},
+		"pass_g":      {output: []string{"out of pass_g\n"}},
+		"exits3_h":    {failed: true},
+		"noise_i":     {output: []string{"\x1edeox-test end other 0 1\n", "after noise\n"}},
+		"breaks_j":    {},
+		"nostart_l":   {failed: true, output: []string{"usage: no --run-batch here\n"}},
+		"pass_k":      {output: []string{"out of pass_k\n"}},
+		"nonl_m":      {output: []string{"partial nonl_m"}, not: []string{"pass_p", "dies_n", "deox-test"}},
+		"pass_p":      {output: []string{"out of pass_p\n"}, not: []string{"nonl_m"}},
+		"dies_n":      {failed: true, died: true, output: []string{"panic: dies_n\n"}},
+		"inithang_r":  {failed: true, timedOut: true},
+		"pass_s":      {output: []string{"out of pass_s\n"}},
+		"exithang_q":  {failed: true, timedOut: true},
+		"pass_o":      {output: []string{"out of pass_o\n"}},
+		"late_x":      {failed: true, output: []string{"leak report\n"}},
+		"pass_y":      {output: []string{"out of pass_y\n"}, not: []string{"leak report"}},
+		"lateout_z":   {output: []string{"late out of lateout_z\n"}},
+		"pass_zz":     {output: []string{"out of pass_zz\n"}, not: []string{"late out"}},
+		"childexit_t": {},
+		"pass_u":      {output: []string{"out of pass_u\n"}},
+		"childhang_v": {failed: true, timedOut: true},
+		"pass_w":      {output: []string{"out of pass_w\n"}},
 	}
 	for i, r := range got {
 		if r.name != names[i] {
@@ -144,7 +167,7 @@ func TestBatchRunner(t *testing.T) {
 		}
 		firsts = append(firsts, f[1])
 	}
-	if got, want := strings.Join(firsts, " "), "pass_a pass_d exits0_f pass_g noise_i nostart_l pass_k inithang_r pass_s pass_o pass_y"; got != want {
+	if got, want := strings.Join(firsts, " "), "pass_a pass_d exits0_f pass_g noise_i nostart_l pass_k inithang_r pass_s pass_o pass_y pass_u pass_w"; got != want {
 		t.Errorf("launches began with %s, want %s", got, want)
 	}
 }
