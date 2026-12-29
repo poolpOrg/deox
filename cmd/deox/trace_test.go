@@ -75,6 +75,26 @@ func TestFramePointersAttribute(t *testing.T) {
 	}
 }
 
+// TestFramePointersWithAttributes: a definition that already has
+// attributes (@noinline, @cold, @inline's hint) gets the frame pointer
+// too, before a debug location, and one that says already is left as
+// it is. Only a bare definition got it: one with attributes kept no
+// frame record in a -profile build, and a walk of the chain from a
+// function it called skipped its caller (#2182).
+func TestFramePointersWithAttributes(t *testing.T) {
+	in := "define void @ll_dxf_a() noinline {\n}\n" +
+		"define void @ll_dxf_b() cold noinline {\n}\n" +
+		"define internal void @ll_dxf_c() inlinehint !dbg !7 {\n}\n" +
+		"define void @ll_dxf_d() \"frame-pointer\"=\"all\" {\n}\n"
+	want := "define void @ll_dxf_a() noinline \"frame-pointer\"=\"all\" {\n}\n" +
+		"define void @ll_dxf_b() cold noinline \"frame-pointer\"=\"all\" {\n}\n" +
+		"define void @ll_dxf_c() inlinehint \"frame-pointer\"=\"all\" !dbg !7 {\n}\n" +
+		"define void @ll_dxf_d() \"frame-pointer\"=\"all\" {\n}\n"
+	if got := cgen.FramePointers(in); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // TestFrameRecordsAttribute: on arm64 every definition of an IR unit
 // keeps a frame record unless it is a leaf, as clang's C does; one that
 // says already, and a debug location, are left where they are.
