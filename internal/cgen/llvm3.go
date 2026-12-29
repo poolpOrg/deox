@@ -46,10 +46,22 @@ func (l *llGen) boxValOff(elem types.Type) int64 {
 	return off
 }
 
-// hdrSize is sizeof(dx_hdr): a dx_count, a pointer's width, then the
-// two u16 of flags and xl, aligned as the count: 16 bytes on a 64-bit
-// target, 8 on a 32-bit one.
-func (l *llGen) hdrSize() int64 { return roundUp(l.ptrBytes()+4, l.ptrBytes()) }
+// hdrSize is sizeof(dx_hdr): a dx_count, a pointer's width, the u16
+// of flags, then xl at its own alignment (xlLayout), aligned as the
+// count: 16 bytes on a 64-bit target, 8 on a 32-bit one.
+func (l *llGen) hdrSize() int64 {
+	off, bytes := l.xlLayout()
+	return roundUp(off+bytes, l.ptrBytes())
+}
+
+// xlLayout is where dx_hdr's count of borrows is and its width: half a
+// word after flags, 32 bits at 12 on a 64-bit target, in what was the
+// header's padding, and 16 at 6 on a 32-bit one, whose header has none
+// (deox_core.h, dx_xl_count; #2233).
+func (l *llGen) xlLayout() (off, bytes int64) {
+	bytes = l.ptrBytes() / 2
+	return l.ptrBytes() + bytes, bytes
+}
 
 // derefPtr returns the address of the value behind a handle or raw
 // pointer value h of type t, and the value's type.
@@ -154,26 +166,35 @@ func (l *llGen) xlBridge(op string) string {
 // to a bridge would cost more than the count. A box held exclusively,
 // or one whose count is full, traps.
 func (l *llGen) xlCount(h string, up bool) {
-	xl := l.ptrBytes() + 2
-	l.rtBridge("dx_xl_panic", fmt.Sprintf("_Static_assert(offsetof(dx_hdr, xl) == %d && sizeof(((dx_hdr *)0)->xl) == 2 && DX_XL_EXCL == 0x8000u, \"llvm layout: dx_hdr.xl\");", xl), "declare void @dx_xl_panic() noreturn")
+	xl, bytes := l.xlLayout()
+	excl := uint64(1) << (8*bytes - 1)
+	l.rtBridge("dx_xl_trap", fmt.Sprintf("_Static_assert(offsetof(dx_hdr, xl) == %d && sizeof(((dx_hdr *)0)->xl) == %d && DX_XL_EXCL == %#xu, \"llvm layout: dx_hdr.xl\");", xl, bytes, excl), "declare void @dx_xl_trap(i32) noreturn cold")
 	p := l.gep(h, xl)
+	ty := fmt.Sprintf("i%d", 8*bytes)
 	x, y := l.tmp(), l.tmp()
-	l.emit("%s = load i16, ptr %s, align 2", x, p)
+	l.emit("%s = load %s, ptr %s, align %d", x, ty, p, bytes)
 	if !up {
-		l.emit("%s = sub i16 %s, 1", y, x)
-		l.emit("store i16 %s, ptr %s, align 2", y, p)
+		l.emit("%s = sub %s %s, 1", y, ty, x)
+		l.emit("store %s %s, ptr %s, align %d", ty, y, p, bytes)
 		return
 	}
+	// One test on the way that is taken: the count below DX_XL_EXCL - 1.
+	// dx_xl_trap tells a box held exclusively from a full count.
 	bad := l.tmp()
-	l.emit("%s = icmp ugt i16 %s, 32766", bad, x)
+	l.emit("%s = icmp ugt %s %s, %d", bad, ty, x, excl-2)
 	trap, ok := l.label("xltrap"), l.label("xlok")
 	l.emit("br i1 %s, label %%%s, label %%%s", bad, trap, ok)
 	l.block(trap)
-	l.emit("call void @dx_xl_panic()")
+	arg := x
+	if bytes < 4 {
+		arg = l.tmp()
+		l.emit("%s = zext %s %s to i32", arg, ty, x)
+	}
+	l.emit("call void @dx_xl_trap(i32 %s)", arg)
 	l.emit("unreachable")
 	l.block(ok)
-	l.emit("%s = add i16 %s, 1", y, x)
-	l.emit("store i16 %s, ptr %s, align 2", y, p)
+	l.emit("%s = add %s %s, 1", y, ty, x)
+	l.emit("store %s %s, ptr %s, align %d", ty, y, p, bytes)
 }
 
 // xlBridgeN is the bridge to begin, end or check with the number of

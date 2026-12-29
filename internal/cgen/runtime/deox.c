@@ -783,6 +783,17 @@ __attribute__((noreturn)) void dx_xl_panic(void) {
 	dx_panic_cstr("exclusivity violation: the object is modified through a shared handle while a borrow through another handle is live");
 }
 
+/* A full count's text names the number the target's count holds (SPEC
+ * §11.21). */
+__attribute__((noreturn, cold)) void dx_xl_trap(unsigned x) {
+	if (x != DX_XL_EXCL - 1) dx_xl_panic();
+#if UINTPTR_MAX > 0xffffffffu
+	dx_panic_cstr("too many borrows of one object at once: its header counts 2147483647");
+#else
+	dx_panic_cstr("too many borrows of one object at once: a 32-bit target's header counts 32767");
+#endif
+}
+
 /* On Android a panic's message goes to logcat as well: an app's
  * standard error goes nowhere. The trace stays on standard error, which
  * a test run through adb shows. */

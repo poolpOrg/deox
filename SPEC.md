@@ -7223,6 +7223,7 @@ that opens the report (§7.6):
 | closing a closed channel | `close of closed channel` (not yet: see below) |
 | every task waiting and nothing able to wake one | `every task is waiting, and nothing can wake one: a deadlock` |
 | a change through one `shared` handle while a borrow through another lives (§2.3) | `exclusivity violation: ...` |
+| more borrows of one object through `shared` handles at once than its count holds (§11.21) | `too many borrows of one object at once: ...` |
 | a copy of an interface value whose box holds a resource (§3.1) | `copy of an interface value that holds a resource: ...` |
 | a `sync.WaitGroup` count below zero | `wait group count went negative` |
 | `lock`, `get` or `swap` of a `sync.Mutex` a function panicked holding, and `Once.run` through one (§6.3) | `poisoned mutex: a function panicked holding its lock: MSG`, MSG the first panic's, or `poisoned mutex: a function panicked holding its lock, and its message could not be kept` |
@@ -7381,6 +7382,17 @@ reports an error, never a crash or a hang, beyond what it accepts:
 | decimal exponent of a float literal | ±10000 |
 | frames printed by a panic | 64 |
 | frame of one function | any; a frame larger than the stack's guard margin is probed |
+| live borrows of one object through `shared` handles at once | 2,147,483,647 on a 64-bit target; 32,767 on a 32-bit one |
+
+The count of an object's live borrows (§2.9) is in its header. A
+64-bit target's header holds 32 bits of it, in room the header has
+anyway, and no program's stack reaches that count before it ends. A
+32-bit target's header has no room for more than 16 bits without
+growing every object, so it holds 32,767 borrows of one object at
+once, which a recursion that borrows at each level can reach. The
+next borrow panics
+with "too many borrows of one object at once", not as an exclusivity
+violation, since nothing was modified.
 
 The depth to which generic instantiations may nest is limited, and an
 implementation says what its limit is; going past it is an error at
