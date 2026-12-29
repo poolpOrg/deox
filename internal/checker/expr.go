@@ -4901,12 +4901,23 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		types.Unify(sig.Result, want, binds)
 	}
 	unmatched := false
-	// reported: the arguments inference has refused against a parameter
-	// type with no type parameter left in it; the argument check below,
-	// which would name the same types, says no more of them: one message
-	// an argument (#2172). Against a type still open, the check's message
-	// is the one with the concrete types, and both are said.
-	reported := make([]bool, len(params))
+	// pending: inference's refusal of an argument against a parameter
+	// type with no type parameter left in it, said only if the argument
+	// check below says nothing at the argument: the check's message is
+	// the one a call of a function that is not generic gives, with its
+	// hint, a unit to rescale among them, so the argument gets one
+	// message, that one (#2172). Against a type still open both are
+	// said, the check's with the concrete types. What is left is said
+	// when callSig returns, an early one included.
+	pending := make([]*Error, len(params))
+	defer func() {
+		for i, pe := range pending {
+			if pe != nil {
+				c.errors = append(c.errors, pe)
+				pending[i] = nil
+			}
+		}
+	}()
 	// writtenOnly: the closures pass takes, first, only the closures
 	// whose parameter types are all written, which say the call's type
 	// parameters wherever they stand (#2172).
@@ -5059,14 +5070,18 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				}
 				if !ok {
 					unmatched = true
-					reported[i] = !containsParam(pt)
 					if hint := unitArgHint(exprString(e.Fun), pt, ops[i].typ, binds); hint != "" {
 						c.errorf(ops[i].pos, "%s", hint)
 					} else {
 						if id, ok := e.Fun.(*ast.Ident); ok && c.printCalls[id] {
 							c.errorf(ops[i].pos, "print's destination has a write that returns %s; it must return a Result, as an io.Writer's write does", ops[i].typ)
 						} else {
-							c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+							msg := fmt.Sprintf("cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+							if containsParam(pt) {
+								c.errorf(ops[i].pos, "%s", msg)
+							} else {
+								pending[i] = &Error{File: c.file, Pos: ops[i].pos, Msg: msg}
+							}
 						}
 					}
 				}
@@ -5204,12 +5219,10 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		asig = &cp
 	}
 	// Check each argument against its (now concrete) parameter.
+	checked := len(c.errors)
 	for i, p := range asig.Params {
 		op := ops[i]
 		if op == nil || op.mode == invalid {
-			continue
-		}
-		if i < len(reported) && reported[i] {
 			continue
 		}
 		if packed && i >= nfixed && op.mode == value && op.typ != nil && !op.mutRef {
@@ -5296,6 +5309,18 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.errorf(op.pos, "a task started in a scope or group passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(op.expr), name, p.Name)
 			}
 			continue
+		}
+	}
+	// An argument the check refused keeps that refusal alone.
+	for i, pe := range pending {
+		if pe == nil {
+			continue
+		}
+		for _, e := range c.errors[min(checked, len(c.errors)):] {
+			if e.Pos == pe.Pos {
+				pending[i] = nil
+				break
+			}
 		}
 	}
 	// The variadic part of a C call: values with C's representation, each

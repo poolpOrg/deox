@@ -3,6 +3,7 @@ package checker
 import (
 	"bufio"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -165,6 +166,21 @@ func namedArgOutcome(t *testing.T, src string) string {
 	return "refused " + strings.Join(strings.Fields(errs[0].Msg), " ")
 }
 
+// namedArgWording is an outcome with inference's wording of a refused
+// argument read as the argument check's: since #2172 an argument refused
+// against a parameter type with no type parameter left in it gets the
+// check's message alone, "in argument p of f" where main's first was
+// "for parameter p of f", the same argument and the same types. A
+// pinned cell keeps main's outcome; the wording is not what waits. Only
+// those words change, the parameter's and the function's names kept: a
+// message that differs otherwise, a hint the check adds among it, does
+// not match. TestNamedArgs logs how many pinned cells match only so.
+func namedArgWording(s string) string {
+	return namedArgForParam.ReplaceAllString(s, "in argument $1 of $2")
+}
+
+var namedArgForParam = regexp.MustCompile(`for parameter (\S+) of (\S+)`)
+
 // TestNamedArgs: no cell main's checker accepted is refused now, a
 // literal is accepted in every call form, and a value of the type a
 // name is declared over is not.
@@ -200,7 +216,7 @@ func TestNamedArgs(t *testing.T) {
 	if len(want) != len(cells) {
 		t.Errorf("%s has %d cells, the table %d", namedArgsGolden, len(want), len(cells))
 	}
-	newly := 0
+	newly, reworded := 0, 0
 	for _, c := range cells {
 		w, ok := want[c.name]
 		if !ok {
@@ -213,8 +229,11 @@ func TestNamedArgs(t *testing.T) {
 		switch {
 		case w == "ok" && got != "ok":
 			t.Errorf("%s: main accepted it, now %s\n%s", c.name, got, c.src)
-		case (namedArgPinned[form] || namedArgPinned[kind+" "+form]) && got != w:
+		case (namedArgPinned[form] || namedArgPinned[kind+" "+form]) && namedArgWording(got) != namedArgWording(w):
 			t.Errorf("%s: pinned to main's outcome, which waits on the user\n\tmain: %s\n\tnow:  %s\n%s", c.name, w, got, c.src)
+		case (namedArgPinned[form] || namedArgPinned[kind+" "+form]) && got != w:
+			// main's outcome, in the argument check's words (#2172).
+			reworded++
 		case arg == "lit" && !namedArgUnadapted[kind] && !namedArgUnadapted[kind+" "+form] && !namedArgPinned[form] && !namedArgPinned[kind+" "+form] && got != "ok":
 			t.Errorf("%s: a literal adapts in every call form, but %s\n%s", c.name, got, c.src)
 		case arg == "under" && got == "ok":
@@ -224,5 +243,5 @@ func TestNamedArgs(t *testing.T) {
 			t.Logf("newly accepted: %s (main: %s)", c.name, w)
 		}
 	}
-	t.Logf("%d cells, %d newly accepted", len(cells), newly)
+	t.Logf("%d cells, %d newly accepted, %d pinned cells matched in the argument check's words (#2172)", len(cells), newly, reworded)
 }
