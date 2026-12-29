@@ -111,14 +111,15 @@ func cleanCommand(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	// The cache deox env names, when it is this user's own: one refused
-	// for its mode alone (a umask of 002) is emptied as any; one that is
-	// another user's, or a link another user owns, is named and left
-	// (#2215): emptying through it would remove what it points to.
+	// The cache deox env names, when it is a real directory this user
+	// owns: one refused for its mode alone (made 0775 under a umask of
+	// 002) is emptied as any; a link, even the user's own, a file or
+	// another user's directory is named and left (#2215): emptying
+	// through a link would remove what it leads to.
 	status := 0
 	cache := target.CachePlace()
 	var dirs []string
-	if why := target.CacheNotOwn(cache); why != "" {
+	if why := target.CleanRefusal(cache); why != "" {
 		fmt.Fprintf(stderr, "deox clean: not emptying %s: %s\n", cache, why)
 		status = 1
 	} else {

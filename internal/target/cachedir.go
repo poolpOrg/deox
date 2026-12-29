@@ -200,6 +200,19 @@ func cacheTrust(dir string, owner uint32, mode os.FileMode, uid int) string {
 	return ""
 }
 
-// cleanRefusal says why deox clean leaves a place, "" when it may empty
-// it (a stub until the change that follows the tests).
-func cleanRefusal(isLink, isDir bool, owner uint32, uid int) string { return "" }
+// cleanRefusal says why deox clean leaves its place, "" when it may
+// empty it: only a real directory this user owns, whatever its mode. A
+// link is left, even one of the user's own: emptying through a link
+// removes what it leads to, which at the no-home name another user
+// could have chosen (#2215).
+func cleanRefusal(isLink, isDir bool, owner uint32, uid int) string {
+	switch {
+	case isLink:
+		return "it is a link; clean what it leads to with DEOX_CACHE set to that directory"
+	case !isDir:
+		return "it is not a directory"
+	case int(owner) != uid:
+		return fmt.Sprintf("it is owned by uid %d, not this user (uid %d)", owner, uid)
+	}
+	return ""
+}
