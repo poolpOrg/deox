@@ -27,19 +27,11 @@ var (
 	runtimeObjs = map[string]runtimeResult{}
 )
 
-// runtimeCacheDir is where compiled runtimes are kept: under
-// $DEOX_CACHE when that is set, as the driver's are, else under the
-// user's cache directory; "" when neither can be had.
+// runtimeCacheDir is where compiled runtimes are kept: rt-test in
+// deox's cache directory (target.CacheDir), as the driver's are, which
+// `deox clean` empties; "" when it cannot be made.
 func runtimeCacheDir() string {
-	dir := os.Getenv("DEOX_CACHE")
-	if dir == "" {
-		base, err := os.UserCacheDir()
-		if err != nil {
-			return ""
-		}
-		dir = filepath.Join(base, "deox")
-	}
-	dir = filepath.Join(dir, "rt-test")
+	dir := filepath.Join(target.CacheDir(), "rt-test")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return ""
 	}

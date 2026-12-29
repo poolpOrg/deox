@@ -176,7 +176,7 @@ func xcodeChoice() string {
 // clang still where it says, runs no xcrun. What else could make xcrun
 // answer otherwise is not in the key: such a change keeps the old
 // clang's identity while that clang is there, as every key did before
-// #2205; removing the cache's shim directory asks again.
+// #2205; removing the cache's shim directory (deox clean) asks again.
 func shimRuns(xcrun, tool string) string {
 	key := fileIdentity(xcrun) + "\x00" + tool + "\x00" + xcodeChoice()
 	shimMu.Lock()
@@ -215,19 +215,11 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// shimCacheFile is where shimRuns keeps the answer for key: under
-// $DEOX_CACHE when it is set, as the runtime caches are, else the
-// user's cache directory; "" when neither can be had.
+// shimCacheFile is where shimRuns keeps the answer for key: shim in
+// deox's cache directory (CacheDir), which `deox clean` empties; ""
+// when it cannot be made.
 func shimCacheFile(key string) string {
-	dir := os.Getenv("DEOX_CACHE")
-	if dir == "" {
-		base, err := os.UserCacheDir()
-		if err != nil {
-			return ""
-		}
-		dir = filepath.Join(base, "deox")
-	}
-	dir = filepath.Join(dir, "shim")
+	dir := filepath.Join(CacheDir(), "shim")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return ""
 	}
