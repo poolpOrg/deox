@@ -21,7 +21,8 @@ import (
 // what the checker said at the merge base of the change (written once
 // and kept), and head, what it says now, which the test compares
 // against. A cell main accepts stays accepted at the head unless its
-// marker is written where a field asks it already: that is the one
+// marker is written where a field asks it already (in chainw, Mid's
+// written marker asks it of D's field in every column): that is the one
 // refusal the inference adds (remove), and the test checks that each
 // such cell is refused so and none else is.
 //
@@ -100,7 +101,9 @@ func TestPrivateTypeCells(t *testing.T) {
 		if got[c] != r.head {
 			t.Errorf("%s %s %s %s: %s, the golden head column says %s\n%s", c.kind, c.marker, c.asked, c.form, got[c], r.head, privCellProgram(c.kind, c.marker, c.asked, c.form))
 		}
-		redundant := c.asked == "field" && c.form == "written"
+		// In chainw Mid writes the marker too, so D's field asks it
+		// whatever else does: D's is the fields' (blake3's Stream).
+		redundant := (c.asked == "field" || c.kind == "chainw") && c.form == "written"
 		if r.main == "ok" && r.head != "ok" && !(redundant && r.head == "remove") {
 			t.Errorf("%s %s %s %s: main accepts it and the head says %s; only a marker written where a field asks it is newly refused", c.kind, c.marker, c.asked, c.form, r.head)
 		}
@@ -144,7 +147,14 @@ var privCellNum = regexp.MustCompile(`\d+`)
 // The kinds of private generic type: D is the type, GET a T read from
 // a D value d, and, for each way the field is written (FT, the type of
 // its one field: T, or a type that asks the marker), how d is made.
-var privKinds = []string{"struct", "enum", "chain", "declared"}
+//
+// The cycles: cycle2 is D holding an Option[E[T]] and E an Option[D[T]],
+// cycle3 the same through E and F, both or all three writing the
+// bound; chainw is chain with Mid writing it too; selfrec is D holding
+// an Option[shared D[T]]. In a cycle, a marker the others write asks
+// nothing once they go: a written cycle with no field that asks stays
+// as main has it (typebounds.go).
+var privKinds = []string{"struct", "enum", "chain", "declared", "cycle2", "cycle3", "chainw", "selfrec"}
 
 // A marker, the argument type that meets it, a value of that type, the
 // field type that asks it (ASK[T]), a value of that type, and the body
@@ -212,6 +222,26 @@ func privCellProgram(kind, marker, asked, form string) string {
 		fmt.Fprintf(&b, "type D[T%s] = (%s, int)\n\n", bound, ft)
 		get = "d.0"
 		make = fmt.Sprintf("(%s, 1)", fv)
+	case "cycle2":
+		fmt.Fprintf(&b, "struct D[T%s]%s {\n    f: %s\n    c: Option[E[T]]\n}\n\n", bound, claim, ft)
+		fmt.Fprintf(&b, "struct E[T%s] {\n    d: Option[D[T]]\n}\n\n", bound)
+		get = "d.f"
+		make = fmt.Sprintf("D[%s]{ f: %s, c: None }", m.arg, fv)
+	case "cycle3":
+		fmt.Fprintf(&b, "struct D[T%s]%s {\n    f: %s\n    c: Option[E[T]]\n}\n\n", bound, claim, ft)
+		fmt.Fprintf(&b, "struct E[T%s] {\n    g: Option[F[T]]\n}\n\n", bound)
+		fmt.Fprintf(&b, "struct F[T%s] {\n    d: Option[D[T]]\n}\n\n", bound)
+		get = "d.f"
+		make = fmt.Sprintf("D[%s]{ f: %s, c: None }", m.arg, fv)
+	case "chainw":
+		fmt.Fprintf(&b, "struct Mid[T%s] {\n    f: %s\n}\n\n", bound, ft)
+		fmt.Fprintf(&b, "struct D[T%s]%s {\n    c: Mid[T]\n}\n\n", bound, claim)
+		get = "d.c.f"
+		make = fmt.Sprintf("D[%s]{ c: Mid[%s]{ f: %s } }", m.arg, m.arg, fv)
+	case "selfrec":
+		fmt.Fprintf(&b, "struct D[T%s]%s {\n    f: %s\n    next: Option[shared D[T]]\n}\n\n", bound, claim, ft)
+		get = "d.f"
+		make = fmt.Sprintf("D[%s]{ f: %s, next: None }", m.arg, fv)
 	}
 	if asked == "method" || asked == "claim" {
 		// The method reads a T, which the field holds bare.
