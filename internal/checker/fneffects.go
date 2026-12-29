@@ -276,12 +276,32 @@ func (e *effectsPass) instances() {
 			}
 			e.c.file = in.ef.fileOf()
 			if _, isFn := types.Underlying(arg).(*types.Signature); isFn {
+				passed := false
 				for i, prm := range fn.Sig.Params {
 					if prm.Type == types.Type(tp) && i < len(in.ci.Args) && in.ci.Args[i] != nil {
-						e.fnValue(in.ci.Args[i], want, tp, e.name(fn))
+						passed = true
+						// Only a parameter the instance keeps is dropped by
+						// it; one it borrows stays the caller's (rename's
+						// review of #2236).
+						if e.fnValue(in.ci.Args[i], want, tp, e.name(fn)) && prm.Mode == ast.Own {
+							e.fnDrop(in.ci.Args[i], want, tp, e.name(fn))
+						}
 					}
 				}
-				continue
+				if passed {
+					continue
+				}
+				// Bound by a value the instance does not see bare, as
+				// Some(f) for an Option[T]: what its environment drops
+				// is not known here, as for any other type (#2228). The
+				// bound type's Plain is not the value's to trust: calls
+				// share the instance, and one of a named function marks
+				// T Plain for a later call of a closure.
+				if sig, ok := arg.(*types.Signature); ok && sig.Plain && sig.Extern == "" {
+					opaque := *sig
+					opaque.Plain = false
+					arg = &opaque
+				}
 			}
 			withWhere(in.ef.fd.obj, func() { e.typeArg(in.call, arg, want, tp, e.name(fn)) })
 		}
@@ -289,8 +309,8 @@ func (e *effectsPass) instances() {
 }
 
 // fnValue refuses the function value a passed for tp, which must keep
-// want, when it does not.
-func (e *effectsPass) fnValue(a ast.Expr, want Effect, tp *types.TypeParam, callee string) {
+// want, when it does not, and says whether it kept it.
+func (e *effectsPass) fnValue(a ast.Expr, want Effect, tp *types.TypeParam, callee string) bool {
 	var kept Effect
 	what := "the value passed"
 	switch x := unparenExpr(a).(type) {
@@ -311,7 +331,7 @@ func (e *effectsPass) fnValue(a ast.Expr, want Effect, tp *types.TypeParam, call
 	if missing := want &^ kept; missing != 0 {
 		e.c.errorf(a.Pos(), "%s is passed to %s for %s, which is bounded by %s, and it does not keep @%s; pass a function that keeps it, or take the bound off %s",
 			what, callee, tp, markerNames[highest(want)], markerNames[highest(missing)], tp)
-		return
+		return false
 	}
 	// A function that lends a parameter the bound's fn type keeps is
 	// stood for by a closure that drops the value after the call
@@ -319,12 +339,12 @@ func (e *effectsPass) fnValue(a ast.Expr, want Effect, tp *types.TypeParam, call
 	// keeps the effect or the function is not passed.
 	lit := e.c.info.FnAdapts[a]
 	if lit == nil {
-		return
+		return true
 	}
 	cl := e.c.info.Closures[lit]
 	sb := tp.SignatureBound()
 	if cl == nil || cl.Sig == nil || sb == nil {
-		return
+		return true
 	}
 	for i, p := range cl.Sig.Params {
 		if p.Mode != ast.Own || i >= len(sb.Params) || !adaptedParam(e.c.info, a, i) {
@@ -343,8 +363,66 @@ func (e *effectsPass) fnValue(a ast.Expr, want Effect, tp *types.TypeParam, call
 		if missing != 0 {
 			e.c.errorf(a.Pos(), "%s is passed to %s for %s, which is bounded by %s and keeps its %s: %s only borrows it, so the %s is dropped after the call, which does not keep @%s; pass a function that keeps it, or take the bound off %s",
 				what, callee, tp, markerNames[highest(want)], p.Type, what, p.Type, markerNames[highest(missing)], tp)
+			return false
+		}
+	}
+	return true
+}
+
+// fnDrop refuses the function value a passed for tp, to a parameter
+// the generic function keeps, when dropping it does not keep want: the
+// function drops what it keeps, and a closure's drop drops its
+// environment (#2228). A named function and a closure that captures
+// nothing have none, and one that does not outlive the call points at
+// the caller's variables; a closure that outlives the call frees the
+// box that holds its captures, which only @noblock allows, and drops
+// each capture; any other value's environment is not known here.
+func (e *effectsPass) fnDrop(a ast.Expr, want Effect, tp *types.TypeParam, callee string) {
+	bad := func(what, how string, missing Effect) {
+		e.c.errorf(a.Pos(), "%s is passed to %s for %s, which is bounded by %s, and dropping it does not keep @%s: %s; capture what keeps it, or take the bound off %s",
+			what, callee, tp, markerNames[highest(want)], markerNames[highest(missing)], how, tp)
+	}
+	switch x := unparenExpr(a).(type) {
+	case *ast.Ident:
+		if _, ok := e.c.info.Uses[x].(*types.Func); ok {
 			return
 		}
+	case *ast.FuncLit:
+		cl := e.c.info.Closures[x]
+		if cl == nil || len(cl.Captures) == 0 || !cl.Escapes {
+			// A closure that does not outlive the call holds its
+			// captures by pointer: its drop drops none of them.
+			return
+		}
+		const frees = NoAlloc | NoPanic | Realtime
+		if cl.Escapes && want&frees != 0 {
+			bad("the closure", "it frees the box that holds its captures", want&frees)
+			return
+		}
+		for _, v := range cl.Captures {
+			if cl.ByRef[v] {
+				continue
+			}
+			if part, what, breaks := opaqueDrop(v.Type); part != nil && want&breaks != 0 {
+				bad("the closure", fmt.Sprintf("it drops its capture %s, %s", v.Name(), opaqueWhat(v.Type, part, what)), want&breaks)
+				return
+			}
+			if mayFree(v.Type) && want&frees != 0 {
+				bad("the closure", fmt.Sprintf("it drops its capture %s, a %s, which may free memory", v.Name(), v.Type), want&frees)
+				return
+			}
+			for _, d := range e.dropsOf(v.Type) {
+				if missing := want &^ e.keepsOf(d); missing != 0 {
+					bad("the closure", fmt.Sprintf("it drops its capture %s, a %s, which calls %s", v.Name(), v.Type, e.name(d)), missing)
+					return
+				}
+			}
+		}
+		return
+	}
+	t := e.c.info.Types[a]
+	if part, what, breaks := opaqueDrop(t); part != nil && want&breaks != 0 {
+		bad("the value passed", "it drops "+opaqueWhat(t, part, what), want&breaks)
 	}
 }
 

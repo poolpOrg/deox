@@ -207,6 +207,18 @@ type instCall struct {
 	at     token.Pos
 	file   string // the file at is in
 	caller *types.Func
+	// closures are the closure literals passed for a parameter of a bare
+	// type parameter: what they capture of a private caller's own type
+	// parameters is asked the effects that type parameter is bounded by,
+	// as the caller's T passed on is (learnEffectBounds, #2228).
+	closures []instClosure
+}
+
+// instClosure is a closure literal passed for a parameter of the bare
+// type parameter tp.
+type instClosure struct {
+	tp  *types.TypeParam
+	lit *ast.FuncLit
 }
 
 // instanceBinds is what a call binds the callee's type parameters to:
@@ -274,12 +286,31 @@ func (c *Checker) enclosingFunc() *types.Func {
 	return nil
 }
 
-func (c *Checker) recordInstance(fn *types.Func, binds map[*types.TypeParam]types.Type, at token.Pos) {
+func (c *Checker) recordInstance(fn *types.Func, binds map[*types.TypeParam]types.Type, at token.Pos) *instCall {
 	if len(binds) == 0 {
-		return
+		return nil
 	}
 	caller := c.enclosingFunc()
 	c.instCalls = append(c.instCalls, instCall{fn: fn, binds: binds, at: at, file: c.file, caller: caller})
+	return &c.instCalls[len(c.instCalls)-1]
+}
+
+// noteClosures records on ic the closure literals passed for params of
+// a bare type parameter that the callee keeps.
+func noteClosures(ic *instCall, params []*types.Param, bound []ast.Expr) {
+	if ic == nil {
+		return
+	}
+	for i, p := range params {
+		tp, ok := p.Type.(*types.TypeParam)
+		if !ok || p.Mode != ast.Own || i >= len(bound) || bound[i] == nil {
+			// A borrowed T is not dropped by the callee.
+			continue
+		}
+		if lit, ok := unparenExpr(bound[i]).(*ast.FuncLit); ok {
+			ic.closures = append(ic.closures, instClosure{tp, lit})
+		}
+	}
 }
 
 // checkDowncastInstances checks each instance's T of an x as? T written
