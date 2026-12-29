@@ -106,10 +106,12 @@ var (
 	treeJSHost  = regexp.MustCompile(`(?m)^needs a JavaScript host for (\S+) in `)
 )
 
-// timing is -ct and -cttime, which each package's run is given.
+// timing is -ct, -cttime and -ctrerun, which each package's run is
+// given.
 type timing struct {
-	on   bool
-	time time.Duration
+	on    bool
+	time  time.Duration
+	rerun bool
 }
 
 // testTree is `deox test [flags] DIR/...`: the tests of every package
@@ -168,6 +170,9 @@ func testTree(root string, jobs int, verbose, bench, asJSON bool, ct timing, mod
 		args = append(args, "-ct")
 		if ct.time > 0 {
 			args = append(args, "-cttime="+ct.time.String())
+		}
+		if ct.rerun {
+			args = append(args, "-ctrerun")
 		}
 		// Timings taken side by side measure each other: one package
 		// at a time, unless -p says otherwise.

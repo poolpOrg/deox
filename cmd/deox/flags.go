@@ -52,8 +52,9 @@ type buildFlags struct {
 
 	effects bool // test -effects: the sanitizer of the declared effects (docs/effects.md)
 
-	ct     bool          // test -ct: time the @ct_test functions
-	ctTime time.Duration // test -cttime=D; 0 is the runner's 10s
+	ct      bool          // test -ct: time the @ct_test functions
+	ctTime  time.Duration // test -cttime=D; 0 is the runner's 10s
+	ctRerun bool          // test -ctrerun: a pass at |t| 3 or more is timed again for six times as long
 
 	cjobs int // build -j: how many compilers at once; 0 is the default
 
@@ -186,6 +187,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			rest = rest[n:]
 		} else if test && rest[0] == "-ct" {
 			f.ct = true
+			rest = rest[1:]
+		} else if test && rest[0] == "-ctrerun" {
+			f.ctRerun = true
 			rest = rest[1:]
 		} else if test && rest[0] == "-effects" {
 			f.effects = true

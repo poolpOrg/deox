@@ -42,6 +42,11 @@ type Options struct {
 	// (docs/secrets.md). It builds for release, as Bench does.
 	CT     bool
 	CTTime time.Duration
+	// CTRerun runs again, for six times CTTime, each timing test that
+	// passes with a |t| of 3 or more, and says whether that class's t
+	// grew as a real difference's would; a rerun past 10 fails the test
+	// (-ctrerun, ctrerun.go).
+	CTRerun bool
 
 	// Mode is "fast", the default, or "release" (SPEC §10): a fast
 	// test binary is compiled at target.FastLevel, with tcc when there is
@@ -657,7 +662,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 	}
 	if opts.CT {
-		if err := runCtTests(bin, dir, opts.CTTime, timeout, res, out); err != nil {
+		if err := runCtTests(bin, dir, opts.CTTime, opts.CTRerun, timeout, res, out); err != nil {
 			return res, err
 		}
 	}
@@ -780,8 +785,10 @@ func firstLine(msg []byte, err error) string {
 // budget or until it shows a leak, and counts it passed or failed: a
 // pass is |t| at most 10 when the budget runs out, for zeros and for
 // the fixed pattern each against random bytes; a fail names the class
-// that separated.
-func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out io.Writer) error {
+// that separated. With rerun, a pass at |t| ctRerunLevel or more is run
+// again for longer and the rerun said under its line, or, past 10,
+// fails it (ctrerun.go).
+func runCtTests(bin, dir string, budget time.Duration, rerun bool, timeout time.Duration, res *Result, out io.Writer) error {
 	if budget == 0 {
 		budget = 10 * time.Second
 	}
@@ -811,6 +818,7 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 		if n, _ := fmt.Sscanf(stdout.String(), "%s %g %d %g %g", &got, &t, &kept, &tz, &tf); n == 5 {
 			classes = fmt.Sprintf("; zeros %.1f, fixed %.1f", math.Abs(tz), math.Abs(tf))
 		}
+		again := "" // a rerun's line, under the test's figures
 		switch {
 		case ctx.Err() == context.DeadlineExceeded:
 			res.Failed++
@@ -823,6 +831,16 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 			res.Failed++
 			fmt.Fprintf(out, "FAIL ct %s (|t| = %.1f over %d calls, %s: the time depends on the input%s%s)\n", name, math.Abs(t), kept, elapsed, classes, ctSeparated(tz, tf))
 		default:
+			if class := ctRerunClass(tz, tf, ctRerunLevel); rerun && class >= 0 {
+				short, _ := readCt(stdout.String())
+				line, failed := ctRerun(bin, dir, name, budget, timeout, short, class)
+				if failed {
+					res.Failed++
+					fmt.Fprintf(out, "FAIL ct %s (|t| = %.1f over %d calls, %s%s%s)\n", name, math.Abs(t), kept, elapsed, classes, line)
+					break
+				}
+				again = line
+			}
 			res.Passed++
 			fmt.Fprintf(out, "ok   ct %s (|t| = %.1f over %d calls, %s%s)\n", name, math.Abs(t), kept, elapsed, classes)
 		}
@@ -831,6 +849,9 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 		}
 		for _, line := range ctCycles(stdout.String()) {
 			fmt.Fprintf(out, "     %s\n", line)
+		}
+		if again != "" {
+			fmt.Fprintf(out, "     %s\n", again)
 		}
 		if runErr != nil {
 			for _, line := range strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n") {
