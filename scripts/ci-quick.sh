@@ -558,11 +558,25 @@ edited() {
 #   internal/checker's TestLentAgrees, which asserts its Info.Lent fact
 #   against the Borrowed reading over the checker's ok programs and
 #   std's packages and tests (#2038).
+#   internal/testrun's own sources, each with its tests that main's
+#   measured slow list holds (ci-slow-list.sh puts main's list in place
+#   of the tree's before the unit step, so the shares skip them; #2209
+#   changed batch.go and ran no TestBatchPackages): batch.go,
+#   TestBatchPackages (4 s) and TestBatchRunner (6 s); device.go and the
+#   runtime cache it builds with (rtcache.go), TestDeviceBuildRuntimeCache
+#   (8 s); the simulator's driver (sim.go), TestSimAtomicRace (4 s) and
+#   TestSimForeignThread (13 s); the -ct runner and its reruns
+#   (testrun.go, ctrerun.go), TestCtCycles (13 s) and TestCtTestFull
+#   (8 s). Figures from main's run 52520157894, the slowest job's.
 guard_tests='^internal/cgen/runtime/ internal/testrun TestConnectionLifetimeFrames|TestDeepDrops|TestDropPanics
 ^internal/cgen/runtime/ cmd/deox TestAllocFailure|TestAllocSiteRows|TestAllocSiteRowsSim|TestAllocSites|TestCycleDropPhases|TestDeadlockDumpASan|TestDropPanicOnce|TestGDBLLVM|TestGDBTasks|TestLLDBTasks|TestPanicKeepsHolds|TestTaskDump|TestTaskDumpClangAliases|TestThreadSanitizerSeesTasks
 ^(internal/cgen/|internal/(lexer|token|parser|ast|bind|types|checker|target|gpugen)/|std/.+\.dx$) internal/cgen TestOwnershipAgrees
 ^(internal/cgen/[^/]+\.go|std/prelude/.+\.dx)$ cmd/deox TestAllocFailure|TestAllocSiteRows|TestAllocSites|TestDropPanicOnce
-^(internal/(lexer|token|parser|ast|bind|types|checker|target)/|std/.+\.dx$) internal/checker TestLentAgrees'
+^(internal/(lexer|token|parser|ast|bind|types|checker|target)/|std/.+\.dx$) internal/checker TestLentAgrees
+^internal/testrun/batch\.go$ internal/testrun TestBatchPackages|TestBatchRunner
+^internal/testrun/(device|rtcache)\.go$ internal/testrun TestDeviceBuildRuntimeCache
+^internal/testrun/sim\.go$ internal/testrun TestSimAtomicRace|TestSimForeignThread
+^internal/testrun/(testrun|ctrerun)\.go$ internal/testrun TestCtCycles|TestCtTestFull'
 
 # guard_edited PKG: the tests guard_tests gives PKG for this change, one
 # a line.
@@ -1080,7 +1094,10 @@ lint() {
 # but the slow and the edited, which then go to -skip: SKIP, the fourth
 # field) and THEIRS that of the tests the change edits, "" for none.
 plan() {
-	local p s ed names mine theirs k=1 n=1
+	local p s ed all names held mine theirs k=1 n=1 slow_source
+	# The slow list's run, from its first line: main's (ci-slow-list.sh)
+	# or, with none taken, the tree's.
+	slow_source=$(sed -nE '1s/.* run ([0-9]+) on ([0-9a-f]+).*/run \1 (\2)/p' scripts/ci-slow-tests.txt)
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
@@ -1105,13 +1122,20 @@ plan() {
 			# package's edited tests all in one share, the I-th of its
 			# package in turn, so that one share, not every one, installs
 			# their job's tools.
-			names=$(go test -list '.*' "$p" 2> /dev/null | grep -E '^(Test|Example)' | grep -vxE "${s:-^\$}")
-			[ -n "$names" ] || continue
+			all=$(go test -list '.*' "$p" 2> /dev/null | grep -E '^(Test|Example)')
+			names=$(grep -vxE "${s:-^\$}" <<< "$all")
 			mine=$(grep -vxF "${ed:-^}" <<< "$names" | awk -v k="$k" -v n="$n" 'NR % n == k % n' | paste -sd'|')
 			theirs=
 			if [ $((i % n)) -eq $((k % n)) ]; then
 				theirs=$(grep -xF "${ed:-^}" <<< "$names" | paste -sd'|')
 			fi
+			# What each share leaves out and why, said in its log (#2209:
+			# TestBatchPackages ran in no share, slow on main's list): the
+			# slow-listed tests by name, which the heavy part runs (the pr
+			# ones) or main, from the list ci-slow-list.sh put in place.
+			held=$([ -n "$s" ] && grep -xE "$s" <<< "$all" | paste -sd' ')
+			echo "share $k/$n, ${p#./}: $(grep -c . <<< "$all") tests; $(wc -w <<< "$held") slow on the list of ${slow_source:-scripts/ci-slow-tests.txt}, not in a share: ${held:-none}${ed:+; $(grep -c . <<< "$ed") edited, run whole in share $(((i - 1) % n + 1))}; $(tr '|' '\n' <<< "$mine" | grep -c .) here, -short" >&2
+			[ -n "$names" ] || continue
 			[ -n "$mine$theirs" ] || continue
 		else
 			mine=. theirs=$(paste -sd'|' <<< "$ed")
