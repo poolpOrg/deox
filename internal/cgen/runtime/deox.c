@@ -7762,6 +7762,13 @@ void dx_test_batch(int n, char **names, void (*run)(const char *)) {
 	const char *start = getcwd(start_buf, sizeof start_buf);
 #ifndef _WIN32
 	const char *base = getenv("DEOX_TEST_TMPBASE");
+	/* The two streams on one descriptor, so that a test's output and
+	 * the lines around it reach the runner in the order they were
+	 * written, wherever they are carried: simctl and adb relay a
+	 * process's standard output and error apart (values' review of
+	 * #2209). The runner gives them one pipe here already. */
+	fflush(stdout);
+	if (dup2(2, 1) < 0) fprintf(stderr, "cannot join the standard output to the error: %s\n", strerror(errno));
 #endif
 	for (int i = 0; i < n; i++) {
 		fflush(stdout);

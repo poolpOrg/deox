@@ -210,9 +210,26 @@ func mayChange(t types.Type, seen map[*types.Named]bool) string {
 	return ""
 }
 
-// chunkNames is one run of names (#2209's review: not yet).
+// chunkNames splits names, in their order, into runs whose names take
+// at most most bytes with a space after each, for a launch that cannot
+// carry more (adb); a name longer than most is a run of its own; most 0
+// is one run.
 func chunkNames(names []string, most int) [][]string {
-	return [][]string{names}
+	if most <= 0 || len(names) == 0 {
+		return [][]string{names}
+	}
+	var chunks [][]string
+	var cur []string
+	size := 0
+	for _, n := range names {
+		if len(cur) > 0 && size+len(n)+1 > most {
+			chunks = append(chunks, cur)
+			cur, size = nil, 0
+		}
+		cur = append(cur, n)
+		size += len(n) + 1
+	}
+	return append(chunks, cur)
 }
 
 // batchResult is one test's verdict in a batch.
@@ -387,6 +404,10 @@ read:
 			output.Write(line)
 		}
 	}
+	// The reader may still wait on a pipe that a child holds: closing
+	// it here ends that read, the pipe going through the poller (main's
+	// review of #2209).
+	r.Close()
 	if !waited {
 		waitErr = <-exited
 	}
