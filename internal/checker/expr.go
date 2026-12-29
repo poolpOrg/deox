@@ -5008,6 +5008,12 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 					// type once the call's type arguments are known.
 					ok = true
 					adapted[i] = true
+					if isClosure {
+						// A closure literal for a KT[T] says T to the
+						// closures after it, as one for an fn(T) -> T
+						// does (#2169).
+						c.literalBinds(pt, ops[i], binds)
+					}
 				}
 				if !ok && bindUnitsOnly(pt, ops[i].typ, binds) {
 					// Another number: the argument check below says
@@ -5030,6 +5036,18 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 	}
 	pass(false)
+	if generic {
+		// A tuple or an array literal for a KT[T] says what is still
+		// open before the closures are typed, as the same literal does
+		// for a (T, int): an untyped closure beside it takes that T
+		// (#2169). Every other argument that is no closure is read by
+		// now, and keeps its T.
+		for i, p := range params {
+			if adapted[i] && ops[i] != nil && ops[i].mode != invalid {
+				c.literalBinds(types.Subst(p.Type, binds), ops[i], binds)
+			}
+		}
+	}
 	if generic {
 		// A closure's parameter types may name an associated type of a
 		// parameter the other arguments bound, such as I.Item: resolve

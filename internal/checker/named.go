@@ -300,9 +300,14 @@ func (c *Checker) literalBinds(pt types.Type, op *operand, binds map[*types.Type
 	if over == nil || op.isUntyped() {
 		return
 	}
+	// A bind that still has a parameter in it, T to T from an untyped
+	// closure typed before T was known, is left out: it says nothing,
+	// and Unify would chase it for ever (#2172).
 	try := map[*types.TypeParam]types.Type{}
 	for k, v := range binds {
-		try[k] = v
+		if !c.hasFreeParam(v) {
+			try[k] = v
+		}
 	}
 	if !types.Unify(over, op.typ, try) {
 		return
