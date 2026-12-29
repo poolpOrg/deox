@@ -25,9 +25,10 @@ func CacheDir() string {
 // OwnCacheDir is the cache directory of the user deox runs as:
 // $DEOX_CACHE, else $XDG_CACHE_HOME/deox, else ~/.cache/deox, or
 // %LocalAppData%\deox on Windows; with none of those, deox-cache-UID
-// in the temporary directory, made 0700 (#2215). A directory that is
-// not there is made. One that is there is trusted only when this user
-// owns it and no one else can write into it (cacheTrust); one that is
+// in the temporary directory (#2215). A directory that is not there is
+// made 0700, whatever the umask. One that is there is trusted only when
+// this user owns it and no one else, its group included, can write
+// into it (cacheTrust); one that is
 // not is said once on stderr, naming it and why, and "" is returned:
 // nothing is cached in it, since another user could have put there
 // what a build then links, runs or believes.
@@ -38,6 +39,14 @@ func CacheDir() string {
 // user's own files from being changed.
 func OwnCacheDir() string {
 	return checkedCache(cacheCandidate(true))
+}
+
+// CachePlace is where deox's cache is looked for, checked or not:
+// what `deox env DEOX_CACHE` names and `deox clean` empties, so that a
+// refused directory is the one they name, not the run's own (#2215).
+func CachePlace() string {
+	d, _ := cacheCandidate(true)
+	return d
 }
 
 // ModuleCacheRoot is where fetched modules live (checker.CacheRoot):
@@ -56,19 +65,19 @@ func ModuleCacheRoot() string {
 // one is made with; local says that Windows keeps it in %LocalAppData%.
 func cacheCandidate(local bool) (string, os.FileMode) {
 	if c := os.Getenv("DEOX_CACHE"); c != "" {
-		return c, 0o755
+		return c, 0o700
 	}
 	if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
-		return filepath.Join(x, "deox"), 0o755
+		return filepath.Join(x, "deox"), 0o700
 	}
 	if local && runtime.GOOS == "windows" {
 		// %LocalAppData%, where Windows keeps what can be made again.
 		if dir, err := os.UserCacheDir(); err == nil {
-			return filepath.Join(dir, "deox"), 0o755
+			return filepath.Join(dir, "deox"), 0o700
 		}
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".cache", "deox"), 0o755
+		return filepath.Join(home, ".cache", "deox"), 0o700
 	}
 	// No place of the user's own: one in the temporary directory, by the
 	// user's number, which no one else can enter.
@@ -98,6 +107,9 @@ func checkedCache(dir string, perm os.FileMode) string {
 		if err := os.MkdirAll(dir, perm); err != nil {
 			return dir
 		}
+		// The mode it is made with is its own, not what the umask leaves
+		// of it (#2215): 0700.
+		os.Chmod(dir, perm)
 	}
 	why := cacheRefused(dir)
 	if why == "" {
@@ -108,7 +120,7 @@ func checkedCache(dir string, perm os.FileMode) string {
 	cacheWarned[dir] = true
 	cacheMu.Unlock()
 	if !said {
-		fmt.Fprintf(cacheWarn, "deox: not caching in %s: %s; set DEOX_CACHE to a directory of your own\n", dir, why)
+		fmt.Fprintf(cacheWarn, "deox: not caching in %s: %s\n", dir, why)
 	}
 	return ""
 }
@@ -148,22 +160,21 @@ func RemoveProcessCache() {
 	}
 }
 
-// cacheTrust says why a directory owned by owner, of group group and
-// mode, is not trusted by the user uid whose group is gid; "" when it
-// is: this user owns it, and no one else can write into it. Its group
-// may write when that group is the user's primary group: a private
-// group of the user alone on most systems, which a umask of 002 gives
-// write to. Where the primary group is shared (gid 100, "users"), a
-// group-writable cache is trusted all the same; the umask there is
-// usually 022, which gives the group none.
-func cacheTrust(owner, group uint32, mode os.FileMode, uid, gid int) string {
+// cacheTrust says why the directory dir, owned by owner and of mode
+// mode, is not trusted by the user uid, "" when it is: this user owns
+// it, and no one else can write into it, its group no more than the
+// others, whatever that group is (#2215). The reason ends with what
+// fixes it.
+func cacheTrust(dir string, owner uint32, mode os.FileMode, uid int) string {
 	switch {
 	case int(owner) != uid:
-		return fmt.Sprintf("it is owned by uid %d, not this user (uid %d)", owner, uid)
-	case mode&0o002 != 0:
-		return "every user can write into it"
-	case mode&0o020 != 0 && int(group) != gid:
-		return fmt.Sprintf("its group (gid %d) can write into it", group)
+		return fmt.Sprintf("it is owned by uid %d, not this user (uid %d); set DEOX_CACHE to a directory of your own", owner, uid)
+	case mode&0o022 != 0:
+		who := "every user"
+		if mode&0o002 == 0 {
+			who = "its group"
+		}
+		return fmt.Sprintf("%s can write into it, and could change what is in it until now; `chmod go-w %s` makes it the user's alone again (or set DEOX_CACHE to a directory of your own)", who, dir)
 	}
 	return ""
 }

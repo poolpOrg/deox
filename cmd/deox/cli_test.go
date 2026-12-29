@@ -999,12 +999,18 @@ func TestPlantedCacheNotTrusted(t *testing.T) {
 	if out.String() != "the real program\n" {
 		t.Errorf("deox run with no home ran %q, want the real program: a planted executable was run", out.String())
 	}
-	if n := strings.Count(errs.String(), own); n != 1 {
+	if n := strings.Count(errs.String(), "not caching in "+own+":"); n != 1 {
 		t.Errorf("the refused cache %s was named %d times on stderr, want once:\n%s", own, n, errs.String())
 	}
 	left, _ := filepath.Glob(filepath.Join(tmp, "deox-nocache-*"))
 	if len(left) > 0 {
 		t.Errorf("the run's own cache was left behind: %v", left)
+	}
+	// deox env names the refused directory, not the run's own, gone.
+	envc := exec.Command(driver(t), "env", "DEOX_CACHE")
+	envc.Dir, envc.Env = dir, cmd.Env
+	if got, err := envc.Output(); err != nil || strings.TrimSpace(string(got)) != own {
+		t.Errorf("deox env DEOX_CACHE with the cache refused: %q, %v; want %s", got, err, own)
 	}
 	// The other commands that build, each ending its own way: a return
 	// from main or a quit. None leaves its cache behind.

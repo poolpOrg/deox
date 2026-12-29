@@ -105,27 +105,31 @@ func TestShimAnswersInTheCache(t *testing.T) {
 }
 
 // TestCacheTrust: a cache directory is trusted when this user owns it
-// and no one else can write into it: not its group, unless that group
-// is the user's own, and not the others.
+// and no one else can write into it, its group no more than the
+// others, whatever that group is: a primary group need not be the
+// user's alone (#2215). The reason names the fix.
 func TestCacheTrust(t *testing.T) {
-	const me, mine, other, theirs = 1000, 1000, 1001, 100
+	const me, other = 1000, 1001
 	for _, c := range []struct {
-		owner, group uint32
-		mode         os.FileMode
-		why          string // a part of the reason, "" when trusted
+		owner uint32
+		mode  os.FileMode
+		why   string // a part of the reason, "" when trusted
 	}{
-		{me, mine, 0o755, ""},
-		{me, mine, 0o700, ""},
-		{me, mine, 0o775, ""},
-		{me, theirs, 0o755, ""},
-		{me, theirs, 0o775, "its group"},
-		{me, mine, 0o777, "every user"},
-		{me, mine, 0o1777, "every user"},
-		{other, mine, 0o700, "owned by uid 1001"},
+		{me, 0o755, ""},
+		{me, 0o700, ""},
+		{me, 0o750, ""},
+		{me, 0o775, "its group can write"},
+		{me, 0o770, "its group can write"},
+		{me, 0o777, "every user can write"},
+		{me, 0o1777, "every user can write"},
+		{other, 0o700, "owned by uid 1001"},
 	} {
-		why := cacheTrust(c.owner, c.group, c.mode, me, mine)
+		why := cacheTrust("/c", c.owner, c.mode, me)
 		if (why == "") != (c.why == "") || !strings.Contains(why, c.why) {
-			t.Errorf("owner %d, group %d, mode %o: %q, want %q", c.owner, c.group, c.mode, why, c.why)
+			t.Errorf("owner %d, mode %o: %q, want %q", c.owner, c.mode, why, c.why)
+		}
+		if c.why != "" && c.owner == me && !strings.Contains(why, "chmod go-w /c") {
+			t.Errorf("mode %o: the reason does not give the fix: %q", c.mode, why)
 		}
 	}
 }
@@ -192,7 +196,7 @@ func TestCacheWithNoHome(t *testing.T) {
 	if shimCacheFile("k") != "" {
 		t.Errorf("the shim's answers are kept with the per-user cache refused")
 	}
-	if n := strings.Count(warned.String(), own); n != 1 {
+	if n := strings.Count(warned.String(), "not caching in "+own+":"); n != 1 {
 		t.Errorf("the refused cache was named %d times, want once:\n%s", n, warned.String())
 	}
 	RemoveProcessCache()
@@ -265,7 +269,7 @@ func TestCacheRefusedFromTheEnvironment(t *testing.T) {
 		t.Errorf("$DEOX_CACHE that anyone can write into is kept in: %s", d)
 	}
 	OwnCacheDir()
-	if n := strings.Count(warned.String(), open); n != 1 {
+	if n := strings.Count(warned.String(), "not caching in "+open+":"); n != 1 {
 		t.Errorf("the refused $DEOX_CACHE was named %d times, want once:\n%s", n, warned.String())
 	}
 
@@ -283,6 +287,23 @@ func TestCacheRefusedFromTheEnvironment(t *testing.T) {
 	}
 	if warned.Len() != 0 {
 		t.Errorf("a home cache made where there was none was warned of: %s", warned.String())
+	}
+	if st, err := os.Stat(want); err == nil && st.Mode().Perm() != 0o700 {
+		t.Errorf("the home cache was made %o, want 700 whatever the umask", st.Mode().Perm())
+	}
+	// Writable by its group only, the user's own or not: refused, with
+	// the command that fixes it.
+	if err := os.Chmod(want, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	if d := OwnCacheDir(); d != "" {
+		t.Errorf("a home cache its group can write into is kept in: %s", d)
+	}
+	if !strings.Contains(warned.String(), "chmod go-w "+want) {
+		t.Errorf("the warning does not give the fix:\n%s", warned.String())
+	}
+	if CachePlace() != want {
+		t.Errorf("CachePlace is %s, want the refused %s, which deox env names", CachePlace(), want)
 	}
 	if err := os.Chmod(want, 0o777); err != nil {
 		t.Fatal(err)

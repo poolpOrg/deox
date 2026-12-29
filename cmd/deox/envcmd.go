@@ -35,7 +35,8 @@ func envSettings() ([]envSetting, error) {
 		clang = "clang"
 	}
 	return []envSetting{
-		{"DEOX_CACHE", cacheDir()},
+		// Where the cache is, refused or not (target.CachePlace, #2215).
+		{"DEOX_CACHE", target.CachePlace()},
 		{"DEOX_MODCACHE", filepath.Join(checker.CacheRoot(), "mod")},
 		{"DEOX_STD", std},
 		{"DEOX_OS", t.OS},
@@ -110,7 +111,9 @@ func cleanCommand(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	cache := cacheDir()
+	// The cache deox env names, refused or not: a refused one of the
+	// user's own is emptied here as any (#2215).
+	cache := target.CachePlace()
 	var dirs []string
 	for _, d := range []string{"obj", "bin", "rt", "rt-test", "debug", "run", "script", "std", "cc", "shim"} {
 		dirs = append(dirs, filepath.Join(cache, d))

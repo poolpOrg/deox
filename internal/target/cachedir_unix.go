@@ -22,19 +22,19 @@ func cacheRefused(dir string) string {
 	}
 	if lst.Mode()&os.ModeSymlink != 0 {
 		if sys, ok := lst.Sys().(*syscall.Stat_t); ok && int(sys.Uid) != os.Getuid() {
-			return fmt.Sprintf("it is a link owned by uid %d, not this user (uid %d)", sys.Uid, os.Getuid())
+			return fmt.Sprintf("it is a link owned by uid %d, not this user (uid %d); set DEOX_CACHE to a directory of your own", sys.Uid, os.Getuid())
 		}
 	}
 	st, err := os.Stat(dir)
 	if err != nil {
-		return "it is a link to nothing"
+		return "it is a link to nothing; set DEOX_CACHE to a directory of your own"
 	}
 	if !st.IsDir() {
-		return "it is not a directory"
+		return "it is not a directory; set DEOX_CACHE to a directory of your own"
 	}
 	sys, ok := st.Sys().(*syscall.Stat_t)
 	if !ok {
 		return ""
 	}
-	return cacheTrust(sys.Uid, sys.Gid, st.Mode(), os.Getuid(), os.Getgid())
+	return cacheTrust(dir, sys.Uid, st.Mode(), os.Getuid())
 }
