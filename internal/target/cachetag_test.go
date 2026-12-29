@@ -97,7 +97,7 @@ func TestCleanTagRefusal(t *testing.T) {
 	if err := writeCacheTag(tag); err != nil {
 		t.Fatal(err)
 	}
-	plant(t, old, "obj/a.o", "mod/m/f")
+	plant(t, old, "obj/a.o", "mod/m/f", "tree-sitter/p.so")
 	plant(t, project, "bin/tool", "src/a.dx")
 	plant(t, bad, CacheTag)
 	for _, c := range []struct {
@@ -106,8 +106,8 @@ func TestCleanTagRefusal(t *testing.T) {
 	}{
 		{"tagged", tag, "", true},
 		{"an old cache", old, "", true},
-		{"a project", project, "src", false},
-		{"a tag deox did not write", bad, CacheTag, false},
+		{"a project", project, "holds src, which deox does not make; if it is deox's cache, remove those", false},
+		{"a tag deox did not write", bad, "is not one deox wrote", false},
 		{"absent", filepath.Join(old, "nothing"), "", false},
 	} {
 		why := cleanTagRefusal(c.dir)
@@ -126,14 +126,18 @@ func TestCleanTagRefusal(t *testing.T) {
 
 // TestCacheEntriesNamed: every name the sources join to a cache root
 // is in CacheEntries, the names whose presence alone lets an untagged
-// root be adopted: a new directory deox makes in its cache must be
-// added there, or an old cache holding it is refused by deox clean.
+// root be adopted: a new directory deox or its tests make in a user's
+// cache must be added there, or an old cache holding it is refused by
+// deox clean. A test's own Join(cache, ...) is its temporary cache,
+// and only its joins into the user's ("deox", NAME) are read; every
+// other Go file, of every directory, is read for both.
 func TestCacheEntriesNamed(t *testing.T) {
-	re := regexp.MustCompile(`Join\((?:cache|cacheDir|cacheDir\(\)|own|(?:target\.)?CacheDir\(\)|(?:target\.)?OwnCacheDir\(\)|(?:checker\.)?CacheRoot\(\)), "([^"]+)"`)
+	own := regexp.MustCompile(`Join\((?:cache|cacheDir|cacheDir\(\)|own|(?:target\.)?CacheDir\(\)|(?:target\.)?OwnCacheDir\(\)|(?:checker\.)?CacheRoot\(\)), "([^"]+)"`)
+	user := regexp.MustCompile(`Join\([^,()]+(?:\(\))?, "deox", "([^"]+)"`)
 	root := filepath.Join("..", "..")
 	seen := map[string]bool{}
 	var missing []string
-	scan := func(path string) error {
+	scan := func(path string, res ...*regexp.Regexp) error {
 		f, err := os.Open(path)
 		if err != nil {
 			return err
@@ -142,50 +146,45 @@ func TestCacheEntriesNamed(t *testing.T) {
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 1<<20), 1<<24)
 		for n := 1; sc.Scan(); n++ {
-			for _, m := range re.FindAllStringSubmatch(sc.Text(), -1) {
-				seen[m[1]] = true
-				if !slices.Contains(CacheEntries, m[1]) {
-					rel, _ := filepath.Rel(root, path)
-					missing = append(missing, rel+":"+strconv.Itoa(n)+" "+m[1])
+			for _, re := range res {
+				for _, m := range re.FindAllStringSubmatch(sc.Text(), -1) {
+					seen[m[1]] = true
+					if !slices.Contains(CacheEntries, m[1]) {
+						rel, _ := filepath.Rel(root, path)
+						missing = append(missing, rel+":"+strconv.Itoa(n)+" "+m[1])
+					}
 				}
 			}
 		}
 		return sc.Err()
 	}
-	tops, _ := filepath.Glob(filepath.Join(root, "*.go"))
-	for _, p := range tops {
-		if !strings.HasSuffix(p, "_test.go") {
-			if err := scan(p); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	for _, top := range []string{"cmd/deox", "internal"} {
-		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				if d.Name() == "testdata" {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			return scan(path)
-		})
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
+		if d.IsDir() {
+			if path != root && (d.Name() == "testdata" || strings.HasPrefix(d.Name(), ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		switch {
+		case strings.HasSuffix(path, "_test.go"):
+			return scan(path, user)
+		case strings.HasSuffix(path, ".go"):
+			return scan(path, own, user)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, m := range missing {
 		t.Errorf("%s: joined to the cache root, not in CacheEntries", m)
 	}
-	for _, want := range []string{"obj", "bin", "mod", "std", "shim", "rt-test"} {
+	for _, want := range []string{"obj", "bin", "mod", "std", "shim", "rt-test", "tree-sitter"} {
 		if !seen[want] {
-			t.Errorf("the scan found no %q: its pattern no longer matches the sources", want)
+			t.Errorf("the scan found no %q: its patterns no longer match the sources", want)
 		}
 	}
 }

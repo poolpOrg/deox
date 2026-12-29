@@ -238,12 +238,14 @@ const CacheTag = "CACHEDIR.TAG"
 const cacheTagSignature = "Signature: 8a477f597d28d172789f06886806bc55"
 
 // CacheEntries is every name deox makes in a cache root, the build
-// cache's and the module cache's: a root with no tag that holds nothing
-// else is a cache deox made before it wrote tags, and is adopted.
-// TestCacheEntriesNamed holds the sources to it.
+// cache's and the module cache's, and its tests in the user's
+// (tree-sitter, the editors tests' parsers outside a git checkout): a
+// root with no tag that holds nothing else is a cache deox made before
+// it wrote tags, and is adopted. TestCacheEntriesNamed holds the
+// sources to it.
 var CacheEntries = []string{
 	"bin", "cc", "debug", "debugger", "fuzz", "mod", "obj", "repl",
-	"rt", "rt-test", "run", "script", "shim", "std",
+	"rt", "rt-test", "run", "script", "shim", "std", "tree-sitter",
 }
 
 // cacheTagged says whether dir holds the tag (CacheTag), signature
@@ -329,8 +331,13 @@ func cleanTagRefusal(dir string) string {
 	if len(foreign) == 0 {
 		return ""
 	}
+	const after = "; if it is deox's cache, remove those and deox takes it as its own again, else remove what deox made in it by hand"
+	if slices.Contains(foreign, CacheTag) {
+		// Another tool's tag, or one of deox's cut short.
+		return fmt.Sprintf("its %s is not one deox wrote%s", CacheTag, after)
+	}
 	if len(foreign) > 3 {
 		foreign = append(foreign[:3], "…")
 	}
-	return fmt.Sprintf("it has no %s and holds %s, which deox does not make: it is not a cache deox made; remove what deox made in it by hand", CacheTag, strings.Join(foreign, ", "))
+	return fmt.Sprintf("it has no %s and holds %s, which deox does not make%s", CacheTag, strings.Join(foreign, ", "), after)
 }
