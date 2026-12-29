@@ -4900,6 +4900,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	// whose parameter types are all written, which say the call's type
 	// parameters wherever they stand (#2172).
 	writtenOnly := false
+	// fixedBy is how each type parameter was fixed by the arguments read
+	// so far, for a public value beside a secret (secretBeside).
+	fixedBy := map[*types.TypeParam]fixedHow{}
 	pass := func(closures bool) {
 		for i, p := range params {
 			lit, isClosure := bound[i].(*ast.FuncLit)
@@ -5002,6 +5005,10 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			}
 			if generic {
 				ok := false
+				prior := map[*types.TypeParam]bool{}
+				for _, tp := range sig.TypeParams {
+					_, prior[tp] = binds[tp]
+				}
 				if isOpen(ops[i]) {
 					ok = unifyOpen(pt, ops[i], binds)
 				} else if ptr, isPtr := pt.(*types.Ptr); isPtr && ops[i].rawPtr {
@@ -5023,6 +5030,15 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 						// does (#2169).
 						c.literalBinds(pt, ops[i], binds)
 					}
+				}
+				if !ok && secretBeside(p, ops[i], binds, fixedBy) {
+					// A public value beside a secret is taken as one,
+					// whatever the order (SPEC §4.6, #2229): the argument
+					// check below widens it, as for a function not generic.
+					ok = true
+				}
+				if ok {
+					noteFixed(p, ops[i], sig.TypeParams, prior, binds, fixedBy)
 				}
 				if !ok && bindUnitsOnly(pt, ops[i].typ, binds) {
 					// Another number: the argument check below says
