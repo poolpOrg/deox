@@ -221,6 +221,15 @@ td_check '. ./internal/cgen ./internal/lists ./internal/repl ./internal/testrun'
 # whole as edited tests (guard_tests); a test file's change does not.
 td_check 'TestConnectionLifetimeFrames TestDeepDrops TestDropPanics' guard_testrun internal/cgen/runtime/deox_tasks.c
 td_check '' guard_testrun internal/testrun/x_test.go
+# internal/testrun's sources run their own tests that main's slow list
+# holds; a source with none (json.go) runs none, and #2209's change
+# runs batch.go's, device.go's and testrun.go's together.
+td_check 'TestBatchPackages TestBatchRunner' guard_testrun internal/testrun/batch.go
+td_check 'TestDeviceBuildRuntimeCache' guard_testrun internal/testrun/rtcache.go
+td_check 'TestSimAtomicRace TestSimForeignThread' guard_testrun internal/testrun/sim.go
+td_check 'TestCtCycles TestCtTestFull' guard_testrun internal/testrun/ctrerun.go
+td_check '' guard_testrun internal/testrun/json.go
+td_check 'TestConnectionLifetimeFrames TestDeepDrops TestDropPanics TestBatchPackages TestBatchRunner TestDeviceBuildRuntimeCache TestCtCycles TestCtTestFull' guard_testrun internal/cgen/runtime/deox.c internal/testrun/batch.go internal/testrun/batch_test.go internal/testrun/device.go internal/testrun/testrun.go
 # And cmd/deox's runtime readers (the collector's drop phases, TSan,
 # allocation failure, the debuggers' task table, the task dump), alone:
 # cmd/deox is not otherwise tested, unless the change touches its Go.
