@@ -1,0 +1,49 @@
+// A closure bound to a type parameter of an effect-bounded function is
+// dropped by it, and its drop drops what the closure captured (#2228).
+// Each was accepted, and the drop slept or allocated under the promise,
+// where the closure in a struct, a handle, an Option or a tuple was
+// refused. A named function and a closure that captures nothing stay
+// accepted given bare: they have nothing to drop. Inside an Option[T]
+// the instance sees only T, which a named function's call before
+// marked as having no environment, so any function there is refused.
+import "time"
+
+struct Sleepy {
+    n: int
+}
+
+fn (s: own Sleepy) drop() => time.sleep(time.millisecond)
+
+struct Wordy {
+    n: int
+}
+
+fn (w: own Wordy) drop() {
+    discard f"{w.n}".len()
+}
+
+fn one() -> int => 1
+
+@noblock
+fn nb[T](x: T) => drop(x)
+
+@noalloc
+fn na[T](x: T) => drop(x)
+
+@noblock
+fn nb_opt[T](x: Option[T]) => drop(x)
+
+fn main() {
+    nb_opt(Some(one))  // ERROR "fn() -> int is bound to T for nb_opt, which is bounded by noblock, and its drop does not keep @noblock"
+    let s = Sleepy{ n: 1 }
+    nb(fn() -> int { return s.n })  // ERROR "the closure is passed to nb for T, which is bounded by noblock, and dropping it does not keep @noblock: it drops its capture s, a Sleepy, which calls Sleepy.drop; capture what keeps it, or take the bound off T"
+    let w = Wordy{ n: 2 }
+    na(fn() -> int { return w.n })  // ERROR "the closure is passed to na for T, which is bounded by noalloc, and dropping it does not keep @noalloc: it frees the box that holds its captures"
+    let s2 = Sleepy{ n: 3 }
+    nb_opt(Some(fn() -> int { return s2.n }))  // ERROR "fn() -> int is bound to T for nb_opt, which is bounded by noblock, and its drop does not keep @noblock"
+    let k = 4
+    nb(fn() -> int { return k })
+    na(fn() -> int { return 5 })
+    na(one)
+    nb_opt(Some(one))  // ERROR "fn() -> int is bound to T for nb_opt, which is bounded by noblock, and its drop does not keep @noblock"
+}
