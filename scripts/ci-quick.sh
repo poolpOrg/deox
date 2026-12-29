@@ -946,6 +946,62 @@ checker_trees() {
 	return "$bad"
 }
 
+# bash32_scripts: the scripts macOS runs, under its /bin/bash, 3.2:
+# those apple.yml names (bash32_lint holds it to that list) and those
+# test.sh's macOS jobs start (ios-simulator's simctl-run.sh, sdl's
+# ci-sdl3.sh, ios-app's and ios-app-build's examples/mobile/ios/build.sh).
+bash32_scripts='scripts/ci-changes.sh scripts/ci-macos-frames.sh scripts/ci-test.sh scripts/selftests.sh scripts/test.sh scripts/simctl-run.sh scripts/ci-sdl3.sh examples/mobile/ios/build.sh'
+
+# bash32_parse: the forms bash 3.2 cannot parse, which fail a whole
+# file there before its first line runs (#2197: #1894's ;;& took out
+# apple.yml's iOS job and SDL step for nine days): case's ;& and ;;&,
+# |& and &>>, coproc.
+bash32_parse='(;;?&([[:space:]]|$)|\|&|&>>|(^|[[:space:];])coproc[[:space:]])' # bash32: data
+
+# bash32_run: bash 4's that 3.2 parses and fails on when it runs them:
+# associative arrays, namerefs and declare -g, mapfile and readarray,
+# case conversion and @ transforms, negative subscripts and substring
+# lengths, exec {fd}>, wait -n, globstar and lastpipe, [ -v ] and
+# [[ -v ]] (not test -v, which go test -v would match), printf's
+# %(...)T.
+bash32_run='((declare|local|typeset)[[:space:]]+-[a-zA-Z]*[Ang]|(^|[[:space:];|&(])(mapfile|readarray)[[:space:]]|\$\{[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?(,,?|\^\^?)\}|\$\{[A-Za-z_][A-Za-z0-9_]*@[QEPAaKk]\}|\$\{[A-Za-z_][A-Za-z0-9_]*\[-[0-9]|\$\{[A-Za-z_][A-Za-z0-9_]*:[^}:]*:-[0-9]|exec[[:space:]]+\{[A-Za-z_][A-Za-z0-9_]*\}[<>]|wait[[:space:]]+-n|globstar|lastpipe|\[\[?[[:space:]]+-v[[:space:]]|%\([^)]*\)T)' # bash32: data
+
+# bash32_check PATTERN FILE: FILE's lines that match PATTERN, as
+# FILE:LINE: TEXT; comment lines left out, and a line that ends in
+# "# bash32: data", one that holds the forms as data (these patterns,
+# ci-quick-test.sh's cases).
+# shellcheck disable=SC2317 # called from bash32_lint, which lint calls through run
+bash32_check() {
+	grep -nE -- "$1" "$2" | grep -vE '^[0-9]+:[[:space:]]*#|# bash32: data$' | sed "s|^|$2:|"
+}
+
+# bash32_lint: every script under scripts/, and the scripts macOS runs,
+# free of what bash 3.2 cannot parse; those macOS runs free of bash 4's
+# run-time forms too; and bash32_scripts holding every script apple.yml
+# names.
+# shellcheck disable=SC2317 # called through run, from lint
+bash32_lint() {
+	local f bad=0 hits named
+	for f in scripts/*.sh $bash32_scripts; do
+		[ -f "$f" ] || continue
+		hits=$(bash32_check "$bash32_parse" "$f")
+		[ -z "$hits" ] || { echo "$hits" >&2; echo "$f: bash 3.2 (macOS's /bin/bash) cannot parse these lines" >&2; bad=1; }
+	done
+	for f in $bash32_scripts; do
+		[ -f "$f" ] || { echo "bash32_scripts names $f, which is not there" >&2; bad=1; continue; }
+		hits=$(bash32_check "$bash32_run" "$f")
+		[ -z "$hits" ] || { echo "$hits" >&2; echo "$f runs on macOS under bash 3.2, which does not have these (bash 4's)" >&2; bad=1; }
+	done
+	named=$(grep -vE '^[[:space:]]*#' .github/workflows/apple.yml | grep -oE 'scripts/[A-Za-z0-9_-]+\.sh' | sort -u)
+	for f in $named; do
+		case " $bash32_scripts " in
+		*" $f "*) ;;
+		*) echo "apple.yml runs $f, which bash32_scripts (scripts/ci-quick.sh) does not list" >&2; bad=1 ;;
+		esac
+	done
+	return "$bad"
+}
+
 lint() {
 	local go sh dx
 	if grep -qx '.github/workflows/ci.yml' <<< "$changed"; then
@@ -953,9 +1009,10 @@ lint() {
 	fi
 	# ci-quick.sh's own test of its edited tests' skips and wrapper
 	# (ci-quick-test.sh), when it, its test, ci.yml (job_wrap's
-	# wrapper) or internal/testrun's needsLibrary (link_tools' other
-	# list) changes.
-	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/ci\.yml|internal/testrun/testrun_test\.go' <<< "$changed"; then
+	# wrapper), internal/testrun's needsLibrary (link_tools' other
+	# list), or apple.yml and ci-macos-frames.sh (the frame tests'
+	# two lists) changes.
+	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/(ci|apple)\.yml|scripts/ci-macos-frames\.sh|internal/testrun/testrun_test\.go' <<< "$changed"; then
 		run scripts/ci-quick-test.sh
 	fi
 	if grep -qE '^(cmd/deox/[^/]+_test\.go|scripts/test\.sh)$' <<< "$changed"; then
@@ -967,6 +1024,11 @@ lint() {
 	# pass, and only running it shows (#1880's apostrophe).
 	if grep -q '^scripts/' <<< "$changed"; then
 		run scripts/test.sh dry-run
+	fi
+	# What macOS's bash 3.2 cannot run (bash32_lint), when a script,
+	# the iOS app's build.sh or apple.yml changes.
+	if grep -qE '^scripts/.*\.sh$|^examples/mobile/ios/build\.sh$|^\.github/workflows/apple\.yml$' <<< "$changed"; then
+		run bash32_lint
 	fi
 	# The workflows and the local actions parsed as YAML, the shared
 	# path list held to itself, actionlint where the runner has it

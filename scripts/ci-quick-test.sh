@@ -538,5 +538,45 @@ elif ! grep -q '^::warning title=tree-sitter::' "$tmp/out"; then
 	fail "the parse row did not warn without tree-sitter"
 fi
 
+# What macOS's bash 3.2 cannot run (bash32_lint, #2197): each form is
+# found, in code and not in a comment; bash 3.2's own forms are not;
+# and the tree passes.
+eval "$(sed -n '/^bash32_scripts=/,/^bash32_lint() {/p' scripts/ci-quick.sh | sed '$d')"
+eval "$(sed -n '/^bash32_lint() {/,/^}/p' scripts/ci-quick.sh)"
+bash32_try() {
+	local want=$1 pattern=$2 line=$3 got
+	printf '%s\n' "$line" > "$tmp/bash32.sh"
+	got=$(bash32_check "$pattern" "$tmp/bash32.sh")
+	if [ "$want" = hit ] && [ -z "$got" ]; then
+		fail "bash32_check does not find bash 4's '$line'"
+	elif [ "$want" = none ] && [ -n "$got" ]; then
+		fail "bash32_check refuses bash 3.2's '$line': $got"
+	fi
+}
+# shellcheck disable=SC2154 # bash32_parse and bash32_run are set by the eval of ci-quick.sh's lines above
+{
+	for l in '		;;&' '		;&' '	x) y ;;& ' 'make |& tee log' 'make &>> log' 'coproc cat'; do # bash32: data
+		bash32_try hit "$bash32_parse" "$l"
+	done
+	for l in '		;;' '	# ;;& in a comment' 'a && b' 'x 2>&1 | tee y' 'x &> y' 'echo a; b &' 'y ;;& # bash32: data'; do # bash32: data
+		bash32_try none "$bash32_parse" "$l"
+	done
+	# shellcheck disable=SC2016 # the lines are code to grep, not to expand
+	for l in 'local -A seen=()' 'declare -A m' 'local -n ref=x' 'mapfile -t a < f' 'readarray a' 'echo "${x,,}"' 'echo "${x^^}"' 'echo "${x@Q}"' 'wait -n' 'shopt -s globstar' '[[ -v x ]]' 'declare -g x=1' 'local -ag a' 'exec {fd}> f' 'echo "${a[-1]}"' 'echo "${s:0:-1}"' '[ -v x ]' 'printf "%(%F)T" -1' 'shopt -s lastpipe'; do
+		bash32_try hit "$bash32_run" "$l"
+	done
+	# shellcheck disable=SC2016 # the lines are code to grep, not to expand
+	for l in 'local -a x=()' 'local -i n=0' 'echo "${x:-,}"' 'echo "${#a[@]}"' 'echo "${a[@]}"' '	# local -A in a comment' 'wait "$pid"' 'echo "${x:-1}"' 'echo "${s:0:3}"' 'echo "${a[1]}"' 'exec 3> f' '[ -n x ]' 'printf "%s" x' 'local -r y=1' 'go test -v ./x'; do
+		bash32_try none "$bash32_run" "$l"
+	done
+}
+bash32_lint 2> "$tmp/bash32.out" || { cat "$tmp/bash32.out" >&2; fail "bash32_lint fails on the tree"; }
+
+# apple.yml's internal/testrun step leaves out the frame scans, which
+# macos-frames runs (scripts/ci-macos-frames.sh): the same names (#2197).
+want=$(grep -oE '"internal/testrun \^\([^)]*\)' scripts/ci-macos-frames.sh | sed -E 's/.*\^\(//; s/\)$//' | tr '|' '\n' | sort)
+got=$(grep -E 'ci-test\.sh \./internal/testrun .*-skip ' .github/workflows/apple.yml | sed -E "s/.*-skip '\^\(//; s/\)\\$'.*//" | tr '|' '\n' | grep -vxE 'TestCtMsan|TestStdPackagesEffects' | sort)
+{ [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "FAIL: apple.yml's internal/testrun step skips '$(paste -sd' ' <<< "$got")', not ci-macos-frames.sh's frame tests '$(paste -sd' ' <<< "$want")'" >&2; status=1; }
+
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"

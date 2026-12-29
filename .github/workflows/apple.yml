@@ -115,12 +115,28 @@ jobs:
       - name: Check the standard library and the examples
         run: |
           status=0
+          skipped=
           # Every package of the library: std is laid out in packages
           # under packages (crypto/sha256), so a directory of std/*/ may
-          # hold none of its own.
+          # hold none of its own. One none of whose files is for this
+          # host (its @build lines leave darwin/arm64 out, as
+          # std/runtime/switch's none/ARCH files do) is not built here:
+          # deox check says only that, which is a skip, as
+          # scripts/ci-cross-targets.sh reads it (#2197). Anything else
+          # it says is a failure.
           for unit in $(find std -name '*.dx' ! -name '*_test.dx' | sed 's|/[^/]*$||' | sort -u) examples/*.dx examples/hello; do
-            ./deox check "$unit" > /dev/null || { echo "deox check $unit failed"; status=1; }
+            if out=$(./deox check "$unit" 2>&1 > /dev/null); then
+              continue
+            fi
+            if [ "$(printf '%s\n' "$out" | grep -c .)" = 1 ] && printf '%s\n' "$out" | grep -qE "^deox check: no \.dx files in $unit for [a-z0-9]+/[a-z0-9_]+\$"; then
+              skipped="$skipped $unit"
+              continue
+            fi
+            printf '%s\n' "$out"
+            echo "deox check $unit failed"
+            status=1
           done
+          echo "not built for this host:${skipped:- none}"
           exit $status
       - name: Build and run hello
         if: ${{ !cancelled() }}
@@ -132,13 +148,23 @@ jobs:
         env:
           CI_TEST_LOG: test-macos.log
           # Valgrind does not run on macOS (TestCtValgrind), and no
-          # runner has Intel SDE (TestSha512UnderSDE).
-          ALLOW_SKIPS: '^TestCtValgrind: no valgrind|^TestSha512UnderSDE: DEOX_SDE names Intel SDE'
+          # runner has Intel SDE (TestSha512UnderSDE). TestBindNow reads
+          # ELF executables and TestSanitizersReachTheIR the sanitizers'
+          # Linux runtimes: both skip off Linux by design, and their two
+          # refused skips kept this step red from 8 December (#2197).
+          ALLOW_SKIPS: '^TestCtValgrind: no valgrind|^TestSha512UnderSDE: DEOX_SDE names Intel SDE|^TestBindNow: reads ELF executables of this machine$|^TestSanitizersReachTheIR: the sanitizers. runtimes are checked on Linux$'
         # TestCtMsan runs in the ct-msan job and nowhere else, as in
         # scripts/test.sh's Linux jobs. TestStdPackagesEffects, the std
         # tests again under the effects sanitizer, is the next step:
-        # with it, the package went past 20 minutes on this runner.
-        run: scripts/ci-test.sh ./internal/testrun -timeout 25m -skip '^(TestCtMsan|TestStdPackagesEffects)$'
+        # with it, the package went past 20 minutes on this runner. The
+        # frame scans are macos-frames' (scripts/ci-macos-frames.sh's
+        # internal/testrun tests; ci-quick-test.sh holds the two lists
+        # equal), where they are required: here too they took the step
+        # from about 16 minutes to past its 25 from #1841 on (#2197). A
+        # run that ci.yml calls (jobs: macos) has no macos-frames, and
+        # then does not scan frames on macOS, as before #1841; every
+        # push to main does.
+        run: scripts/ci-test.sh ./internal/testrun -timeout 25m -skip '^(TestCtMsan|TestStdPackagesEffects|TestAesGcmFrames|TestCryptoFrames|TestConnectionTaskFrames|TestConnectionLifetimeFrames)$'
       - name: go test ./internal/testrun -run TestStdPackagesEffects
         if: ${{ !cancelled() }}
         env:
