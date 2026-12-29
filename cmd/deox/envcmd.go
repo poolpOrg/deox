@@ -35,7 +35,8 @@ func envSettings() ([]envSetting, error) {
 		clang = "clang"
 	}
 	return []envSetting{
-		{"DEOX_CACHE", cacheDir()},
+		// Where the cache is, refused or not (target.CachePlace, #2215).
+		{"DEOX_CACHE", target.CachePlace()},
 		{"DEOX_MODCACHE", filepath.Join(checker.CacheRoot(), "mod")},
 		{"DEOX_STD", std},
 		{"DEOX_OS", t.OS},
@@ -110,15 +111,25 @@ func cleanCommand(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	cache := cacheDir()
+	// The cache deox env names, when it is a real directory this user
+	// owns: one refused for its mode alone (made 0775 under a umask of
+	// 002) is emptied as any; a link, even the user's own, a file or
+	// another user's directory is named and left (#2215): emptying
+	// through a link would remove what it leads to.
+	status := 0
+	cache := target.CachePlace()
 	var dirs []string
-	for _, d := range []string{"obj", "bin", "rt", "rt-test", "debug", "run", "script", "std", "cc", "shim"} {
-		dirs = append(dirs, filepath.Join(cache, d))
+	if why := target.CleanRefusal(cache); why != "" {
+		fmt.Fprintf(stderr, "deox clean: not emptying %s: %s\n", cache, why)
+		status = 1
+	} else {
+		for _, d := range []string{"obj", "bin", "rt", "rt-test", "debug", "run", "script", "std", "cc", "shim"} {
+			dirs = append(dirs, filepath.Join(cache, d))
+		}
 	}
 	if mods {
 		dirs = append(dirs, filepath.Join(checker.CacheRoot(), "mod"))
 	}
-	status := 0
 	for _, d := range dirs {
 		if _, err := os.Lstat(d); err != nil {
 			continue

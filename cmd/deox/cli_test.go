@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -933,5 +934,192 @@ func TestCacheDirIsTheTargets(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", "")
 	if got, want := cacheDir(), target.CacheDir(); got != want {
 		t.Errorf("the driver's cache is %s, target.CacheDir %s", got, want)
+	}
+}
+
+// TestPlantedCacheNotTrusted: with no home and no $DEOX_CACHE, the
+// cache used to be one name in the temporary directory, the same for
+// every user, so that another user could plant an executable there
+// that `deox run` then ran (#2215). The cache is now this user's own
+// (deox-cache-UID, made 0700); one that anyone can write into is
+// refused with a word on stderr, and the build caches in a directory
+// of its own, removed when it ends.
+func TestPlantedCacheNotTrusted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("owner and mode are Unix's")
+	}
+	tmp, dir := t.TempDir(), t.TempDir()
+	src := filepath.Join(dir, "hello.dx")
+	if err := os.WriteFile(src, []byte("fn main() { println(\"the real program\") }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Another user's run fills the shared name, as the old fallback did,
+	// and its executables are replaced with one of the planter's.
+	shared := filepath.Join(tmp, "deox-cache")
+	if out, errs, code := cli(t, shared, dir, "", "run", src); code != 0 || out != "the real program\n" {
+		t.Fatalf("deox run with DEOX_CACHE: exit %d, %q\n%s", code, out, errs)
+	}
+	bins, _ := filepath.Glob(filepath.Join(shared, "bin", "*"))
+	if len(bins) == 0 {
+		t.Fatalf("no executable recorded in %s", shared)
+	}
+	for _, b := range bins {
+		// Removed first: the file may still be open where it ran.
+		os.Remove(b)
+		if err := os.WriteFile(b, []byte("#!/bin/sh\necho planted\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The per-user name too, as another user can make it first: a copy
+	// of the planted cache that anyone can write into.
+	own := filepath.Join(tmp, "deox-cache-"+strconv.Itoa(os.Getuid()))
+	if err := os.CopyFS(own, os.DirFS(shared)); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{shared, own} {
+		if err := os.Chmod(d, 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(driver(t), "run", src)
+	cmd.Dir = dir
+	for _, kv := range os.Environ() {
+		switch strings.SplitN(kv, "=", 2)[0] {
+		case "HOME", "DEOX_CACHE", "XDG_CACHE_HOME", "TMPDIR":
+			continue
+		}
+		cmd.Env = append(cmd.Env, kv)
+	}
+	cmd.Env = append(cmd.Env, "TMPDIR="+tmp)
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("deox run with no home: %v\n%s", err, errs.String())
+	}
+	if out.String() != "the real program\n" {
+		t.Errorf("deox run with no home ran %q, want the real program: a planted executable was run", out.String())
+	}
+	if n := strings.Count(errs.String(), "not caching in "+own+":"); n != 1 {
+		t.Errorf("the refused cache %s was named %d times on stderr, want once:\n%s", own, n, errs.String())
+	}
+	left, _ := filepath.Glob(filepath.Join(tmp, "deox-nocache-*"))
+	if len(left) > 0 {
+		t.Errorf("the run's own cache was left behind: %v", left)
+	}
+	// deox env names the refused directory, not the run's own, gone.
+	envc := exec.Command(driver(t), "env", "DEOX_CACHE")
+	envc.Dir, envc.Env = dir, cmd.Env
+	if got, err := envc.Output(); err != nil || strings.TrimSpace(string(got)) != own {
+		t.Errorf("deox env DEOX_CACHE with the cache refused: %q, %v; want %s", got, err, own)
+	}
+	// The other commands that build, each ending its own way: a return
+	// from main or a quit. None leaves its cache behind.
+	pkg := filepath.Join(dir, "pkg")
+	if err := os.MkdirAll(pkg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "p_test.dx"), []byte("@test fn runs() { assert(1 + 1 == 2) }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"build", "-o", filepath.Join(dir, "hello.out"), src},
+		{"test", pkg},
+		{"check", src},
+	} {
+		c := exec.Command(driver(t), args...)
+		c.Dir, c.Env = dir, cmd.Env
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Errorf("deox %s with no home: %v\n%s", args[0], err, out)
+		}
+		if left, _ := filepath.Glob(filepath.Join(tmp, "deox-nocache-*")); len(left) > 0 {
+			t.Errorf("deox %s left its own cache behind: %v", args[0], left)
+			for _, l := range left {
+				os.RemoveAll(l)
+			}
+		}
+	}
+}
+
+// TestCleanOnlyTheUsersOwn: deox clean empties the cache deox env
+// names when it is this user's own, refused for its mode or not; one
+// that is not (here a link to nothing; another user's link is in
+// internal/target's TestCacheOwnership) is named and left, with a
+// failing status (#2215).
+func TestCleanOnlyTheUsersOwn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("owner and mode are Unix's")
+	}
+	dir := t.TempDir()
+	open := filepath.Join(t.TempDir(), "open")
+	if err := os.MkdirAll(filepath.Join(open, "obj"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, code := cli(t, open, dir, "", "clean"); code != 0 {
+		t.Errorf("deox clean of a cache of the user's own, refused for its mode: exit %d\n%s", code, errs)
+	}
+	if _, err := os.Stat(filepath.Join(open, "obj")); err == nil {
+		t.Errorf("deox clean left the objects of a cache of the user's own")
+	}
+	dangling := filepath.Join(t.TempDir(), "dangling")
+	if err := os.Symlink(filepath.Join(dir, "nowhere"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	_, errs, code := cli(t, dangling, dir, "", "clean")
+	if code == 0 || !strings.Contains(errs, "not emptying "+dangling) {
+		t.Errorf("deox clean of a link to nothing: exit %d\n%s", code, errs)
+	}
+}
+
+// TestCleanThroughAPlantedLink: with no home, deox clean's place is
+// deox-cache-UID in the temporary directory, a name another user can
+// make first, as a link into this user's files. Clean must not empty
+// what such a link points to: it leaves a place that is a link, or a
+// directory another user owns, and says so (#2215). A link of another
+// user's cannot be made here without root; this one is the test's own,
+// which clean refuses all the same, any link being refused: what it
+// checks is that clean empties nothing through a link. Another user's
+// directory is covered in internal/target's TestCleanable.
+func TestCleanThroughAPlantedLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("owner and mode are Unix's")
+	}
+	tmp, dir := t.TempDir(), t.TempDir()
+	victim := filepath.Join(t.TempDir(), "project")
+	for _, d := range []string{"obj", "bin"} {
+		if err := os.MkdirAll(filepath.Join(victim, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(victim, d, "keep"), []byte("mine"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := filepath.Join(tmp, "deox-cache-"+strconv.Itoa(os.Getuid()))
+	if err := os.Symlink(victim, own); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(driver(t), "clean")
+	cmd.Dir = dir
+	for _, kv := range os.Environ() {
+		switch strings.SplitN(kv, "=", 2)[0] {
+		case "HOME", "DEOX_CACHE", "XDG_CACHE_HOME", "TMPDIR":
+			continue
+		}
+		cmd.Env = append(cmd.Env, kv)
+	}
+	cmd.Env = append(cmd.Env, "TMPDIR="+tmp)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Errorf("deox clean through a link at the no-home name succeeded:\n%s", out)
+	}
+	if !strings.Contains(string(out), "not emptying "+own) {
+		t.Errorf("deox clean did not say what it left:\n%s", out)
+	}
+	for _, d := range []string{"obj", "bin"} {
+		if _, err := os.Stat(filepath.Join(victim, d, "keep")); err != nil {
+			t.Errorf("deox clean removed %s through the link: %v", filepath.Join(victim, d), err)
+		}
 	}
 }

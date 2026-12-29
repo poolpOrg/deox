@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/target"
@@ -24,20 +25,30 @@ func TestRuntimeCacheInTheCache(t *testing.T) {
 }
 
 // TestRuntimeCacheNotShared: with no cache of the user's own (no
-// $DEOX_CACHE, $XDG_CACHE_HOME or home), runtimes are not kept, and an
-// object is not linked from the temporary directory, which every user
-// of the machine can write into.
+// $DEOX_CACHE, $XDG_CACHE_HOME or home), runtimes are kept in a
+// directory of this user's alone in the temporary directory; one that
+// anyone can write into, as when another user made it first, keeps
+// none, and an object planted there is not linked (#2215).
 func TestRuntimeCacheNotShared(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("the home directory on Windows is not $HOME")
+		t.Skip("owner and mode are Unix's")
 	}
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
 	t.Setenv("HOME", "")
 	t.Setenv("DEOX_CACHE", "")
 	t.Setenv("XDG_CACHE_HOME", "")
 	if _, err := os.UserHomeDir(); err == nil {
 		t.Skip("a home directory without $HOME")
 	}
+	own := filepath.Join(tmp, "deox-cache-"+strconv.Itoa(os.Getuid()))
+	if got, want := runtimeCacheDir(), filepath.Join(own, "rt-test"); got != want {
+		t.Errorf("with no home, runtimes are kept in %q, want %s", got, want)
+	}
+	if err := os.Chmod(own, 0o777); err != nil {
+		t.Fatal(err)
+	}
 	if d := runtimeCacheDir(); d != "" {
-		t.Errorf("with no cache of the user's own, runtimes are kept in %s, want nowhere", d)
+		t.Errorf("with the per-user cache open to all, runtimes are kept in %s, want nowhere", d)
 	}
 }

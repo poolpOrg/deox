@@ -42,7 +42,7 @@ func libraryRefusal(exits bool) {
 	default:
 		return
 	}
-	os.Exit(2)
+	quit(2)
 }
 
 // libraryProgram checks that the package at name can be a library: it
