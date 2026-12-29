@@ -949,8 +949,8 @@ checker_trees() {
 # bash32_scripts: the scripts macOS runs, under its /bin/bash, 3.2:
 # those apple.yml names (bash32_lint holds it to that list) and those
 # test.sh's macOS jobs start (ios-simulator's simctl-run.sh, sdl's
-# ci-sdl3.sh).
-bash32_scripts='scripts/ci-changes.sh scripts/ci-macos-frames.sh scripts/ci-test.sh scripts/selftests.sh scripts/test.sh scripts/simctl-run.sh scripts/ci-sdl3.sh'
+# ci-sdl3.sh, ios-app's and ios-app-build's examples/mobile/ios/build.sh).
+bash32_scripts='scripts/ci-changes.sh scripts/ci-macos-frames.sh scripts/ci-test.sh scripts/selftests.sh scripts/test.sh scripts/simctl-run.sh scripts/ci-sdl3.sh examples/mobile/ios/build.sh'
 
 # bash32_parse: the forms bash 3.2 cannot parse, which fail a whole
 # file there before its first line runs (#2197: #1894's ;;& took out
@@ -959,9 +959,12 @@ bash32_scripts='scripts/ci-changes.sh scripts/ci-macos-frames.sh scripts/ci-test
 bash32_parse='(;;?&([[:space:]]|$)|\|&|&>>|(^|[[:space:];])coproc[[:space:]])' # bash32: data
 
 # bash32_run: bash 4's that 3.2 parses and fails on when it runs them:
-# associative arrays and namerefs, mapfile and readarray, case
-# conversion and @ transforms, wait -n, globstar, [[ -v ]].
-bash32_run='((declare|local|typeset)[[:space:]]+-[a-zA-Z]*[An]|(^|[[:space:];|&(])(mapfile|readarray)[[:space:]]|\$\{[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?(,,?|\^\^?)\}|\$\{[A-Za-z_][A-Za-z0-9_]*@[QEPAaKk]\}|wait[[:space:]]+-n|globstar|\[\[[[:space:]]+-v[[:space:]])' # bash32: data
+# associative arrays, namerefs and declare -g, mapfile and readarray,
+# case conversion and @ transforms, negative subscripts and substring
+# lengths, exec {fd}>, wait -n, globstar and lastpipe, [ -v ] and
+# [[ -v ]] (not test -v, which go test -v would match), printf's
+# %(...)T.
+bash32_run='((declare|local|typeset)[[:space:]]+-[a-zA-Z]*[Ang]|(^|[[:space:];|&(])(mapfile|readarray)[[:space:]]|\$\{[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?(,,?|\^\^?)\}|\$\{[A-Za-z_][A-Za-z0-9_]*@[QEPAaKk]\}|\$\{[A-Za-z_][A-Za-z0-9_]*\[-[0-9]|\$\{[A-Za-z_][A-Za-z0-9_]*:[^}:]*:-[0-9]|exec[[:space:]]+\{[A-Za-z_][A-Za-z0-9_]*\}[<>]|wait[[:space:]]+-n|globstar|lastpipe|\[\[?[[:space:]]+-v[[:space:]]|%\([^)]*\)T)' # bash32: data
 
 # bash32_check PATTERN FILE: FILE's lines that match PATTERN, as
 # FILE:LINE: TEXT; comment lines left out, and a line that ends in
@@ -971,12 +974,14 @@ bash32_check() {
 	grep -nE -- "$1" "$2" | grep -vE '^[0-9]+:[[:space:]]*#|# bash32: data$' | sed "s|^|$2:|"
 }
 
-# bash32_lint: every script under scripts/ free of what bash 3.2 cannot
-# parse, and the scripts macOS runs free of bash 4's run-time forms
-# too; and bash32_scripts holding every script apple.yml names.
+# bash32_lint: every script under scripts/, and the scripts macOS runs,
+# free of what bash 3.2 cannot parse; those macOS runs free of bash 4's
+# run-time forms too; and bash32_scripts holding every script apple.yml
+# names.
 bash32_lint() {
 	local f bad=0 hits named
-	for f in scripts/*.sh; do
+	for f in scripts/*.sh $bash32_scripts; do
+		[ -f "$f" ] || continue
 		hits=$(bash32_check "$bash32_parse" "$f")
 		[ -z "$hits" ] || { echo "$hits" >&2; echo "$f: bash 3.2 (macOS's /bin/bash) cannot parse these lines" >&2; bad=1; }
 	done
@@ -1018,9 +1023,9 @@ lint() {
 	if grep -q '^scripts/' <<< "$changed"; then
 		run scripts/test.sh dry-run
 	fi
-	# What macOS's bash 3.2 cannot run (bash32_lint), when a script or
-	# apple.yml changes.
-	if grep -qE '^scripts/.*\.sh$|^\.github/workflows/apple\.yml$' <<< "$changed"; then
+	# What macOS's bash 3.2 cannot run (bash32_lint), when a script,
+	# the iOS app's build.sh or apple.yml changes.
+	if grep -qE '^scripts/.*\.sh$|^examples/mobile/ios/build\.sh$|^\.github/workflows/apple\.yml$' <<< "$changed"; then
 		run bash32_lint
 	fi
 	# The workflows and the local actions parsed as YAML, the shared

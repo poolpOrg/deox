@@ -562,11 +562,11 @@ bash32_try() {
 		bash32_try none "$bash32_parse" "$l"
 	done
 	# shellcheck disable=SC2016 # the lines are code to grep, not to expand
-	for l in 'local -A seen=()' 'declare -A m' 'local -n ref=x' 'mapfile -t a < f' 'readarray a' 'echo "${x,,}"' 'echo "${x^^}"' 'echo "${x@Q}"' 'wait -n' 'shopt -s globstar' '[[ -v x ]]'; do
+	for l in 'local -A seen=()' 'declare -A m' 'local -n ref=x' 'mapfile -t a < f' 'readarray a' 'echo "${x,,}"' 'echo "${x^^}"' 'echo "${x@Q}"' 'wait -n' 'shopt -s globstar' '[[ -v x ]]' 'declare -g x=1' 'local -ag a' 'exec {fd}> f' 'echo "${a[-1]}"' 'echo "${s:0:-1}"' '[ -v x ]' 'printf "%(%F)T" -1' 'shopt -s lastpipe'; do
 		bash32_try hit "$bash32_run" "$l"
 	done
 	# shellcheck disable=SC2016 # the lines are code to grep, not to expand
-	for l in 'local -a x=()' 'local -i n=0' 'echo "${x:-,}"' 'echo "${#a[@]}"' 'echo "${a[@]}"' '	# local -A in a comment' 'wait "$pid"'; do
+	for l in 'local -a x=()' 'local -i n=0' 'echo "${x:-,}"' 'echo "${#a[@]}"' 'echo "${a[@]}"' '	# local -A in a comment' 'wait "$pid"' 'echo "${x:-1}"' 'echo "${s:0:3}"' 'echo "${a[1]}"' 'exec 3> f' '[ -n x ]' 'printf "%s" x' 'local -r y=1' 'go test -v ./x'; do
 		bash32_try none "$bash32_run" "$l"
 	done
 }

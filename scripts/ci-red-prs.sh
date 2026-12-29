@@ -10,8 +10,9 @@
 # Prints nothing when none is red; one call to GitHub.
 #
 # Without BRANCH it also prints each workflow whose newest finished run
-# on main (a push, not cancelled) failed, one a line, "main: WORKFLOW
-# red at SHA (run ID)": a second call. The leader's tick read ci.yml's
+# on main (a push, not cancelled) did not succeed, one a line, "main:
+# WORKFLOW CONCLUSION at SHA (run ID)", as "main: apple failure at
+# d88949a12 (run 52459514084)": a second call. The leader's tick read ci.yml's
 # runs alone, and apple.yml's macOS and iOS jobs stayed red on main from
 # 8 December to the triage of #2197, three weeks, unseen.
 set -euo pipefail
