@@ -4,8 +4,17 @@ package testrun
 
 import (
 	"os"
+	"os/exec"
 	"syscall"
 )
+
+// abortedBy reports whether SIGABRT ended the process, by its wait
+// status: a panic's abort, whatever the system calls the signal (Linux's
+// Go "aborted", darwin's "abort trap"; diedOf, #2197).
+func abortedBy(ee *exec.ExitError) bool {
+	ws, ok := ee.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled() && ws.Signal() == syscall.SIGABRT
+}
 
 // limitCores sets this process's soft limit on core files to one byte,
 // which the test binaries it runs inherit, unless $DEOX_TEST_CORES is

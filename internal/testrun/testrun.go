@@ -277,16 +277,23 @@ func needsJSHost(err error) bool {
 // nothing (a fault in C, an abort before the output was flushed), and
 // its FAIL line then had nothing under it. A panic ends in abort()
 // after its message: there the message says it, and the abort is not
-// repeated, unless the test wrote nothing.
+// repeated, unless the test wrote nothing. The abort is known by the
+// wait status's signal, SIGABRT, not by how the system spells it:
+// Linux's Go says "aborted", darwin's "abort trap" (#2197).
 func diedOf(err error, wrote []byte) string {
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) || ee.ProcessState == nil || ee.Exited() {
 		return ""
 	}
-	if strings.HasPrefix(ee.Error(), "signal: aborted") && len(bytes.TrimSpace(wrote)) > 0 {
+	return diedHow(ee.Error(), abortedBy(ee), wrote)
+}
+
+// diedHow is diedOf's line for a process a signal ended, how the error
+// says it ended and whether the signal was SIGABRT.
+func diedHow(how string, aborted bool, wrote []byte) string {
+	if aborted && len(bytes.TrimSpace(wrote)) > 0 {
 		return ""
 	}
-	how := ee.Error()
 	if strings.HasPrefix(how, "signal: killed") {
 		// The runner kills a test only at its timeout, which says so on
 		// its own: a SIGKILL from elsewhere is most often the kernel's
