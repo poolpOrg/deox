@@ -1,0 +1,414 @@
+package testrun
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/types"
+)
+
+// A batch (#2203) runs a package's plain tests in one process, one
+// after another, where each used to be a process of its own: on a
+// phone's simulator a launch costs half a second, far more than most
+// tests. The test binary's --run-batch NAME... (dx_test_batch, deox.c)
+// runs the names in order and writes a line on its standard error
+// before and after each,
+//
+//	\x1edeox-test start NAME
+//	\x1edeox-test end NAME RC NS
+//
+// RC the test's exit code and NS its own time in nanoseconds, and
+// after a test whose end leaves the process unfit for the rest (one
+// that made os.notify heard, which turns the deadlock check off),
+//
+//	\x1edeox-test break NAME WHY
+//
+// and stops. runBatch reads the lines as they come and gives each test
+// the verdict a process of its own would give it; a test that ends the
+// process (a panic, a signal, an exit, a timeout) has the process's
+// verdict, and the names after it are run in another launch.
+
+const batchMark = "\x1edeox-test "
+
+// testBatch reads DEOX_TEST_BATCH: unset, empty or 0 is a process per
+// test, as without it; 1 a batch in the tests' order; reverse a batch
+// from the last test to the first, for a run that looks for a test that
+// passes only after another.
+func testBatch() (on, reverse bool, err error) {
+	switch v := os.Getenv("DEOX_TEST_BATCH"); v {
+	case "", "0":
+		return false, false, nil
+	case "1":
+		return true, false, nil
+	case "reverse":
+		return true, true, nil
+	default:
+		return false, false, fmt.Errorf("DEOX_TEST_BATCH is 0, 1 or reverse, not %q", v)
+	}
+}
+
+// batchRefusal says why a package's tests each keep a process of their
+// own under DEOX_TEST_BATCH, or "" when they may share one:
+//
+//   - coverage, whose profile each process writes under its test's name;
+//   - a sanitizer in the C flags: LeakSanitizer reports at the end of
+//     the process, which in a batch is after the last test, and a
+//     report there cannot be pinned on one test;
+//   - a package-level binding in the package's own files whose value
+//     can change while the tests run (bindingMayChange), which a test
+//     may change and the next find changed, where each test of a
+//     process of its own finds it as the initialiser left it.
+//
+// A binding of an imported package (std/log's let mut) is not looked
+// for: a run of the tests both ways and reversed (#2203's) is what
+// shows a package that needs it.
+func batchRefusal(opts Options, info *checker.Info) string {
+	if opts.Cover {
+		return "coverage"
+	}
+	for _, f := range opts.CFlags {
+		if strings.HasPrefix(f, "-fsanitize") {
+			return "the sanitizer " + f
+		}
+	}
+	if len(info.Packages) == 0 {
+		return ""
+	}
+	pkg := info.Packages[len(info.Packages)-1]
+	for _, d := range info.Decls[pkg] {
+		if d.Var == nil {
+			continue
+		}
+		if d.Var.Mutable {
+			return "the package-level let mut " + d.Var.Name()
+		}
+		if what := bindingMayChange(d.Var.Type); what != "" {
+			return "the package-level let " + d.Var.Name() + ", which holds " + what
+		}
+	}
+	return ""
+}
+
+// bindingMayChange says what a package-level let of type t holds that
+// can change through it, "" when nothing can. It reads t through its
+// arrays, tuples, struct and enum fields, named types and their type
+// arguments (constants and units left out), ref T, an immutable handle
+// to its T, and Secret[T], which is its T; and finds:
+//
+//   - a channel, which a send or a receive changes;
+//   - a builtin handle (a @builtin type, opaque to the language) to
+//     state that changes: sync's Mutex, AtomicInt and WaitGroup, an
+//     os.File, a net Conn, Listener or Udp socket, a child process, a
+//     reader, the simulator's network, and any builtin not known to be
+//     a plain value (List, Map, Simd, Mask and sync.Frozen are: a
+//     package-level one is frozen at its initialiser);
+//   - a closure, whose captures this cannot see;
+//   - a shared T, whose object any holder may change, a raw pointer, a
+//     slice or a borrow, and an interface value, whose box this cannot
+//     see into: the checker refuses each at package level, where every
+//     task can reach the value (SPEC §6.3), and they are read here for
+//     a type that holds one all the same.
+//
+// A type with a destructor of its own is read by its fields: its drop
+// runs at the end of the process, after every test, in a batch as
+// alone.
+func bindingMayChange(t types.Type) string {
+	return mayChange(t, map[*types.Named]bool{})
+}
+
+// plainBuiltins are the builtin types whose values do not change once
+// made, by package and name.
+var plainBuiltins = map[string]bool{
+	"prelude.List": true, "prelude.Map": true, "prelude.Simd": true, "prelude.Mask": true,
+	"sync.Frozen": true,
+}
+
+func mayChange(t types.Type, seen map[*types.Named]bool) string {
+	switch x := t.(type) {
+	case *types.Chan:
+		return "a channel, " + x.String()
+	case *types.Ref:
+		if x.Mut {
+			return "a shared handle, " + x.String()
+		}
+		return mayChange(x.Elem, seen)
+	case *types.Ptr, *types.Slice:
+		return "a pointer, " + t.String()
+	case *types.Interface:
+		return "an interface value, " + t.String()
+	case *types.Signature:
+		if !x.Plain {
+			return "a closure, " + x.String()
+		}
+		return ""
+	case *types.Array:
+		return mayChange(x.Elem, seen)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if w := mayChange(e, seen); w != "" {
+				return w
+			}
+		}
+		return ""
+	case *types.Struct:
+		for _, f := range x.Fields {
+			if w := mayChange(f.Type, seen); w != "" {
+				return w
+			}
+		}
+		return ""
+	case *types.Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if w := mayChange(f.Type, seen); w != "" {
+					return w
+				}
+			}
+		}
+		return ""
+	case *types.Named:
+		if seen[x] {
+			return ""
+		}
+		seen[x] = true
+		for _, a := range x.Args {
+			switch a.(type) {
+			case *types.ConstValue, *types.UnitArg:
+				continue
+			}
+			if w := mayChange(a, seen); w != "" {
+				return w
+			}
+		}
+		if x.Attrs["builtin"] {
+			key := x.Obj.Name()
+			if x.Obj.Pkg != nil {
+				key = x.Obj.Pkg.Name + "." + key
+			}
+			if plainBuiltins[key] {
+				return ""
+			}
+			return x.String() + ", a handle to state that changes"
+		}
+		return mayChange(x.Underlying(), seen)
+	}
+	return ""
+}
+
+// batchResult is one test's verdict in a batch.
+type batchResult struct {
+	name     string
+	output   []byte // what it wrote, both streams, without the batch's lines
+	elapsed  time.Duration
+	failed   bool
+	timedOut bool
+	died     string // diedOf's line, for a test that ended the process by a signal
+}
+
+// runBatch runs names through argv (the test binary, after any of
+// Options.Exec) with --run-batch, in dir with env, each test timed out
+// after timeout from its start line, and returns a verdict per name in
+// order.
+func runBatch(argv []string, dir string, env []string, names []string, timeout time.Duration) []batchResult {
+	var results []batchResult
+	for len(names) > 0 {
+		got := batchLaunch(argv, dir, env, names, timeout)
+		results = append(results, got...)
+		names = names[len(got):]
+	}
+	return results
+}
+
+// batchEvent is a line the test binary wrote, or the end of its
+// output.
+type batchEvent struct {
+	line []byte
+	eof  bool
+}
+
+// batchLaunch is one launch: the verdicts of the tests it ran, at
+// least one, the first of names among them.
+func batchLaunch(argv []string, dir string, env []string, names []string, timeout time.Duration) []batchResult {
+	args := append(append(append([]string{}, argv[1:]...), "--run-batch"), names...)
+	cmd := exec.Command(argv[0], args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	r, w, err := os.Pipe()
+	if err != nil {
+		return []batchResult{{name: names[0], failed: true, output: []byte(err.Error() + "\n")}}
+	}
+	// One pipe for both streams: a line on standard error is in order
+	// with what the test wrote before it, once standard output is
+	// flushed, which the runtime does before each of its lines.
+	cmd.Stdout, cmd.Stderr = w, w
+	if err := cmd.Start(); err != nil {
+		r.Close()
+		w.Close()
+		return []batchResult{{name: names[0], failed: true, output: []byte(err.Error() + "\n")}}
+	}
+	w.Close()
+	events := make(chan batchEvent, 64)
+	go func() {
+		br := bufio.NewReader(r)
+		for {
+			line, err := br.ReadBytes('\n')
+			if len(line) > 0 {
+				events <- batchEvent{line: line}
+			}
+			if err != nil {
+				events <- batchEvent{eof: true}
+				r.Close()
+				return
+			}
+		}
+	}()
+
+	var results []batchResult
+	var output bytes.Buffer // the current test's, or before the first start line
+	next := 0               // the index in names of the test expected to start next
+	running := false
+	var started time.Time
+	// The launch is timed out of a test as in one: the package's
+	// initialisers before the first start line, and the end of the
+	// process after an end line, are what a process of its own spends
+	// under --run's timeout too (main's review of #2206).
+	timer := time.After(timeout)
+	stopped := false // a break line: the process ends of its own accord
+	timedOut := false
+	for {
+		var ev batchEvent
+		select {
+		case ev = <-events:
+		case <-timer:
+			timedOut = true
+			cmd.Process.Kill()
+			timer = nil
+			continue
+		}
+		if ev.eof {
+			break
+		}
+		line := ev.line
+		// The runtime writes its lines after what the test wrote, which
+		// may not end in a newline: a print("x") puts the mark in the
+		// middle of the line, after the test's own bytes (main's review
+		// of #2206).
+		if k := bytes.Index(line, []byte(batchMark)); k > 0 {
+			output.Write(line[:k])
+			line = line[k:]
+		}
+		f := strings.Fields(strings.TrimPrefix(string(line), batchMark))
+		switch {
+		case !bytes.HasPrefix(line, []byte(batchMark)):
+			output.Write(line)
+		case !running && !stopped && next < len(names) && len(f) == 2 && f[0] == "start" && f[1] == names[next]:
+			running, started = true, time.Now()
+			timer = time.After(timeout)
+			// What came before the first test's line (the inits') is
+			// that test's, as it is in a process of its own.
+			if next > 0 {
+				output.Reset()
+			}
+		case running && len(f) == 4 && f[0] == "end" && f[1] == names[next]:
+			rc, err1 := strconv.Atoi(f[2])
+			ns, err2 := strconv.ParseInt(f[3], 10, 64)
+			if err1 != nil || err2 != nil {
+				output.Write(line)
+				continue
+			}
+			results = append(results, batchResult{
+				name:    names[next],
+				output:  append([]byte(nil), output.Bytes()...),
+				elapsed: time.Duration(ns).Round(time.Millisecond),
+				failed:  rc != 0,
+			})
+			output.Reset()
+			running = false
+			timer = time.After(timeout)
+			next++
+		case !running && len(f) >= 2 && f[0] == "break" && next > 0 && f[1] == names[next-1]:
+			stopped = true
+		default:
+			// A test that writes the marker itself: its own output.
+			output.Write(line)
+		}
+	}
+	waitErr := cmd.Wait()
+	switch {
+	case running || len(results) == 0:
+		// The test that was running, or the first that never started,
+		// has the verdict of the process that ended under it: the
+		// initialisers' timeout is the first test's, as under --run.
+		res := batchResult{name: names[next], output: output.Bytes(), timedOut: timedOut}
+		if running {
+			res.elapsed = time.Since(started).Round(time.Millisecond)
+		}
+		switch {
+		case timedOut:
+			res.failed = true
+		case waitErr != nil:
+			res.failed = true
+			res.died = diedOf(waitErr, output.Bytes())
+		case !running:
+			// The binary exited 0 without starting the test.
+			res.failed = true
+		}
+		results = append(results, res)
+	default:
+		last := &results[len(results)-1]
+		// Written after the last end line, before the process ended:
+		// the last test's.
+		last.output = append(last.output, output.Bytes()...)
+		switch {
+		case timedOut:
+			// The process did not end after the test's end line, nor
+			// start the next: under --run, that test's process would
+			// not have ended either.
+			last.failed, last.timedOut = true, true
+		case waitErr != nil:
+			// The process failed after the test's end line: at its end,
+			// as LeakSanitizer's exit does, or between two tests. Under
+			// --run that is the test's own process failing (values'
+			// review of #2206).
+			last.failed = true
+			last.died = diedOf(waitErr, last.output)
+		}
+	}
+	return results
+}
+
+// reportBatch writes each verdict as Run writes a test's, and counts
+// it.
+func reportBatch(results []batchResult, timeout time.Duration, verbose bool, res *Result, out io.Writer) {
+	for _, r := range results {
+		switch {
+		case r.timedOut:
+			res.Failed++
+			fmt.Fprintf(out, "FAIL %s (timed out after %s)\n", r.name, timeout)
+		case r.failed:
+			res.Failed++
+			fmt.Fprintf(out, "FAIL %s (%s)\n", r.name, r.elapsed)
+		default:
+			res.Passed++
+			fmt.Fprintf(out, "ok   %s (%s)\n", r.name, r.elapsed)
+		}
+		if r.failed || verbose {
+			for _, line := range strings.Split(strings.TrimRight(string(r.output), "\n"), "\n") {
+				if line != "" {
+					fmt.Fprintf(out, "     %s\n", line)
+				}
+			}
+		}
+		if r.died != "" {
+			fmt.Fprintf(out, "     %s\n", r.died)
+		}
+	}
+}

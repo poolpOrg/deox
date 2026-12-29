@@ -407,6 +407,8 @@ dx_drops *dx_drops_now(void);
 /* Parks the task until ns nanoseconds have passed. */
 void dx_sleep_ns(int64_t ns);
 int64_t dx_now_ns(void);  /* monotonic */
+/* deox test --run-batch NAME... (internal/testrun/batch.go). */
+void dx_test_batch(int n, char **names, void (*run)(const char *));
 int64_t dx_unix_ns(void); /* wall clock */
 
 /* Timing tests (@ct_test, docs/secrets.md): dx_ct_plain calls f once on

@@ -681,6 +681,9 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s\\n\", dx_test_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-seeds\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s %d\\n\", dx_test_names[i], dx_test_seeds[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--run\") == 0) {\n\t\tdx_run_test(dx_argv[2]);\n\t\treturn;\n\t}\n")
+	// The tests named in one process, for deox test's DEOX_TEST_BATCH
+	// (internal/testrun/batch.go).
+	out.WriteString("\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--run-batch\") == 0) {\n\t\tdx_test_batch(dx_argc - 2, dx_argv + 2, dx_run_test);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-fuzz\") == 0) {\n\t\tfor (int i = 0; dx_fuzz_names[i]; i++) printf(\"%s\\n\", dx_fuzz_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--run-fuzz\") == 0) {\n\t\tdx_run_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n")
 	out.WriteString("#ifdef DX_FUZZ\n\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--fuzz\") == 0) {\n\t\tdx_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n#endif\n")
@@ -688,7 +691,7 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--bench\") == 0) {\n\t\tdx_run_bench(dx_argv[2]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-ct\") == 0) {\n\t\tfor (int i = 0; dx_ct_names[i]; i++) printf(\"%s\\n\", dx_ct_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 4 && strcmp(dx_argv[1], \"--ct\") == 0) {\n\t\tdx_run_ct(dx_argv[2], strtod(dx_argv[3], NULL));\n\t\treturn;\n\t}\n")
-	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --list-seeds | --run NAME | --list-benches | --bench NAME | --list-fuzz | --run-fuzz NAME [FILE...] | --list-ct | --ct NAME SECONDS\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
+	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --list-seeds | --run NAME | --run-batch NAME... | --list-benches | --bench NAME | --list-fuzz | --run-fuzz NAME [FILE...] | --list-ct | --ct NAME SECONDS\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
 	out.WriteString("\nint main(int argc, char **argv) {\n\tdx_init(argc, argv);\n\tdx_run(dx_main_task, NULL);\n}\n")
 }
 

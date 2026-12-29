@@ -548,6 +548,28 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			return nil, err
 		}
 	}
+	// DEOX_TEST_BATCH: the plain tests in one process, a batch for each
+	// run of them between the simulated ones (batch.go).
+	batchOn, batchReverse, err := testBatch()
+	if err != nil {
+		return nil, err
+	}
+	batch := batchOn && batchRefusal(opts, info) == ""
+	var pending []string
+	flush := func() {
+		if len(pending) == 0 {
+			return
+		}
+		names := append([]string(nil), pending...)
+		if batchReverse {
+			for i, j := 0, len(names)-1; i < j; i, j = i+1, j-1 {
+				names[i], names[j] = names[j], names[i]
+			}
+		}
+		argv := append(append([]string{}, opts.Exec...), bin)
+		reportBatch(runBatch(argv, dir, env, names, timeout), timeout, opts.Verbose, res, out)
+		pending = pending[:0]
+	}
 	simBin := ""
 	for _, name := range strings.Fields(string(list)) {
 		if opts.Run != nil && !opts.Run.MatchString(name) {
@@ -555,6 +577,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		res.Names = append(res.Names, name)
 		kept := schedCorpus(dir, name)
+		if len(seeds[name]) > 0 || len(kept) > 0 {
+			flush()
+		}
 		if (len(seeds[name]) > 0 || len(kept) > 0) && simBin == "" {
 			if simBin, err = link("test-sim", "-DDX_SIM"); err != nil {
 				return nil, err
@@ -566,6 +591,10 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		if len(seeds[name]) > 0 {
 			runSimulated(simBin, dir, name, seeds[name], opts.SchedStrict, env, timeout, opts.Verbose, nil, res, out)
+			continue
+		}
+		if batch {
+			pending = append(pending, name)
 			continue
 		}
 		start := time.Now()
@@ -602,6 +631,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			fmt.Fprintf(out, "     %s\n", d)
 		}
 	}
+	flush()
 	// Each @fuzz function goes through its corpus, a process of its own.
 	for _, f := range info.Fuzzes {
 		name := f.Name()
