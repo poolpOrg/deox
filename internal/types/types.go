@@ -1255,6 +1255,31 @@ func (n *Named) SetAssoc(name string, t Type) {
 // ---------------------------------------------------------------------------
 // Unification (type argument inference)
 
+// boundToItself reports whether p's bind in binds, followed from type
+// parameter to type parameter, comes back to one already seen: p bound
+// to p, or to U bound to p. A generic function's call of itself binds
+// its T to T, and so does a closure typed against fn(T) -> T before T
+// is known.
+func boundToItself(p *TypeParam, binds map[*TypeParam]Type) bool {
+	seen := map[*TypeParam]bool{p: true}
+	t := binds[p]
+	for {
+		tp, ok := t.(*TypeParam)
+		if !ok {
+			return false
+		}
+		if seen[tp] {
+			return true
+		}
+		seen[tp] = true
+		next, ok := binds[tp]
+		if !ok {
+			return false
+		}
+		t = next
+	}
+}
+
 // Unify matches pattern against actual, binding type parameters in binds.
 // It reports whether the two can be made identical.
 func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
@@ -1267,7 +1292,16 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 			if ab, ok := actual.(*Basic); ok && ab.IsUntyped() {
 				return true
 			}
-			return Identical(b, actual) || Unify(b, actual, binds)
+			if Identical(b, actual) {
+				return true
+			}
+			if boundToItself(p, binds) {
+				// T bound to T, or to a parameter bound back to it: the
+				// bind says no more than T, so chasing it never ends
+				// (#2172). Identical above was the whole test.
+				return false
+			}
+			return Unify(b, actual, binds)
 		}
 		if ab, ok := actual.(*Basic); ok && ab.IsUntyped() {
 			actual = Default(ab)

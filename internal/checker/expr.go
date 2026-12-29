@@ -4894,10 +4894,34 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		types.Unify(sig.Result, want, binds)
 	}
 	unmatched := false
+	// pending: inference's refusal of an argument against a parameter
+	// type with no type parameter left in it, said only if the argument
+	// check below says nothing at the argument: the check's message is
+	// the one a call of a function that is not generic gives, with its
+	// hint, a unit to rescale among them, so the argument gets one
+	// message, that one (#2172). Against a type still open both are
+	// said, the check's with the concrete types. What is left is said
+	// when callSig returns, an early one included.
+	pending := make([]*Error, len(params))
+	defer func() {
+		for i, pe := range pending {
+			if pe != nil {
+				c.errors = append(c.errors, pe)
+				pending[i] = nil
+			}
+		}
+	}()
+	// writtenOnly: the closures pass takes, first, only the closures
+	// whose parameter types are all written, which say the call's type
+	// parameters wherever they stand (#2172).
+	writtenOnly := false
 	pass := func(closures bool) {
 		for i, p := range params {
-			_, isClosure := bound[i].(*ast.FuncLit)
+			lit, isClosure := bound[i].(*ast.FuncLit)
 			if isClosure != closures || ops[i] != nil {
+				continue
+			}
+			if writtenOnly && !paramTypesWritten(lit) {
 				continue
 			}
 			if op := defaulted[i]; op != nil {
@@ -5028,7 +5052,12 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 						if id, ok := e.Fun.(*ast.Ident); ok && c.printCalls[id] {
 							c.errorf(ops[i].pos, "print's destination has a write that returns %s; it must return a Result, as an io.Writer's write does", ops[i].typ)
 						} else {
-							c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+							msg := fmt.Sprintf("cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+							if containsParam(pt) {
+								c.errorf(ops[i].pos, "%s", msg)
+							} else {
+								pending[i] = &Error{File: c.file, Pos: ops[i].pos, Msg: msg}
+							}
 						}
 					}
 				}
@@ -5069,6 +5098,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				}
 			}
 		}
+	}
+	if generic {
+		// A closure that writes its parameter types says T, wherever it
+		// stands: one that does not, before it, is typed after it with
+		// what it said (SPEC: type arguments are inferred from the value
+		// arguments). Typed first against fn(T) -> T with T unknown, it
+		// bound T to itself (#2172).
+		writtenOnly = true
+		pass(true)
+		writtenOnly = false
 	}
 	pass(true)
 	if generic {
@@ -5155,6 +5194,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		asig = &cp
 	}
 	// Check each argument against its (now concrete) parameter.
+	checked := len(c.errors)
 	for i, p := range asig.Params {
 		op := ops[i]
 		if op == nil || op.mode == invalid {
@@ -5244,6 +5284,18 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.errorf(op.pos, "a task started in a scope or group passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(op.expr), name, p.Name)
 			}
 			continue
+		}
+	}
+	// An argument the check refused keeps that refusal alone.
+	for i, pe := range pending {
+		if pe == nil {
+			continue
+		}
+		for _, e := range c.errors[min(checked, len(c.errors)):] {
+			if e.Pos == pe.Pos {
+				pending[i] = nil
+				break
+			}
 		}
 	}
 	// The variadic part of a C call: values with C's representation, each
@@ -8086,4 +8138,16 @@ func (c *Checker) appendField(end token.Pos, text string) *token.Fix {
 		return c.edit("Write "+text, at, at, " "+text)
 	}
 	return c.edit("Write "+text, at, at, ", "+text)
+}
+
+// paramTypesWritten reports whether lit writes the type of each of its
+// parameters, fn(x: int) -> int => x: the call's type parameters can be
+// read from it before the other closures are typed (#2172).
+func paramTypesWritten(lit *ast.FuncLit) bool {
+	for _, p := range lit.Params {
+		if p.Type == nil {
+			return false
+		}
+	}
+	return true
 }

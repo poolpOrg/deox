@@ -908,6 +908,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "through a handle 7\nthrough a tuple's handle 8\nthrough a struct's handle 9\nthrough a list's handle 12\nthrough an option's handle 13\nmethod through a handle 2\nmethod through a tuple's handle 2\npush through a handle 3\nthe one object 10\npassed 11\nkept 2 3\n",
 		},
 		{
+			// A closure without parameter types takes T from a typed one
+			// after it among the arguments (#2172).
+			file:    "closureinferorder.dx",
+			wantOut: "closure order 20 11 5 10 2 5\n",
+		},
+		{
 			// A borrowed parameter of a named fn type under @noalloc and
 			// @noblock, called with the closures passed, and an own one
 			// handed over (#2153).
@@ -3022,6 +3028,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/closuremut.dx", must: true},
 		{file: "../checker/testdata/ok/closurehandle.dx", must: true},
 		{file: "../checker/testdata/ok/namedfneffects.dx", must: true},
+		{file: "../checker/testdata/ok/closureinferorder.dx", must: true},
 		{file: "../checker/testdata/ok/namednum.dx", must: true},
 		{file: "../checker/testdata/ok/sliceborrow.dx", must: true},
 		{file: "../checker/testdata/ok/unitclosure.dx", must: true},
