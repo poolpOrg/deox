@@ -3021,6 +3021,13 @@ func Links(info *checker.Info) []string {
 
 // signatureC renders the C function header of an instance.
 func (g *Gen) signatureC(inst *fnInst) string {
+	return g.signatureCWith(inst, g.inlineAttrC(inst))
+}
+
+// signatureCWith is signatureC with attr in place of inlineAttrC's
+// attribute: the LLVM backend's C entry of an IR definition writes its
+// own (entrySignatureC).
+func (g *Gen) signatureCWith(inst *fnInst, attr string) string {
 	sig := inst.sig
 	var sb strings.Builder
 	if isNever(sig.Result) {
@@ -3031,7 +3038,7 @@ func (g *Gen) signatureC(inst *fnInst) string {
 	if !inst.external {
 		sb.WriteString("static ")
 	}
-	sb.WriteString(g.inlineAttrC(inst))
+	sb.WriteString(attr)
 	if inst.fn != nil && inst.fn.Decl != nil {
 		sb.WriteString(sectionAttrC(inst.fn.Decl.Attrs))
 	}

@@ -5791,13 +5791,8 @@ func umaxLit(bits int) string {
 // the entry is out of line by design: written with both, gcc warned of
 // the pair into the build's output (#2234). @cold keeps its cold.
 func (l *llGen) entrySignatureC(inst *fnInst) string {
-	sig := l.g.signatureC(inst)
-	attr := l.g.inlineAttrC(inst)
-	if attr != "" {
-		sig = strings.Replace(sig, attr, "", 1)
+	if strings.Contains(l.g.inlineAttrC(inst), "cold") {
+		return l.g.signatureCWith(inst, "__attribute__((cold, noinline)) ")
 	}
-	if strings.Contains(attr, "cold") {
-		return "__attribute__((cold, noinline)) " + sig
-	}
-	return "__attribute__((noinline)) " + sig
+	return l.g.signatureCWith(inst, "__attribute__((noinline)) ")
 }
