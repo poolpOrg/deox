@@ -974,7 +974,11 @@ type and from the type a `type` declaration names: `struct Cache[K, V]
 { m: Map[K, V] }` asks `K: hashable + equatable`, a field of another
 private type that asks a marker passes it on, and `Cache[List[int],
 int]` is refused where it is written, naming the field. A written
-marker its fields ask is an error whose fix removes it. A marker its
+marker its fields ask is an error whose fix removes it. Types that
+hold each other and each write a marker no field of theirs asks keep
+them all, since each is asked only through the others': the fix never
+leaves a restriction the declarations wrote asked by nothing, whatever
+order or files they are declared in. A marker its
 fields do not ask stays written, and says which instances the type has,
 as an interface it claims may need of a method (#608 step 14). A method
 that asks more narrows that method, as a `where` would (§11.8). `deox

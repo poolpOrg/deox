@@ -300,8 +300,9 @@ Each is a PR that only accepts what was refused, until the last two.
    field's, variant's or named type; a marker written where the fields
    ask it is refused with the fix that removes it (9 sites: lru's two
    K, fft's Trig, Shared, SharedReal and SharedTrig, blake3's Stream,
-   and the hashbound fixtures' Counter and Half); a marker they do not
-   ask stays written, as which instances the type has, or what an
+   and the hashbound fixtures' Counter and Half), and types that hold
+   each other keep the markers no field of theirs asks; a marker they
+   do not ask stays written, as which instances the type has, or what an
    interface it claims needs of a method (lru's V, http2's and http3's
    handlers).* SPEC says "a `pub` function,
    method or type" states its bounds and "anything else" has them
