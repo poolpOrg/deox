@@ -1702,7 +1702,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "deox test: -fuzz fuzzes one function of one package; name its directory, not a tree")
 			os.Exit(2)
 		}
-		os.Exit(testTree(root, pkgJobs, verbose, bench, flags.json, timing{on: flags.ct, time: flags.ctTime}, mode, flags.sched, cov, os.Stdout, os.Stderr))
+		os.Exit(testTree(root, pkgJobs, verbose, bench, flags.json, timing{on: flags.ct, time: flags.ctTime, rerun: flags.ctRerun}, mode, flags.sched, cov, os.Stdout, os.Stderr))
 	}
 	var st os.FileInfo
 	st, err = os.Stat(name)
@@ -1736,7 +1736,7 @@ func main() {
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode, With: withNames,
-			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, SchedStrict: flags.schedStrict, Effects: flags.effects,
+			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, CTRerun: flags.ctRerun, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, SchedStrict: flags.schedStrict, Effects: flags.effects,
 			Matched: os.Getenv("DEOX_TEST_MATCHED") == "1"}
 		// testTree's word for this run alone: the tests it runs, and a
 		// deox test one of them runs, do not inherit it.

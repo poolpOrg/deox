@@ -261,3 +261,29 @@ func TestTreeTargetArgs(t *testing.T) {
 		}
 	}
 }
+
+// TestRerunLines: under -ctrerun a passing package's output is left out
+// of a tree run, as any pass is, but its reruns are kept, each under
+// its test's line; a test without a rerun, and the figures under a
+// test, are not.
+func TestRerunLines(t *testing.T) {
+	output := "ok   plain (1ms)\n" +
+		"ok   ct grows (|t| = 3.7 over 1000 calls, 10s; zeros 3.7, fixed 0.4)\n" +
+		"     zeros  1000 calls (10.0% cut), mean 100.0 ticks, sd 5.0\n" +
+		"     rerun 1m0s: zeros |t| 9.1 (was 3.7), 1.00 of the √6 growth: grew\n" +
+		"ok   ct low (|t| = 1.5 over 1000 calls, 10s; zeros 1.5, fixed 0.2)\n" +
+		"ok   ct stays (|t| = 3.1 over 1000 calls, 10s; zeros 0.5, fixed 3.1)\n" +
+		"     rerun 1m0s: fixed |t| 1.2 (was 3.1), 0.16 of the √6 growth: did not grow\n" +
+		"ok: 4 passed\n"
+	got := strings.Join(rerunLines([]byte(output)), "\n")
+	want := "ok   ct grows (|t| = 3.7 over 1000 calls, 10s; zeros 3.7, fixed 0.4)\n" +
+		"     rerun 1m0s: zeros |t| 9.1 (was 3.7), 1.00 of the √6 growth: grew\n" +
+		"ok   ct stays (|t| = 3.1 over 1000 calls, 10s; zeros 0.5, fixed 3.1)\n" +
+		"     rerun 1m0s: fixed |t| 1.2 (was 3.1), 0.16 of the √6 growth: did not grow"
+	if got != want {
+		t.Errorf("rerun lines:\n%s\nwant:\n%s", got, want)
+	}
+	if lines := rerunLines([]byte("ok   ct low (|t| = 1.5)\nok: 1 passed\n")); len(lines) != 0 {
+		t.Errorf("no rerun, yet %q", lines)
+	}
+}

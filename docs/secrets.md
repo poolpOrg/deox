@@ -403,6 +403,42 @@ on a quiet one, which is why `-ct` is asked for and not run by
 default. Without it, `deox test` calls each `@ct_test` function once
 per class as a plain test, as a `@fuzz` function runs over its corpus.
 
+**Rerunning a high pass.** A real difference grows with the square
+root of the calls, and noise does not (#1896). With `-ctrerun`, a test
+that passes with a |t| of 3 or more, for zeros or for the fixed
+pattern, is timed again in a process of its own for six times the
+budget (a minute at the default), and the line under it reads that
+class by the square-root rule: g is the rerun's signed t over √6 times
+the first's, 1 for a difference that held. A rerun past 10 fails the
+test, as `-cttime` at that length would, and so does a rerun that
+times out or gives no figure, with what it printed on its standard
+error under the test. Below 10 the line is a report and changes no
+verdict: **grew** when g is at least a half and the rerun's |t| at
+least 7; **did not grow** when g is under a half, a flipped sign
+included; **unclear** when g is a half or more with |t| under 7, or
+when the fractions the cut took are unknown, more than 0.01 apart
+between the classes in either run, or more than 0.01 apart for a class
+between the two runs. The cut-off is set once per process from its
+first calls, so a rerun's can land elsewhere and take every class
+alike, as window 29's chain went from 0.3% of its calls cut to a
+quarter; that moves the means, not the code. Each run of the mode
+prints its fractions for that (they are said under the test only with
+`DEOX_CT_STATS=1`), and a tree run, `DIR/...`, keeps each rerun's line
+under its test's even where the package passed. The thresholds are
+from the record of one machine, an AMD Ryzen AI Max+ 395 under Linux,
+and are not general constants: 3 is where #1892's `bounded` test read
+3.7 at ten seconds before it grew; six times is the ten seconds
+against sixty that the record compares; half the growth, not all of
+it, because the first run was chosen for being high, and #1892's grew
+by 0.69 to 0.78 of √6; and 7 is above the largest null of window 22
+(2026-12-20, on #1896), where both classes were the same value and
+three builds read 2.8, 3.4 and 6.2 at sixty seconds. A **grew** is one
+more draw, not an interval across processes, and a reason to read the
+test again in separate runs beside its controls; it does not tell the
+function from the test's preparation of its input. No CI job runs
+`-ct`, so the mode costs CI nothing; by hand it adds a minute for each
+test that crosses 3.
+
 With `DEOX_CT_CYCLES=1`, the runner also reads, around each call, the
 core's cycles and the instructions it retired, from two perf events
 the test opens for its own thread and reads from user space (`rdpmc`),

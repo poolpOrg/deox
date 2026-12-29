@@ -106,10 +106,29 @@ var (
 	treeJSHost  = regexp.MustCompile(`(?m)^needs a JavaScript host for (\S+) in `)
 )
 
-// timing is -ct and -cttime, which each package's run is given.
+// rerunLines is what -ctrerun said of a package's passing timing
+// tests: each test line that has a rerun line under it, and that line.
+func rerunLines(output []byte) []string {
+	var lines []string
+	test := ""
+	for _, line := range strings.Split(string(output), "\n") {
+		switch {
+		case strings.HasPrefix(line, "ok   ct ") || strings.HasPrefix(line, "FAIL ct "):
+			test = line
+		case strings.HasPrefix(line, "     rerun ") && test != "":
+			lines = append(lines, test, line)
+			test = ""
+		}
+	}
+	return lines
+}
+
+// timing is -ct, -cttime and -ctrerun, which each package's run is
+// given.
 type timing struct {
-	on   bool
-	time time.Duration
+	on    bool
+	time  time.Duration
+	rerun bool
 }
 
 // testTree is `deox test [flags] DIR/...`: the tests of every package
@@ -168,6 +187,9 @@ func testTree(root string, jobs int, verbose, bench, asJSON bool, ct timing, mod
 		args = append(args, "-ct")
 		if ct.time > 0 {
 			args = append(args, "-cttime="+ct.time.String())
+		}
+		if ct.rerun {
+			args = append(args, "-ctrerun")
 		}
 		// Timings taken side by side measure each other: one package
 		// at a time, unless -p says otherwise.
@@ -254,6 +276,12 @@ func testTree(root string, jobs int, verbose, bench, asJSON bool, ct timing, mod
 		}
 		if r.status != 0 || verbose {
 			stdout.Write(r.output)
+		} else if ct.rerun {
+			// A passing package's reruns are the mode's report: each
+			// under its test's line, the rest left out as for any pass.
+			for _, line := range rerunLines(r.output) {
+				fmt.Fprintln(stdout, line)
+			}
 		}
 		switch {
 		case r.status != 0:
