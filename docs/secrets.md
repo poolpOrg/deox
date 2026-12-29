@@ -651,7 +651,13 @@ Three things make that floor looser than it reads:
   calls in three runs and a quarter in the other two, where the times'
   spread fell from about 210 ticks to 16. One reading at the default
   duration is therefore one draw, and two runs of the mask form of
-  `bounded`'s test read 6.2 and 3.0 at sixty seconds (window 20).
+  `bounded`'s test read 6.2 and 3.0 at sixty seconds (window 20). A
+  null, where both classes were the same value and no difference was
+  possible, read 2.8 under LLVM, 3.4 under C with clang and 6.2 under
+  C with gcc at sixty seconds (window 22, 2026-12-20, on #1896), where
+  an ideal t reads above 4 about once in 15,000 runs: on this machine
+  a reading of 3 to 7 at that length is within what a null does, and
+  the floor differs by build.
 - **For a short function the cut does not cut.** A call of tens to
   hundreds of nanoseconds is tens to hundreds of ticks, and many calls
   tie at the cut-off: `has_zero`'s ticks lost 0.1% and 0.0% of each
@@ -668,13 +674,14 @@ Three things make that floor looser than it reads:
 
 What was never measured: how often a test with no difference fails at
 the default duration on a quiet machine, or how often one with a given
-difference passes (the record has single runs and five-process
-windows, not a distribution of ten-second verdicts); any machine but
-the one the record names (an AMD Ryzen AI Max+ 395 under Linux); a
-`-ct` run in CI, which no job makes; and how the floor moves with
-load, since the windows on record were taken behind a gate on a quiet
-machine. The figures above come from the window files (#1892, #1896,
-#2002 and #2195's window 35), not from a run of the default duration.
+difference passes (the record has single runs, window 22's nulls at
+sixty seconds and five-process windows, not a distribution of
+ten-second verdicts); any machine but the one the record names (an AMD
+Ryzen AI Max+ 395 under Linux); a `-ct` run in CI, which no job makes;
+and how the floor moves with load, since the windows on record were
+taken behind a gate on a quiet machine. The figures above come from
+the window files (#1892, #1896, #2002 and #2195's window 35), not from
+a run of the default duration.
 
 **What a timing test keeps.** At the release level a C compiler deletes
 what a function computes and nothing reads, and a timing test whose
