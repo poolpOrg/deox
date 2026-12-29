@@ -418,6 +418,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "true true true 7\n",
 		},
 		{
+			// A public value beside a secret in an inferred generic
+			// call, in either order, is taken as a secret (#2229).
+			file:    "secretinfer.dx",
+			wantOut: "9 7 9 7 7 1 16 9\n",
+		},
+		{
 			// Type arguments after an expression written as in an
 			// annotation: tuples holding a handle, a channel, a pointer
 			// or a function type, nested, with ?, and array types (#2151).
@@ -2923,6 +2929,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/namedinferalone.dx", must: true},
 		{file: "../checker/testdata/ok/namedinfer.dx", must: true},
 		{file: "../checker/testdata/ok/namedinferwant.dx", must: true},
+		{file: "../checker/testdata/ok/secretinfer.dx", must: true},
 		{file: "../checker/testdata/ok/derefindex.dx", must: true},
 		{file: "../checker/testdata/ok/bracketkeys.dx", must: true},
 		{file: "../checker/testdata/ok/matchmut.dx", must: true},
