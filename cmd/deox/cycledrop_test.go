@@ -117,6 +117,11 @@ func TestCycleDropPhases(t *testing.T) {
 		// named type is walked over every kind it can be; on the LLVM
 		// backend too since it lays one out (#2147).
 		{file: "namedhandle.dx", out: "drop named handle\nnamed handle: 0 left\n"},
+		// A named type over a generic type's instance holding its
+		// cycle: a List and a program's own generic struct, each bound
+		// to a handle (SPEC §2.4's `type Kids = List[shared Node]`,
+		// #2184). A named Option of a handle joins with #2185's fix.
+		{file: "namedgeneric.dx", out: "drop named list\nnamed list: 0 left\ndrop named generic struct\nnamed generic struct: 0 left\n"},
 		// Cycles through a generic holder whose type parameter is bound
 		// to a handle, an interface, a function type, named in a fn
 		// field's result or parameter, nested, or bound in a generic
