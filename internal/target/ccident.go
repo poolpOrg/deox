@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -16,9 +17,26 @@ var (
 	ccPaths  = map[string]string{}
 )
 
-// shimDir is where macOS keeps its developer tools' shims (#2205): not
-// yet read.
-var shimDir = ""
+// shimDir is where macOS keeps its developer tools' shims: /usr/bin's
+// cc, clang and gcc are not compilers but small programs that run
+// xcrun, which runs the clang of the Xcode that xcode-select,
+// $DEVELOPER_DIR or $TOOLCHAINS chose (#2205). "" where there are none.
+var shimDir = func() string {
+	if runtime.GOOS == "darwin" {
+		return "/usr/bin"
+	}
+	return ""
+}()
+
+// shimTools are the names of the shims in shimDir that run a compiler.
+var shimTools = map[string]bool{"cc": true, "c++": true, "clang": true, "clang++": true, "gcc": true, "g++": true}
+
+var (
+	shimMu sync.Mutex
+	// What each shim runs, by the shim, the tool and the variables that
+	// choose an Xcode: the path xcrun --find gave, "" when it gave none.
+	shimFound = map[string]string{}
+)
 
 // CCIdentity names which compiler cc is, for a cache of what it
 // compiled: the file the name resolves to on PATH, its links followed,
@@ -33,6 +51,12 @@ var shimDir = ""
 // on each call, a few microseconds, so that a compiler switched or
 // replaced while a process runs (a long REPL session) is seen. A
 // compiler that cannot be found gives its name alone.
+//
+// A shim of macOS, xcrun or a compiler of shimDir, is the same file
+// whichever clang it runs: its identity adds that clang's, as above,
+// which xcrun --find names. That is one process, once in a process for
+// each shim and choice of Xcode ($DEVELOPER_DIR, $TOOLCHAINS); a
+// compiler that is no shim runs none.
 func CCIdentity(cc string) string {
 	ccPathMu.Lock()
 	path, ok := ccPaths[cc]
@@ -49,6 +73,22 @@ func CCIdentity(cc string) string {
 	if path == "" {
 		return cc
 	}
+	id := fileIdentity(path)
+	if xcrun, tool := shimOf(path); xcrun != "" {
+		behind := shimRuns(xcrun, tool)
+		if behind == "" {
+			// xcrun found none: the compile that follows fails with its
+			// words, and nothing is kept under a clang it did not name.
+			return id + "\x00xcrun: no " + tool
+		}
+		id += "\x00" + fileIdentity(behind)
+	}
+	return id
+}
+
+// fileIdentity is the file at path, its links followed, with its size
+// and modification time.
+func fileIdentity(path string) string {
 	id := path
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		id = real
@@ -59,13 +99,50 @@ func CCIdentity(cc string) string {
 	return id
 }
 
-// ForgetCCIdentities drops the paths CCIdentity has found on PATH, as a
-// new process starts without them: for a test that changes PATH
-// between two keys.
+// shimOf says whether the compiler at path is a shim of macOS, and if
+// so the xcrun to ask and the tool it runs: xcrun itself, which deox
+// runs as `xcrun --sdk SDK clang` (the xcode toolchain), or a compiler
+// of shimDir, which runs the xcrun beside it. "" for any other: by its
+// name and directory, with no process and no read of the file.
+func shimOf(path string) (xcrun, tool string) {
+	base := filepath.Base(path)
+	if base == "xcrun" {
+		return path, "clang"
+	}
+	if shimDir != "" && shimTools[base] && filepath.Dir(path) == shimDir {
+		return filepath.Join(shimDir, "xcrun"), base
+	}
+	return "", ""
+}
+
+// shimRuns is the path of the tool xcrun runs, `xcrun --find tool`,
+// asked once in a process for each xcrun, tool and choice of Xcode.
+func shimRuns(xcrun, tool string) string {
+	key := xcrun + "\x00" + tool + "\x00" + os.Getenv("DEVELOPER_DIR") + "\x00" + os.Getenv("TOOLCHAINS")
+	shimMu.Lock()
+	defer shimMu.Unlock()
+	if p, ok := shimFound[key]; ok {
+		return p
+	}
+	p := ""
+	if out, err := exec.Command(xcrun, "--find", tool).Output(); err == nil {
+		p = strings.TrimSpace(string(out))
+	}
+	shimFound[key] = p
+	return p
+}
+
+// ForgetCCIdentities drops the paths CCIdentity has found on PATH, and
+// what each shim was found to run, as a new process starts without
+// them: for a test that changes PATH, or what a shim runs, between two
+// keys.
 func ForgetCCIdentities() {
 	ccPathMu.Lock()
 	clear(ccPaths)
 	ccPathMu.Unlock()
+	shimMu.Lock()
+	clear(shimFound)
+	shimMu.Unlock()
 }
 
 // RuntimeObjectKey is the key of the runtime compiled by cc with flags
