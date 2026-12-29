@@ -6327,7 +6327,18 @@ later steps.
   the stacks are copied. Without frame pointers a parked task's stack
   is read for return addresses instead, which finds every live frame
   and now and then one that has already returned; the dump says when
-  it did so.
+  it did so. A call in tail position is made a jump only as an
+  optimisation, which no program may rely on: a release build on the
+  C backend makes one of a function's call to itself or to a function
+  that calls it back, and the fast and `-g` builds make none; nor does
+  the LLVM backend's, of a function that parks, so a loop written as
+  tail recursion around a receive runs out of stack there and on the
+  C backend's fast and `-g` builds. In a dump, a function that may
+  park and does not call itself, directly or through others, keeps its
+  frame under the call it ends with, so that a task parked under it is
+  shown in it; one that calls itself keeps its jumps and is shown once,
+  and not at all on a path where it leaves through another function
+  that parks (#2182).
   *The scheduler.* `DEOX_SCHED_STATS=1` makes the program print to
   standard error, when it ends, by a panic too, each worker's yields
   while it looks for work, its attempts to steal from another worker's

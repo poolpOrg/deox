@@ -1432,6 +1432,10 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	case fnAttr(inst.fn, "noinline"):
 		l.fn.attrs = " noinline"
 	}
+	if l.g.mayPark(inst.fn) {
+		// As the C backend's DX_NO_SIBCALL (mayPark).
+		l.fn.attrs += ` "disable-tail-calls"="true"`
+	}
 	l.assemble(ret, "ll_"+inst.name, params, "")
 	l.fn = nil
 }

@@ -258,6 +258,21 @@ void dx_yield(void);
 #define DX_INLINE inline
 #endif
 
+/* A function that may park (one not known never to, #2182) keeps its
+ * frame under every call it makes: a call it ends with is not turned
+ * into a jump, which left no frame of it on a parked task's stack, so
+ * that a task dump or a profile did not name it. The empty asm after
+ * the call is what the compiler cannot move above it, and it emits no
+ * instruction. WebAssembly has no tail calls unless asked (-mtail-call), so there
+ * it is nothing. */
+#if defined(__wasm__)
+#define DX_NO_SIBCALL() ((void)0)
+#define DX_NOTAIL(...) (__VA_ARGS__)
+#else
+#define DX_NO_SIBCALL() __asm__ volatile("")
+#define DX_NOTAIL(...) ({ __typeof__(__VA_ARGS__) dx_nt_ = (__VA_ARGS__); DX_NO_SIBCALL(); dx_nt_; })
+#endif
+
 /* Task stacks are a power of two in size and aligned to the default
  * size, so in a stack of the default size the base is the stack pointer
  * with its low bits cleared. The prologue check of every generated
