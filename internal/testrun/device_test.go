@@ -293,3 +293,115 @@ func TestBatchChunks(t *testing.T) {
 		t.Errorf("%d names in the runs, want %d", total, len(names))
 	}
 }
+
+// TestRuntimeCacheBehindTheShim: the runtime the device runner and the
+// hosted runner cache (rtcache.go) is kept by the compiler the xcrun
+// shim runs, not by the shim, which stays the same file when another
+// Xcode is selected or Xcode is upgraded (#2205). Through a stand-in
+// xcrun that runs one of two copies of this machine's compiler: a
+// package built twice compiles the runtime once, and again once the
+// shim runs the other copy, as after xcode-select.
+func TestRuntimeCacheBehindTheShim(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in shim is a shell script")
+	}
+	real, err := exec.LookPath(target.HostCC(target.OnPath))
+	if err != nil {
+		t.Skipf("no C compiler: %v", err)
+	}
+	t.Cleanup(target.ForgetCCIdentities)
+	t.Setenv("DEOX_CACHE", t.TempDir())
+	work := t.TempDir()
+	log := filepath.Join(work, "runtime-compiles")
+	// Two copies of the compiler, two files: what two Xcodes' clangs are.
+	var clangs []string
+	for _, name := range []string{"clang16", "clang17"} {
+		p := filepath.Join(work, name)
+		script := "#!/bin/sh\nfor a in \"$@\"; do case $a in */deox.c) echo \"" + name + " $*\" >> '" + log + "' ;; esac; done\nexec '" + real + "' \"$@\"\n"
+		if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		clangs = append(clangs, p)
+	}
+	to := filepath.Join(work, "to")
+	xcrun := filepath.Join(work, "xcrun")
+	shim := "#!/bin/sh\nPATH=/usr/bin:/bin\nif [ \"$1\" = --find ]; then cat '" + to + "'; exit; fi\n" +
+		"while [ \"$1\" = --sdk ]; do shift 2; done\nshift\nexec \"$(cat '" + to + "')\" \"$@\"\n"
+	if err := os.WriteFile(xcrun, []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	point := func(c string) {
+		if err := os.WriteFile(to, []byte(c+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		target.ForgetCCIdentities() // a new process, as each run is
+	}
+	compiles := func() int {
+		b, err := os.ReadFile(log)
+		if os.IsNotExist(err) {
+			return 0
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(b), "\n")
+	}
+	dir := filepath.Join(work, "pkg")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "p_test.dx"), []byte("@test fn runs() { assert(1 + 1 == 2) }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Test: true}, dir)
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	// The device runner's build, as deox test -target iossimulator
+	// gives it the shim: xcrun, then --sdk and clang before the flags.
+	opts := Options{CC: xcrun, CFlags: []string{"--sdk", "iphonesimulator", "clang"}}
+	device := func() {
+		bin, err := buildForDevice(opts, info, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(bin, "--run", "runs").CombinedOutput(); err != nil {
+			t.Fatalf("%s --run: %v\n%s", bin, err, out)
+		}
+	}
+	point(clangs[0])
+	device()
+	device()
+	if n := compiles(); n != 1 {
+		t.Fatalf("two packages through one shim and one clang compiled the runtime %d times, want 1", n)
+	}
+	point(clangs[1])
+	device()
+	if n := compiles(); n != 2 {
+		t.Errorf("the shim running another clang: %d compiles of the runtime in all, want 2 (the old clang's object was linked)", n)
+	}
+
+	// The hosted runner's cache, the same function under the hosted
+	// link's flags: the shim's cc on macOS runs xcrun the same way.
+	h, rt := "/* h */\n", "int dx_rt_probe(void) { return 1; }\n"
+	src := t.TempDir()
+	for name, text := range map[string]string{"deox.h": h, "deox.c": rt} {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hosted := []string{"--sdk", "macosx", "clang", "-std=gnu11", "-O1"}
+	point(clangs[0])
+	a, err := runtimeObjectErr(xcrun, hosted, src, h, rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	point(clangs[1])
+	b, err := runtimeObjectErr(xcrun, hosted, src, h, rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a == b {
+		t.Errorf("the hosted runner's runtime through the shim is one object for two clangs: %s", a)
+	}
+}

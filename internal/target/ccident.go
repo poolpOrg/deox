@@ -16,6 +16,10 @@ var (
 	ccPaths  = map[string]string{}
 )
 
+// shimDir is where macOS keeps its developer tools' shims (#2205): not
+// yet read.
+var shimDir = ""
+
 // CCIdentity names which compiler cc is, for a cache of what it
 // compiled: the file the name resolves to on PATH, its links followed,
 // with that file's size and modification time. A name alone is not

@@ -339,6 +339,7 @@ library internal/testrun/ctvalgrind_test.go ctValgrind
 library internal/testrun/ctvalgrind_test.go TestCtValgrind
 library internal/testrun/device_test.go TestDeviceBatch
 library internal/testrun/device_test.go TestDeviceBuildRuntimeCache
+library internal/testrun/device_test.go TestRuntimeCacheBehindTheShim
 library internal/testrun/frames_test.go TestAesGcmFrames
 library internal/testrun/frames_test.go TestAesGcmO2
 library internal/testrun/json_test.go TestJSON
