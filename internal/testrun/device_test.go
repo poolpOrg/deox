@@ -306,11 +306,102 @@ func TestBatchChunks(t *testing.T) {
 	if total != len(names) {
 		t.Errorf("%d names in the runs, want %d", total, len(names))
 	}
-	// The shell adb starts is replaced by the test binary: no process
-	// on the device but the binary's own holds the batch's key in its
-	// arguments (#2219).
-	if !strings.HasSuffix(argv[2], " exec "+a.remote+"/test") {
-		t.Errorf("adb's batch command does not exec the binary: %q", argv[2])
+	// The shell adb starts runs the binary as its child, not exec'd:
+	// adbd makes that shell its session's leader, and a binary that is
+	// the leader takes the first terminal it opens as its controlling
+	// one, and dies of the hangup when the test closes it (main's
+	// Android job, std/os/pty's a_master_alone, after #2239).
+	if strings.Contains(argv[2], "exec ") {
+		t.Errorf("adb's batch command execs the binary: %q", argv[2])
+	}
+}
+
+// adbLikeDevice runs the batch through adb's own command line
+// (adb.batch) on this machine, as adbd runs it: in a shell that leads a
+// session of its own (setsid), the package at REMOTE/pkg and the binary
+// at REMOTE/test. The shell is made to fork the binary, as Android's
+// mksh does, by a command after it: this machine's sh may be bash,
+// which would run the last command in its own process.
+type adbLikeDevice struct {
+	bin, dir, remote string
+}
+
+func (d *adbLikeDevice) setup(bin, dir string) error {
+	d.bin, d.dir = bin, dir
+	if err := os.Symlink(dir, filepath.Join(d.remote, "pkg")); err != nil {
+		return err
+	}
+	return os.Symlink(bin, filepath.Join(d.remote, "test"))
+}
+
+func (d *adbLikeDevice) run(ctx context.Context, test string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, d.bin, args...)
+	cmd.Dir = d.dir
+	return cmd.CombinedOutput()
+}
+
+func (d *adbLikeDevice) cleanup() {}
+
+func (d *adbLikeDevice) batch() (argv, env []string, most int) {
+	a := &adb{adb: "adb", remote: d.remote}
+	line, _, most := a.batch()
+	return []string{"setsid", "-w", "sh", "-c", line[2] + ` "$@"; exit $?`, "sh"}, nil, most
+}
+
+// TestBatchSessionLeader: a batch run as adb runs it, in a shell that
+// leads its session, passes a test that opens a terminal and closes it:
+// the binary is not the session's leader, so the terminal does not
+// become its controlling one, whose hangup at the close would kill the
+// batch with the test (main's Android job after #2239, std/os/pty's
+// a_master_alone). Linux only: elsewhere an open does not take a
+// controlling terminal. That Android's shell forks the binary, as this
+// one is made to, is the Android job's to show.
+func TestBatchSessionLeader(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("a controlling terminal taken by an open is Linux's")
+	}
+	cc, err := exec.LookPath(target.HostCC(target.OnPath))
+	if err != nil {
+		t.Skipf("no C compiler: %v", err)
+	}
+	if _, err := exec.LookPath("setsid"); err != nil {
+		t.Skipf("no setsid: %v", err)
+	}
+	t.Setenv("DEOX_TEST_BATCH", "")
+	dir := batchFixture(t, map[string]string{"tty_test.dx": `import "io"
+import "os"
+import "os/pty"
+import "os/term"
+
+@test fn a_opens_a_terminal() -> Result[(), io.Error] {
+    let m = pty.open()?
+    let tty = os.open(m.slave_name())?
+    assert(term.is_terminal(tty), "the slave is a terminal")
+    return Ok
+}
+
+@test fn b_after() {
+    assert(1 + 1 == 2)
+}
+`})
+	info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Test: true}, dir)
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	bin, err := buildForDevice(Options{CC: cc}, info, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := &adbLikeDevice{remote: t.TempDir()}
+	if err := dev.setup(bin, dir); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if _, err := runDeviceTests(Options{CC: cc}, dev, info, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if v := verdicts(out.String()); v["a_opens_a_terminal"] != "ok" || v["b_after"] != "ok" {
+		t.Errorf("a terminal opened and closed in a batch adb runs: %v\n%s", v, out.String())
 	}
 }
 
