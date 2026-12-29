@@ -27,7 +27,7 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	info := check(name, src)
 	if libs := cgen.Links(info); len(libs) > 0 {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: the program links %s, and a freestanding build has no libraries but what its host links in\n", tgt, strings.Join(libs, ", "))
-		os.Exit(1)
+		quit(1)
 	}
 	var c, ll string
 	var err error
@@ -106,7 +106,7 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		args = append(args, "-c", filepath.Join(tmp, unit+".c"), "-o", obj)
 		if o, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "compiling %s for %s failed:\n%s%s", unit, tgt, o, freestandingCCHint(o))
-			os.Exit(1)
+			quit(1)
 		}
 		objs = append(objs, obj)
 	}
@@ -124,7 +124,7 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	if o, err := exec.Command(joiner[0], joiner[1:]...).CombinedOutput(); err != nil {
 		// The tool's error as well: one that is not there says nothing.
 		fmt.Fprintf(os.Stderr, "joining the objects for %s failed: %v\n%s", tgt, err, o)
-		os.Exit(1)
+		quit(1)
 	}
 	if firmware {
 		linkFirmware(out, elfOut, tmp, level)
@@ -180,7 +180,7 @@ func linkFirmware(obj, out, tmp, level string) {
 	args = append(args, "-c", hostC, "-o", hostO)
 	if o, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "compiling the board host of %s failed:\n%s%s", chip.Name, o, freestandingCCHint(o))
-		os.Exit(1)
+		quit(1)
 	}
 	link := []string{"ld.lld", "-static", "--gc-sections", "-T", script, "-o", out, hostO, obj}
 	libgcc := freestandingLibgcc(tgt)
@@ -192,7 +192,7 @@ func linkFirmware(obj, out, tmp, level string) {
 		if libgcc == "" && strings.Contains(string(o), "undefined symbol: __") {
 			fmt.Fprintf(os.Stderr, "the program calls the compiler's helpers, which libgcc has: install the bare-metal gcc for %s (%s)\n", tgt.Arch, freestandingGCC(tgt))
 		}
-		os.Exit(1)
+		quit(1)
 	}
 }
 
@@ -252,7 +252,7 @@ func freestandingIR(ll, tmp, level string, debug bool) string {
 	args = append(args, "-c", src, "-o", obj)
 	if o, err := exec.Command(clang, args...).CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "compiling the IR unit for %s failed:\n%s", tgt, o)
-		os.Exit(1)
+		quit(1)
 	}
 	return obj
 }
@@ -308,7 +308,7 @@ func buildWasm(name, out string, src []byte, debug, page bool) map[string]string
 func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool) map[string]string {
 	if libs := cgen.Links(info); len(libs) > 0 {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: the program links %s, which WebAssembly does not have\n", tgt, strings.Join(libs, ", "))
-		os.Exit(1)
+		quit(1)
 	}
 	var c, ll string
 	var err error
@@ -347,7 +347,7 @@ func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool
 		CFlags: cflags, Debug: debug, Page: page, JSPI: page && webJSPI,
 		StripNames: page && !tests && !debug && !webNames}); err != nil {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
-		os.Exit(1)
+		quit(1)
 	}
 	return cgen.JSFiles(info)
 }

@@ -289,21 +289,10 @@ func (m *Module) Expand(resolveGit func(prefix string, r *GitRequire, requester 
 	return nil
 }
 
-// CacheRoot is where fetched modules live: $DEOX_CACHE, else
-// $XDG_CACHE_HOME/deox, else ~/.cache/deox.
-func CacheRoot() string {
-	if v := os.Getenv("DEOX_CACHE"); v != "" {
-		return v
-	}
-	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
-		return filepath.Join(v, "deox")
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = "."
-	}
-	return filepath.Join(home, ".cache", "deox")
-}
+// CacheRoot is where fetched modules live: target.ModuleCacheRoot,
+// $DEOX_CACHE, else $XDG_CACHE_HOME/deox, else ~/.cache/deox, when
+// that can be trusted (#2215).
+func CacheRoot() string { return target.ModuleCacheRoot() }
 
 // CacheDir is the checkout of a module at a commit.
 func CacheDir(prefix, commit string) string {

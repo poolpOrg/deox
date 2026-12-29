@@ -201,6 +201,44 @@ func TestCacheWithNoHome(t *testing.T) {
 	}
 }
 
+// TestCacheLinks: a link to a directory of the user's own is that
+// directory; a link to nothing is refused, since the cache would be
+// made where the link's owner chose.
+func TestCacheLinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("owner and mode are Unix's")
+	}
+	var warned strings.Builder
+	saved := cacheWarn
+	t.Cleanup(func() { cacheWarn = saved; forgetCacheWarnings() })
+	cacheWarn = &warned
+	forgetCacheWarnings()
+	base := t.TempDir()
+	real := filepath.Join(base, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEOX_CACHE", link)
+	if d := OwnCacheDir(); d != link {
+		t.Errorf("a link to a directory of the user's own is refused: %q, %s", d, warned.String())
+	}
+	dangling := filepath.Join(base, "dangling")
+	if err := os.Symlink(filepath.Join(base, "nowhere"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEOX_CACHE", dangling)
+	if d := OwnCacheDir(); d != "" {
+		t.Errorf("a link to nothing is kept as the cache: %s", d)
+	}
+	if _, err := os.Stat(filepath.Join(base, "nowhere")); err == nil {
+		t.Errorf("the cache was made where a link to nothing pointed")
+	}
+}
+
 // TestCacheRefusedFromTheEnvironment: $DEOX_CACHE and the home cache
 // are held to the same rule: one anyone can write into is refused and
 // said, once; one that is not there is made, and nothing is said.

@@ -90,7 +90,7 @@ import (
 
 func usage() {
 	fmt.Fprint(os.Stderr, usageText())
-	os.Exit(2)
+	quit(2)
 }
 
 // check type-checks the package at name and exits on errors.
@@ -109,14 +109,14 @@ func check(name string, src []byte) *checker.Info {
 		// Not an error of the source: there is none.
 		// The words scripts/ci-cross-targets.sh looks for, after a colon.
 		fmt.Fprintf(os.Stderr, "deox %s: no .dx files in %s for %s\n", cmdName, name, tgt)
-		os.Exit(1)
+		quit(1)
 	}
 	for _, e := range errs {
 		fmt.Fprintln(os.Stderr, e)
 	}
 	if len(errs) > 0 {
 		fmt.Fprintf(os.Stderr, "%d error(s)\n", len(errs))
-		os.Exit(1)
+		quit(1)
 	}
 	// The IR takes the pads' calls where $DEOX_CFLAGS asks the C for
 	// them (llvm3.go, padSlotAsm). $DEOX_CFLAGS is the one source read:
@@ -144,7 +144,7 @@ func generate(name string, src []byte) (string, []string) {
 	c, err := cgen.Generate(info)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		quit(1)
 	}
 	return c, cgen.Links(info)
 }
@@ -276,10 +276,10 @@ func fatal(err error) {
 	if err.Error() == "no main function" && buildPath != "" {
 		// A package with no main is a library, or its tests.
 		fmt.Fprintf(os.Stderr, "deox %s: %s has no fn main: a program starts at fn main(); for a package of tests, deox test %s\n", cmdName, buildPath, buildPath)
-		os.Exit(1)
+		quit(1)
 	}
 	fmt.Fprintln(os.Stderr, err)
-	os.Exit(1)
+	quit(1)
 }
 
 // buildPath is the PATH build was given, for fatal's words.
@@ -331,7 +331,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if tgt.IsWasm() {
 		if cov != nil || profile {
 			fmt.Fprintf(os.Stderr, "deox build -target %s: -cover and -profile need the hosted runtime\n", tgt)
-			os.Exit(2)
+			quit(2)
 		}
 		buildWasm(name, out, src, debug, false)
 		return out
@@ -339,21 +339,21 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if tgt.IsFreestanding() {
 		if cov != nil || profile {
 			fmt.Fprintf(os.Stderr, "deox build -target %s: -cover and -profile need the hosted runtime\n", tgt)
-			os.Exit(2)
+			quit(2)
 		}
 		buildFreestanding(name, out, src, debug)
 		return out
 	}
 	if backend == "llvm" && tgt.Resolve().OS == "windows" {
 		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
-		os.Exit(2)
+		quit(2)
 	}
 	info := check(name, src)
 	lastInfo = info
 	if library {
 		if err := libraryProgram(name, info); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			quit(1)
 		}
 		info.Library = true
 	}
@@ -435,14 +435,14 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	dir, err := os.MkdirTemp("", "deox-build-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		quit(1)
 	}
 	defer os.RemoveAll(dir)
 	h, rt := cgen.Runtime()
 	for fname, content := range map[string]string{"deox.h": h, "deox.c": rt} {
 		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			quit(1)
 		}
 	}
 	if out == "" && library {
@@ -800,7 +800,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	os.Stderr.WriteString(rtOut)
 	if rtErr != nil {
 		fmt.Fprintln(os.Stderr, "compiling the runtime failed")
-		os.Exit(1)
+		quit(1)
 	}
 	failed := -1
 	for i := range units {
@@ -815,14 +815,14 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		keep := filepath.Join(os.TempDir(), "deox-last-build.c")
 		os.WriteFile(keep, []byte(units[failed].C), 0o644)
 		fmt.Fprintf(os.Stderr, "C compilation of package %s failed; generated code kept at %s\n", units[failed].Pkg.Path, keep)
-		os.Exit(1)
+		quit(1)
 	}
 	os.Stderr.WriteString(irOut)
 	if irErr != nil {
 		keep := filepath.Join(os.TempDir(), "deox-last-build.ll")
 		os.WriteFile(keep, []byte(ll), 0o644)
 		fmt.Fprintf(os.Stderr, "compiling the IR failed; generated code kept at %s\n", keep)
-		os.Exit(1)
+		quit(1)
 	}
 	if wholeBC != "" {
 		// The unit is in the IR's object.
@@ -909,7 +909,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	}
 	if linkErr != nil {
 		fmt.Fprintln(os.Stderr, "linking failed")
-		os.Exit(1)
+		quit(1)
 	}
 	debugBundle(tc, out, cache, debug)
 	if inPlace {
@@ -1455,7 +1455,7 @@ func stdRoot() string {
 	root, err := stdlib.StdRoot(cacheDir())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cannot unpack the standard library: %v\n", err)
-		os.Exit(1)
+		quit(1)
 	}
 	return root
 }
@@ -1477,10 +1477,27 @@ func stdRootFor(dir string) string {
 	return stdRoot()
 }
 
-// cacheDir is deox's cache directory, target.CacheDir: $DEOX_CACHE,
-// else $XDG_CACHE_HOME/deox, else ~/.cache/deox, or %LocalAppData%\deox
-// on Windows; a temporary directory when none of those exists.
-func cacheDir() string { return target.CacheDir() }
+// cacheDir is deox's cache directory, target.CacheDir: the user's own
+// ($DEOX_CACHE, else $XDG_CACHE_HOME/deox, else ~/.cache/deox, or
+// %LocalAppData%\deox on Windows, else deox-cache-UID in the temporary
+// directory), when it can be trusted, else one made for this process
+// alone and removed when it quits (#2215).
+func cacheDir() string {
+	d := target.CacheDir()
+	if d == "" {
+		fatal(fmt.Errorf("no cache directory: set DEOX_CACHE to a directory of your own"))
+	}
+	return d
+}
+
+// quit ends the process with code, after removing the cache a build
+// made for this process alone when no cache of the user's own could be
+// trusted (target.RemoveProcessCache, #2215). Every end of the driver
+// goes through it.
+func quit(code int) {
+	target.RemoveProcessCache()
+	os.Exit(code)
+}
 
 // modCommand is `deox mod SUBCOMMAND [DIR]`, and `deox mod why PKG
 // [DIR]`.
@@ -1567,17 +1584,17 @@ func main() {
 		cmdName = os.Args[1]
 	}
 	if code, ok := dispatch(os.Args[1:]); ok {
-		os.Exit(code)
+		quit(code)
 	}
 	if len(os.Args) == 2 && os.Args[1] == "lsp" {
-		os.Exit(serveLSP())
+		quit(serveLSP())
 	}
 	if len(os.Args) < 3 {
 		if len(os.Args) == 2 {
 			if line := usageLine(os.Args[1]); line != "" {
 				// A command without its PATH: its own usage, not all.
 				fmt.Fprint(os.Stderr, line)
-				os.Exit(2)
+				quit(2)
 			}
 		}
 		usage()
@@ -1585,21 +1602,21 @@ func main() {
 	cmd := os.Args[1]
 	rest := os.Args[2:]
 	if cmd == "mod" {
-		os.Exit(modCommand(rest))
+		quit(modCommand(rest))
 	}
 	if cmd == "cover" {
-		os.Exit(coverCommand(rest))
+		quit(coverCommand(rest))
 	}
 	if cmd == "doc" {
-		os.Exit(doc.Main(rest, stdRoot, os.Stdout, os.Stderr))
+		quit(doc.Main(rest, stdRoot, os.Stdout, os.Stderr))
 	}
 	if cmd == "prof" {
-		os.Exit(prof.Main(rest, os.Stdout, os.Stderr))
+		quit(prof.Main(rest, os.Stdout, os.Stderr))
 	}
 	var err error
 	if tgt, err = targetFromEnv(os.Getenv); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		quit(2)
 	}
 	// The command's flags, in any order, before PATH (flags.go).
 	flags := buildFlags{
@@ -1610,7 +1627,7 @@ func main() {
 	}
 	if rest, err = parseBuildFlags(cmd, rest, &flags); err != nil {
 		fmt.Fprintf(os.Stderr, "deox %s: %v\n", cmd, err)
-		os.Exit(2)
+		quit(2)
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
 	withNames = flags.with
@@ -1619,13 +1636,13 @@ func main() {
 	if cpuLevel = flags.cpu; cpuLevel != "" {
 		if r := tgt.Resolve(); r.Arch != "amd64" || tgt.IsFreestanding() || tgt.IsWasm() {
 			fmt.Fprintf(os.Stderr, "-cpu=%s names an x86-64 level, and the target is %s; build for linux/amd64, darwin/amd64 or windows/amd64, or leave -cpu out\n", cpuLevel, tgt)
-			os.Exit(2)
+			quit(2)
 		}
 	}
 	if flags.buildmode == "firmware" {
 		if !tgt.IsFreestanding() || tgt.Board == "" {
 			fmt.Fprintf(os.Stderr, "-buildmode=firmware links a chip's program, and the target is %s; build for a chip or a core, as -target none-esp32c3/riscv32 or none-cortexm33/arm (docs/targets.md, \"Chips\")\n", tgt)
-			os.Exit(2)
+			quit(2)
 		}
 		firmware = true
 	}
@@ -1633,7 +1650,7 @@ func main() {
 		libMode, library, shared = flags.buildmode, true, flags.buildmode == "c-shared"
 		if gui {
 			fmt.Fprintf(os.Stderr, "-gui links a program, and -buildmode=%s builds a library, whose host's link says whether it has a console; drop -gui\n", libMode)
-			os.Exit(2)
+			quit(2)
 		}
 	}
 	out, debug, profile, cov := flags.out, flags.debug, flags.profile, flags.cov
@@ -1641,7 +1658,7 @@ func main() {
 	mode, err := buildMode(cmd, flags.mode)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		quit(2)
 	}
 	if targetSet {
 		switch cmd {
@@ -1651,63 +1668,63 @@ func main() {
 			// its own programs.
 			if !tgt.IsHost() && !tgt.IsWasm() && tgt.Resolve().OS != "android" && tgt.Resolve().OS != "iossimulator" {
 				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s), wasi/wasm32, under wasmtime, android, through adb, or iossimulator, through simctl, not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
-				os.Exit(2)
+				quit(2)
 			}
 		default:
 			if !tgt.IsHost() {
 				fmt.Fprintf(os.Stderr, "deox %s does not take a target; check, emit and build do\n", cmd)
-				os.Exit(2)
+				quit(2)
 			}
 		}
 	}
 	if len(rest) > 0 && len(rest[0]) > 1 && strings.HasPrefix(rest[0], "-") {
 		// Not one of the command's flags: say which, before the list.
 		fmt.Fprintf(os.Stderr, "deox %s: unknown flag %s; `deox help %s` lists its flags\n", cmd, rest[0], cmd)
-		os.Exit(2)
+		quit(2)
 	}
 	if len(rest) != 1 {
 		if line := usageLine(cmd); line != "" {
 			fmt.Fprint(os.Stderr, line)
-			os.Exit(2)
+			quit(2)
 		}
 		usage()
 	}
 	name := rest[0]
 	if flags.sched != "" && flags.fuzz != "" {
 		fmt.Fprintln(os.Stderr, "deox test: -fuzz and -sched do not go together: -sched runs the tests under the simulator, -fuzz runs one @fuzz function under the fuzzer; give one")
-		os.Exit(2)
+		quit(2)
 	}
 	if root, tree := treePattern(name); cmd == "check" && tree {
-		os.Exit(checkTree(root, os.Stdout, os.Stderr))
+		quit(checkTree(root, os.Stdout, os.Stderr))
 	}
 	if root, tree := treePattern(name); cmd == "test" && tree {
 		if flags.fuzz != "" {
 			fmt.Fprintln(os.Stderr, "deox test: -fuzz fuzzes one function of one package; name its directory, not a tree")
-			os.Exit(2)
+			quit(2)
 		}
-		os.Exit(testTree(root, pkgJobs, verbose, bench, flags.json, timing{on: flags.ct, time: flags.ctTime, rerun: flags.ctRerun}, mode, flags.sched, cov, os.Stdout, os.Stderr))
+		quit(testTree(root, pkgJobs, verbose, bench, flags.json, timing{on: flags.ct, time: flags.ctTime, rerun: flags.ctRerun}, mode, flags.sched, cov, os.Stdout, os.Stderr))
 	}
 	var st os.FileInfo
 	st, err = os.Stat(name)
 	if err != nil {
 		fmt.Fprint(os.Stderr, missingPath(cmd, name, err))
-		os.Exit(1)
+		quit(1)
 	}
 	var src []byte // nil for a directory
 	if !st.IsDir() {
 		src, err = os.ReadFile(name)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			quit(1)
 		}
 	} else if cmd == "tokens" || cmd == "parse" {
 		fmt.Fprintln(os.Stderr, cmd, "takes a file")
-		os.Exit(2)
+		quit(2)
 	}
 	if cmd == "get" {
 		if err := modget.Get(name, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			quit(1)
 		}
 		return
 	}
@@ -1715,7 +1732,7 @@ func main() {
 		if !st.IsDir() {
 			dir := filepath.Dir(name)
 			fmt.Fprintf(os.Stderr, "deox test: %s is a file; deox test DIR runs the tests of the package in DIR: deox test %s\n", name, dir)
-			os.Exit(2)
+			quit(2)
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode, With: withNames,
@@ -1737,7 +1754,7 @@ func main() {
 			os.RemoveAll(dir)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
+				quit(1)
 			}
 			opts.Target, opts.CC, opts.CFlags = tgt, tc.cc[0], append(append([]string{}, tc.cc[1:]...), opts.CFlags...)
 		}
@@ -1758,10 +1775,10 @@ func main() {
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			quit(1)
 		}
 		if res.Failed > 0 {
-			os.Exit(1)
+			quit(1)
 		}
 		return
 	}
@@ -1778,7 +1795,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "%s:%v\n", name, e)
 		}
 		if len(errs) > 0 {
-			os.Exit(1)
+			quit(1)
 		}
 	case "parse":
 		f, err := parser.ParseFile(name, src)
@@ -1789,7 +1806,7 @@ func main() {
 			for _, e := range err.(parser.ErrorList) {
 				fmt.Fprintln(os.Stderr, e)
 			}
-			os.Exit(1)
+			quit(1)
 		}
 	case "check":
 		check(name, src)
@@ -1800,7 +1817,7 @@ func main() {
 			c, ir, err := cgen.GenerateLLVM(info)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
+				quit(1)
 			}
 			fmt.Print(ir)
 			fmt.Print("\n; ---- the bridging C unit ----\n")
@@ -1814,7 +1831,7 @@ func main() {
 	case "build":
 		if cov != nil && cov.profile != "" {
 			fmt.Fprintln(os.Stderr, "-coverprofile is for deox test; a program built with -cover writes its profile into the directory $DEOX_COVERDIR names when it runs")
-			os.Exit(2)
+			quit(2)
 		}
 		build(name, out, src, debug, profile, mode == "fast", cov)
 	default:
