@@ -1123,3 +1123,49 @@ func TestCleanThroughAPlantedLink(t *testing.T) {
 		}
 	}
 }
+
+// TestCleanModcacheThroughALink: the module cache goes through the
+// same refusal as the build cache. With DEOX_CACHE a link of the
+// user's own, `deox clean -modcache` names the link once, fails, and
+// removes nothing through it, the modules included; `-n` lists
+// nothing there (#2221).
+func TestCleanModcacheThroughALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("owner and mode are Unix's")
+	}
+	c, dir := t.TempDir(), t.TempDir()
+	real, link := filepath.Join(c, "real"), filepath.Join(c, "link")
+	for _, f := range []string{"mod/m/f", "bin/keep"} {
+		p := filepath.Join(real, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("mine"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"clean", "-n", "-modcache"}, {"clean", "-modcache"}} {
+		cmd := exec.Command(driver(t), args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+link)
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err == nil {
+			t.Errorf("deox %s with a linked cache succeeded", strings.Join(args, " "))
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("deox %s lists what is through the link:\n%s", strings.Join(args, " "), stdout.String())
+		}
+		if n := strings.Count(stderr.String(), "not emptying "+link); n != 1 {
+			t.Errorf("deox %s names the link %d times, want once:\n%s", strings.Join(args, " "), n, stderr.String())
+		}
+		for _, f := range []string{"mod/m/f", "bin/keep"} {
+			if _, err := os.Stat(filepath.Join(real, f)); err != nil {
+				t.Errorf("deox %s removed %s through the link: %v", strings.Join(args, " "), f, err)
+			}
+		}
+	}
+}

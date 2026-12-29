@@ -49,6 +49,15 @@ func CachePlace() string {
 	return d
 }
 
+// ModuleCachePlace is where the module cache's root is looked for,
+// checked or not: what `deox clean -modcache` checks with CleanRefusal
+// before it empties mod in it, as CachePlace is for the build cache
+// (#2221). It is CachePlace but on Windows.
+func ModuleCachePlace() string {
+	d, _ := cacheCandidate(false)
+	return d
+}
+
 // ModuleCacheRoot is where fetched modules live (checker.CacheRoot):
 // OwnCacheDir's rule, but ~/.cache/deox on Windows too, where modules
 // have always been, and the process's own directory when that rule
