@@ -161,6 +161,11 @@ func TestFlagOrder(t *testing.T) {
 		{"build", []string{"-o", "a", "-g", "-o", "b", "x"}, "-o is given twice"},
 		{"test", []string{"-v", "-covermode=fast", "x"}, "unknown -covermode"},
 		{"check", []string{"-target", "plan9/z80", "x"}, "plan9"},
+		// #2220: what -ct does more of is refused without it, a tree too.
+		{"test", []string{"-ctrerun", "x"}, "-ctrerun times again what -ct timed: give -ct with it"},
+		{"test", []string{"-cttime=5s", "x"}, "-cttime is how long -ct times each test: give -ct with it"},
+		{"test", []string{"-ctrerun", "./..."}, "-ctrerun times again what -ct timed: give -ct with it"},
+		{"test", []string{"-cttime=5s", "-ctrerun", "x"}, "give -ct with them"},
 	} {
 		f := buildFlags{backend: "c", target: target.Host()}
 		if _, err := parseBuildFlags(tc.cmd, tc.args, &f); err == nil || !strings.Contains(err.Error(), tc.want) {

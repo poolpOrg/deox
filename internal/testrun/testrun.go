@@ -856,7 +856,7 @@ func runCtTests(bin, dir string, budget time.Duration, rerun bool, timeout time.
 		if n, _ := fmt.Sscanf(stdout.String(), "%s %g %d %g %g", &got, &t, &kept, &tz, &tf); n == 5 {
 			classes = fmt.Sprintf("; zeros %.1f, fixed %.1f", math.Abs(tz), math.Abs(tf))
 		}
-		again := ""             // a rerun's line, under the test's figures
+		var again []string      // a rerun's lines, a class's each, under the test's figures
 		var againNotes []string // a failed rerun's standard error and death
 		switch {
 		case ctx.Err() == context.DeadlineExceeded:
@@ -870,16 +870,16 @@ func runCtTests(bin, dir string, budget time.Duration, rerun bool, timeout time.
 			res.Failed++
 			fmt.Fprintf(out, "FAIL ct %s (|t| = %.1f over %d calls, %s: the time depends on the input%s%s)\n", name, math.Abs(t), kept, elapsed, classes, ctSeparated(tz, tf))
 		default:
-			if class := ctRerunClass(tz, tf, ctRerunLevel); rerun && class >= 0 {
+			if crossed := ctRerunClasses(tz, tf, ctRerunLevel); rerun && len(crossed) > 0 {
 				short, _ := readCt(stdout.String())
-				line, failed, notes := ctRerun(bin, dir, name, budget, timeout, short, class)
+				lines, fail, notes := ctRerun(bin, dir, name, budget, timeout, short, crossed)
 				againNotes = notes
-				if failed {
+				if fail != "" {
 					res.Failed++
-					fmt.Fprintf(out, "FAIL ct %s (|t| = %.1f over %d calls, %s%s%s)\n", name, math.Abs(t), kept, elapsed, classes, line)
+					fmt.Fprintf(out, "FAIL ct %s (|t| = %.1f over %d calls, %s%s%s)\n", name, math.Abs(t), kept, elapsed, classes, fail)
 					break
 				}
-				again = line
+				again = lines
 			}
 			res.Passed++
 			fmt.Fprintf(out, "ok   ct %s (|t| = %.1f over %d calls, %s%s)\n", name, math.Abs(t), kept, elapsed, classes)
@@ -892,8 +892,8 @@ func runCtTests(bin, dir string, budget time.Duration, rerun bool, timeout time.
 		for _, line := range ctCycles(stdout.String()) {
 			fmt.Fprintf(out, "     %s\n", line)
 		}
-		if again != "" {
-			fmt.Fprintf(out, "     %s\n", again)
+		for _, line := range again {
+			fmt.Fprintf(out, "     %s\n", line)
 		}
 		for _, line := range againNotes {
 			fmt.Fprintf(out, "     %s\n", line)

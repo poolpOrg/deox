@@ -253,3 +253,42 @@ func TestCacheRelativePaths(t *testing.T) {
 		t.Errorf("made in the current directory: %v", names)
 	}
 }
+
+// TestProcessCacheAbsolute: when no place of the user's own can be had,
+// HOME unset and TMPDIR relative, the run still caches, in a directory
+// of its own that is absolute: a refused or unusable place never stops
+// a build (#2221). TMPDIR is taken from the working directory when it
+// is there, else an absolute temporary directory is used.
+func TestProcessCacheAbsolute(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the home directory on Windows is not $HOME")
+	}
+	forgetCacheWarnings()
+	defer forgetCacheWarnings()
+	cacheWarn = new(strings.Builder)
+	defer func() { cacheWarn = os.Stderr }()
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	t.Setenv("DEOX_CACHE", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", "")
+	t.Setenv("TMPDIR", "reltmp")
+	for _, there := range []bool{false, true} {
+		if there {
+			if err := os.Mkdir(filepath.Join(cwd, "reltmp"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, d := range map[string]string{"CacheDir": CacheDir(), "ModuleCacheRoot": ModuleCacheRoot()} {
+			if !filepath.IsAbs(d) {
+				t.Errorf("reltmp there %v: %s is %q, not an absolute directory", there, name, d)
+			} else if st, err := os.Stat(d); err != nil || !st.IsDir() {
+				t.Errorf("reltmp there %v: %s %s: %v", there, name, d, err)
+			}
+		}
+		if d := CacheDir(); there && !strings.HasPrefix(d, filepath.Join(cwd, "reltmp")+string(filepath.Separator)) {
+			t.Errorf("with reltmp there, the run caches in %s, not under it", d)
+		}
+		RemoveProcessCache()
+	}
+}

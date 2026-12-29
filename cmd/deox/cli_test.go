@@ -1291,6 +1291,19 @@ func TestRelativeCacheRefused(t *testing.T) {
 	if _, errs, code := run([]string{"HOME=relhome", "XDG_CACHE_HOME=relxdg"}, "build", "-o", "hi2", "hi.dx"); code != 0 {
 		t.Errorf("deox build with a relative HOME: exit %d\n%s", code, errs)
 	}
+	// No place of the user's own at all, HOME unset and TMPDIR relative
+	// (there, since the build's own files go in it): the run caches in
+	// its own directory, and builds, as it did before relative places
+	// were refused, when the refused cache made TMPDIR.
+	if err := os.Mkdir(filepath.Join(dir, "reltmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, code := run([]string{"HOME=", "TMPDIR=reltmp"}, "build", "-o", "hi3", "hi.dx"); code != 0 {
+		t.Errorf("deox build with no home and a relative TMPDIR: exit %d\n%s", code, errs)
+	}
+	if left, _ := os.ReadDir(filepath.Join(dir, "reltmp")); len(left) != 0 {
+		t.Errorf("deox build left %d entries in the relative TMPDIR", len(left))
+	}
 	for _, d := range []string{"rc", "relhome", "relxdg"} {
 		if _, err := os.Lstat(filepath.Join(dir, d)); err == nil {
 			t.Errorf("%s was made in the current directory", d)
