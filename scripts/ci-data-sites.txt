@@ -65,6 +65,7 @@ library cmd/deox/parallel_test.go TestParallelUnits
 library cmd/deox/pathnul_test.go TestPathWithNulIsRefused
 left cmd/deox/playground_browser_test.go TestPlaygroundPage
 library cmd/deox/poison_test.go TestMutexPoison
+library cmd/deox/poisoncells_test.go TestPoisonMessageCells
 library cmd/deox/poison_test.go TestWasmMutexPoison
 library cmd/deox/polyrec_test.go TestPolymorphicRecursion
 library cmd/deox/prof_test.go buildProf

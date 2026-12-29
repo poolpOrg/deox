@@ -1,0 +1,14 @@
+# kind leg | main | head: TestPoisonMessageCells (poisoncells_test.go)
+plain c | H:f panics holding the lock | H:f panics holding the lock
+lookalike c | H:the program's own words | H:H:the program's own words
+chain c | H:f panics with a waiter that holds a lock | H:f panics with a waiter that holds a lock
+fixed c | FIXED | FIXED
+fixedchain c | H:FIXED | FIXED
+plain llvm | H:f panics holding the lock | H:f panics holding the lock
+lookalike llvm | H:the program's own words | H:H:the program's own words
+chain llvm | H:f panics with a waiter that holds a lock | H:f panics with a waiter that holds a lock
+fixed llvm | FIXED | FIXED
+fixedchain llvm | H:FIXED | FIXED
+plain wasm | H:f panics holding the lock | H:f panics holding the lock
+lookalike wasm | H:the program's own words | H:H:the program's own words
+chain wasm | H:f panics with a waiter that holds a lock | H:f panics with a waiter that holds a lock

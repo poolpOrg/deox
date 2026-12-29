@@ -2363,12 +2363,22 @@ __attribute__((noinline)) dx_mutex **dx_held_slot_now(void) {
 static const char dx_poison_head[] = "poisoned mutex: a function panicked holding its lock: ";
 static const char dx_poison_fixed[] = "poisoned mutex: a function panicked holding its lock, and its message could not be kept";
 
-static char *dx_mutex_poison_keep(const char *msg, size_t len) {
+/* Set by a poisoned lock's panic (dx_mutex_poisoned) for the walk that
+ * panic runs next, on this thread, before the task can move: that
+ * panic's message is a mark already. */
+static __thread bool dx_poison_carried;
+
+static char *dx_mutex_poison_keep(const char *msg, size_t len, bool carried) {
 	size_t head = sizeof dx_poison_head - 1;
-	/* A panic that is itself a poisoned lock's, a waiter's that held
-	 * another mutex, names the first panic already: kept as it is, not
-	 * under a second head (rename's review). */
-	if (len >= head && memcmp(msg, dx_poison_head, head) == 0) head = 0;
+	/* The panic is itself a poisoned lock's (dx_mutex_poisoned), a
+	 * waiter's that held another mutex: its message is the mark, which
+	 * names the first panic already, and is kept as it is, the fixed
+	 * text as the fixed text. Known by the runtime's own flag, not by
+	 * the text, which a program's panic may read like (#2105). */
+	if (carried) {
+		if (len == sizeof dx_poison_fixed - 1 && memcmp(msg, dx_poison_fixed, len) == 0) return (char *)dx_poison_fixed;
+		head = 0;
+	}
 	char *p = len > SIZE_MAX - head - 1 ? NULL : dx_malloc(head + len + 1);
 	if (p == NULL) return (char *)dx_poison_fixed;
 	memcpy(p, dx_poison_head, head);
@@ -2382,13 +2392,15 @@ static char *dx_mutex_poison_keep(const char *msg, size_t len) {
  * message and released, innermost first, the list emptied before the
  * first release, which may hand the lock to a waiter and yield. */
 static void dx_held_poison(const char *msg, size_t len) {
+	bool carried = dx_poison_carried;
+	dx_poison_carried = false;
 	dx_mutex **hp = dx_held_slot_now();
 	dx_mutex *m = *hp;
 	*hp = NULL;
 	while (m != NULL) {
 		dx_mutex *next = m->held_next;
 		m->held_next = NULL;
-		if (m->poison == NULL) m->poison = dx_mutex_poison_keep(msg, len);
+		if (m->poison == NULL) m->poison = dx_mutex_poison_keep(msg, len, carried);
 		dx_mutex_unlock(m);
 		m = next;
 	}
@@ -2400,6 +2412,7 @@ static void dx_held_poison(const char *msg, size_t len) {
 __attribute__((noreturn, noinline, cold)) void dx_mutex_poisoned(dx_mutex *m) {
 	const char *msg = m->poison;
 	dx_mutex_unlock(m);
+	dx_poison_carried = true;
 	dx_panic_cstr(msg);
 }
 

@@ -158,6 +158,13 @@ fn main() {
                 panic("f panics with a waiter that holds a lock")
             })
         }
+        "lookalike"   => {
+            // A program's own panic whose message reads like a poisoned
+            // lock's is the program's: the mark puts the head before it,
+            // as before any other.
+            let g = Guard{ m: m.copy(), name: "the lock" }
+            m.lock(fn(v) { panic("poisoned mutex: a function panicked holding its lock: the program's own words") })
+        }
         _             => panic(f"no shape {shape}")
     }
 }
