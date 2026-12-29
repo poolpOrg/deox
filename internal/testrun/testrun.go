@@ -17,7 +17,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/poolpOrg/deox/internal/cgen"
@@ -286,8 +285,7 @@ func diedOf(err error, wrote []byte) string {
 	if !errors.As(err, &ee) || ee.ProcessState == nil || ee.Exited() {
 		return ""
 	}
-	ws, ok := ee.Sys().(syscall.WaitStatus)
-	return diedHow(ee.Error(), ok && ws.Signaled() && ws.Signal() == syscall.SIGABRT, wrote)
+	return diedHow(ee.Error(), abortedBy(ee), wrote)
 }
 
 // diedHow is diedOf's line for a process a signal ended, how the error
