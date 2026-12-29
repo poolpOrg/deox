@@ -26,6 +26,15 @@ fn keep_ref[T](x: T) -> int {
     return 2
 }
 
+// A caller's type parameter that reaches a callee's: the parameter
+// written under the ref is named, and the caller's beside it.
+fn outer[U](u: U) -> int {
+    let w = wrap_shared(u)
+    return 1
+}
+
+fn deep[V](v: V) -> int => outer(v)
+
 fn held(h: Held[Shared]) { }  // ERROR "Held[Shared] has Shared for T, a handle, and the shared T written at handlespelling.dx:10:15 would make a handle to a handle"
 
 fn main() {
@@ -34,5 +43,7 @@ fn main() {
     let b = wrap_ref(one.copy())     // ERROR "this instance of wrap_ref has shared Counter for T, a handle, and the ref T written at handlespelling.dx:17:25 would make a handle to a handle"
     let c = keep_shared(one.copy())  // ERROR "this instance of keep_shared has shared Counter for T, a handle, and the shared T written at handlespelling.dx:20:13 would make a handle to a handle"
     let d = keep_ref(one.copy())     // ERROR "this instance of keep_ref has shared Counter for T, a handle, and the ref T written at handlespelling.dx:25:13 would make a handle to a handle"
+    let e = outer(one.copy())        // ERROR "this instance of outer has shared Counter for U, a handle, and the shared T written at handlespelling.dx:15:28, which U reaches, would make a handle to a handle"
+    let f = deep(one.copy())         // ERROR "this instance of deep has shared Counter for V, a handle, and the shared T written at handlespelling.dx:15:28, which V reaches, would make a handle to a handle"
     println(f"{one.n}")
 }

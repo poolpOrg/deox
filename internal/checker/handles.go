@@ -25,6 +25,10 @@ type refWritten struct {
 	at   token.Pos
 	file string
 	kw   string
+	// name is the type parameter's, as written there: a caller's
+	// parameter that reaches it is named beside it (syntax's review of
+	// #2226).
+	name string
 }
 
 // refKeyword is how a ref is spelled in the source: shared, ref mut
@@ -79,7 +83,7 @@ func (c *Checker) noteRefParam(t types.Type, kw string, at token.Pos) {
 		c.refParams = map[*types.TypeParam]refWritten{}
 	}
 	if _, seen := c.refParams[tp]; !seen {
-		c.refParams[tp] = refWritten{at: at, file: c.file, kw: kw}
+		c.refParams[tp] = refWritten{at: at, file: c.file, kw: kw, name: tp.Name}
 	}
 }
 
@@ -147,7 +151,11 @@ func (c *Checker) checkHandleInstances() {
 		out = append(out, refusal{file, at, msg})
 	}
 	why := func(tp *types.TypeParam, b types.Type, w refWritten) string {
-		return fmt.Sprintf("has %s for %s, a handle, and the %s %s written at %s:%s would make a handle to a handle, which is refused: nothing is reached through it, as a field or a method is found through one handle", b, tp.Name, w.kw, tp.Name, filepath.Base(w.file), w.at)
+		reaches := ""
+		if w.name != tp.Name {
+			reaches = ", which " + tp.Name + " reaches,"
+		}
+		return fmt.Sprintf("has %s for %s, a handle, and the %s %s written at %s:%s%s would make a handle to a handle, which is refused: nothing is reached through it, as a field or a method is found through one handle", b, tp.Name, w.kw, w.name, filepath.Base(w.file), w.at, reaches)
 	}
 	for _, ic := range c.instCalls {
 		// In order of the type parameters, for one message per call.
