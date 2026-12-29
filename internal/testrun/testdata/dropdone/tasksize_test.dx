@@ -4,7 +4,10 @@
 // are now on the stack of the drop that uses them. The stack scrub's
 // mark, switched with the task (#1699), is 8 more; and a pointer to the
 // list its release of a recursive value's cells drains, which is on that
-// release's stack, since a release may park (#2078), 8 more.
+// release's stack, since a release may park (#2078), 8 more. The head of
+// the list of mutexes it holds through Mutex.lock and get (#2105) is 8
+// more, paid for by moving runtime.main_thread's count into the hole
+// beside the task's two flags: still 256, and 312 bytes whole.
 
 // A task's size past its context's registers and the fields of a
 // sanitizer's, a simulation's or the effects' build (deox.c).

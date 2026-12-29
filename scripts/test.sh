@@ -1024,6 +1024,7 @@ pr 1 TestWebTestsUsage light
 pr 6 TestWasm light: a wasm build runs
 pr 9 TestWasmEndCollect wasm task ends and main end collect until no cycle is left, per-task roots (#2047)
 pr 3 TestWasmPanicNamesItself light
+pr 5 TestWasmMutexPoison a panic under Mutex.lock poisons the lock, wasi with and without cleanups, light
 pr 13 TestWasmTraceNames light
 pr 10 TestWasmTraceFolded light
 pr 3 TestWasmSelectWide light

@@ -161,6 +161,10 @@ func TestWebJSPI(t *testing.T) {
 		// for a call, with no deadlock and no end, until node, holding
 		// nothing else, ends with the host's wait unsettled.
 		{"exportwait.dx", "main waits\n"},
+		// A function that panics under a Mutex's lock poisons it and
+		// releases it (#2105): the cleanup that locks it again panics
+		// naming the first panic, where it waited for the lock.
+		{"poisoned.dx", "panic: poisoned mutex: a function panicked holding its lock: f panics holding the lock"},
 	} {
 		for _, backend := range wasmBackends {
 			for _, jspi := range []bool{false, true} {
@@ -193,6 +197,9 @@ func TestWebJSPI(t *testing.T) {
 					if !strings.Contains(got, c.want) {
 						t.Errorf("want %q:\n%s", c.want, got)
 					}
+					if c.prog == "poisoned.dx" && (strings.Contains(got, "cleanup waited") || strings.Contains(got, "took the lock")) {
+						t.Errorf("the cleanup waited for the lock, or took it:\n%s", got)
+					}
 					if strings.HasPrefix(c.prog, "callin") || c.prog == "pagedeadlock.dx" {
 						if strings.Contains(got, "drop ") {
 							t.Errorf("a cleanup of a parked task's ran:\n%s", got)
@@ -207,7 +214,7 @@ func TestWebJSPI(t *testing.T) {
 					if c.prog == "callindrop.dx" && (strings.Contains(got, "without waiting") || !strings.Contains(got, "code 134 "+way)) {
 						t.Errorf("want the call-in's drop refused, and the page ended with 134, %s:\n%s", way, got)
 					}
-					if (c.prog == "pagedeadlock.dx" || c.prog == "funcdropped.dx" || c.prog == "funcpanic.dx") && !strings.Contains(got, "code 134 "+way) {
+					if (c.prog == "pagedeadlock.dx" || c.prog == "funcdropped.dx" || c.prog == "funcpanic.dx" || c.prog == "poisoned.dx") && !strings.Contains(got, "code 134 "+way) {
 						t.Errorf("want the page ended with 134, %s:\n%s", way, got)
 					}
 					if c.prog == "tasks.dx" && !strings.Contains(got, way) {

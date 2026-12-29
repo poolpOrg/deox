@@ -57,7 +57,8 @@ func allocRun(t *testing.T, bin string, n int, env ...string) (out string, abort
 // (testdata/allocfail/hosted.dx), a group of tasks with channels and
 // a select (tasks.dx), ffi.Handle's table growing (handles.dx), and a
 // group's launches (spawn.dx), whose refusals, a task's stack among
-// them, must give the group's count back (#2100). Every run either ends
+// them, must give the group's count back (#2100), and the copy a panic
+// under a Mutex's lock keeps of its message (poison.dx, #2105). Every run either ends
 // as the program does, or panics "out of memory", or for a stack
 // "cannot allocate a task stack", and aborts: none writes through the
 // NULL a refused allocation gives,
@@ -163,6 +164,56 @@ func TestAllocFailure(t *testing.T) {
 			if wiped == 0 {
 				t.Errorf("no refusal fell inside hold, with the key live")
 			}
+
+			// A function that panics under a Mutex's lock (#2105): the
+			// panic copies its message into the mutex it poisons, and the
+			// cleanup that locks it again panics with that copy. Each
+			// allocation is refused alone, up to the first count past the
+			// program's last: every run panics, "out of memory" or the
+			// poisoned lock's message, and none waits for the lock. The
+			// refusal of the copy leaves the fixed text, which the
+			// cleanup's panic gives in place of the first panic's message.
+			t.Run("poison", func(t *testing.T) {
+				// One worker, so that the numbers stay put from run to run.
+				t.Setenv("DEOX_WORKERS", "1")
+				src, _ := filepath.Abs("testdata/allocfail/poison.dx")
+				bin := filepath.Join(dir, backend+"-poison")
+				allocBuild(t, cache, dir, "-DDX_TEST_ALLOC_FAIL", "-backend="+backend, "-o", bin, src)
+				const kept = "panic: poisoned mutex: a function panicked holding its lock: f panics holding the lock\n"
+				const fixed = "panic: poisoned mutex: a function panicked holding its lock, and its message could not be kept\n"
+				end := -1
+				for n := 0; n <= 5000; n++ {
+					if out, _, _ := allocRun(t, bin, n); strings.Contains(out, kept) {
+						end = n
+						break
+					}
+				}
+				if end < 0 {
+					t.Fatalf("no run past the program's allocations")
+				}
+				t.Setenv("DEOX_TEST_ALLOC_ONLY", "1")
+				fixedRuns := 0
+				for n := 0; n <= end; n++ {
+					out, aborted, code := allocRun(t, bin, n)
+					switch {
+					case !aborted:
+						t.Errorf("allocation %d alone refused: exit %d, want a panic:\n%s", n, code, out)
+					case strings.Contains(out, "deadlock") || strings.Contains(out, "took the lock"):
+						t.Errorf("allocation %d alone refused: the cleanup waited for the lock, or took it:\n%s", n, out)
+					case strings.Contains(out, fixed):
+						fixedRuns++
+						if !strings.Contains(out, "panic: f panics holding the lock\n") {
+							t.Errorf("allocation %d alone refused: the fixed text without the first panic before it:\n%s", n, out)
+						}
+					case strings.Contains(out, kept), strings.Contains(out, "panic: out of memory\n"):
+					default:
+						t.Errorf("allocation %d alone refused: aborted, but with neither the poisoned lock's panic nor out of memory:\n%s", n, out)
+					}
+				}
+				if fixedRuns != 1 {
+					t.Errorf("%d refusals gave the fixed text, want 1: the copy of the panic's message", fixedRuns)
+				}
+			})
 
 			// ffi.Handle's table, grown twice while refused (#2102's
 			// audit): the guard's drop releases every handle made, and

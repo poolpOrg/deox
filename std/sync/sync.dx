@@ -35,14 +35,19 @@ pub struct Mutex[T] { }
 /// Runs f with exclusive access to the value, waiting for the lock. A
 /// lock that is released goes to whichever task takes it first, one
 /// that was waiting or one that was not; a task that has waited a
-/// millisecond is handed it ahead of the rest (SPEC §6.3).
+/// millisecond is handed it ahead of the rest (SPEC §6.3). If f
+/// panics, the lock is released and the mutex poisoned: every later
+/// lock, get or swap panics with a message that names f's panic, a
+/// task already waiting for it too, and the mark is never cleared.
 @builtin pub fn (m: Mutex[T]) lock(f: fn(mut T))
 
-/// Like lock, returning what f returns. A closure that returns nothing
-/// is accepted here too; lock stays for a named function.
+/// Like lock, returning what f returns, and poisoned as lock is if f
+/// panics. A closure that returns nothing is accepted here too; lock
+/// stays for a named function.
 @builtin pub fn (m: Mutex[T]) get[U](f: fn(mut T) -> U) -> U
 
-/// Replaces the value, returning the old one.
+/// Replaces the value, returning the old one. Panics if the mutex is
+/// poisoned.
 @builtin pub fn (m: Mutex[T]) swap(v: own T) -> T
 
 /// An integer updated atomically, with sequential consistency.
@@ -101,7 +106,9 @@ pub fn once() -> Once => Once{ done: atomic(0), running: mutex(false) }
 /// Runs f if no call of run on this Once has run its function yet, and
 /// returns when that function has returned: the first caller runs it,
 /// the callers that arrive meanwhile park until it is done, and later
-/// ones pay one atomic load. f must not call run on the same Once.
+/// ones pay one atomic load. f must not call run on the same Once. If f
+/// panics, the Once is poisoned with it, through its lock: a later run,
+/// and one already waiting, panics naming f's panic.
 pub fn (o: Once) run(f: fn()) {
     if o.done.load() != 0 { return }
     o.running.lock(fn(ran) {

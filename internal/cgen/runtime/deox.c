@@ -756,7 +756,7 @@ void dx_init(int argc, char **argv) {
 #endif
 }
 
-static void dx_unwind(void);
+static void dx_unwind(const char *msg, size_t len);
 static void dx_backtrace(void);
 
 /* The profiler and the task dump live in their own section at the end of
@@ -810,7 +810,7 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 #ifdef DX_SIM
 	dx_sim_report();
 #endif
-	dx_unwind();
+	dx_unwind(msg, strlen(msg));
 	fflush(stdout);
 	dx_cov_flush();
 	dx_prof_flush();
@@ -831,7 +831,7 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 #ifdef DX_SIM
 	dx_sim_report();
 #endif
-	dx_unwind();
+	dx_unwind(dx_str_data(msg), msg.len);
 	fflush(stdout);
 	dx_cov_flush();
 	dx_prof_flush();
@@ -1095,6 +1095,10 @@ struct dx_task {
 	 * dx_cell_release): the task's, since a release may park and go on
 	 * on another thread (#2078). */
 	dx_cells *cells;
+	/* The head of the list of the mutexes it holds through lock and get
+	 * (deox.h, dx_mu_held): the task's, since f may park and go on on
+	 * another thread (#2105). */
+	dx_mutex *held;
 	/* Cycle-root buffer: candidate boxes whose count dropped without
 	 * reaching zero (SPEC §2.4). Per task, so no synchronisation. */
 	dx_roots gc;
@@ -1127,12 +1131,13 @@ struct dx_task {
 	 * there must still recognize its own task and never join itself.
 	 * This flag fits beside swapping without growing every task. */
 	bool cleaning_captures;
-	dx_scope *scope; /* the task scope's node (dx_spawn_scoped), or NULL */
-	dx_chan *stop;    /* and its stop channel, read at every park */
 	/* runtime.main_thread: how deep the task is in calls of it, while it
 	 * holds the program's first thread or waits for it (dx_host);
-	 * host_next links the waiters. */
+	 * host_next, below, links the waiters. Beside the two flags, in
+	 * what their alignment left, so that held (#2105) grows no task. */
 	int host;
+	dx_scope *scope; /* the task scope's node (dx_spawn_scoped), or NULL */
+	dx_chan *stop;    /* and its stop channel, read at every park */
 	dx_task *host_next;
 	/* gpu.cpu(): the group of a kernel's invocation the task runs, or
 	 * NULL (dx_gpu_group_run). */
@@ -2326,6 +2331,78 @@ __attribute__((noinline)) void dx_pad_push(dx_pad *p) {
 
 __attribute__((noinline)) void dx_pad_pop(void) { dx_pads = dx_pads->prev; }
 
+/* The thread's pointer to the head of the running task's list of held
+ * mutexes (deox.h, dx_mu_held; #2105), switched with the task as dx_pads
+ * is, and a thread's own head for code that runs off a task: package
+ * initialisation, a call from a thread of C's own, which parks nowhere. */
+#ifdef DX_PADS_INLINE
+__thread dx_mutex **dx_mu_held __attribute__((tls_model("initial-exec")));
+#else
+static __thread dx_mutex **dx_mu_held;
+#endif
+static __thread dx_mutex *dx_held_off_task;
+
+/* The head's address, read afresh: a call, which no compiler keeps
+ * across a park. Off a task the thread's own, set here the first time. */
+__attribute__((noinline)) dx_mutex **dx_held_slot_now(void) {
+	__asm__ volatile("" ::: "memory");
+	dx_mutex **h = dx_mu_held;
+	if (h == NULL) {
+		/* Code off a scheduled task, a guest's call from C's thread
+		 * among it, runs where it was called and parks nowhere. */
+		h = &dx_held_off_task;
+		dx_mu_held = h;
+	}
+	return h;
+}
+
+/* What a poisoned mutex panics with: the first panic's message, after
+ * a head that says what happened, copied, since the panic's cleanups
+ * may free the string it is in. With no memory for the copy, a fixed
+ * text without it. */
+static const char dx_poison_head[] = "poisoned mutex: a function panicked holding its lock: ";
+static const char dx_poison_fixed[] = "poisoned mutex: a function panicked holding its lock, and its message could not be kept";
+
+static char *dx_mutex_poison_keep(const char *msg, size_t len) {
+	size_t head = sizeof dx_poison_head - 1;
+	/* A panic that is itself a poisoned lock's, a waiter's that held
+	 * another mutex, names the first panic already: kept as it is, not
+	 * under a second head (rename's review). */
+	if (len >= head && memcmp(msg, dx_poison_head, head) == 0) head = 0;
+	char *p = len > SIZE_MAX - head - 1 ? NULL : dx_malloc(head + len + 1);
+	if (p == NULL) return (char *)dx_poison_fixed;
+	memcpy(p, dx_poison_head, head);
+	memcpy(p + head, msg, len);
+	p[head + len] = 0;
+	return p;
+}
+
+/* A panic's first act, before its cleanups (dx_unwind): every mutex the
+ * running task holds through lock or get is poisoned with the panic's
+ * message and released, innermost first, the list emptied before the
+ * first release, which may hand the lock to a waiter and yield. */
+static void dx_held_poison(const char *msg, size_t len) {
+	dx_mutex **hp = dx_held_slot_now();
+	dx_mutex *m = *hp;
+	*hp = NULL;
+	while (m != NULL) {
+		dx_mutex *next = m->held_next;
+		m->held_next = NULL;
+		if (m->poison == NULL) m->poison = dx_mutex_poison_keep(msg, len);
+		dx_mutex_unlock(m);
+		m = next;
+	}
+}
+
+/* A lock, get or swap that took a poisoned mutex: the lock goes to the
+ * next waiter, which panics the same way, and this one panics with the
+ * message, printed before any cleanup that could free it runs. */
+__attribute__((noreturn, noinline, cold)) void dx_mutex_poisoned(dx_mutex *m) {
+	const char *msg = m->poison;
+	dx_mutex_unlock(m);
+	dx_panic_cstr(msg);
+}
+
 /* Where a worker switches to task t, and where t has switched back: on
  * the worker's own thread both times. The scrub's mark goes with the
  * cleanup handlers: the thread's is the running task's, and 0, no entry
@@ -2333,6 +2410,7 @@ __attribute__((noinline)) void dx_pad_pop(void) { dx_pads = dx_pads->prev; }
 static inline void dx_pads_in(dx_task *t) {
 	dx_pads = t->pads;
 	dx_scrub_low = t->scrub;
+	dx_mu_held = &t->held;
 }
 static __attribute__((noinline)) dx_pad *dx_pads_now(void) {
 	__asm__ volatile("" ::: "memory");
@@ -2347,13 +2425,17 @@ static inline void dx_pads_out(dx_task *t) {
 	dx_pads = NULL;
 	t->scrub = dx_scrub_low;
 	dx_scrub_low = 0;
+	dx_mu_held = NULL;
 }
 
 /* Runs every frame's cleanup handler, innermost first. Each handler is
  * unregistered before it runs, so a panic inside a destructor continues
  * with the frames above it. Outside any task (before dx_run) there is
  * nothing to run. */
-static void dx_unwind(void) {
+static void dx_unwind(const char *msg, size_t len) {
+	/* The mutexes the panicking task holds through lock and get, before
+	 * any cleanup runs: poisoned with msg and released (#2105). */
+	dx_held_poison(msg, len);
 	/* The scrub's mark, which an entry the panic left set, in a frame
 	 * that will not return: a cleanup finds no entry active, so a
 	 * closure's entry scrubs for itself (DX_SCRUB_HELD). */
@@ -9534,6 +9616,8 @@ void dx_mutex_init(dx_mutex *m) {
 	m->state = 0;
 	m->sema = 0;
 	m->head = m->tail = NULL;
+	m->poison = NULL;
+	m->held_next = NULL;
 	DX_TSAN_MU(__tsan_mutex_create(m, 0));
 }
 
@@ -9725,6 +9809,7 @@ void dx_mutex_unlock(dx_mutex *m) {
 void dx_mutex_destroy(dx_mutex *m) {
 	DX_TSAN_MU(__tsan_mutex_destroy(m, 0));
 	pthread_mutex_destroy(&m->mu);
+	if (m->poison != NULL && m->poison != dx_poison_fixed) dx_free(m->poison);
 }
 
 dx_wg *dx_wg_new(void) {

@@ -129,6 +129,9 @@ dx_drops *dx_host_drops(void);
  * dx_host_cells is the program's. */
 extern dx_cells **dx_cells_slot;
 dx_cells **dx_host_cells(void);
+/* The program's head of held mutexes, likewise (#2105). */
+struct dx_mutex;
+struct dx_mutex **dx_host_held(void);
 
 #if defined(__clang__)
 #define DX_UNROLL_FULL _Pragma("clang loop unroll(full)")
@@ -239,11 +242,25 @@ int dx_select(dx_sel_case *cases, int n, bool has_default);
 typedef struct dx_mutex {
 	int32_t state;
 	dx_waiter *head, *tail;
+	/* As a hosted mutex's (deox.h, #2105): what a later lock panics
+	 * with, and the next mutex on the holder's list. */
+	char *poison;
+	struct dx_mutex *held_next;
 } dx_mutex;
 void dx_mutex_init(dx_mutex *m);
 void dx_mutex_lock(dx_mutex *m);
 void dx_mutex_unlock(dx_mutex *m);
 void dx_mutex_destroy(dx_mutex *m);
+/* The head of the running list of mutexes held through lock and get
+ * (deox.h, dx_mu_held; #2105): one thread, a global pointer to the
+ * running task's head, or a context's, which the schedulers and
+ * dx_context_switch switch (deox_tasks.c, deox_free.c). */
+extern dx_mutex **dx_held_slot;
+#define DX_HELD_SLOT(after) ((void)(after), dx_held_slot)
+__attribute__((noreturn)) void dx_mutex_poisoned(dx_mutex *m);
+/* A panic's walk of the running list (deox_tasks.c), which the first
+ * mutex made sets (dx_mutex_init); NULL in a program that makes none. */
+extern void (*dx_held_walk)(const char *msg, size_t len);
 typedef struct dx_atomic {
 	dx_hdr hdr;
 	dx_int v;
