@@ -18,11 +18,12 @@ func cacheRefused(dir string) string {
 	return cacheTrust(dir, ownerOf(st), st.Mode(), os.Getuid())
 }
 
-// CleanRefusal says why deox clean leaves dir, "" when it may empty
-// it or it is not there: dir must be a real directory this user owns,
-// not a link, whatever its mode (cleanRefusal). A cache of the user's
-// own refused for its mode alone is emptied as any (#2215).
-func CleanRefusal(dir string) string {
+// cleanOwnRefusal says why deox clean leaves dir for what it is, ""
+// when it may empty it or it is not there: dir must be a real
+// directory this user owns, not a link, whatever its mode
+// (cleanRefusal). A cache of the user's own refused for its mode alone
+// is emptied as any (#2215).
+func cleanOwnRefusal(dir string) string {
 	lst, err := os.Lstat(dir)
 	if err != nil {
 		return ""

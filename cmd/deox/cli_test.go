@@ -1169,3 +1169,67 @@ func TestCleanModcacheThroughALink(t *testing.T) {
 		}
 	}
 }
+
+// TestCleanLeavesAProject: deox clean, -modcache too, empties only a
+// root deox made or one holding only what deox makes: DEOX_CACHE set to
+// a project is refused, named, with its bin, run and mod left (#2221).
+func TestCleanLeavesAProject(t *testing.T) {
+	project, dir := t.TempDir(), t.TempDir()
+	files := []string{"bin/tool", "run/notes", "mod/m/f", "src/a.dx"}
+	for _, f := range files {
+		p := filepath.Join(project, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("mine"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"clean", "-n", "-modcache"}, {"clean"}, {"clean", "-modcache"}} {
+		out, errs, code := cli(t, project, dir, "", args...)
+		if code != 1 {
+			t.Errorf("deox %s on a project: exit %d, want 1", strings.Join(args, " "), code)
+		}
+		if out != "" {
+			t.Errorf("deox %s on a project lists:\n%s", strings.Join(args, " "), out)
+		}
+		if n := strings.Count(errs, "not emptying "+project); n != 1 {
+			t.Errorf("deox %s names the project %d times, want once:\n%s", strings.Join(args, " "), n, errs)
+		}
+		for _, f := range files {
+			if _, err := os.Stat(filepath.Join(project, f)); err != nil {
+				t.Errorf("deox %s removed the project's %s: %v", strings.Join(args, " "), f, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(project, "CACHEDIR.TAG")); err == nil {
+			t.Errorf("deox %s tagged a project as its cache", strings.Join(args, " "))
+		}
+	}
+}
+
+// TestCleanAdoptsAnOldCache: a cache made before deox tagged its roots,
+// holding only what deox makes, is tagged and emptied, the modules with
+// -modcache (#2221).
+func TestCleanAdoptsAnOldCache(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	for _, f := range []string{"obj/a.o", "bin/x", "run/y", "mod/m/f", "fuzz/c"} {
+		p := filepath.Join(cache, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, errs, code := cli(t, cache, dir, "", "clean", "-modcache"); code != 0 {
+		t.Fatalf("deox clean -modcache on an old cache: exit %d\n%s", code, errs)
+	}
+	for _, d := range []string{"obj", "bin", "run", "mod"} {
+		if _, err := os.Stat(filepath.Join(cache, d)); err == nil {
+			t.Errorf("deox clean -modcache left %s", d)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(cache, "CACHEDIR.TAG")); err != nil || !strings.HasPrefix(string(b), "Signature: 8a477f597d28d172789f06886806bc55") {
+		t.Errorf("an adopted cache is not tagged: %q, %v", b, err)
+	}
+}

@@ -96,8 +96,11 @@ func shellQuote(s string) string {
 }
 
 // cleanCommand is `deox clean [-n] [-modcache]`. It removes only the
-// directories the driver itself makes in the cache, by name: the cache
-// directory is the user's to point anywhere.
+// directories the driver itself makes in the cache, by name, and only
+// from a root deox tagged (target.CacheTag), or one holding nothing but
+// those names, which it tags: the cache directory is the user's to
+// point anywhere, a project or a home included, and their own bin or
+// run is not deox's to remove (#2221).
 func cleanCommand(args []string, stdout, stderr io.Writer) int {
 	dry, mods := false, false
 	for _, a := range args {
@@ -115,7 +118,8 @@ func cleanCommand(args []string, stdout, stderr io.Writer) int {
 	// owns: one refused for its mode alone (made 0775 under a umask of
 	// 002) is emptied as any; a link, even the user's own, a file or
 	// another user's directory is named and left (#2215): emptying
-	// through a link would remove what it leads to.
+	// through a link would remove what it leads to. One holding anything
+	// deox does not make, untagged, is named and left too (#2221).
 	status := 0
 	cache := target.CachePlace()
 	var dirs []string
@@ -123,6 +127,9 @@ func cleanCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "deox clean: not emptying %s: %s\n", cache, why)
 		status = 1
 	} else {
+		if !dry {
+			target.AdoptCache(cache)
+		}
 		for _, d := range []string{"obj", "bin", "rt", "rt-test", "debug", "run", "script", "std", "cc", "shim"} {
 			dirs = append(dirs, filepath.Join(cache, d))
 		}
@@ -139,6 +146,9 @@ func cleanCommand(args []string, stdout, stderr io.Writer) int {
 			}
 			status = 1
 		} else {
+			if !dry && root != cache {
+				target.AdoptCache(root)
+			}
 			dirs = append(dirs, filepath.Join(root, "mod"))
 		}
 	}
