@@ -235,6 +235,13 @@ type Signature struct {
 	// shareable and copyable; the flag never appears in written types
 	// and does not take part in identity.
 	Plain bool
+	// Shares marks the type of a closure whose environment may cross a
+	// task boundary: every capture is shareable, and the closure
+	// changes none of them, so tasks that call it at once only read
+	// them (SPEC §6.3, #2222). Known at the literal and kept by a let of
+	// it, as Plain is; never in written types, not in identity. A Plain
+	// value needs no environment and is shareable without it.
+	Shares bool
 }
 
 // EffectsString spells the effects of a C function pointer type as
@@ -265,6 +272,13 @@ func EffectsString(e uint8) string {
 func (s *Signature) AsPlain() *Signature {
 	c := *s
 	c.Plain = true
+	return &c
+}
+
+// AsShares is the signature marked Shares.
+func (s *Signature) AsShares() *Signature {
+	c := *s
+	c.Shares = true
 	return &c
 }
 
@@ -1094,7 +1108,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Ptr:
 		return &Ptr{Mut: x.Mut, Arena: x.Arena, Elem: Subst(x.Elem, m)}
 	case *Signature:
-		s := &Signature{Extern: x.Extern, Effects: x.Effects, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, ResultMut: x.ResultMut, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
+		s := &Signature{Extern: x.Extern, Effects: x.Effects, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, ResultMut: x.ResultMut, From: x.From, Variadic: x.Variadic, Plain: x.Plain, Shares: x.Shares}
 		if x.Recv != nil {
 			s.Recv = &Param{Name: x.Recv.Name, Mode: x.Recv.Mode, Type: Subst(x.Recv.Type, m)}
 		}
@@ -1566,7 +1580,7 @@ func isShareable(t Type, seen map[*Named]bool) bool {
 	case *Ptr:
 		return false
 	case *Signature:
-		return x.Plain
+		return x.Plain || x.Shares
 	case *Slice:
 		return false // a borrow never crosses
 	case *Array:

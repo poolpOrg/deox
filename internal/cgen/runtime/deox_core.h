@@ -572,6 +572,19 @@ typedef struct dx_fn_desc {
 	void (*drop_shallow)(void *env);
 } dx_fn_desc;
 
+/* The descriptor of a closure that may cross tasks: one whose captures
+ * are all shareable and which changes none of them (SPEC 6.3, #2222).
+ * share marks what the environment holds shared, as a capture's walk
+ * marks a value that crosses, so that tasks that call the closure at
+ * once move those counts atomically; NULL when nothing it holds is
+ * counted. The share walk reads it only where a value's type is marked
+ * so, which holds such a closure or a plain one, with no descriptor:
+ * every other closure keeps the three words of dx_fn_desc. */
+typedef struct dx_fn_desc_shared {
+	dx_fn_desc fn;
+	void (*share)(void *env);
+} dx_fn_desc_shared;
+
 typedef struct dx_cbox {
 	dx_hdr hdr;
 	const dx_box_desc *desc;

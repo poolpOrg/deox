@@ -605,6 +605,14 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 			return types.Typ[types.Invalid]
 		}
 	}
+	if ws, ok := want.(*types.Signature); ok && ws.Shares && !ws.Plain {
+		// A variable or type parameter whose closure's environment may
+		// cross tasks: only such a value may stand in for it (#2222).
+		if os, ok := op.typ.(*types.Signature); ok && !os.Plain && !os.Shares && os.Extern == "" {
+			c.errorf(pos, "this closure cannot be %s: what it is given for crosses tasks, and a closure crosses only when everything it captures is shareable and it changes none of it (SPEC §6.3)", what)
+			return types.Typ[types.Invalid]
+		}
+	}
 	if op.mode != value {
 		c.describeNonValue(op, what)
 		return types.Typ[types.Invalid]
@@ -4943,6 +4951,14 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				}
 			}
 			c.escaping = p.Mode == ast.Own
+			if tp, ok := pt.(*types.TypeParam); ok && isClosure && types.HasMarker(tp, "shareable") {
+				// A closure for a parameter bounded shareable may cross
+				// tasks: it owns its environment, whose descriptor shares
+				// what it holds as it crosses (#2222), as a let of it does.
+				// One that borrows its caller's frame has none, and pays
+				// nothing where it never crosses.
+				c.escaping = true
+			}
 			opChg[i][0] = c.xlMark()
 			if isClosure && taskSpawn {
 				// The closure is a task's body: it captures as a spawned
@@ -5247,6 +5263,12 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 					c.needf(op.typ, "shareable", op.pos, "cannot pass a value of type %s to a task started in a scope or group; it is not shareable (SPEC §6.3): tasks run on other threads at once", op.typ)
 				} else if _, lit := unparenExpr(bound[i]).(*ast.FuncLit); taskSpawn && !lit && !types.IsShareable(op.typ) {
 					c.errorf(op.pos, "%s starts a task on %s, a function value of type %s that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: %s(fn() { ... })", name, exprString(bound[i]), op.typ, exprString(e.Fun))
+				} else if sig, ok := op.typ.(*types.Signature); taskSpawn && !lit && ok && sig.Shares && !sig.Plain {
+					// A closure that may cross, kept in a variable: the
+					// task's start reads its parameter's written type,
+					// which says nothing of the environment, and would
+					// not mark what it holds shared (#2222).
+					c.errorf(op.pos, "%s starts a task on %s, a closure kept in a variable, whose environment the task's start does not hand over; pass the closure itself: %s(fn() { ... }), or call %s in it", name, exprString(bound[i]), exprString(e.Fun), exprString(bound[i]))
 				}
 				continue
 			}
@@ -6830,6 +6852,14 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		// Without captures the value has no environment: it may cross
 		// tasks and be copied, like a named function.
 		return &operand{mode: value, typ: sig.AsPlain(), pos: e.At}
+	}
+	if ci := c.info.Closures[e]; ci != nil && !ci.Task && closureShares(ci) {
+		// Its environment may cross tasks (SPEC §6.3, #2222). Not a
+		// task's body given where it is written: it crosses as the
+		// task, which its builder shares, never as a value, and it pays
+		// nothing for what it would not use.
+		ci.Shares = true
+		return &operand{mode: value, typ: sig.AsShares(), pos: e.At}
 	}
 	return &operand{mode: value, typ: sig, pos: e.At}
 }

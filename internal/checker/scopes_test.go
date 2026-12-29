@@ -84,6 +84,15 @@ fn named() -> Result[int, Fail] { return Ok(1) }
     with s = task.scope() {
         s.start(work)
         s.wait()?
+    }`, "start starts a task on work, a closure kept in a variable, whose environment the task's start does not hand over; pass the closure itself: s.start(fn() { ... }), or call work in it"},
+		// One that captures what is not shareable keeps its refusal of
+		// that (#2222: a closure whose captures are shareable may
+		// cross, but not as a task's start's argument).
+		{"a closure value that captures a handle is refused", `let name = shared [int][]
+    let work = fn() -> Result[int, Error] { return Ok(name.len() as int) }
+    with s = task.scope() {
+        s.start(work)
+        s.wait()?
     }`, "start starts a task on work, a function value of type fn() -> int! that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: s.start(fn() { ... })"},
 	}
 	for _, tc := range cases {

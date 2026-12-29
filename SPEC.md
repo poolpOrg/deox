@@ -3172,8 +3172,16 @@ everything it contains is, and the compiler refuses to send or capture
 anything else. This is Rust's `Send` inference without the trait
 vocabulary.
 
-A function value is shareable when its captures are, and a `List[T]`
-or a `Map[K, V]` when what it holds is: a list of `shared` handles or
+A function value is shareable when its captures are and it changes
+none of them: tasks that call it at once then only read what it holds
+(#2222). That is known where the closure is written, and kept by a `let`
+of it: a named function, a closure that captures nothing, and a closure
+whose captures are all shareable and which assigns or changes none of
+them, in place or in its own copy, are shareable there. A value of a
+written function type, a parameter `f: fn() -> int`, a field, or a
+channel's or a list's element, carries no captures the compiler can
+see, and is not shareable. A `List[T]`
+or a `Map[K, V]` is shareable when what it holds is: a list of `shared` handles or
 of interface values is not shareable, and neither is a `Set` or a struct
 that holds one (#1504). A single buffer
 cannot have two count flavours, so the runtime uses **biased reference
