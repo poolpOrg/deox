@@ -128,7 +128,19 @@ func cleanCommand(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if mods {
-		dirs = append(dirs, filepath.Join(checker.CacheRoot(), "mod"))
+		// The module cache's root by the same rule, unchecked as it is
+		// named: checker.CacheRoot follows a link of the user's own, and
+		// would empty what it leads to (#2221). Where it is the build
+		// cache's root, a refusal has been said once already.
+		root := target.ModuleCachePlace()
+		if why := target.CleanRefusal(root); why != "" {
+			if root != cache {
+				fmt.Fprintf(stderr, "deox clean: not emptying %s: %s\n", root, why)
+			}
+			status = 1
+		} else {
+			dirs = append(dirs, filepath.Join(root, "mod"))
+		}
 	}
 	for _, d := range dirs {
 		if _, err := os.Lstat(d); err != nil {
