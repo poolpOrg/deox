@@ -14,7 +14,7 @@ import "tensor"
 
 // The plan of a line: a DstPlan, whose DctPlan is the cosine's, and
 // whether the transform is the sine.
-struct Trig[T: floating] {
+struct Trig[T] {
     plan: DstPlan[T]
     sine: bool
 }

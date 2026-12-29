@@ -52,6 +52,9 @@ func (s *Server) hover(doc *document, pos Position) any {
 		value += asksNote(sn.info.Asked[tg.fn])
 		value += keepsNote(sn.info.Keeps(tg.fn))
 	}
+	if n, ok := tg.typ.(*types.Named); ok && sn.info != nil && (tg.kind == "type" || tg.kind == "struct" || tg.kind == "enum") {
+		value += typeAsksNote(sn.info.TypeAsked[n.Origin().Obj])
+	}
 	r := sn.index(doc.path).text.span(occ.lo, occ.hi)
 	return &Hover{Contents: MarkupContent{Kind: "markdown", Value: value}, Range: &r}
 }
@@ -72,6 +75,21 @@ func asksNote(asked []checker.AskedBound) string {
 		parts = append(parts, fmt.Sprintf("`%s: %s` (line %d)", a.Param, a.Marker, a.Line))
 	}
 	return "\n\n" + strings.ToUpper(checker.AsksWord[:1]) + checker.AsksWord[1:] + " " + strings.Join(parts, ", ") + ": read from " + checker.AsksFrom(asked) + ", and a call's type must meet it."
+}
+
+// typeAsksNote says which marker bounds the fields of a generic type
+// that is not pub ask of its parameters, with the line of the field
+// that asks each: the declaration is shown as written, and an inferred
+// bound is not written in it (SPEC §3.1, #608 step 14).
+func typeAsksNote(asked []checker.AskedBound) string {
+	if len(asked) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, a := range asked {
+		parts = append(parts, fmt.Sprintf("`%s: %s` (line %d)", a.Param, a.Marker, a.Line))
+	}
+	return "\n\n" + strings.ToUpper(checker.AsksWord[:1]) + checker.AsksWord[1:] + " " + strings.Join(parts, ", ") + ": read from " + checker.TypeAsksFrom + ", and an instance's type must meet it."
 }
 
 func keepsNote(keeps []checker.KeptParam) string {

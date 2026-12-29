@@ -1,12 +1,13 @@
-// A key is hashable and equatable: a bare type parameter is neither,
+// A key is hashable and equatable: a bare type parameter of a pub
+// function is neither, a private type's has them read from its field,
 // and a type that hashes must compare.
 import "hash"
 
-struct Cache[K, V] {
-    entries: Map[K, V]                              // ERROR "K may be any type here, and this needs it to be hashable and equatable; bound it: [K: hashable + equatable]"
+struct Half[K: equatable, V] {                      // ERROR "Half is not pub, so it writes no marker bound its fields ask: K: equatable is read from its field entries at line 7 (SPEC §3.1); remove equatable"
+    entries: Map[K, V]
 }
 
-struct Half[K: equatable, V] {
+pub struct Shown[K: equatable, V] {
     entries: Map[K, V]                              // ERROR "K may be any type here, and this needs it to be hashable; bound it: [K: equatable + hashable]"
 }
 

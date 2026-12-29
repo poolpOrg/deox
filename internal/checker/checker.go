@@ -1067,6 +1067,9 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 		c.resolveSignature(p, fd)
 	}
 	c.deferBounds = false
+	// A private generic type's fields ask its parameters' markers,
+	// learned before any instance is checked against them.
+	c.inferTypeBounds(p, late)
 	// A signature of a non-pub generic function may ask a bound of its
 	// parameters, -> Set[T]: that is learned as the body's are.
 	c.collectInferred(p)
@@ -2244,7 +2247,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 			bounds = append(bounds, b.String())
 		}
 		bounds = append(bounds, markers...)
-		c.errorf(pos, "%s may be any type here, and this needs it to be %s; bound it: [%s: %s]", atp.Name, strings.Join(markers, " and "), atp.Name, strings.Join(bounds, " + "))
+		c.errorf(pos, "%s may be any type here, and this needs it to be %s%s; bound it: [%s: %s]", atp.Name, strings.Join(markers, " and "), c.typeAskedVia(tp, markers[0]), atp.Name, strings.Join(bounds, " + "))
 		c.attachNeeds(atp, markers, tp)
 	}
 	if sb := tp.SignatureBound(); sb != nil {

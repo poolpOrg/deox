@@ -35,7 +35,9 @@ fn (n: Name) equals(o: Name) -> bool => lower(n.text) == lower(o.text)
 
 fn name(s: string) -> Name => Name{ text: s, notes: [string][] }
 
-struct Counter[K: hashable + equatable + copyable] {
+// K is hashable and equatable for its Map, read from the field; copyable
+// is written, as no field asks it.
+struct Counter[K: copyable] {
     counts: Map[K, int]
 }
 

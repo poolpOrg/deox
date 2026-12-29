@@ -144,6 +144,10 @@ type Type struct {
 	Decl     Decl // in full: fields, variants or methods, each under its doc comment
 	Doc      string
 	Methods  []*Func
+	// Asks are the marker bounds the fields of a generic type that is
+	// not pub ask of its parameters, inferred, as "K: hashable +
+	// equatable": the declaration is printed as written (SPEC §3.1).
+	Asks []string
 	// Members are the fields, variants or interface methods Decl shows,
 	// in source order.
 	Members []*Member
@@ -343,10 +347,17 @@ func (b *builder) uses(dir string) {
 			f.Decl = unwriteBorrow(f.Decl)
 		}
 	}
+	typeAsks := map[string][]string{}
+	for tn := range info.TypeAsked {
+		if tn.Pkg != nil && abs(tn.Pkg.Dir) == want {
+			typeAsks[tn.Name()] = info.TypeAsks(tn)
+		}
+	}
 	for _, f := range b.pkg.Funcs {
 		set(f)
 	}
 	for _, t := range b.pkg.Types {
+		t.Asks = typeAsks[t.Name]
 		for _, m := range t.Methods {
 			set(m)
 		}

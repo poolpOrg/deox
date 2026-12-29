@@ -1,0 +1,87 @@
+// What a private type's inferred bounds refuse (SPEC §3.1, #608 step
+// 14): an instance whose argument lacks what a field asks, refused
+// where it is written and naming the field; a marker written where the
+// fields ask it already, refused with the fix that removes it; and a
+// method that asks more, called on an instance that lacks it.
+struct Cache[K, V] {
+    m: Map[K, V]
+}
+
+struct Half[K: hashable, V] { // ERROR "Half is not pub, so it writes no marker bound its fields ask: K: hashable is read from its field m at line 11 (SPEC §3.1); remove hashable, or make Half pub to state it"
+    m: Map[K, V]
+}
+
+struct Both[K: hashable + equatable + copyable] { // ERROR "remove hashable + equatable, or make Both pub"
+    m: Map[K, int]
+}
+
+struct B[T] {
+    s: Set[T]
+}
+
+struct A[T: equatable] { // ERROR "A is not pub, so it writes no marker bound its fields ask: T: equatable is read from its field b at line 23"
+    b: B[T]
+}
+
+struct Pair[T] {
+    a: T
+    b: T
+}
+
+fn (p: Pair[T]) same() -> bool => p.a == p.b
+
+struct Held[T] {
+    b: B[T]
+}
+
+fn held(h: Held[List[int]]) -> int => 0 // ERROR "Held asks T: hashable at privatetypebounds.dx:34, holding it in B, which asks it at privatetypebounds.dx:19, and List[int] cannot be hashed"
+
+// Two written markers, each asked only through the other's: neither is
+// the fields', since with both gone nothing asks hashable, so both stay
+// as main has them, whichever is declared first, and Ring[fn() -> int]
+// is refused. So for three.
+struct Ring[T: hashable] {
+    b: Option[Back[T]]
+}
+
+struct Back[T: hashable] {
+    a: Option[Ring[T]]
+}
+
+fn ringed(r: Ring[fn() -> int]) -> int => 0 // ERROR "fn() -> int cannot be hashed"
+
+struct Tri1[T: hashable] {
+    b: Option[Tri2[T]]
+}
+
+struct Tri2[T: hashable] {
+    c: Option[Tri3[T]]
+}
+
+struct Tri3[T: hashable] {
+    a: Option[Tri1[T]]
+}
+
+fn tri(a: Tri2[fn() -> int]) -> int => 0 // ERROR "fn() -> int cannot be hashed"
+
+// A cycle one of whose fields asks: both markers are the fields'.
+struct Asks1[T: hashable] { // ERROR "Asks1 is not pub, so it writes no marker bound its fields ask: T: hashable is read from its field s"
+    s: Set[T]
+    b: Option[Asks2[T]]
+}
+
+struct Asks2[T: hashable] { // ERROR "Asks2 is not pub, so it writes no marker bound its fields ask: T: hashable is read from its field a"
+    a: Option[Asks1[T]]
+}
+
+// A pub type holding a private one names what it holds.
+pub struct Shown[K] {
+    c: Cache[K, int] // ERROR "K may be any type here, and this needs it to be hashable and equatable, as Cache asks it at privatetypebounds.dx:7; bound it: [K: hashable + equatable]"
+}
+
+fn keyed(c: Cache[List[int], int]) -> int => c.m.len() // ERROR "Cache asks K: hashable at privatetypebounds.dx:7, and List[int] cannot be hashed"
+
+fn main() {
+    let p = Pair[fn() -> int]{ a: fn() => 1, b: fn() => 2 }
+    println(f"{p.same()}") // ERROR "Pair[fn() -> int] has no method same"
+}

@@ -9,7 +9,7 @@
 import "task"
 
 // What the tasks of a split share: the plan and the parts transformed.
-struct Shared[T: floating] {
+struct Shared[T] {
     plan: Plan[T]
     re: List[T]
     im: List[T]
@@ -44,7 +44,7 @@ fn split_groups[T](p: Plan[T], re: []T, im: []T, g: Lines, groups: int, parts: i
 }
 
 // What the tasks of a split of real transforms share.
-struct SharedReal[T: floating] {
+struct SharedReal[T] {
     plan: RealPlan[T]
     re: List[T]
     im: List[T]
@@ -96,7 +96,7 @@ fn split_real_inverse[T](p: RealPlan[T], re: []T, im: []T, g: Lines, parts: int)
 }
 
 // What the tasks of a split of cosine or sine transforms share.
-struct SharedTrig[T: floating] {
+struct SharedTrig[T] {
     trig: Trig[T]
     data: List[T]
 }

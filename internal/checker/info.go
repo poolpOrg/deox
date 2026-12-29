@@ -349,6 +349,10 @@ type Info struct {
 	// 14): what deox doc and a hover say beside the declaration, which
 	// writes none of them.
 	Asked map[*types.Func][]AskedBound
+	// TypeAsked are the marker bounds the fields of a generic type that
+	// is not pub ask of its parameters, inferred, in the order learned,
+	// with the line of the field that asks each (#608 step 14, Q3).
+	TypeAsked map[*types.TypeName][]AskedBound
 	// Kept is where the body of a function keeps each parameter whose
 	// mode was inferred as kept: what a message about a use after the
 	// move, a hover and deox doc point at.
@@ -631,6 +635,7 @@ func newInfo() *Info {
 	return &Info{
 		Types:          map[ast.Expr]types.Type{},
 		Asked:          map[*types.Func][]AskedBound{},
+		TypeAsked:      map[*types.TypeName][]AskedBound{},
 		Consts:         map[ast.Expr]*Folded{},
 		AsmFuncArgs:    map[*ast.AsmItem]string{},
 		Values:         map[ast.Expr]*Value{},
@@ -755,9 +760,15 @@ type AskedBound struct {
 // Asks are the bounds fn's body asks, grouped by type parameter in the
 // order the body asked for each: "T: copyable + equatable".
 func (info *Info) Asks(fn *types.Func) []string {
+	return groupAsks(info.Asked[fn])
+}
+
+// groupAsks groups asked bounds by type parameter, in the order each
+// was asked.
+func groupAsks(asked []AskedBound) []string {
 	var order []string
 	by := map[string][]string{}
-	for _, a := range info.Asked[fn] {
+	for _, a := range asked {
 		if by[a.Param] == nil {
 			order = append(order, a.Param)
 		}
@@ -768,6 +779,15 @@ func (info *Info) Asks(fn *types.Func) []string {
 		out = append(out, p+": "+strings.Join(by[p], " + "))
 	}
 	return out
+}
+
+// TypeAsksFrom says where a private type's asked bounds were read.
+const TypeAsksFrom = "its fields"
+
+// TypeAsks are the bounds the fields of the private generic type tn
+// ask, grouped by type parameter: "K: hashable + equatable".
+func (info *Info) TypeAsks(tn *types.TypeName) []string {
+	return groupAsks(info.TypeAsked[tn])
 }
 
 // AsksFrom says where fn's asked bounds were read: "the body", or "the

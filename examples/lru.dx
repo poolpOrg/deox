@@ -42,7 +42,7 @@ struct Node[K, V] {
     prev: shared Node[K, V]?  // the next newer one
 }
 
-struct Lru[K: hashable + equatable + copyable, V: copyable] : Cache {
+struct Lru[K: copyable, V: copyable] : Cache {
     cap: int
     index: Map[K, shared Node[K, V]]
     newest: shared Node[K, V]?
@@ -128,7 +128,7 @@ fn (l: Lru[K, V]) keys() -> List[K] {
 }
 
 // Unbounded is a cache that never forgets.
-struct Unbounded[K: hashable + equatable + copyable, V: copyable] : Cache {
+struct Unbounded[K: copyable, V: copyable] : Cache {
     entries: Map[K, V]
 }
 

@@ -1,0 +1,80 @@
+// A type that is not pub has the markers its fields ask inferred (SPEC
+// §3.1, #608 step 14): a Map's key, a Set's member, a field of another
+// private type that asks one, an enum's payload and the type a `type`
+// declaration names. A marker its fields do not ask stays written, and
+// says which instances the type has; a method that asks more narrows
+// that method.
+struct Cache[K, V] {
+    m: Map[K, V]
+}
+
+fn (c: mut Cache[K, V]) put(k: K, v: V) => c.m.insert(k, v)
+
+fn (c: Cache[K, V]) size() -> int => c.m.len()
+
+// A chain: B asks T: hashable + equatable of its Set, and A, which holds
+// a B[T], asks it through B.
+struct B[T] {
+    s: Set[T]
+}
+
+struct A[T] {
+    b: B[T]
+}
+
+fn (a: mut A[T]) add(x: T) => a.b.s.insert(x)
+
+// The same chain declared the other way round.
+struct Outer[T] {
+    inner: Inner[T]
+}
+
+struct Inner[T] {
+    keys: Map[T, int]
+}
+
+// An enum whose payload holds a Set.
+enum Seen[T] { Nothing, Members(Set[T]) }
+
+// A type a `type` declaration names.
+type Index[K] = Map[K, int]
+
+// A key that holds the parameter: (K, int) is hashable when K is.
+struct Pairs[K, V] {
+    m: Map[(K, int), V]
+}
+
+// A marker no field asks: written, it says which instances exist.
+struct Num[T: numeric] {
+    v: T
+}
+
+fn (n: Num[T]) twice() -> T => n.v + n.v
+
+// A method that asks more than the fields: it is declared where T is
+// equatable, as a where would say.
+struct Pair[T] {
+    a: T
+    b: T
+}
+
+fn (p: Pair[T]) same() -> bool => p.a == p.b
+
+fn main() {
+    let mut c = Cache[string, int]{ m: [string, int]{} }
+    c.put("a", 1)
+    c.put("b", 2)
+    let mut a = A[int]{ b: B[int]{ s: [int]{} } }
+    a.add(1)
+    a.add(1)
+    let o = Outer[string]{ inner: Inner[string]{ keys: [string, int]{} } }
+    let s: Seen[u8] = Members([u8]{})
+    let n = match s {
+        Nothing    => 0
+        Members(m) => m.len() + 1
+    }
+    let ix = [string, int]{} as Index[string]
+    let ps = Pairs[string, bool]{ m: [(string, int), bool]{} }
+    println(f"{c.size()} {a.b.s.len()} {o.inner.keys.len()} {n} {(ix as Map[string, int]).len()} {ps.m.len()}")
+    println(f"{Num[int]{ v: 21 }.twice()} {Pair[int]{ a: 1, b: 1 }.same()}")
+}
