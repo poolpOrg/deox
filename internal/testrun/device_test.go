@@ -314,10 +314,20 @@ func TestRuntimeCacheBehindTheShim(t *testing.T) {
 	work := t.TempDir()
 	log := filepath.Join(work, "runtime-compiles")
 	// Two copies of the compiler, two files: what two Xcodes' clangs are.
+	// The test chooses between them by $DEVELOPER_DIR, a made-up path that
+	// only its stand-in xcrun reads: the real compiler runs with the
+	// $DEVELOPER_DIR the test was started with. On a Mac the host's cc is
+	// /usr/bin/cc, itself a shim of the real xcrun, which refuses a
+	// developer directory that is not there (main's apple run
+	// 52570063541, after #2212).
+	restore := "unset DEVELOPER_DIR\n"
+	if dev, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
+		restore = "DEVELOPER_DIR='" + dev + "'\nexport DEVELOPER_DIR\n"
+	}
 	var clangs []string
 	for _, name := range []string{"clang16", "clang17"} {
 		p := filepath.Join(work, name)
-		script := "#!/bin/sh\nfor a in \"$@\"; do case $a in */deox.c) echo \"" + name + " $*\" >> '" + log + "' ;; esac; done\nexec '" + real + "' \"$@\"\n"
+		script := "#!/bin/sh\nfor a in \"$@\"; do case $a in */deox.c) echo \"" + name + " $*\" >> '" + log + "' ;; esac; done\n" + restore + "exec '" + real + "' \"$@\"\n"
 		if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
