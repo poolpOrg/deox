@@ -124,6 +124,9 @@ func TestDiedHow(t *testing.T) {
 		{"signal: aborted", true, "panic: boom\n", ""},
 		{"signal: abort trap", true, "panic: boom\n", ""},
 		{"signal: abort trap", true, "", "the test's process died: signal: abort trap"},
+		// The signal decides, not the spelling: Linux's word with no
+		// SIGABRT behind it is said (main's review).
+		{"signal: aborted", false, "x\n", "the test's process died: signal: aborted"},
 		{"signal: segmentation fault", false, "partial\n", "the test's process died: signal: segmentation fault"},
 		{"signal: killed", false, "", "the test's process died: signal: killed (out of memory?)"},
 	} {
