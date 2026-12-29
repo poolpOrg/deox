@@ -274,12 +274,18 @@ func TestRerunLines(t *testing.T) {
 		"ok   ct low (|t| = 1.5 over 1000 calls, 10s; zeros 1.5, fixed 0.2)\n" +
 		"ok   ct stays (|t| = 3.1 over 1000 calls, 10s; zeros 0.5, fixed 3.1)\n" +
 		"     rerun 1m0s: fixed |t| 1.2 (was 3.1), 0.16 of the √6 growth: did not grow\n" +
-		"ok: 4 passed\n"
+		"ok   ct both (|t| = 3.2 over 1000 calls, 10s; zeros 3.2, fixed 3.1)\n" +
+		"     rerun 1m0s: zeros |t| 3.3 (was 3.2), 0.42 of the √6 growth: did not grow\n" +
+		"     rerun 1m0s: fixed |t| 8.0 (was 3.1), 1.05 of the √6 growth: grew\n" +
+		"ok: 5 passed\n"
 	got := strings.Join(rerunLines([]byte(output)), "\n")
 	want := "ok   ct grows (|t| = 3.7 over 1000 calls, 10s; zeros 3.7, fixed 0.4)\n" +
 		"     rerun 1m0s: zeros |t| 9.1 (was 3.7), 1.00 of the √6 growth: grew\n" +
 		"ok   ct stays (|t| = 3.1 over 1000 calls, 10s; zeros 0.5, fixed 3.1)\n" +
-		"     rerun 1m0s: fixed |t| 1.2 (was 3.1), 0.16 of the √6 growth: did not grow"
+		"     rerun 1m0s: fixed |t| 1.2 (was 3.1), 0.16 of the √6 growth: did not grow\n" +
+		"ok   ct both (|t| = 3.2 over 1000 calls, 10s; zeros 3.2, fixed 3.1)\n" +
+		"     rerun 1m0s: zeros |t| 3.3 (was 3.2), 0.42 of the √6 growth: did not grow\n" +
+		"     rerun 1m0s: fixed |t| 8.0 (was 3.1), 1.05 of the √6 growth: grew"
 	if got != want {
 		t.Errorf("rerun lines:\n%s\nwant:\n%s", got, want)
 	}

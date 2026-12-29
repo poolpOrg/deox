@@ -36,20 +36,22 @@ const (
 	ctNoGrowth     = "did not grow"
 	ctUnclearCut   = "unclear, the cut"
 	ctUnclearFloor = "unclear, under the floor"
+	ctUnclearFlip  = "unclear, the sign flipped"
 	ctRerunFailed  = "failed"
 )
 
-// ctRerunClass is the class a pass at tz and tf reruns, ctZeros or
-// ctFixed: the one whose |t| reached level, the larger when both did;
-// -1 when neither did.
-func ctRerunClass(tz, tf, level float64) int {
-	switch {
-	case math.Abs(tz) >= level && math.Abs(tz) >= math.Abs(tf):
-		return ctZeros
-	case math.Abs(tf) >= level:
-		return ctFixed
+// ctRerunClasses are the classes a pass at tz and tf reruns, of ctZeros
+// and ctFixed: each whose |t| reached level, both when both did, each
+// judged on its own (#2220); none when neither did.
+func ctRerunClasses(tz, tf, level float64) []int {
+	var classes []int
+	if math.Abs(tz) >= level {
+		classes = append(classes, ctZeros)
 	}
-	return -1
+	if math.Abs(tf) >= level {
+		classes = append(classes, ctFixed)
+	}
+	return classes
 }
 
 // ctRerunJudge is the verdict on a rerun: short and long are the class's
@@ -61,6 +63,10 @@ func ctRerunClass(tz, tf, level float64) int {
 // land elsewhere in the rerun and take every class alike (window 29):
 // the guard compares each class's fraction between the runs as well as
 // the classes within each run, and unknown fractions are unclear too.
+// A sign that flipped is no growth while |long| is under the floor, as
+// noise reads; at the floor or past it the rerun read a difference past
+// every null on record, the other way, which the square-root rule says
+// nothing of: unclear, neither confirmed nor dismissed (#2220).
 func ctRerunJudge(short, long float64, shortCut, longCut []float64, longFailed bool) (string, float64) {
 	g := 0.0
 	if short != 0 {
@@ -71,6 +77,8 @@ func ctRerunJudge(short, long float64, shortCut, longCut []float64, longFailed b
 		return ctRerunFailed, g
 	case cutReason(shortCut, longCut) != "":
 		return ctUnclearCut, g
+	case math.Signbit(long) != math.Signbit(short) && math.Abs(long) >= ctRerunFloor:
+		return ctUnclearFlip, g
 	case g < ctRerunGrowth:
 		return ctNoGrowth, g
 	case math.Abs(long) < ctRerunFloor:
@@ -140,12 +148,13 @@ func readCt(stdout string) (ctReading, error) {
 }
 
 // ctRerun runs the test name again for factor times budget, with the
-// classes' figures asked for, and judges the class that crossed in the
-// short run. It returns the line to print under the test's, or, when
-// the rerun read past 10, timed out or gave no figure, failed, what to
-// add to the test's FAIL line, and in notes what the rerun printed on
-// its standard error and how it died.
-func ctRerun(bin, dir, name string, budget, timeout time.Duration, short ctReading, class int) (line string, failed bool, notes []string) {
+// classes' figures asked for, and judges each class that crossed in the
+// short run, from the one rerun. It returns the lines to print under
+// the test's, a class's each, or, when the rerun read past 10, timed
+// out or gave no figure, in fail what to add to the test's FAIL line,
+// and in notes what the rerun printed on its standard error and how it
+// died.
+func ctRerun(bin, dir, name string, budget, timeout time.Duration, short ctReading, classes []int) (lines []string, fail string, notes []string) {
 	long := time.Duration(float64(budget) * ctRerunFactor)
 	ctx, cancel := context.WithTimeout(context.Background(), long+timeout)
 	defer cancel()
@@ -169,22 +178,28 @@ func ctRerun(bin, dir, name string, budget, timeout time.Duration, short ctReadi
 	}
 	switch {
 	case ctx.Err() == context.DeadlineExceeded:
-		return fmt.Sprintf("; rerun %s: timed out after %s", long, long+timeout), true, notes
+		return nil, fmt.Sprintf("; rerun %s: timed out after %s", long, long+timeout), notes
 	case err != nil || r.name != name:
-		return fmt.Sprintf("; rerun %s: no figure", long), true, notes
+		return nil, fmt.Sprintf("; rerun %s: no figure", long), notes
 	case runErr != nil:
-		return fmt.Sprintf("; rerun %s: |t| = %.1f over %d calls: the time depends on the input%s", long, math.Abs(r.t), r.kept, ctSeparated(r.tz, r.tf)), true, notes
+		// Past 10 in either class, whatever its sign.
+		return nil, fmt.Sprintf("; rerun %s: |t| = %.1f over %d calls: the time depends on the input%s", long, math.Abs(r.t), r.kept, ctSeparated(r.tz, r.tf)), notes
 	}
-	which, s, l := "zeros", short.tz, r.tz
-	if class == ctFixed {
-		which, s, l = "fixed", short.tf, r.tf
+	for _, class := range classes {
+		which, s, l := "zeros", short.tz, r.tz
+		if class == ctFixed {
+			which, s, l = "fixed", short.tf, r.tf
+		}
+		verdict, g := ctRerunJudge(s, l, short.cut, r.cut, false)
+		switch verdict {
+		case ctUnclearCut:
+			verdict = "unclear, " + cutReason(short.cut, r.cut)
+		case ctUnclearFloor:
+			verdict = fmt.Sprintf("unclear, under %.0f: nulls read up to 6.2 at 60 s on the machine of record", ctRerunFloor)
+		case ctUnclearFlip:
+			verdict += ": a difference past the nulls on record, the other way"
+		}
+		lines = append(lines, fmt.Sprintf("rerun %s: %s |t| %.1f (was %.1f), %.2f of the √%.0f growth: %s", long, which, math.Abs(l), math.Abs(s), g, ctRerunFactor, verdict))
 	}
-	verdict, g := ctRerunJudge(s, l, short.cut, r.cut, false)
-	switch verdict {
-	case ctUnclearCut:
-		verdict = "unclear, " + cutReason(short.cut, r.cut)
-	case ctUnclearFloor:
-		verdict = fmt.Sprintf("unclear, under %.0f: nulls read up to 6.2 at 60 s on the machine of record", ctRerunFloor)
-	}
-	return fmt.Sprintf("rerun %s: %s |t| %.1f (was %.1f), %.2f of the √%.0f growth: %s", long, which, math.Abs(l), math.Abs(s), g, ctRerunFactor, verdict), false, nil
+	return lines, "", nil
 }
