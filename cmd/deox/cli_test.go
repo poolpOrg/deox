@@ -1006,4 +1006,30 @@ func TestPlantedCacheNotTrusted(t *testing.T) {
 	if len(left) > 0 {
 		t.Errorf("the run's own cache was left behind: %v", left)
 	}
+	// The other commands that build, each ending its own way: a return
+	// from main or a quit. None leaves its cache behind.
+	pkg := filepath.Join(dir, "pkg")
+	if err := os.MkdirAll(pkg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "p_test.dx"), []byte("@test fn runs() { assert(1 + 1 == 2) }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"build", "-o", filepath.Join(dir, "hello.out"), src},
+		{"test", pkg},
+		{"check", src},
+	} {
+		c := exec.Command(driver(t), args...)
+		c.Dir, c.Env = dir, cmd.Env
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Errorf("deox %s with no home: %v\n%s", args[0], err, out)
+		}
+		if left, _ := filepath.Glob(filepath.Join(tmp, "deox-nocache-*")); len(left) > 0 {
+			t.Errorf("deox %s left its own cache behind: %v", args[0], left)
+			for _, l := range left {
+				os.RemoveAll(l)
+			}
+		}
+	}
 }

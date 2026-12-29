@@ -151,8 +151,11 @@ func RemoveProcessCache() {
 // cacheTrust says why a directory owned by owner, of group group and
 // mode, is not trusted by the user uid whose group is gid; "" when it
 // is: this user owns it, and no one else can write into it. Its group
-// may write when that group is the user's own, as a user's private
-// group is.
+// may write when that group is the user's primary group: a private
+// group of the user alone on most systems, which a umask of 002 gives
+// write to. Where the primary group is shared (gid 100, "users"), a
+// group-writable cache is trusted all the same; the umask there is
+// usually 022, which gives the group none.
 func cacheTrust(owner, group uint32, mode os.FileMode, uid, gid int) string {
 	switch {
 	case int(owner) != uid:

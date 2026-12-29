@@ -1580,6 +1580,9 @@ func flagValue(args []string, name string) (string, int, bool) {
 }
 
 func main() {
+	// A path that returns from main, rather than quit, removes the
+	// process's own cache too (#2215).
+	defer target.RemoveProcessCache()
 	if len(os.Args) > 1 {
 		cmdName = os.Args[1]
 	}
