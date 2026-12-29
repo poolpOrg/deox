@@ -40,6 +40,8 @@ pub struct Parser {
     lex: Lexer
     tok: Token
     prev: Pos
+    // That token, whose end weak_expr's fix needs.
+    prev_tok: Token
     ahead: List[Token]
     pub errors: List[ParseError]
     // Below zero, a struct literal may not start here, since a block
@@ -68,6 +70,7 @@ pub fn parse_file(name: string, src: string) -> (File, List[Comment], List[Parse
         lex: lexer(src),
         tok: Token{ kind: Kind.Eof, lit: "", pos: Pos{ line: 0, col: 0, offset: 0 } },
         prev: Pos{ line: 0, col: 0, offset: 0 },
+        prev_tok: Token{ kind: Kind.Eof, lit: "", pos: Pos{ line: 0, col: 0, offset: 0 } },
         ahead: [Token][],
         errors: [ParseError][],
         expr_level: 0,
@@ -87,6 +90,7 @@ pub fn parse_file(name: string, src: string) -> (File, List[Comment], List[Parse
 
 fn (p: mut Parser) next() {
     p.prev = p.tok.pos
+    p.prev_tok = p.tok
     if p.ahead.len() > 0 {
         p.tok = p.ahead.remove(0)
         return
@@ -1245,6 +1249,10 @@ fn (p: mut Parser) parse_type_operand() -> Result[Type, Bail] {
     p.split_pow()
     let k = p.tok.kind
     if k == Kind.Ident {
+        let n = p.peek(1)
+        if p.tok.lit == "weak" && n.pos.line == pos.line && (n.kind == Kind.Mut || starts_type(n.kind) && n.kind != Kind.Lbrack && n.kind != Kind.Mul && n.kind != Kind.Pow) {
+            return p.weak_type(pos)
+        }
         if p.tok.lit == "borrow" && starts_type(p.peek(1).kind) {
             // borrow T: what an arena made; borrow alone is a name.
             p.next()
@@ -1291,14 +1299,13 @@ fn (p: mut Parser) parse_type_operand() -> Result[Type, Bail] {
         t.end = p.expect(Kind.Rparen)?
         return Ok(Type.TupleType(t))
     }
-    if k == Kind.Ref || k == Kind.Weak || k == Kind.Mul {
+    if k == Kind.Ref || k == Kind.Mul {
         p.next()
         let mut_ = p.got(Kind.Mut)
         let elem = Some(p.parse_type_operand()?)
         return Ok(match k {
-            Ref  => Type.RefType(RefType{ at: pos, mut_: mut_, shared_: false, elem: elem })
-            Weak => Type.WeakType(WeakType{ at: pos, mut_: mut_, elem: elem })
-            _    => Type.PtrType(PtrType{ at: pos, mut_: mut_, elem: elem })
+            Ref => Type.RefType(RefType{ at: pos, mut_: mut_, shared_: false, elem: elem })
+            _   => Type.PtrType(PtrType{ at: pos, mut_: mut_, elem: elem })
         })
     }
     if k == Kind.Shared {
@@ -1381,7 +1388,7 @@ fn (p: mut Parser) parse_func_type() -> Result[FuncType, Bail] {
 // Whether a token of kind k can begin a type.
 fn starts_type(k: Kind) -> bool {
     return match k {
-        Ident | Lbrack | Lparen | Ref | Weak | Shared | Chan | Mul | Pow | Fn | Extern | At => true
+        Ident | Lbrack | Lparen | Ref | Shared | Chan | Mul | Pow | Fn | Extern | At => true
         _ => false
     }
 }
@@ -1389,7 +1396,7 @@ fn starts_type(k: Kind) -> bool {
 // Whether the token can begin only a type, not an expression.
 fn (p: mut Parser) starts_type_only() -> bool {
     let k = p.tok.kind
-    if k == Kind.Ref || k == Kind.Weak || k == Kind.Shared || k == Kind.Mul || k == Kind.Pow || k == Kind.Fn || k == Kind.Chan { return true }
+    if k == Kind.Ref || k == Kind.Shared || k == Kind.Mul || k == Kind.Pow || k == Kind.Fn || k == Kind.Chan { return true }
     // [] is a type; [a, b] is an array literal.
     if k == Kind.Lbrack { return p.peek(1).kind == Kind.Rbrack }
     return false
@@ -1852,7 +1859,7 @@ fn (p: mut Parser) parse_or_fallback() -> Result[Expr, Bail] {
 // Whether the token can begin an expression.
 fn (p: Parser) starts_expr() -> bool {
     return match p.tok.kind {
-        Ident | Int | Float | String | Rawstring | Fstring | Cmdstring | Rune | True | False | Nil | Lparen | Lbrack | Sub | Not | Tilde | And | Mul | Pow | Larrow | Fn | If | Match | Chan | Lbrace | Ref | Weak | Shared | Return | Break | Continue => true
+        Ident | Int | Float | String | Rawstring | Fstring | Cmdstring | Rune | True | False | Nil | Lparen | Lbrack | Sub | Not | Tilde | And | Mul | Pow | Larrow | Fn | If | Match | Chan | Lbrace | Ref | Shared | Return | Break | Continue => true
         _ => false
     }
 }
@@ -1896,6 +1903,14 @@ fn (p: mut Parser) parse_unary() -> Result[Expr, Bail] {
             return Ok(Expr.UnaryExpr(UnaryExpr{ at: pos, op: Kind.Not, x: Some(p.parse_unary()?) }))
         }
     }
+    if p.is(Kind.Ident) && p.tok.lit == "weak" {
+        let n = p.peek(1)
+        if n.pos.line == pos.line && weak_operand(n) {
+            // weak x, the non-owning handle #608 step 12 removed: the
+            // handle is the link.
+            return p.weak_expr(pos)
+        }
+    }
     let k = p.tok.kind
     if k == Kind.Sub || k == Kind.Not || k == Kind.Tilde || k == Kind.And || k == Kind.Mul || k == Kind.Larrow {
         p.next()
@@ -1909,10 +1924,6 @@ fn (p: mut Parser) parse_unary() -> Result[Expr, Bail] {
     if k == Kind.Shared {
         p.next()
         return Ok(Expr.RefExpr(RefExpr{ at: pos, mut_: true, shared_: true, x: Some(p.parse_unary()?) }))
-    }
-    if k == Kind.Weak {
-        p.next()
-        return Ok(Expr.WeakExpr(WeakExpr{ at: pos, x: Some(p.parse_unary()?) }))
     }
     if k == Kind.Dotdot || k == Kind.Dotdoteq {
         // A range with no lower bound, xs[..n].
@@ -2115,7 +2126,7 @@ fn (p: mut Parser) parse_star_arg() -> Result[Expr, Bail] {
     let mut i = 1
     while p.kind_at(i) == Kind.Mul || p.kind_at(i) == Kind.Pow { i += 1 }
     let k = p.kind_at(i)
-    let word = k == Kind.Mut || k == Kind.Chan || k == Kind.Ref || k == Kind.Shared || k == Kind.Weak || k == Kind.Extern || k == Kind.At
+    let word = k == Kind.Mut || k == Kind.Chan || k == Kind.Ref || k == Kind.Shared || k == Kind.Extern || k == Kind.At
     let slice = k == Kind.Lbrack && p.kind_at(i + 1) == Kind.Rbrack && starts_type(p.kind_at(i + 2))
     if word || slice || k == Kind.Fn && p.func_type_at(i) {
         return Ok(Expr.TypeExpr(TypeExpr{ t: Some(p.parse_type()?) }))
@@ -2533,7 +2544,7 @@ fn (p: mut Parser) parse_array(pos: Pos, type_arg: bool) -> Result[Expr, Bail] {
 // element type: [N]T{...} rather than an array of one.
 fn (p: Parser) starts_type_after_bracket() -> bool {
     return match p.tok.kind {
-        Ident | Lbrack | Lparen | Ref | Weak | Shared | Chan | Mul | Pow | Fn => true
+        Ident | Lbrack | Lparen | Ref | Shared | Chan | Mul | Pow | Fn => true
         _ => false
     }
 }
@@ -2679,7 +2690,7 @@ fn (p: mut Parser) array_type_at(start: int) -> bool {
     let k = p.kind_at(i)
     // A name, and not `as`, a keyword: [int][] as Names converts a list.
     if k == Kind.Ident { return true }
-    if k == Kind.Ref || k == Kind.Weak || k == Kind.Shared || k == Kind.Chan || k == Kind.Fn { return true }
+    if k == Kind.Ref || k == Kind.Shared || k == Kind.Chan || k == Kind.Fn { return true }
     if k == Kind.Lparen {
         // A tuple type is followed by the elements; a call is not.
         let (j, ok) = p.skip_group(i)
@@ -2938,6 +2949,7 @@ fn (p: mut Parser) interpolated(pos: Pos, inner: string, off: int, what: string)
         lex: lexer_at(inner, Pos{ line: pos.line, col: pos.col + off, offset: pos.offset + off }),
         tok: Token{ kind: Kind.Eof, lit: "", pos: Pos{ line: 0, col: 0, offset: 0 } },
         prev: Pos{ line: 0, col: 0, offset: 0 },
+        prev_tok: Token{ kind: Kind.Eof, lit: "", pos: Pos{ line: 0, col: 0, offset: 0 } },
         ahead: [Token][],
         errors: [ParseError][],
         expr_level: 0,
@@ -3247,4 +3259,77 @@ fn (p: mut Parser) parse_asm_item() -> Result[AsmItem, Bail] {
     it.x = Some(p.parse_expr()?)
     if p.got(Kind.Fatarrow) { it.out = Some(p.parse_expr()?) }
     return Ok(it)
+}
+
+// weak T and weak mut T, the non-owning handle #608 step 12 removed,
+// read as the handle each becomes, ref T and shared T, refused with the
+// fix that writes so (parser.go, weakType).
+fn (p: mut Parser) weak_type(pos: Pos) -> Result[Type, Bail] {
+    p.next()
+    let mut_ = p.got(Kind.Mut)
+    let end = p.tok.pos.offset
+    if mut_ {
+        p.fix(pos, "Write shared", pos.offset, end, "shared ", "weak handles are removed: write shared T for weak mut T, which keeps its object alive; a cycle it closes is freed by the cycle collector, at its threshold, at runtime.collect_cycles() or when the task ends, and a drop in it runs then (#608 step 12)")
+    } else {
+        p.fix(pos, "Write ref", pos.offset, end, "ref ", "weak handles are removed: write ref T for weak T, which keeps its object alive; a cycle it closes is freed by the cycle collector, at its threshold, at runtime.collect_cycles() or when the task ends, and a drop in it runs then (#608 step 12)")
+    }
+    return Ok(Type.RefType(RefType{ at: pos, mut_: mut_, shared_: mut_, elem: Some(p.parse_type_operand()?) }))
+}
+
+// Whether the token t after the name weak begins the operand of a weak
+// x: starts_operand's, but for (, [, - and !, after which weak is a
+// name called, indexed or subtracted from, and for the word and
+// (parser.go, weakOperand).
+fn weak_operand(t: Token) -> bool {
+    if t.kind == Kind.Ident && t.lit == "and" { return false }
+    let k = t.kind
+    return match k {
+        Lparen | Lbrack | Sub | Not => false
+        Shared | Ref => true
+        _            => starts_operand(k)
+    }
+}
+
+// weak x read as x, refused with the fix that writes x.copy(), in
+// parentheses first where x is no primary expression (parser.go,
+// weakExpr).
+fn (p: mut Parser) weak_expr(pos: Pos) -> Result[Expr, Bail] {
+    p.next()
+    let start = p.tok.pos.offset
+    let x = p.parse_unary()?
+    let mut edits = [Edit][]
+    let end = p.prev_end()
+    if end < 0 {
+        edits.push(Edit{ off: pos.offset, end: start, new_text: "" })
+    } else if primary_expr(x) {
+        edits.push(Edit{ off: pos.offset, end: start, new_text: "" })
+        edits.push(Edit{ off: end, end: end, new_text: ".copy()" })
+    } else {
+        edits.push(Edit{ off: pos.offset, end: start, new_text: "(" })
+        edits.push(Edit{ off: end, end: end, new_text: ").copy()" })
+    }
+    p.fix_edits(pos, "Use the handle", edits, "weak is removed: use the handle itself, which keeps its object alive: x.copy() is a second handle on it, as weak x was (#608 step 12)")
+    return Ok(x)
+}
+
+// The offset just after the token before the current one, where it is
+// a name, a ) or a ]; -1 otherwise.
+fn (p: Parser) prev_end() -> int {
+    let t = p.prev_tok
+    if t.kind == Kind.Ident && t.lit.len() > 0 { return t.pos.offset + t.lit.len() as int }
+    if t.kind == Kind.Rparen || t.kind == Kind.Rbrack { return t.pos.offset + 1 }
+    return -1
+}
+
+// Whether x binds tighter than a selector after it (parser.go,
+// primaryExpr).
+fn primary_expr(x: Expr) -> bool {
+    return match x {
+        Ident(_)        => true
+        SelectorExpr(_) => true
+        IndexExpr(_)    => true
+        ParenExpr(_)    => true
+        CallExpr(c)     => !c.as_
+        _               => false
+    }
 }

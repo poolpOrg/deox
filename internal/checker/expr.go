@@ -1197,21 +1197,6 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 			return c.invalidOp(e.At)
 		}
 		return &operand{mode: value, typ: &types.Ref{Mut: e.Mut, Elem: t}, pos: e.At}
-	case *ast.WeakExpr:
-		// Refused (handlespell.go), and read as the handle itself.
-		x := c.expr(e.X, want)
-		if x.mode != invalid {
-			c.refuseWeakExpr(e, x)
-			if immutableRef(x.typ) {
-				// Read as the x.copy() the fix writes: x stays usable,
-				// and no "x was moved" joins the refusal.
-				if x.v != nil {
-					c.checkNotMoved(x.v, x.pos)
-				}
-				return &operand{mode: value, typ: x.typ, pos: e.At}
-			}
-		}
-		return x
 	case *ast.TypeExpr:
 		return &operand{mode: typexpr, typ: c.typeOf(e.T, c.fn.scope), pos: e.Pos()}
 	}
@@ -2937,8 +2922,8 @@ func (c *Checker) builtinMethod(t types.Type, name string) string {
 	case "copy":
 		return "copy"
 	case "upgrade":
-		// Refused with weak (handlespell.go): on any handle, so that
-		// a former weak link, now read as one, is told what to write.
+		// Refused (handlespell.go): on any handle, so that a former
+		// weak link, now written as one, is told what to write.
 		switch t.(type) {
 		case *types.Ref:
 			return "upgrade"

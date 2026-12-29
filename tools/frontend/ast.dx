@@ -151,7 +151,6 @@ pub enum Type {
     SliceType(SliceType)
     TupleType(TupleType)
     RefType(RefType)
-    WeakType(WeakType)
     ChanType(ChanType)
     FuncType(FuncType)
     OptionalType(OptionalType)
@@ -172,7 +171,6 @@ fn (e: Type) dump(depth: int, sb: mut string) {
         SliceType(n)    => n.dump(depth, &sb)
         TupleType(n)    => n.dump(depth, &sb)
         RefType(n)      => n.dump(depth, &sb)
-        WeakType(n)     => n.dump(depth, &sb)
         ChanType(n)     => n.dump(depth, &sb)
         FuncType(n)     => n.dump(depth, &sb)
         OptionalType(n) => n.dump(depth, &sb)
@@ -194,7 +192,6 @@ fn (e: Type) walk_lines(s: mut Span) {
         SliceType(n)    => n.walk_lines(&s)
         TupleType(n)    => n.walk_lines(&s)
         RefType(n)      => n.walk_lines(&s)
-        WeakType(n)     => n.walk_lines(&s)
         ChanType(n)     => n.walk_lines(&s)
         FuncType(n)     => n.walk_lines(&s)
         OptionalType(n) => n.walk_lines(&s)
@@ -224,7 +221,6 @@ pub fn (e: Type) pos() -> Pos {
         SliceType(n)    => n.pos()
         TupleType(n)    => n.pos()
         RefType(n)      => n.pos()
-        WeakType(n)     => n.pos()
         ChanType(n)     => n.pos()
         FuncType(n)     => n.pos()
         OptionalType(n) => n.pos()
@@ -364,7 +360,6 @@ pub enum Expr {
     OrExpr(OrExpr)
     ControlExpr(ControlExpr)
     RefExpr(RefExpr)
-    WeakExpr(WeakExpr)
     ChanExpr(ChanExpr)
     TypeExpr(TypeExpr)
 }
@@ -394,7 +389,6 @@ fn (e: Expr) dump(depth: int, sb: mut string) {
         OrExpr(n)        => n.dump(depth, &sb)
         ControlExpr(n)   => n.dump(depth, &sb)
         RefExpr(n)       => n.dump(depth, &sb)
-        WeakExpr(n)      => n.dump(depth, &sb)
         ChanExpr(n)      => n.dump(depth, &sb)
         TypeExpr(n)      => n.dump(depth, &sb)
     }
@@ -425,7 +419,6 @@ fn (e: Expr) walk_lines(s: mut Span) {
         OrExpr(n)        => n.walk_lines(&s)
         ControlExpr(n)   => n.walk_lines(&s)
         RefExpr(n)       => n.walk_lines(&s)
-        WeakExpr(n)      => n.walk_lines(&s)
         ChanExpr(n)      => n.walk_lines(&s)
         TypeExpr(n)      => n.walk_lines(&s)
     }
@@ -464,7 +457,6 @@ pub fn (e: Expr) pos() -> Pos {
         OrExpr(n)        => n.pos()
         ControlExpr(n)   => n.pos()
         RefExpr(n)       => n.pos()
-        WeakExpr(n)      => n.pos()
         ChanExpr(n)      => n.pos()
         TypeExpr(n)      => n.pos()
     }
@@ -2322,49 +2314,6 @@ fn (n: RefType) dump(depth: int, sb: mut string) {
         x.dump(depth + 1, &sb)
     }
     if n.shared_ { sb.push(" Shared=true") }
-    sb.push(")")
-}
-
-/// WeakType is `weak T` or `weak mut T`.
-pub struct WeakType {
-    pub at: Pos
-    pub mut_: bool
-    pub elem: Option[Type]
-}
-
-/// A WeakType whose fields are all zero, nil or empty, for the parser to
-/// fill in.
-pub fn WeakType.empty() -> WeakType {
-    return WeakType{
-        at: Pos{ line: 0, col: 0, offset: 0 },
-        mut_: false,
-        elem: None,
-    }
-}
-
-/// Where the WeakType begins, as its Pos() says.
-pub fn (n: WeakType) pos() -> Pos => n.at
-
-fn (n: WeakType) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-    if let Some(c) = n.elem { c.walk_lines(&s) }
-}
-
-/// The first and last source lines the WeakType spans.
-pub fn (n: WeakType) lines() -> Span {
-    let mut s = Span{ first: 0, last: 0 }
-    n.walk_lines(&s)
-    return s
-}
-
-fn (n: WeakType) dump(depth: int, sb: mut string) {
-    sb.push("(WeakType")
-    if n.mut_ { sb.push(" Mut=true") }
-    if let Some(x) = n.elem {
-        line(&sb, depth + 1)
-        sb.push("Elem: ")
-        x.dump(depth + 1, &sb)
-    }
     sb.push(")")
 }
 
@@ -5413,46 +5362,6 @@ fn (n: RefExpr) dump(depth: int, sb: mut string) {
         x.dump(depth + 1, &sb)
     }
     if n.shared_ { sb.push(" Shared=true") }
-    sb.push(")")
-}
-
-/// WeakExpr is `weak x`: a non-owning handle on the box x refers to.
-pub struct WeakExpr {
-    pub at: Pos
-    pub x: Option[Expr]
-}
-
-/// A WeakExpr whose fields are all zero, nil or empty, for the parser to
-/// fill in.
-pub fn WeakExpr.empty() -> WeakExpr {
-    return WeakExpr{
-        at: Pos{ line: 0, col: 0, offset: 0 },
-        x: None,
-    }
-}
-
-/// Where the WeakExpr begins, as its Pos() says.
-pub fn (n: WeakExpr) pos() -> Pos => n.at
-
-fn (n: WeakExpr) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-    if let Some(c) = n.x { c.walk_lines(&s) }
-}
-
-/// The first and last source lines the WeakExpr spans.
-pub fn (n: WeakExpr) lines() -> Span {
-    let mut s = Span{ first: 0, last: 0 }
-    n.walk_lines(&s)
-    return s
-}
-
-fn (n: WeakExpr) dump(depth: int, sb: mut string) {
-    sb.push("(WeakExpr")
-    if let Some(x) = n.x {
-        line(&sb, depth + 1)
-        sb.push("X: ")
-        x.dump(depth + 1, &sb)
-    }
     sb.push(")")
 }
 

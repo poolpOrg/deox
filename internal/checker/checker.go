@@ -1913,11 +1913,6 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		}
 		c.noteRefParam(elem, t.At)
 		return r
-	case *ast.WeakType:
-		// Refused (handlespell.go), and read as the handle it becomes,
-		// so that what follows is checked as the fix will have it.
-		c.refuseWeakType(t)
-		return &types.Ref{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.ChanType:
 		elem := c.typeOf(t.Elem, scope)
 		c.noViewIn(elem, "a channel", t.Elem.Pos())

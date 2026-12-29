@@ -941,11 +941,6 @@ func (p *printer) typBare(t ast.Type) string {
 			return "ref mut " + p.typ(t.Elem)
 		}
 		return "ref " + p.typ(t.Elem)
-	case *ast.WeakType:
-		if t.Mut {
-			return "weak mut " + p.typ(t.Elem)
-		}
-		return "weak " + p.typ(t.Elem)
 	case *ast.ChanType:
 		return "chan " + p.typ(t.Elem)
 	case *ast.OptionalType:
@@ -1588,8 +1583,6 @@ func (p *printer) exprBare(e ast.Expr) string {
 			return "ref mut " + p.expr(e.X)
 		}
 		return "ref " + p.expr(e.X)
-	case *ast.WeakExpr:
-		return "weak " + p.expr(e.X)
 	case *ast.ChanExpr:
 		s := "chan " + p.typ(e.Elem) + "("
 		if e.Cap != nil {

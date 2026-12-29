@@ -287,12 +287,6 @@ func (p *printer) typ(t ast.Type) {
 			p.text("mut ")
 		}
 		p.typ(t.Elem)
-	case *ast.WeakType:
-		p.text("weak ")
-		if t.Mut {
-			p.text("mut ")
-		}
-		p.typ(t.Elem)
 	case *ast.ChanType:
 		p.text("chan ")
 		p.typ(t.Elem)

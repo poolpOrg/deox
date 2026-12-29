@@ -417,13 +417,6 @@ type RefType struct {
 	Shared bool
 }
 
-// WeakType is `weak T` or `weak mut T`.
-type WeakType struct {
-	At   token.Pos
-	Mut  bool
-	Elem Type
-}
-
 // ChanType is `chan T`.
 type ChanType struct {
 	At   token.Pos
@@ -472,7 +465,6 @@ func (t *KnownType) Pos() token.Pos    { return t.At }
 func (t *SliceType) Pos() token.Pos    { return t.At }
 func (t *TupleType) Pos() token.Pos    { return t.At }
 func (t *RefType) Pos() token.Pos      { return t.At }
-func (t *WeakType) Pos() token.Pos     { return t.At }
 func (t *ChanType) Pos() token.Pos     { return t.At }
 func (t *FuncType) Pos() token.Pos     { return t.At }
 func (t *PtrType) Pos() token.Pos      { return t.At }
@@ -490,7 +482,6 @@ func (*KnownType) typeNode()    {}
 func (*SliceType) typeNode()    {}
 func (*TupleType) typeNode()    {}
 func (*RefType) typeNode()      {}
-func (*WeakType) typeNode()     {}
 func (*ChanType) typeNode()     {}
 func (*FuncType) typeNode()     {}
 func (*PtrType) typeNode()      {}
@@ -1047,16 +1038,8 @@ type RefExpr struct {
 	Shared bool
 }
 
-// WeakExpr is `weak x`: a non-owning handle on the box x refers to.
-type WeakExpr struct {
-	At token.Pos
-	X  Expr
-}
-
-func (e *RefExpr) Pos() token.Pos  { return e.At }
-func (e *WeakExpr) Pos() token.Pos { return e.At }
-func (*RefExpr) exprNode()         {}
-func (*WeakExpr) exprNode()        {}
+func (e *RefExpr) Pos() token.Pos { return e.At }
+func (*RefExpr) exprNode()        {}
 
 // ChanExpr is `chan T` or `chan T(cap)` constructing a channel.
 type ChanExpr struct {

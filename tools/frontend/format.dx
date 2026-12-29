@@ -767,7 +767,6 @@ fn (p: mut Printer) typ_bare(t: Type) -> string {
         SliceType(x)    => "[]" + p.opt_type(x.elem)
         TupleType(x)    => "(" + p.type_list(x.elems) + ")"
         RefType(x)      => (if x.shared_ { "shared " } else if x.mut_ { "ref mut " } else { "ref " }) + p.opt_type(x.elem)
-        WeakType(x)     => (if x.mut_ { "weak mut " } else { "weak " }) + p.opt_type(x.elem)
         ChanType(x)     => "chan " + p.opt_type(x.elem)
         PtrType(x)      => (if x.mut_ { "*mut " } else { "*" }) + p.opt_type(x.elem)
         FuncType(x)     => p.func_type(x)
@@ -1359,7 +1358,6 @@ fn (p: mut Printer) expr_bare(e: Expr) -> string {
             s
         }
         RefExpr(x)       => (if x.shared_ { "shared " } else if x.mut_ { "ref mut " } else { "ref " }) + p.opt_expr(x.x)
-        WeakExpr(x)      => "weak " + p.opt_expr(x.x)
         ChanExpr(x)      => "chan " + p.opt_type(x.elem) + "(" + p.opt_expr(x.cap) + ")"
         TypeExpr(x)      => p.opt_type(x.t)
     }

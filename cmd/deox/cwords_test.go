@@ -32,7 +32,7 @@ var cMacros = strings.Fields(`errno EOF NULL unix linux stdin stdout stderr asse
 // here: default is C's too, and the others join the lists.
 var dxKeywords = strings.Fields(`fn let var pub struct enum interface type import if else for while loop
 	match return break continue select chan onexit onerror unsafe asm extern
-	own mut ref mut weak discard or in as with where true false nil`)
+	own mut ref mut discard or in as with where true false nil`)
 
 // cWordsProgram writes a program in which every name of the two lists
 // that the language allows is a struct field, an enum variant, a named

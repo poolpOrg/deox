@@ -129,9 +129,7 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   `select(...)` could stand, so a function is not named `select`
   (`subtle` has `choose`).
   The two lists are the language after #608. The compiler differs in
-  three words: it also reserves `weak`, which it parses only to refuse,
-  with the edit `deox fix` makes, until the keyword is removed (#608
-  step 12); and `from` and `borrow` are contextual, in a borrowed result,
+  two words: `from` and `borrow` are contextual, in a borrowed result,
   `-> borrow T from p`, which step 11 refuses wherever the function's
   body says it: what stays is a cycle of calls, a hook, a function
   with no body and what an arena made (`borrow T` is its type).

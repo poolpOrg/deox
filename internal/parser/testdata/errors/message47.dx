@@ -1,0 +1,3 @@
+struct Node {
+    back: Option[weak mut Node]
+}

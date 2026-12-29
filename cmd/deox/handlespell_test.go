@@ -8,12 +8,12 @@ import (
 )
 
 // TestFixHandleSpellings checks deox fix on the spellings #608 step 12
-// refuses (part 9c-2): `ref mut` becomes `shared`, `weak mut T`
-// `shared T`, `weak T` `ref T`, `weak x` the handle itself (a `ref`'s
-// .copy(), which would move otherwise) and `w.upgrade()` `Some(w)`, or
-// `Some(w.copy())` for a former `weak T`; and the program the fix
-// writes runs, its back link now keeping the parent alive and the cycle
-// collected.
+// refuses: `ref mut` becomes `shared` (the checker's, part 9c-2), `weak
+// mut T` `shared T`, `weak T` `ref T` and `weak x` `x.copy()`, a second
+// handle (the parser's, since weak is no keyword, 9c-3B), and
+// `w.upgrade()` `Some(w)`, or `Some(w.copy())` for a former `weak T`;
+// and the program the fix writes runs, its back link now keeping the
+// parent alive and the cycle collected.
 func TestFixHandleSpellings(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	src := `import "runtime"
@@ -74,7 +74,7 @@ fn main() {
 		"parent: Option[shared Folder]",
 		"children: List[shared Folder]",
 		"fn add(parent: shared Folder, name: string) -> shared Folder {",
-		"let child = shared Folder{ name: name, parent: Some(parent), children: [] }",
+		"let child = shared Folder{ name: name, parent: Some(parent.copy()), children: [] }",
 		"Some(w) => match Some(w) {",
 		"let seen: ref Label = label.copy()",
 		"let text = match Some(seen.copy()) {",

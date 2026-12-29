@@ -1,0 +1,18 @@
+// weak is no keyword since 9c-3B (#608 step 12): a name weak is a
+// variable, a function, a field and a type's parameter, called,
+// indexed and subtracted from, as any other name.
+struct Gauge[weak] {
+    weak: int
+    other: Option[weak]
+}
+
+fn weak(x: int) -> int => x * 2
+
+fn main() {
+    let g = Gauge[int]{ weak: 3, other: None }
+    let xs = [10, 20, 30]
+    let weak2 = weak(g.weak)
+    println(f"{weak2} {xs[weak(1) - 1]} {weak2 - 1}")
+    let weak = 7
+    println(f"{weak - 1} {weak}")
+}

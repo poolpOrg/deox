@@ -1,0 +1,18 @@
+// weak, the non-owning handle #608 step 12 removed, is no keyword
+// since 9c-3B: the parser refuses weak T, weak mut T and weak x, each
+// with the edit deox fix makes, and reads on as the handle each
+// becomes (internal/parser TestWeakRefused). A name weak is a name
+// (ok/weakname.dx).
+
+struct Node {
+    value: int
+    next: Option[shared Node]
+    back: Option[weak mut Node]  // ERROR "weak handles are removed: write shared T for weak mut T"
+    seen: Option[weak Node]      // ERROR "weak handles are removed: write ref T for weak T"
+}
+
+fn main() {
+    let b = shared Node{ value: 2, next: None, back: None, seen: None }
+    let w = weak b  // ERROR "weak is removed: use the handle itself"
+    discard w
+}

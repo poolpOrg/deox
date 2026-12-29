@@ -9,8 +9,9 @@ import (
 // The handles of #608 step 12, part 9c-2, as the user decided them on
 // 2026-12-14: a mutable handle is `shared T`, made by `shared x`, and
 // the immutable `ref T` stays. `ref mut` was the mutable handle's old
-// spelling and `weak` its non-owning one; both are refused here, each
-// with the edit `deox fix` makes.
+// spelling, refused here with the edit `deox fix` makes; `weak`, its
+// non-owning one, is no keyword since 9c-3B, and the parser refuses
+// `weak T` and `weak x` with theirs (parser.go, weakType).
 //
 // A former weak link is a `shared T` (or a `ref T` for a `weak T`) that
 // keeps its object alive. A cycle it closes is freed by the cycle
@@ -69,45 +70,6 @@ func (c *Checker) refuseRefMut(at token.Pos) {
 		"ref mut is spelled shared: a mutable handle is a shared T, made by shared x (#608 step 12)")
 }
 
-// refuseWeakType refuses `weak T` and `weak mut T`: the link becomes the
-// handle it pointed through, which keeps its object alive.
-func (c *Checker) refuseWeakType(t *ast.WeakType) {
-	var fix *token.Fix
-	instead := "ref"
-	if t.Mut {
-		instead = "shared"
-		fix = c.spellFix(t.At, "Write shared", "shared", "weak", "mut")
-	} else {
-		fix = c.spellFix(t.At, "Write ref", "ref", "weak")
-	}
-	c.fixf(t.At, fix, "weak handles are removed: write %s, which keeps its object alive; a cycle it closes is freed by the cycle collector, at its threshold, at runtime.collect_cycles() or when the task ends, and a drop in it runs then (#608 step 12)", instead)
-}
-
-// refuseWeakExpr refuses `weak x`: the handle itself is the link. x of
-// a `shared T` is copied where it is taken, so x alone; an immutable
-// `ref T` is copied by .copy(), so x.copy(), or x would move.
-func (c *Checker) refuseWeakExpr(e *ast.WeakExpr, x *operand) {
-	var fix *token.Fix
-	if end := c.spellingEnd(e.At.Offset, "weak"); end > 0 {
-		src := c.srcs[c.file]
-		for end < len(src) && (src[end] == ' ' || src[end] == '\t') {
-			end++
-		}
-		edits := []token.Edit{{File: c.file, Off: e.At.Offset, End: end, New: ""}}
-		if immutableRef(x.typ) {
-			if copied := c.copyEdits(e.X); copied == nil {
-				edits = nil
-			} else {
-				edits = append(edits, copied...)
-			}
-		}
-		if edits != nil {
-			fix = &token.Fix{Title: "Use the handle", Edits: edits}
-		}
-	}
-	c.fixf(e.At, fix, "weak is removed: use the handle itself, which keeps its object alive (#608 step 12)")
-}
-
 // immutableRef says whether t is an immutable `ref T`, which a former
 // `weak T` is read as: a use of it as a value moves it, where .copy()
 // keeps it.
@@ -153,14 +115,14 @@ func (c *Checker) copyEdits(x ast.Expr) []token.Edit {
 // refuseUpgrade refuses w.upgrade(), whose handle is now a strong one:
 // Some(w), and a branch for None no longer runs. A w that is an
 // immutable ref, a former `weak T`, is Some(w.copy()), or Some(w) would
-// move it; one written `weak x` is left to that fix's own .copy().
+// move it.
 func (c *Checker) refuseUpgrade(e *ast.CallExpr, recv *operand) {
 	var fix *token.Fix
 	if sel, ok := e.Fun.(*ast.SelectorExpr); ok {
 		start, recvEnd, end := sel.X.Pos().Offset, c.exprEnd(sel.X), c.exprEnd(e)
 		if recvEnd > start && end > recvEnd {
 			closing := ")"
-			if immutableRef(recv.typ) && !writtenWeak(sel.X) {
+			if immutableRef(recv.typ) {
 				closing = ".copy())"
 			}
 			fix = &token.Fix{Title: "Write Some(...)", Edits: []token.Edit{
@@ -170,18 +132,4 @@ func (c *Checker) refuseUpgrade(e *ast.CallExpr, recv *operand) {
 		}
 	}
 	c.fixf(e.At, fix, "upgrade() is removed with weak: the handle keeps its object alive, so it is Some(handle), and a branch for None no longer runs (#608 step 12)")
-}
-
-// writtenWeak says whether e is `weak x`, in parentheses or not.
-func writtenWeak(e ast.Expr) bool {
-	for {
-		switch x := e.(type) {
-		case *ast.ParenExpr:
-			e = x.X
-		case *ast.WeakExpr:
-			return true
-		default:
-			return false
-		}
-	}
 }
