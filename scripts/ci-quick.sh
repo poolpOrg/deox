@@ -1094,7 +1094,7 @@ lint() {
 # but the slow and the edited, which then go to -skip: SKIP, the fourth
 # field) and THEIRS that of the tests the change edits, "" for none.
 plan() {
-	local p s ed all names held mine theirs k=1 n=1 slow_source
+	local p s ed all names held pr held_pr held_main mine theirs k=1 n=1 slow_source
 	# The slow list's run, from its first line: main's (ci-slow-list.sh)
 	# or, with none taken, the tree's.
 	slow_source=$(sed -nE '1s/.* run ([0-9]+) on ([0-9a-f]+).*/run \1 (\2)/p' scripts/ci-slow-tests.txt)
@@ -1131,10 +1131,16 @@ plan() {
 			fi
 			# What each share leaves out and why, said in its log (#2209:
 			# TestBatchPackages ran in no share, slow on main's list): the
-			# slow-listed tests by name, which the heavy part runs (the pr
-			# ones) or main, from the list ci-slow-list.sh put in place.
-			held=$([ -n "$s" ] && grep -xE "$s" <<< "$all" | paste -sd' ')
-			echo "share $k/$n, ${p#./}: $(grep -c . <<< "$all") tests; $(wc -w <<< "$held") slow on the list of ${slow_source:-scripts/ci-slow-tests.txt}, not in a share: ${held:-none}${ed:+; $(grep -c . <<< "$ed") edited, run whole in share $(((i - 1) % n + 1))}; $(tr '|' '\n' <<< "$mine" | grep -c .) here, -short" >&2
+			# slow-listed tests by name, from the list ci-slow-list.sh put
+			# in place, the pr ones (the heavy part runs them) apart from
+			# those only main runs. A package with no test says nothing.
+			if [ -n "$all" ]; then
+				held=$([ -n "$s" ] && grep -xE "$s" <<< "$all")
+				pr=$(awk -v p="${p#./}" '$1 == p && $4 == "pr" { print $2 }' scripts/ci-slow-tests.txt)
+				held_pr=$(grep -xF "${pr:-^}" <<< "$held" | paste -sd' ')
+				held_main=$(grep -vxF "${pr:-^}" <<< "$held" | paste -sd' ')
+				echo "share $k/$n, ${p#./}: $(grep -c . <<< "$all") tests; $(grep -c . <<< "$held") slow on the list of ${slow_source:-scripts/ci-slow-tests.txt}, in no share: $(wc -w <<< "$held_main") run by main only (${held_main:-none}), $(wc -w <<< "$held_pr") by the heavy part (${held_pr:-none})${ed:+; $(grep -c . <<< "$ed") edited, run whole in share $(((i - 1) % n + 1))}; $(tr '|' '\n' <<< "$mine" | grep -c .) here, -short" >&2
+			fi
 			[ -n "$names" ] || continue
 			[ -n "$mine$theirs" ] || continue
 		else
