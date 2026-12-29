@@ -685,6 +685,8 @@ func TestTaskDumpParked(t *testing.T) {
 		{"serve", "[chan receive on 0x"},
 		{"ping", "[chan receive on 0x"},
 		{"serve_fv", "[chan receive on 0x"},
+		{"park_fnvalue", "[chan receive on 0x"},
+		{"park_iface", "[chan receive on 0x"},
 	}
 	for _, b := range buildProf(t) {
 		t.Run(b.name, func(t *testing.T) {
@@ -696,8 +698,8 @@ func TestTaskDumpParked(t *testing.T) {
 				t.Fatalf("%v\n%s", err, errb.String())
 			}
 			dump := errb.String()
-			if !strings.Contains(dump, "task dump: 14 tasks") {
-				t.Fatalf("the dump does not count 14 tasks:\n%s", dump)
+			if !strings.Contains(dump, "task dump: 17 tasks") {
+				t.Fatalf("the dump does not count 17 tasks:\n%s", dump)
 			}
 			blocks := strings.Split(dump, "\ntask ")[1:]
 			for _, r := range rows {
@@ -709,6 +711,26 @@ func TestTaskDumpParked(t *testing.T) {
 						}
 					}
 					t.Errorf("no task in state %q is shown in %s:\n%s", r.state, b.fn(r.fn), dump)
+				})
+			}
+			// The closure that ends in a park, its select on three
+			// channels.
+			closures := []struct{ name, state string }{
+				{"block closure", "[select on 3 channel operations]"},
+			}
+			for _, c := range closures {
+				t.Run(strings.ReplaceAll(c.name, " ", "_"), func(t *testing.T) {
+					for _, blk := range blocks {
+						head, _, _ := strings.Cut(blk, "\n")
+						if !strings.Contains(head, c.state) {
+							continue
+						}
+						if !strings.Contains(blk, "  at <closure ") {
+							t.Errorf("the %s parked in %q is not named:\n%s", c.name, c.state, dump)
+						}
+						return
+					}
+					t.Errorf("no %s parked in %q:\n%s", c.name, c.state, dump)
 				})
 			}
 			// The limit, pinned as it is: drain calls itself, so it

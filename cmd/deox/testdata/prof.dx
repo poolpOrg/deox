@@ -289,6 +289,26 @@ fn park_lock(m: sync.Mutex[int]) => m.lock(fn(v) { v += 1 })
 @noinline
 fn park_task_wait(g: task.Group) => g.wait()
 
+// Ending in a call through a fn value and through an interface: what
+// either reaches is not known, so each may park (#2187's review).
+@noinline
+fn park_fnvalue(f: fn()) => f()
+
+interface Waiter {
+    fn wait_on()
+}
+
+struct ChanWaiter {
+    c: chan int
+}
+
+fn (w: ChanWaiter) wait_on() {
+    discard <-w.c
+}
+
+@noinline
+fn park_iface(w: Waiter) => w.wait_on()
+
 // A loop written as tail recursion around a receive (#2182): it calls
 // itself last, so it keeps the jump, and runs as long as values come;
 // parked, it is named, being on the stack once. These are @noinline,
@@ -400,6 +420,18 @@ fn parked() {
             g.start(fn() { discard ping(quiet, 0) })
             g.start(fn() { discard serve_fv(quiet, 0, Hop{ f: serve_fv }) })
             g.start(fn() { drain(closed, inner) })
+            g.start(fn() { park_fnvalue(fn() { discard <-quiet }) })
+            g.start(fn() { park_iface(ChanWaiter{ c: quiet }) })
+            // A closure whose last statement parks: named, as
+            // <closure N>.
+            g.start(fn() {
+                discard quiet
+                select {
+                    x1 = <-sa    => discard x1
+                    x2 = <-sb    => discard x2
+                    x3 = <-quiet => discard x3
+                }
+            })
             time.sleep(time.milliseconds(100))
             runtime.dump_tasks()
             os.exit(0)

@@ -3286,7 +3286,26 @@ func (g *Gen) mayPark(fn *types.Func) bool {
 		// once, which is all a dump needs (SPEC §10).
 		return false
 	}
-	return fn == nil || g.info.Effects[fn]&checker.NoBlock == 0
+	return fn == nil || g.info.Effects[fn]&checker.NoBlock == 0 || g.callsUnknown(fn)
+}
+
+// callsUnknown says whether fn's body calls a function value, an
+// interface's method or a function a type parameter's bound names:
+// the effects of what those reach are the caller's to know, so fn may
+// keep NoBlock and still park through them (#2187's review).
+func (g *Gen) callsUnknown(fn *types.Func) bool {
+	if fn.Decl == nil || fn.Decl.Body == nil {
+		return false
+	}
+	found := false
+	walkNodes(fn.Decl.Body, func(n any) {
+		if c, ok := n.(*ast.CallExpr); ok && !found {
+			if ci := g.info.Calls[c]; ci != nil && (ci.Kind == checker.CallValue || ci.Dynamic || ci.Static != nil) {
+				found = true
+			}
+		}
+	})
+	return found
 }
 
 func endsWithReturn(b *ast.Block) bool {

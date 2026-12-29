@@ -6577,6 +6577,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			poll()
 			g.popScope()
 			g.w("@POP@")
+			g.w("DX_NO_SIBCALL();")
 		}
 	} else {
 		g.genBlockStmts(lit.Body.Stmts)
@@ -6584,6 +6585,8 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			g.at(lit.Body.End)
 			g.popScope()
 			g.w("@POP@")
+			// A closure may park (fs.parks), as a function's end does.
+			g.w("DX_NO_SIBCALL();")
 			g.endOfValueFn(sig)
 		}
 	}
