@@ -269,6 +269,31 @@ fn after(n: int) -> int {
     return x
 }
 
+// Two functions with attributes, one calling the other and parked
+// under it: an LLVM -profile build's chain of frame records had no
+// record of a function with any attribute, and a walk from its callee
+// skipped its caller, chain_outer here.
+@noinline
+fn chain_mid(c: chan int) {
+    discard <-c
+    println("mid")
+}
+
+@noinline
+fn chain_outer(c: chan int) {
+    chain_mid(c)
+    println("outer")
+}
+
+fn chain() {
+    let c = chan int()
+    let g = task.group()
+    g.start(fn() { chain_outer(c) })
+    time.sleep(time.milliseconds(100))
+    runtime.dump_tasks()
+    os.exit(0)
+}
+
 // A profile of a window of the run: spin is inside it, after is not.
 fn window(path: string, rounds: int) {
     match runtime.start_cpu_profile(path) {
@@ -305,12 +330,14 @@ fn main() {
         println(f"{sort_rounds(n) >= 0}")
     } else if mode == "heap" {
         heap(args.get(2) or "")
+    } else if mode == "chain" {
+        chain()
     } else if mode == "deadlock" {
         deadlock(args.len() > 2)
     } else if mode == "window" {
         window(args.get(3) or "", n)
     } else {
-        eprintln("usage: prof hot N | tasks N | blocked | foreign N | heap FILE | deadlock [dump] | window N FILE")
+        eprintln("usage: prof hot N | tasks N | blocked | foreign N | heap FILE | chain | deadlock [dump] | window N FILE")
         os.exit(2)
     }
 }

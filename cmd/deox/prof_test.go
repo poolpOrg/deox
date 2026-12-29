@@ -728,6 +728,38 @@ func TestTaskDumpCall(t *testing.T) {
 	}
 }
 
+// TestTaskDumpChain dumps prof.dx's chain mode, a task parked in
+// chain_mid under chain_outer, both @noinline: every build names both.
+// An LLVM -profile build named chain_mid alone, its IR having given a
+// function with attributes no frame record, so that the walk from the
+// receive skipped chain_mid's caller.
+func TestTaskDumpChain(t *testing.T) {
+	for _, b := range buildProf(t) {
+		t.Run(b.name, func(t *testing.T) {
+			cmd := exec.Command(b.bin, "chain")
+			cmd.Env = profEnv()
+			var errb bytes.Buffer
+			cmd.Stderr = &errb
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("%v\n%s", err, errb.String())
+			}
+			for _, blk := range strings.Split(errb.String(), "\ntask ")[1:] {
+				head, _, _ := strings.Cut(blk, "\n")
+				if !strings.Contains(head, "[chan receive on 0x") {
+					continue
+				}
+				for _, fn := range []string{"chain_mid", "chain_outer"} {
+					if !strings.Contains(blk, "  at "+b.fn(fn)) {
+						t.Errorf("the task parked in chain_mid is not shown in %s:\n%s", b.fn(fn), errb.String())
+					}
+				}
+				return
+			}
+			t.Errorf("no task parked on a receive:\n%s", errb.String())
+		})
+	}
+}
+
 // TestTaskDumpSignal checks DEOX_TASKDUMP: another signal dumps, and
 // with 0 no signal does, so SIGQUIT ends the program as it would any
 // other.
