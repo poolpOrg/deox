@@ -27,6 +27,7 @@ var poisonShapes = []struct {
 	{"nestedouter", "f panics holding two locks", "f panics holding two locks", ""},
 	{"popped", "f panics holding the outer lock", "f panics holding the outer lock", "the unwind's cleanup took the inner lock\n"},
 	{"parked", "f panics holding the lock after a sleep", "f panics holding the lock after a sleep", ""},
+	{"contended", "f panics after waiting for the lock", "f panics after waiting for the lock", ""},
 	{"waiter", "f panics with a waiter parked", "f panics with a waiter parked", ""},
 	{"chain", "f panics with a waiter that holds a lock", "f panics with a waiter that holds a lock", ""},
 }

@@ -106,6 +106,23 @@ fn main() {
                 panic("f panics holding the lock after a sleep")
             })
         }
+        "contended"   => {
+            // A task parks in the lock behind main, and may go on on
+            // another thread once main releases it: the head of its list
+            // is read after the park, so the lock is on its own list when
+            // its f panics, and its cleanup that locks again panics.
+            let g = task.group()
+            let w = m.copy()
+            m.lock(fn(v) {
+                let mine = w.copy()
+                g.start(fn() {
+                    let gw = Guard{ m: mine.copy(), name: "the lock" }
+                    mine.lock(fn(x) { panic("f panics after waiting for the lock") })
+                })
+                time.sleep(20 * time.millisecond)
+            })
+            g.wait()
+        }
         "waiter"      => {
             // A task parked on the lock when it is poisoned wakes with it
             // and panics naming the first panic; main's cleanup, the
