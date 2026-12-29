@@ -141,6 +141,12 @@ jobs:
         with:
           name: fuzz
           packages: gcc libssl-dev
+      # deox refuses a cache root its group or others can write into
+      # (#2215) and builds cold, with a warning at each step. The restore
+      # below would make the root as the corpus's missing parent, with
+      # the runner's umask; made here first, tar leaves it as it is.
+      - name: The cache's root, the user's alone
+        run: install -d -m 700 "$DEOX_CACHE"
       # The inputs the last run kept: the newest corpus, by its prefix.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
