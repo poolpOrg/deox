@@ -28,6 +28,7 @@ var poisonShapes = []struct {
 	{"popped", "f panics holding the outer lock", "f panics holding the outer lock", "the unwind's cleanup took the inner lock\n"},
 	{"parked", "f panics holding the lock after a sleep", "f panics holding the lock after a sleep", ""},
 	{"waiter", "f panics with a waiter parked", "f panics with a waiter parked", ""},
+	{"chain", "f panics with a waiter that holds a lock", "f panics with a waiter that holds a lock", ""},
 }
 
 const poisonHead = "poisoned mutex: a function panicked holding its lock: "
@@ -120,6 +121,9 @@ func checkPoisonRun(t *testing.T, shape string, err error, stdout, stderr, first
 		if !firstToo && !strings.Contains(stderr, "panic: "+first) {
 			t.Errorf("%s: want the panic %q:\n%s", shape, first, stderr)
 		}
+	}
+	if strings.Contains(stderr, "holding its lock: poisoned mutex") {
+		t.Errorf("%s: a poisoned lock's message under a second head:\n%s", shape, stderr)
 	}
 	if strings.Contains(stderr, "deadlock") || strings.Contains(stderr, "cleanup waited") {
 		t.Errorf("%s: a cleanup waited for the lock:\n%s", shape, stderr)

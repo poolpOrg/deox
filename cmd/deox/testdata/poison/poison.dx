@@ -123,6 +123,24 @@ fn main() {
                 panic("f panics with a waiter parked")
             })
         }
+        "chain"       => {
+            // The waiter holds another lock when it wakes to the poisoned
+            // one: its own panic poisons that one in turn, with its
+            // message, which names the first panic once, and its cleanup
+            // that locks it again panics with that.
+            let g = task.group()
+            let w = m.copy()
+            m.lock(fn(v) {
+                let mine = w.copy()
+                g.start(fn() {
+                    let b = sync.mutex(0)
+                    let gb = Guard{ m: b.copy(), name: "the waiter's lock" }
+                    b.lock(fn(x) { mine.lock(fn(y) { y += 1 }) })
+                })
+                time.sleep(20 * time.millisecond)
+                panic("f panics with a waiter that holds a lock")
+            })
+        }
         _             => panic(f"no shape {shape}")
     }
 }
