@@ -22,6 +22,9 @@ import (
 //   - fixed: the first copy refused (allocfail/poison.dx, by site);
 //   - fixedchain: the same in a chain (allocfail/poisonchain.dx).
 //
+// The fixed kinds run on the hosted legs alone: a refusal by site is an
+// ELF build's (DX_ASITES), and a WebAssembly module has none.
+//
 // testdata/poison/cells.golden holds two columns: main, the runtime at
 // the merge base, written once and kept, and head, which the test
 // compares against. DEOX_POISON_CELLS=head rewrites the head column,
@@ -88,6 +91,10 @@ func TestPoisonMessageCells(t *testing.T) {
 	}
 	type row struct{ main, head string }
 	want := map[cell]row{}
+	// The golden's cells in its order: a rewrite keeps the rows of legs
+	// this host did not run, a WebAssembly one without wasmtime
+	// (rename's review).
+	var order []cell
 	if data, err := os.ReadFile(golden); err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 			if line == "" || strings.HasPrefix(line, "#") {
@@ -102,13 +109,23 @@ func TestPoisonMessageCells(t *testing.T) {
 				t.Fatalf("%s: malformed cell %q", golden, f[0])
 			}
 			want[cell{k[0], k[1]}] = row{strings.TrimSpace(f[1]), strings.TrimSpace(f[2])}
+			order = append(order, cell{k[0], k[1]})
 		}
 	}
 	if col := os.Getenv("DEOX_POISON_CELLS"); col != "" {
 		var b strings.Builder
 		b.WriteString("# kind leg | main | head: TestPoisonMessageCells (poisoncells_test.go)\n")
 		for _, c := range cells {
+			if _, ok := want[c]; !ok {
+				order = append(order, c)
+			}
+		}
+		for _, c := range order {
 			r := want[c]
+			if _, ran := got[c]; !ran {
+				fmt.Fprintf(&b, "%s %s | %s | %s\n", c.kind, c.leg, r.main, r.head)
+				continue
+			}
 			switch col {
 			case "main":
 				r.main = got[c]
