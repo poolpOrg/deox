@@ -1246,6 +1246,13 @@ Once another argument says <code>T</code>, the literal is of the named type with
 that <code>T</code>, whatever the order of the arguments: for
 <code>first[T](p: PairOf[T], x: T)</code>, <code>first((7, 8), 0)</code> is <code>first[int]</code>,
 and <code>(7, 8)</code> a <code>PairOf[int]</code>.
+A public value beside a secret makes <code>T</code> the secret, whatever the
+order of the arguments: with <code>k</code> a <code>Secret[u8]</code> and <code>p</code> a <code>u8</code>,
+<code>pick(k, p)</code> and <code>pick(p, k)</code> for <code>pick[T](a: T, b: T)</code> are
+<code>pick[Secret[u8]]</code>, and <code>p</code> is widened as an argument is (§4.6). Only
+a parameter of the bare <code>T</code> taken by value widens: a <code>T</code> that a public
+value fixed through a <code>[]T</code>, a <code>mut T</code> or a <code>List[T]</code> stays public,
+and a secret beside it is refused (#2229).
 The type wanted of the result says <code>T</code> for a closure literal as for a
 tuple or an array literal, which takes the type wanted of it.
 Only a literal adapts: a value of the declared-over type is refused,
