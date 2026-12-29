@@ -197,6 +197,13 @@ func TestClosureShareable(t *testing.T) {
 			newly++
 			t.Logf("newly accepted: %s (main: %s)", c.name, m)
 		}
+		if c.use == "chan" {
+			// The channel's refusal alone: the send and the receive on
+			// it add nothing (#2222's third box).
+			if _, errs := checkSource(t, c.src); len(errs) != 1 {
+				t.Errorf("%s: want the channel's refusal alone, got %d errors: %v", c.name, len(errs), errs)
+			}
+		}
 	}
 	t.Logf("%d cells, %d newly accepted", len(cells), newly)
 }
