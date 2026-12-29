@@ -1,0 +1,38 @@
+// The refusal of a generic instance that would make a handle to a
+// handle names what the source wrote, ref T or shared T, as a type or
+// as an expression (#2223).
+
+struct Counter {
+    n: int
+}
+
+struct Held[T] {
+    s: Option[shared T]
+}
+
+type Shared = shared Counter
+
+fn wrap_shared[T](x: T) -> shared T => shared x
+
+fn wrap_ref[T](x: T) -> ref T => ref x
+
+fn keep_shared[T](x: T) -> int {
+    let s = shared x
+    return 1
+}
+
+fn keep_ref[T](x: T) -> int {
+    let r = ref x
+    return 2
+}
+
+fn held(h: Held[Shared]) { }  // ERROR "Held[Shared] has Shared for T, a handle, and the shared T written at handlespelling.dx:10:15 would make a handle to a handle"
+
+fn main() {
+    let one = shared Counter{ n: 1 }
+    let a = wrap_shared(one.copy())  // ERROR "this instance of wrap_shared has shared Counter for T, a handle, and the shared T written at handlespelling.dx:15:28 would make a handle to a handle"
+    let b = wrap_ref(one.copy())     // ERROR "this instance of wrap_ref has shared Counter for T, a handle, and the ref T written at handlespelling.dx:17:25 would make a handle to a handle"
+    let c = keep_shared(one.copy())  // ERROR "this instance of keep_shared has shared Counter for T, a handle, and the shared T written at handlespelling.dx:20:13 would make a handle to a handle"
+    let d = keep_ref(one.copy())     // ERROR "this instance of keep_ref has shared Counter for T, a handle, and the ref T written at handlespelling.dx:25:13 would make a handle to a handle"
+    println(f"{one.n}")
+}
