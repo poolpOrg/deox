@@ -392,7 +392,7 @@ func TestPrograms(t *testing.T) {
 		{
 			// A literal for a KT[T] that alone says T (#2169).
 			file:    "namedinferalone.dx",
-			wantOut: "2 7 b\n7\n",
+			wantOut: "2 7 b\n7\n8 8 8\n",
 		},
 		{
 			// A literal where a parameter of a named type is wanted, in

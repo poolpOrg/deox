@@ -16,7 +16,16 @@ fn mid[T](t: TrioOf[T]) -> T => t[1]
 
 fn first_or[T](p: PairOf[T], x: T) -> T => p.0
 
+// Beside an untyped closure, in either order: the literal says T before
+// the closure is typed, as an unnamed (T, int) does (syntax's review).
+fn un[T](p: (T, int), f: fn(T) -> T) -> T => f(p.0)
+
+fn use_[T](p: PairOf[T], f: fn(T) -> T) -> T => f((p as (T, int)).0)
+
+fn use2[T](f: fn(T) -> T, p: PairOf[T]) -> T => f((p as (T, int)).0)
+
 fn main() {
     println(f"{run(fn(x: int) -> int => x + 1)} {first((7, 8))} {mid(["a", "b", "c"])}")
     println(f"{first_or((7, 8), 2.5)}")
+    println(f"{un((7, 8), fn(x) => x + 1)} {use_((7, 8), fn(x) => x + 1)} {use2(fn(x) => x + 1, (7, 8))}")
 }

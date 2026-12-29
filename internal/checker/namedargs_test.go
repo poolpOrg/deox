@@ -77,6 +77,8 @@ var namedArgForms = []struct{ name, decl, call string }{
 	{"twant-float", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn wantsf(o: Option[float]) -> int => 7", "wantsf(use_(A, 2))"},
 	{"twant-const", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, 2))"},
 	{"twant-fixed", "fn use_[T](f: KT[T], x: T) -> Option[T] => None\n\nfn two() -> int => 2\n\nfn wants(o: Option[int]) -> int => 7", "wants(use_(A, two()))"},
+	{"talone-closure", "fn use_[T](f: KT[T], g: fn(T) -> T) -> int => 7", "use_(A, fn(x) => x)"},
+	{"talone-closure-last", "fn use_[T](g: fn(T) -> T, f: KT[T]) -> int => 7", "use_(fn(x) => x, A)"},
 	{"tclosures", "fn use_[T](f: KT[T], g: fn(T) -> T) -> int => 7", "use_(A, fn(x: int) -> int => x)"},
 }
 
@@ -159,7 +161,16 @@ var namedArgPinned = map[string]bool{
 // literal does for a parameter with no name on main: fn(x) => x + 1
 // says nothing of T for an fn(T) -> T, and (1, 2) is an (int, int),
 // which a (T, u8) does not unify with.
-var namedArgAlone = map[string]bool{"fn-untyped tonly": true, "tuple-u8 tonly": true}
+var namedArgAlone = map[string]bool{
+	"fn-untyped tonly": true, "tuple-u8 tonly": true,
+	// The same beside an untyped closure, which says nothing either.
+	"fn-untyped talone-closure": true, "fn-untyped talone-closure-last": true,
+	"tuple-u8 talone-closure": true, "tuple-u8 talone-closure-last": true,
+	// fn(x) => x, typed before the closure for KT[T] after it says T:
+	// closures are typed in their order, as for an fn(T) -> T with no
+	// name, which overflows main's checker stack (#2172).
+	"fn talone-closure-last": true,
+}
 
 // namedArgOutcome is "ok", or "refused" and the first error.
 func namedArgOutcome(t *testing.T, src string) string {
