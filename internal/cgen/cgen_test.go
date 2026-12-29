@@ -185,11 +185,12 @@ func TestPrograms(t *testing.T) {
 		files     map[string]string // fixture files in the working directory
 		wantOut   string
 		wantExit  int
-		wantPanic string // with wantExit -1: the panic message; default "index out of range"
-		workers   int    // DEOX_WORKERS; 0 leaves the default
-		dir       string // where the file lives; default ../checker/testdata/ok
-		stdin     string // fed to the program
-		wantErr   string // exact stderr, when set
+		wantPanic string   // with wantExit -1: the panic message; default "index out of range"
+		workers   int      // DEOX_WORKERS; 0 leaves the default
+		env       []string // more of the program's environment, NAME=VALUE
+		dir       string   // where the file lives; default ../checker/testdata/ok
+		stdin     string   // fed to the program
+		wantErr   string   // exact stderr, when set
 		args      []string
 		libcrypto bool // the program links libcrypto, and is skipped without it
 		vulkan    bool // the program imports gpu, which links the Vulkan loader, and is skipped without it
@@ -2531,8 +2532,21 @@ func TestPrograms(t *testing.T) {
 			wantOut: "true false false\ntrue true\ntrue false\nfalse true\ntrue false false\ntrue true false\ntrue false true false\ntrue false false\ntrue false\n",
 		},
 		{
+			// One worker is one proc, not one thread: the monitor would
+			// hand the proc qsort released to a thread of its own, which
+			// runs the spawned task inside the sort (#2176). Without a
+			// thread to spare only a yield could run it there.
 			file:    "cbyield.dx",
 			wantOut: "inside the callbacks: 0\nafter the wait: 1\n1 2 7 8\n",
+			workers: 1,
+			env:     []string{"DEOX_MAX_THREADS=1"},
+		},
+		{
+			// The other half: without the cap, a foreign call that lasts
+			// gives its proc to another thread, which runs what is
+			// queued. Whether it did is timing, so only the end is held.
+			file:    "cbhandoff.dx",
+			wantOut: "after the wait: 1\n1 2 7 8\n",
 			workers: 1,
 		},
 		{
@@ -2615,8 +2629,12 @@ func TestPrograms(t *testing.T) {
 			}
 			cmd := exec.Command(bin, tc.args...)
 			cmd.Dir = dir
-			if tc.workers > 0 {
-				cmd.Env = append(os.Environ(), "DEOX_WORKERS="+strconv.Itoa(tc.workers))
+			if tc.workers > 0 || len(tc.env) > 0 {
+				cmd.Env = os.Environ()
+				if tc.workers > 0 {
+					cmd.Env = append(cmd.Env, "DEOX_WORKERS="+strconv.Itoa(tc.workers))
+				}
+				cmd.Env = append(cmd.Env, tc.env...)
 			}
 			if tc.stdin != "" {
 				cmd.Stdin = strings.NewReader(tc.stdin)

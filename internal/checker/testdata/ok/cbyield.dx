@@ -1,8 +1,12 @@
 // A callback from C cannot leave its task's stack, since C's frames
 // lie under it: a sleep of no time, which only offers the processor
 // to other tasks, offers nothing there and returns. Run with one
-// worker, so that the task spawned before the sort runs only when
-// main lets it: not inside the callbacks, then at the wait.
+// worker and DEOX_MAX_THREADS=1, so that the task spawned before the
+// sort runs only when main lets it: not inside the callbacks, then at
+// the wait. One worker alone is not enough: it is one proc, not one
+// thread. qsort's call releases the proc, and the monitor hands it to
+// another thread when the call lasts (SPEC 6.2), which then runs the
+// spawned task inside the sort (cbhandoff.dx, #2176).
 import "ffi"
 import "sync"
 import "time"
