@@ -78,7 +78,11 @@ func cacheCandidate(local bool) (string, os.FileMode) {
 	if c := os.Getenv("DEOX_CACHE"); c != "" {
 		return c, 0o700
 	}
-	if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
+	// A relative XDG_CACHE_HOME or HOME is passed by, as the XDG
+	// specification says of its variables: each would be another cache in
+	// each directory a run starts from (#2221). A relative DEOX_CACHE is
+	// the user's own choice, named as it is and refused (cacheRelative).
+	if x := os.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(x) {
 		return filepath.Join(x, "deox"), 0o700
 	}
 	if local && runtime.GOOS == "windows" {
@@ -87,7 +91,7 @@ func cacheCandidate(local bool) (string, os.FileMode) {
 			return filepath.Join(dir, "deox"), 0o700
 		}
 	}
-	if home, err := os.UserHomeDir(); err == nil {
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
 		return filepath.Join(home, ".cache", "deox"), 0o700
 	}
 	// No place of the user's own: one in the temporary directory, by the
@@ -114,15 +118,18 @@ var cacheWarn io.Writer = os.Stderr
 // A directory that cannot be made is returned as it is: what uses it
 // fails then, as it always did.
 func checkedCache(dir string, perm os.FileMode) string {
-	if _, err := os.Lstat(dir); os.IsNotExist(err) {
-		if err := os.MkdirAll(dir, perm); err != nil {
-			return dir
+	why := cacheRelative(dir)
+	if why == "" {
+		if _, err := os.Lstat(dir); os.IsNotExist(err) {
+			if err := os.MkdirAll(dir, perm); err != nil {
+				return dir
+			}
+			// The mode it is made with is its own, not what the umask
+			// leaves of it (#2215): 0700.
+			os.Chmod(dir, perm)
 		}
-		// The mode it is made with is its own, not what the umask leaves
-		// of it (#2215): 0700.
-		os.Chmod(dir, perm)
+		why = cacheRefused(dir)
 	}
-	why := cacheRefused(dir)
 	if why == "" {
 		AdoptCache(dir)
 		return dir
@@ -135,6 +142,18 @@ func checkedCache(dir string, perm os.FileMode) string {
 		fmt.Fprintf(cacheWarn, "deox: not caching in %s: %s\n", dir, why)
 	}
 	return ""
+}
+
+// cacheRelative says why a relative cache place is refused, "" for an
+// absolute one: it would be another cache in each directory a run
+// starts from, and the C compiler, which a build runs elsewhere, wrote
+// its objects under it from there (a -g build failed, #2221). Go
+// refuses a relative GOCACHE the same way.
+func cacheRelative(dir string) string {
+	if filepath.IsAbs(dir) {
+		return ""
+	}
+	return "it is not an absolute path; set DEOX_CACHE to one"
 }
 
 // forgetCacheWarnings forgets which refused directories were said,
@@ -307,9 +326,13 @@ func AdoptCache(dir string) {
 }
 
 // CleanRefusal says why deox clean leaves dir, "" when it may empty it
-// or it is not there: it must be the user's own as cleanOwnRefusal
-// says, and tagged, or hold only what deox makes (cleanTagRefusal).
+// or it is not there: it must be absolute (cacheRelative), the user's
+// own as cleanOwnRefusal says, and tagged, or hold only what deox makes
+// (cleanTagRefusal).
 func CleanRefusal(dir string) string {
+	if why := cacheRelative(dir); why != "" {
+		return why
+	}
 	if why := cleanOwnRefusal(dir); why != "" {
 		return why
 	}

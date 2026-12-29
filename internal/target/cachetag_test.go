@@ -188,3 +188,68 @@ func TestCacheEntriesNamed(t *testing.T) {
 		}
 	}
 }
+
+// TestCacheRelativePaths: a relative XDG_CACHE_HOME or HOME is passed
+// by, as the XDG specification says of its variables, and a relative
+// DEOX_CACHE is refused, as Go refuses a relative GOCACHE: each would be
+// another cache in each directory a run starts from, and the C compiler
+// runs elsewhere (a -g build failed to write rc/obj). Nothing is made
+// in the current directory (#2221).
+func TestCacheRelativePaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the home directory on Windows is not $HOME")
+	}
+	forgetCacheWarnings()
+	defer forgetCacheWarnings()
+	warned := new(strings.Builder)
+	cacheWarn = warned
+	defer func() { cacheWarn = os.Stderr }()
+	defer RemoveProcessCache()
+	cwd, home, tmp := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Chdir(cwd)
+	t.Setenv("TMPDIR", tmp)
+
+	t.Setenv("DEOX_CACHE", "rc")
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", home)
+	if d := OwnCacheDir(); d != "" {
+		t.Errorf("a relative DEOX_CACHE is trusted: %q", d)
+	}
+	if !strings.Contains(warned.String(), "not caching in rc: ") || !strings.Contains(warned.String(), "absolute") {
+		t.Errorf("the refusal of a relative DEOX_CACHE is not said:\n%s", warned)
+	}
+	if d := CacheDir(); !filepath.IsAbs(d) {
+		t.Errorf("with a relative DEOX_CACHE, the run caches in %q, not an absolute path", d)
+	}
+	if CachePlace() != "rc" || ModuleCachePlace() != "rc" {
+		t.Errorf("the places are %q and %q, want rc as named", CachePlace(), ModuleCachePlace())
+	}
+	if d := ModuleCacheRoot(); !filepath.IsAbs(d) {
+		t.Errorf("with a relative DEOX_CACHE, modules go to %q", d)
+	}
+	if why := CleanRefusal("rc"); !strings.Contains(why, "absolute") {
+		t.Errorf("deox clean may empty a relative place: %q", why)
+	}
+
+	t.Setenv("DEOX_CACHE", "")
+	t.Setenv("XDG_CACHE_HOME", "relxdg")
+	if got, want := CachePlace(), filepath.Join(home, ".cache", "deox"); got != want {
+		t.Errorf("with a relative XDG_CACHE_HOME, the cache is %q, want %q", got, want)
+	}
+	OwnCacheDir()
+
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", "relhome")
+	if got, want := CachePlace(), filepath.Join(os.TempDir(), "deox-cache-"+strconv.Itoa(os.Getuid())); got != want {
+		t.Errorf("with a relative HOME, the cache is %q, want %q", got, want)
+	}
+	OwnCacheDir()
+
+	if left, _ := os.ReadDir(cwd); len(left) != 0 {
+		var names []string
+		for _, e := range left {
+			names = append(names, e.Name())
+		}
+		t.Errorf("made in the current directory: %v", names)
+	}
+}

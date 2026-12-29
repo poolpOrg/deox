@@ -1233,3 +1233,67 @@ func TestCleanAdoptsAnOldCache(t *testing.T) {
 		t.Errorf("an adopted cache is not tagged: %q, %v", b, err)
 	}
 }
+
+// TestRelativeCacheRefused: a relative DEOX_CACHE is refused, said, and
+// named as it is by deox env (DEOX_MODCACHE too) and deox clean; a -g
+// build, whose C compiler wrote objects under it from another
+// directory, builds in the run's own cache; a relative HOME or
+// XDG_CACHE_HOME is passed by. Nothing is made in the current
+// directory (#2221).
+func TestRelativeCacheRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the home directory on Windows is not $HOME")
+	}
+	dir, tmp := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "hi.dx"), []byte("fn main() { println(\"hi\") }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(env []string, args ...string) (string, string, int) {
+		t.Helper()
+		cmd := exec.Command(driver(t), args...)
+		cmd.Dir = dir
+		for _, kv := range os.Environ() {
+			switch strings.SplitN(kv, "=", 2)[0] {
+			case "HOME", "DEOX_CACHE", "XDG_CACHE_HOME", "TMPDIR":
+				continue
+			}
+			cmd.Env = append(cmd.Env, kv)
+		}
+		cmd.Env = append(append(cmd.Env, "TMPDIR="+tmp, "HOME="+tmp), env...)
+		var out, errs bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errs
+		code := 0
+		if err := cmd.Run(); err != nil {
+			ee, ok := err.(*exec.ExitError)
+			if !ok {
+				t.Fatalf("deox %s: %v", strings.Join(args, " "), err)
+			}
+			code = ee.ExitCode()
+		}
+		return out.String(), errs.String(), code
+	}
+	rel := []string{"DEOX_CACHE=rc"}
+	if _, errs, code := run(rel, "build", "-g", "-o", "hib", "hi.dx"); code != 0 {
+		t.Errorf("deox build -g with a relative DEOX_CACHE: exit %d\n%s", code, errs)
+	} else if !strings.Contains(errs, "not caching in rc: ") {
+		t.Errorf("deox build -g did not say it refused rc:\n%s", errs)
+	}
+	if out, _, code := run(rel, "env", "DEOX_CACHE", "DEOX_MODCACHE"); code != 0 || out != "rc\n"+filepath.Join("rc", "mod")+"\n" {
+		t.Errorf("deox env with a relative DEOX_CACHE: exit %d, %q, want the refused places", code, out)
+	}
+	if _, errs, code := run(rel, "clean", "-modcache"); code != 1 || strings.Count(errs, "not emptying rc: ") != 1 {
+		t.Errorf("deox clean with a relative DEOX_CACHE: exit %d\n%s", code, errs)
+	}
+	own := filepath.Join(tmp, "deox-cache-"+strconv.Itoa(os.Getuid()))
+	if out, _, code := run([]string{"HOME=relhome", "XDG_CACHE_HOME=relxdg"}, "env", "DEOX_CACHE"); code != 0 || out != own+"\n" {
+		t.Errorf("deox env with a relative HOME and XDG_CACHE_HOME: exit %d, %q, want %s", code, out, own)
+	}
+	if _, errs, code := run([]string{"HOME=relhome", "XDG_CACHE_HOME=relxdg"}, "build", "-o", "hi2", "hi.dx"); code != 0 {
+		t.Errorf("deox build with a relative HOME: exit %d\n%s", code, errs)
+	}
+	for _, d := range []string{"rc", "relhome", "relxdg"} {
+		if _, err := os.Lstat(filepath.Join(dir, d)); err == nil {
+			t.Errorf("%s was made in the current directory", d)
+		}
+	}
+}

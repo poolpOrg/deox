@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/target"
 )
 
@@ -37,7 +36,9 @@ func envSettings() ([]envSetting, error) {
 	return []envSetting{
 		// Where the cache is, refused or not (target.CachePlace, #2215).
 		{"DEOX_CACHE", target.CachePlace()},
-		{"DEOX_MODCACHE", filepath.Join(checker.CacheRoot(), "mod")},
+		// The module cache's place too, refused or not, as deox clean
+		// -modcache checks it (#2221).
+		{"DEOX_MODCACHE", filepath.Join(target.ModuleCachePlace(), "mod")},
 		{"DEOX_STD", std},
 		{"DEOX_OS", t.OS},
 		{"DEOX_ARCH", t.Arch},
