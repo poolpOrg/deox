@@ -96,13 +96,40 @@ func TestDiedOfSignal(t *testing.T) {
 				t.Fatalf("%v\n%s", err, b.String())
 			}
 			out := b.String()
+			// Two deaths said, the fault's and the kill's, and not the
+			// panic's abort, whatever the system calls SIGABRT: Linux
+			// "aborted", darwin "abort trap" (#2197).
 			if res.Failed != 3 || res.Passed != 1 ||
 				!strings.Contains(out, "the test's process died: signal: segmentation fault") ||
 				!strings.Contains(out, "the test's process died: signal: killed (out of memory?)") ||
-				strings.Contains(out, "signal: aborted") || !strings.Contains(out, "panic: on purpose") {
+				strings.Count(out, "the test's process died") != 2 || !strings.Contains(out, "panic: on purpose") {
 				t.Errorf("want faults to say it died of a segmentation fault, killed that it was killed (out of memory?), and panics its message only:\n%s", out)
 			}
 		})
+	}
+}
+
+// TestDiedHow: what a test's process ended by says under its FAIL line,
+// by the signal the wait status gives and not by how the system spells
+// it. darwin's Go spells SIGABRT "abort trap", where Linux's says
+// "aborted", and every panicking test on macOS had its abort repeated
+// under its message, which TestDropPanics refused (#2197).
+func TestDiedHow(t *testing.T) {
+	for _, c := range []struct {
+		how     string
+		aborted bool
+		wrote   string
+		want    string
+	}{
+		{"signal: aborted", true, "panic: boom\n", ""},
+		{"signal: abort trap", true, "panic: boom\n", ""},
+		{"signal: abort trap", true, "", "the test's process died: signal: abort trap"},
+		{"signal: segmentation fault", false, "partial\n", "the test's process died: signal: segmentation fault"},
+		{"signal: killed", false, "", "the test's process died: signal: killed (out of memory?)"},
+	} {
+		if got := diedHow(c.how, c.aborted, []byte(c.wrote)); got != c.want {
+			t.Errorf("diedHow(%q, %v, %q) = %q, want %q", c.how, c.aborted, c.wrote, got, c.want)
+		}
 	}
 }
 
