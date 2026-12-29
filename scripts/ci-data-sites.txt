@@ -164,6 +164,7 @@ library internal/cgen/dropinplace_test.go TestCollectedCycleWiped
 library internal/cgen/dropinplace_test.go TestDropWipesInPlace
 library internal/cgen/droppanicqueue_test.go TestDropQueuePanics
 library internal/cgen/droppanicqueue_test.go TestDropTestOnlyWhereNests
+data internal/cgen/emitstable_test.go TestEmitStable
 library internal/cgen/evalorder_test.go orderBuilds
 library internal/cgen/files_test.go filesTools
 library internal/cgen/floatstructs_test.go TestFloatStructs
