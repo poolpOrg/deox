@@ -1477,27 +1477,10 @@ func stdRootFor(dir string) string {
 	return stdRoot()
 }
 
-// cacheDir is $DEOX_CACHE, else $XDG_CACHE_HOME/deox, else
-// ~/.cache/deox, or %LocalAppData%\deox on Windows; a temporary
-// directory when none of those exists.
-func cacheDir() string {
-	if c := os.Getenv("DEOX_CACHE"); c != "" {
-		return c
-	}
-	if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
-		return filepath.Join(x, "deox")
-	}
-	if runtime.GOOS == "windows" {
-		// %LocalAppData%, where Windows keeps what can be made again.
-		if dir, err := os.UserCacheDir(); err == nil {
-			return filepath.Join(dir, "deox")
-		}
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".cache", "deox")
-	}
-	return filepath.Join(os.TempDir(), "deox-cache")
-}
+// cacheDir is deox's cache directory, target.CacheDir: $DEOX_CACHE,
+// else $XDG_CACHE_HOME/deox, else ~/.cache/deox, or %LocalAppData%\deox
+// on Windows; a temporary directory when none of those exists.
+func cacheDir() string { return target.CacheDir() }
 
 // modCommand is `deox mod SUBCOMMAND [DIR]`, and `deox mod why PKG
 // [DIR]`.

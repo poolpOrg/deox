@@ -922,3 +922,16 @@ fn answer(l: mut net.Listener) {
     assert(one() == 1, "one")
 }
 `
+
+// TestCacheDirIsTheTargets: the driver's cache directory is
+// target.CacheDir, the one the test runner's runtimes and the xcrun
+// shim's answers are kept in, so that `deox env` names and `deox clean`
+// empties them with $DEOX_CACHE unset too (#2213).
+func TestCacheDirIsTheTargets(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DEOX_CACHE", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	if got, want := cacheDir(), target.CacheDir(); got != want {
+		t.Errorf("the driver's cache is %s, target.CacheDir %s", got, want)
+	}
+}
