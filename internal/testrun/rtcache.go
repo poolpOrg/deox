@@ -28,10 +28,16 @@ var (
 )
 
 // runtimeCacheDir is where compiled runtimes are kept: rt-test in
-// deox's cache directory (target.CacheDir), as the driver's are, which
-// `deox clean` empties; "" when it cannot be made.
+// deox's cache directory (target.OwnCacheDir), as the driver's are,
+// which `deox clean` empties; "" when there is none of the user's own,
+// or it cannot be made: an object to link is not looked for in the
+// shared temporary directory.
 func runtimeCacheDir() string {
-	dir := filepath.Join(target.CacheDir(), "rt-test")
+	own := target.OwnCacheDir()
+	if own == "" {
+		return ""
+	}
+	dir := filepath.Join(own, "rt-test")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return ""
 	}

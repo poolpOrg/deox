@@ -31,6 +31,22 @@ func TestCacheDir(t *testing.T) {
 		if d, want := CacheDir(), filepath.Join(home, ".cache", "deox"); d != want {
 			t.Errorf("with neither, the cache is %s, want %s", d, want)
 		}
+		// No home either: CacheDir falls back to the temporary directory,
+		// OwnCacheDir to none, and the caches that are linked or trusted
+		// keep nothing rather than share that directory.
+		t.Setenv("HOME", "")
+		if _, err := os.UserHomeDir(); err == nil {
+			t.Skip("a home directory without $HOME")
+		}
+		if d, want := CacheDir(), filepath.Join(os.TempDir(), "deox-cache"); d != want {
+			t.Errorf("with no home, the cache is %s, want %s", d, want)
+		}
+		if d := OwnCacheDir(); d != "" {
+			t.Errorf("with no home, the user's own cache is %s, want none", d)
+		}
+		if f := shimCacheFile("k"); f != "" {
+			t.Errorf("with no home, the shim's answers are kept in %s, want nowhere", f)
+		}
 	}
 }
 
@@ -40,7 +56,9 @@ func TestCacheDir(t *testing.T) {
 // (the test runner's runtimes, the xcrun shim's answers) went to
 // ~/Library/Caches/deox on a Mac, where neither `deox env` nor `deox
 // clean` looks (#2213). The fetched modules' rule, checker.CacheRoot,
-// is its own and is let be.
+// is its own and is let be. The check is by text, in cmd/ and
+// internal/'s Go outside tests: a read through os.LookupEnv or a named
+// constant, or in tools/, would pass it.
 func TestOneCacheRule(t *testing.T) {
 	allowed := map[string]bool{
 		filepath.Join("internal", "target", "cachedir.go"): true,

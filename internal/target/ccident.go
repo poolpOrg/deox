@@ -216,10 +216,15 @@ func exists(path string) bool {
 }
 
 // shimCacheFile is where shimRuns keeps the answer for key: shim in
-// deox's cache directory (CacheDir), which `deox clean` empties; ""
-// when it cannot be made.
+// deox's cache directory (OwnCacheDir), which `deox clean` empties; ""
+// when there is none of the user's own, or it cannot be made: which
+// compiler runs is not read from the shared temporary directory.
 func shimCacheFile(key string) string {
-	dir := filepath.Join(CacheDir(), "shim")
+	own := OwnCacheDir()
+	if own == "" {
+		return ""
+	}
+	dir := filepath.Join(own, "shim")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return ""
 	}
