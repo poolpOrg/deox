@@ -15,6 +15,25 @@ import (
 // CacheDir is deox's cache directory, the one `deox env DEOX_CACHE`
 // names and `deox clean` empties: OwnCacheDir, else, when that refused
 // or found none, a directory made for this process alone, which
+// processBases is where processCache tries to make the run's own
+// directory, each absolute: a refused or unusable place never stops a
+// build (#2221). The temporary directory, taken from the working
+// directory once when it is relative, then /tmp off Windows, then the
+// working directory itself.
+func processBases() []string {
+	var bases []string
+	if t, err := filepath.Abs(os.TempDir()); err == nil {
+		bases = append(bases, t)
+	}
+	if runtime.GOOS != "windows" {
+		bases = append(bases, "/tmp")
+	}
+	if wd, err := os.Getwd(); err == nil {
+		bases = append(bases, wd)
+	}
+	return bases
+}
+
 // RemoveProcessCache removes; "" only when not even that can be made.
 // Every cache of deox's is under it (#2213).
 func CacheDir() string {
@@ -172,8 +191,11 @@ func processCache() string {
 	defer cacheMu.Unlock()
 	if !processMade {
 		processMade = true
-		if d, err := os.MkdirTemp("", "deox-nocache-"); err == nil {
-			processDir = d
+		for _, base := range processBases() {
+			if d, err := os.MkdirTemp(base, "deox-nocache-"); err == nil {
+				processDir = d
+				break
+			}
 		}
 	}
 	return processDir
