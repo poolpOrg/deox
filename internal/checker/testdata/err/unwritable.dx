@@ -1,0 +1,49 @@
+// A refusal says what can be written (#2232). A literal of a struct
+// whose fields its package keeps to itself cannot be written outside
+// it, so the refusal says that once and names what the package offers,
+// or, for a prelude collection, its literal (SPEC §4.2), not each field
+// the writer cannot name. A handle, a function value, a channel and an
+// interface value have no == and can be given none (SPEC §11.6), and a
+// type of another package gets its methods only there: the refusal of
+// == does not advise a method that cannot be declared.
+
+struct Node {
+    n: int
+}
+
+interface Named {
+    fn name() -> string
+}
+
+struct Tag {
+    s: string
+}
+
+fn (t: Tag) name() -> string => t.s
+
+fn main() {
+    let s = Set[int]{}                 // ERROR "Set[int]{...} is not how a set is written: an empty set is [int]{}, with its elements in the braces (SPEC §4.2)"
+    let m = Map[string, int]{}         // ERROR "Map[string, int]{...} is not how a map is written: an empty map is [string, int]{}, with its entries in the braces (SPEC §4.2)"
+    let l = List[int]{}                // ERROR "List[int]{...} is not how a list is written: an empty list is [int][], with its elements in the brackets (SPEC §4.2)"
+    let o = OrderedMap[string, int]{}  // ERROR "OrderedMap[string, int] has fields that are not exported, so only package prelude writes a literal of it; OrderedMap[string, int]() is an empty one"
+    let h = Heap[int]{}                // ERROR "Heap[int] has fields that are not exported, so only package prelude writes a literal of it; make one with heap(...)"
+    let g = Heap[int]()                // ERROR "Heap[int] has no default value, and its fields are not exported outside package prelude; make one with heap(...)"
+
+    let a = shared Node{ n: 1 }
+    let b = a.copy()
+    println(f"{a == b}")  // ERROR "cannot compare values of type shared Node with ==; a handle has no ==, and none can be given to it: compare a field you give each object, as handles are not compared by identity (SPEC §11.6)"
+    let r = ref Node{ n: 1 }
+    let q = r.copy()
+    println(f"{r < q}")  // ERROR "cannot order values of type ref Node with <; a handle has no order, and none can be given to it: compare a field you give each object, as handles are not compared by identity (SPEC §11.6)"
+    let f = fn() -> int { return 1 }
+    let k = fn() -> int { return 2 }
+    println(f"{f == k}")  // ERROR "cannot compare values of type fn() -> int with ==; a function value has no ==, and none can be given to it: compare what each computes, or a name kept beside it (SPEC §11.6)"
+    let c = chan int(1)
+    let d = c
+    println(f"{c == d}")  // ERROR "cannot compare values of type chan int with ==; a channel has no ==, and none can be given to it (SPEC §11.6)"
+    let x: Named = Tag{ s: "a" }
+    let y: Named = Tag{ s: "a" }
+    println(f"{x == y}")  // ERROR "cannot compare values of type Named with ==; an interface value has no ==, even when the types it holds have equals(): compare what a method of it gives (SPEC §11.6)"
+    let hs = [Heap[int]][]
+    discard hs.contains(heap[int](fn(i: int, j: int) -> bool => i < j))  // ERROR "contains() compares the elements with ==, and Heap[int] cannot be compared; Heap[int] is declared in package prelude, which alone can give it an equals(other) -> bool method"
+}
