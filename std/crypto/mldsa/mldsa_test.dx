@@ -620,21 +620,25 @@ fn an_attempt_takes_the_same_time(b: string) -> ()! {
 
 // bounded, the arithmetic on each value RejBoundedPoly keeps for s1 and
 // s2, takes the same time whatever the value (deox test -ct, #1888):
-// which bytes are rejected is public by FIPS 204, the values kept are
-// not. Each byte is made a secret first, and then gives one value for
-// η = 4, (x & 7) + (x >> 3 & 1), 0 to 8, every value its sampling
-// keeps, and one for η = 2, (x & 7) + (x >> 4 & 7), 0 to 14, every
-// value too; the fixed class gives 0 for both. The secret first, so
-// that no compiler can branch on the preparation or set the fixed
-// class apart (#1896); masks, shifts and additions, no division.
+// which half-bytes are rejected is public by FIPS 204, the values kept
+// are not. Each byte is made a secret first, so that no compiler can
+// branch on the preparation or set a class apart (#1896), and its two
+// half-bytes are fed to bounded as they are, by a mask and a shift: 0
+// to 15, which holds every value sampling keeps for η = 4 (0 to 8) and
+// for η = 2 (0 to 14). The values above those, which sampling rejects
+// before bounded, are timed too: a superset of the range, so a value
+// kept is never left out. The mask and the shift stay in the timed
+// region because the runner gives the test bytes; there is no
+// arithmetic on them before bounded (docs/secrets.md, #2195), where
+// #1892's form added two masked parts.
 @ct_test(64)
 fn bounded_takes_the_same_time_whatever_the_value(b: string) {
     let mut acc: Secret[u32] = 0
     for i in 0..64 as int {
         let x: Secret[u32] = b[i] as u32
-        let four = u32.wrapping_add(x & 7, x >> 3 & 1)
-        let two = u32.wrapping_add(x & 7, x >> 4 & 7)
-        acc = acc ^ bounded(four, 4) ^ bounded(two, 2)
+        let lo = x & 15
+        let hi = x >> 4
+        acc = acc ^ bounded(lo, 4) ^ bounded(hi, 4) ^ bounded(lo, 2) ^ bounded(hi, 2)
     }
 }
 
