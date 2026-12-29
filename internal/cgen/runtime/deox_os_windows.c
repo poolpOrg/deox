@@ -2965,6 +2965,7 @@ int dx_prof_cpu_start(const char *path, size_t len) {
 }
 
 int dx_prof_cpu_stop(void) { return ENOSYS; }
+static bool dx_prof_cpu_running(void) { return false; }
 
 int dx_prof_heap_write(const char *path, size_t len) {
 	DX_UNUSED(path);
