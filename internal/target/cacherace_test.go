@@ -45,7 +45,17 @@ func TestCacheMadeWithoutFollowing(t *testing.T) {
 			}
 		}
 		t.Setenv("DEOX_CACHE", root)
-		OwnCacheDir()
+		// The link here is this user's own, to a directory of this
+		// user's that no one else can write into, so it is followed and
+		// trusted as it stands; another user's would be refused. Either
+		// way it is the link that is judged: deox has not made the root
+		// anew over it.
+		if d := OwnCacheDir(); d != root {
+			t.Errorf("%s: OwnCacheDir is %q, want the user's own link %q", at, d, root)
+		}
+		if lst, err := os.Lstat(root); err != nil || lst.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("%s: the planted link is gone: %v", at, err)
+		}
 		st, err := os.Stat(victim)
 		if err != nil {
 			t.Fatal(err)
