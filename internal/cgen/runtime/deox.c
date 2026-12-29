@@ -7755,7 +7755,31 @@ static _Atomic int dx_signals_heard;
  * started in, and, under $DEOX_TEST_TMPBASE, a TMPDIR of its own. A
  * test that made os.notify heard ends the batch after its end line,
  * with a break line: the deadlock check is off for good from then on,
- * and the runner starts the rest in another process. */
+ * and the runner starts the rest in another process.
+ *
+ * Each line carries the launch's key, the first argument after
+ * --run-batch, which the runner made at random for this launch: a line
+ * without it is a test's own output, whatever it says (#2219). The key
+ * is taken out before the package's initialisers run
+ * (dx_test_batch_key): its bytes in the argument area are cleared, which
+ * /proc/self/cmdline and macOS's KERN_PROCARGS2 read, and os.args lists
+ * the names alone. On Windows the process's command line
+ * (GetCommandLineW) keeps it, out of reach of std. */
+static char dx_batch_key[65];
+
+void dx_test_batch_key(void) {
+	if (dx_argc < 3 || strcmp(dx_argv[1], "--run-batch") != 0) return;
+	char *k = dx_argv[2];
+	size_t len = strlen(k);
+	if (len >= sizeof dx_batch_key) len = sizeof dx_batch_key - 1;
+	memcpy(dx_batch_key, k, len);
+	dx_batch_key[len] = 0;
+	memset(k, 0, strlen(k));
+	for (int i = 2; i + 1 < dx_argc; i++) dx_argv[i] = dx_argv[i + 1];
+	dx_argc--;
+	dx_argv[dx_argc] = NULL;
+}
+
 void dx_test_batch(int n, char **names, void (*run)(const char *)) {
 	/* The size dx_rt_cwd reads the directory with (os.cwd). */
 	char start_buf[4096];
@@ -7785,15 +7809,15 @@ void dx_test_batch(int n, char **names, void (*run)(const char *)) {
 		}
 #endif
 		dx_exit_code = 0;
-		fprintf(stderr, "\036deox-test start %s\n", names[i]);
+		fprintf(stderr, "\036deox-test %s start %s\n", dx_batch_key, names[i]);
 		fflush(stderr);
 		int64_t t0 = dx_now_ns();
 		run(names[i]);
 		int64_t dt = dx_now_ns() - t0;
 		fflush(stdout);
-		fprintf(stderr, "\036deox-test end %s %d %lld\n", names[i], dx_exit_code, (long long)dt);
+		fprintf(stderr, "\036deox-test %s end %s %d %lld\n", dx_batch_key, names[i], dx_exit_code, (long long)dt);
 		if (atomic_load(&dx_signals_heard) && i + 1 < n) {
-			fprintf(stderr, "\036deox-test break %s os.notify\n", names[i]);
+			fprintf(stderr, "\036deox-test %s break %s os.notify\n", dx_batch_key, names[i]);
 			fflush(stderr);
 			break;
 		}
