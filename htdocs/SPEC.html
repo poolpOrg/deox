@@ -4912,7 +4912,12 @@ without either by its variant and payload, <code>ParseError.Bad(7, a stray
 comma)</code>.
 <code>deox test DIR</code> builds the test binary of the package in DIR and runs
 each test in a process of its own, so one test's panic cannot take the
-others down, and reports each with its output when it fails. The
+others down, and reports each with its output when it fails. On a
+phone's simulator or device, where a launch costs more than most tests,
+the package's tests share a process instead (<code>DEOX_TEST_BATCH</code>, off
+there with <code>=0</code>, on here with <code>=1</code>): each starts with the exit code
+cleared in the package's directory, and a test that ends the process
+has the verdict it has alone, the tests after it run in another. The
 standard library's packages carry their own tests this way.</p>
 <p>A doc comment may hold examples: under a line that is <code>Example:</code> and
 nothing else, the lines indented further are code (SYNTAX §2). It is
@@ -6096,9 +6101,10 @@ The triples are <code>x86_64-linux-gnu</code>, <code>aarch64-linux-gnu</code>,
 <code>arm64-apple-ios15.0-simulator</code>. iOS is built on macOS with Xcode's
 clang and the SDK of the device or of the simulator, through <code>xcrun
 --sdk iphoneos|iphonesimulator</code>, for iOS 15, also fixed; <code>deox test
--target iossimulator/arm64</code> runs each test in the booted simulator
-through <code>xcrun simctl spawn</code>, which sees this machine's files, with
-the package's directory given as <code>$DEOX_TEST_DIR</code>. Android is built with the NDK's clang, from
+-target iossimulator/arm64</code> runs the package's tests in the booted
+simulator through <code>xcrun simctl spawn</code>, in one process (§8.5 on
+<code>DEOX_TEST_BATCH</code>), which sees this machine's files, with the
+package's directory given as <code>$DEOX_TEST_DIR</code>. Android is built with the NDK's clang, from
 <code>$ANDROID_NDK_HOME</code>, for API 29 (Android 10), the first with ELF
 thread-local storage; the level is fixed (docs/mobile.md). Its
 executables and shared libraries link liblog, which a panic's

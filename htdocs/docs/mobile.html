@@ -518,9 +518,11 @@ directory is forked there as on Android (<code>dx_fork_spawn</code>, now under
 to spawn at all, and that is the error then. A shared library is
 linked without <code>-undefined dynamic_lookup</code>, which iOS deprecates:
 what it calls is linked with it. <code>deox test -target
-iossimulator/arm64</code> runs each test in the booted simulator through
-<code>xcrun simctl spawn</code> (<code>internal/testrun/device.go</code>, where the
-Android runner now shares the build and the loop), which starts it
+iossimulator/arm64</code> runs the package's tests in the booted simulator
+through <code>xcrun simctl spawn</code> (<code>internal/testrun/device.go</code>, where the
+Android runner now shares the build and the loop), all in one process
+unless <code>DEOX_TEST_BATCH=0</code> (a launch is half a second, #2203; a test
+that ends the process has its verdict, the rest run in another), which starts it
 elsewhere than the package's directory: a test binary enters
 <code>$DEOX_TEST_DIR</code> first when it is set (<code>emitTestMain</code>), and simctl
 passes it as <code>SIMCTL_CHILD_DEOX_TEST_DIR</code>. No booted simulator is
