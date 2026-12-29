@@ -188,3 +188,107 @@ func TestCacheEntriesNamed(t *testing.T) {
 		}
 	}
 }
+
+// TestCacheRelativePaths: a relative XDG_CACHE_HOME or HOME is passed
+// by, as the XDG specification says of its variables, and a relative
+// DEOX_CACHE is refused, as Go refuses a relative GOCACHE: each would be
+// another cache in each directory a run starts from, and the C compiler
+// runs elsewhere (a -g build failed to write rc/obj). Nothing is made
+// in the current directory (#2221).
+func TestCacheRelativePaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the home directory on Windows is not $HOME")
+	}
+	forgetCacheWarnings()
+	defer forgetCacheWarnings()
+	warned := new(strings.Builder)
+	cacheWarn = warned
+	defer func() { cacheWarn = os.Stderr }()
+	defer RemoveProcessCache()
+	cwd, home, tmp := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Chdir(cwd)
+	t.Setenv("TMPDIR", tmp)
+
+	t.Setenv("DEOX_CACHE", "rc")
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", home)
+	if d := OwnCacheDir(); d != "" {
+		t.Errorf("a relative DEOX_CACHE is trusted: %q", d)
+	}
+	if !strings.Contains(warned.String(), "not caching in rc: ") || !strings.Contains(warned.String(), "absolute") {
+		t.Errorf("the refusal of a relative DEOX_CACHE is not said:\n%s", warned)
+	}
+	if d := CacheDir(); !filepath.IsAbs(d) {
+		t.Errorf("with a relative DEOX_CACHE, the run caches in %q, not an absolute path", d)
+	}
+	if CachePlace() != "rc" || ModuleCachePlace() != "rc" {
+		t.Errorf("the places are %q and %q, want rc as named", CachePlace(), ModuleCachePlace())
+	}
+	if d := ModuleCacheRoot(); !filepath.IsAbs(d) {
+		t.Errorf("with a relative DEOX_CACHE, modules go to %q", d)
+	}
+	if why := CleanRefusal("rc"); !strings.Contains(why, "absolute") {
+		t.Errorf("deox clean may empty a relative place: %q", why)
+	}
+
+	t.Setenv("DEOX_CACHE", "")
+	t.Setenv("XDG_CACHE_HOME", "relxdg")
+	if got, want := CachePlace(), filepath.Join(home, ".cache", "deox"); got != want {
+		t.Errorf("with a relative XDG_CACHE_HOME, the cache is %q, want %q", got, want)
+	}
+	OwnCacheDir()
+
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", "relhome")
+	if got, want := CachePlace(), filepath.Join(os.TempDir(), "deox-cache-"+strconv.Itoa(os.Getuid())); got != want {
+		t.Errorf("with a relative HOME, the cache is %q, want %q", got, want)
+	}
+	OwnCacheDir()
+
+	if left, _ := os.ReadDir(cwd); len(left) != 0 {
+		var names []string
+		for _, e := range left {
+			names = append(names, e.Name())
+		}
+		t.Errorf("made in the current directory: %v", names)
+	}
+}
+
+// TestProcessCacheAbsolute: when no place of the user's own can be had,
+// HOME unset and TMPDIR relative, the run still caches, in a directory
+// of its own that is absolute: a refused or unusable place never stops
+// a build (#2221). TMPDIR is taken from the working directory when it
+// is there, else an absolute temporary directory is used.
+func TestProcessCacheAbsolute(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the home directory on Windows is not $HOME")
+	}
+	forgetCacheWarnings()
+	defer forgetCacheWarnings()
+	cacheWarn = new(strings.Builder)
+	defer func() { cacheWarn = os.Stderr }()
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	t.Setenv("DEOX_CACHE", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", "")
+	t.Setenv("TMPDIR", "reltmp")
+	for _, there := range []bool{false, true} {
+		if there {
+			if err := os.Mkdir(filepath.Join(cwd, "reltmp"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, d := range map[string]string{"CacheDir": CacheDir(), "ModuleCacheRoot": ModuleCacheRoot()} {
+			if !filepath.IsAbs(d) {
+				t.Errorf("reltmp there %v: %s is %q, not an absolute directory", there, name, d)
+			} else if st, err := os.Stat(d); err != nil || !st.IsDir() {
+				t.Errorf("reltmp there %v: %s %s: %v", there, name, d, err)
+			}
+		}
+		if d := CacheDir(); there && !strings.HasPrefix(d, filepath.Join(cwd, "reltmp")+string(filepath.Separator)) {
+			t.Errorf("with reltmp there, the run caches in %s, not under it", d)
+		}
+		RemoveProcessCache()
+	}
+}
