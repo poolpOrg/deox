@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -175,7 +174,7 @@ func TestDeadlock(t *testing.T) {
 			}
 			// A signal that finishes a WaitGroup through a task.
 			sig := exec.Command(bin, "signal")
-			if out := silent("signal", sig, func() { sig.Process.Signal(syscall.SIGUSR1) }); strings.Contains(out, "deadlock") || !strings.Contains(out, "ok\n") {
+			if out := silent("signal", sig, func() { sendUSR1(sig.Process) }); strings.Contains(out, "deadlock") || !strings.Contains(out, "ok\n") {
 				t.Errorf("a wait that a signal ends:\n%s", out)
 			}
 			// stdin, written to late.
