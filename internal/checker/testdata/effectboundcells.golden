@@ -1,121 +1,193 @@
 # effect what form | main | head: TestEffectBoundCells (effectboundcells_test.go)
 noblock closure generic | ok | refused: the closure is passed to g for T, which is bounded by noblock, and dropping it does not keep @noblock
 noblock closure generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
+noblock closure generic-borrow | ok | ok
 noblock closure plain | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here
 noblock closure-var generic | refused: f is passed to g for T, which is bounded by noblock, and it does not keep @noblock | refused: f is passed to g for T, which is bounded by noblock, and it does not keep @noblock
 noblock closure-var generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
+noblock closure-var generic-borrow | refused: f is passed to g for T, which is bounded by noblock, and it does not keep @noblock | refused: f is passed to g for T, which is bounded by noblock, and it does not keep @noblock
 noblock closure-var plain | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here
 noblock struct generic | refused: Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
 noblock struct generic-option | refused: Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
+noblock struct generic-borrow | refused: Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
 noblock struct plain | refused: g is @noblock, but it drops a Holder, which holds a fn() -> int, a closure whose environment's drop is not known here | refused: g is @noblock, but it drops a Holder, which holds a fn() -> int, a closure whose environment's drop is not known here
 noblock handle generic | refused: shared Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: shared Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
 noblock handle generic-option | refused: shared Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: shared Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
+noblock handle generic-borrow | refused: shared Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: shared Holder is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
 noblock handle plain | refused: g is @noblock, but it drops a shared Holder, which holds a fn() -> int, a closure whose environment's drop is not known here | refused: g is @noblock, but it drops a shared Holder, which holds a fn() -> int, a closure whose environment's drop is not known here
 noblock option generic | refused: Option[fn() -> int] is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: Option[fn() -> int] is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
 noblock option generic-option | refused: Option[fn() -> int] is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: Option[fn() -> int] is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
+noblock option generic-borrow | refused: Option[fn() -> int] is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: Option[fn() -> int] is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
 noblock option plain | refused: g is @noblock, but it drops a Option[fn() -> int], which holds a fn() -> int, a closure whose environment's drop is not known here | refused: g is @noblock, but it drops a Option[fn() -> int], which holds a fn() -> int, a closure whose environment's drop is not known here
 noblock tuple generic | refused: (fn() -> int, int) is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: (fn() -> int, int) is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
 noblock tuple generic-option | refused: (fn() -> int, int) is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: (fn() -> int, int) is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
+noblock tuple generic-borrow | refused: (fn() -> int, int) is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock | refused: (fn() -> int, int) is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
 noblock tuple plain | refused: g is @noblock, but it drops a (fn() -> int, int), which holds a fn() -> int, a closure whose environment's drop is not known here | refused: g is @noblock, but it drops a (fn() -> int, int), which holds a fn() -> int, a closure whose environment's drop is not known here
 noblock named generic | refused: Bad is bound to T for g, which is bounded by noblock, and Bad.drop does not keep @noblock | refused: Bad is bound to T for g, which is bounded by noblock, and Bad.drop does not keep @noblock
 noblock named generic-option | refused: Bad is bound to T for g, which is bounded by noblock, and Bad.drop does not keep @noblock | refused: Bad is bound to T for g, which is bounded by noblock, and Bad.drop does not keep @noblock
+noblock named generic-borrow | refused: Bad is bound to T for g, which is bounded by noblock, and Bad.drop does not keep @noblock | refused: Bad is bound to T for g, which is bounded by noblock, and Bad.drop does not keep @noblock
 noblock named plain | refused: g is @noblock, but it drops a Bad, which calls Bad.drop (line N), which calls time.sleep, which is not declared @noblock (package time) | refused: g is @noblock, but it drops a Bad, which calls Bad.drop (line N), which calls time.sleep, which is not declared @noblock (package time)
 noblock fn-named generic | ok | ok
 noblock fn-named generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
+noblock fn-named generic-borrow | ok | ok
 noblock fn-named plain | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here
 noblock closure-nocap generic | ok | ok
 noblock closure-nocap generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
+noblock closure-nocap generic-borrow | ok | ok
 noblock closure-nocap plain | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here
 noblock closure-int generic | ok | ok
 noblock closure-int generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
+noblock closure-int generic-borrow | ok | ok
 noblock closure-int plain | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here
+noblock closure-u-int generic | ok | ok
+noblock closure-u-int generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
+noblock closure-u-int generic-borrow | ok | ok
+noblock closure-u-int plain | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here
+noblock closure-u-bad generic | ok | refused: Bad is bound to U for outer, which is bounded by noblock, and Bad.drop does not keep @noblock
+noblock closure-u-bad generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noblock, and its drop does not keep @noblock
+noblock closure-u-bad generic-borrow | ok | ok
+noblock closure-u-bad plain | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here | refused: g is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here
 noalloc closure generic | ok | refused: the closure is passed to g for T, which is bounded by noalloc, and dropping it does not keep @noalloc
 noalloc closure generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noalloc, and its drop does not keep @noalloc
+noalloc closure generic-borrow | ok | ok
 noalloc closure plain | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it
 noalloc closure-var generic | refused: f is passed to g for T, which is bounded by noalloc, and it does not keep @noalloc | refused: f is passed to g for T, which is bounded by noalloc, and it does not keep @noalloc
 noalloc closure-var generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noalloc, and its drop does not keep @noalloc
+noalloc closure-var generic-borrow | refused: f is passed to g for T, which is bounded by noalloc, and it does not keep @noalloc | refused: f is passed to g for T, which is bounded by noalloc, and it does not keep @noalloc
 noalloc closure-var plain | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it
 noalloc struct generic | refused: g asks T | refused: g asks T
 noalloc struct generic-option | refused: g asks T | refused: g asks T
+noalloc struct generic-borrow | refused: Holder does not satisfy noalloc | refused: Holder does not satisfy noalloc
 noalloc struct plain | refused: g is @noalloc, but it owns a Holder in x, and dropping it may free it | refused: g is @noalloc, but it owns a Holder in x, and dropping it may free it
 noalloc handle generic | refused: g asks T | refused: g asks T
 noalloc handle generic-option | refused: g asks T | refused: g asks T
+noalloc handle generic-borrow | refused: shared Holder does not satisfy noalloc | refused: shared Holder does not satisfy noalloc
 noalloc handle plain | refused: g is @noalloc, but it drops a shared Holder, and releasing it may free it | refused: g is @noalloc, but it drops a shared Holder, and releasing it may free it
 noalloc option generic | refused: g asks T | refused: g asks T
 noalloc option generic-option | refused: g asks T | refused: g asks T
+noalloc option generic-borrow | refused: Option[fn() -> int] does not satisfy noalloc | refused: Option[fn() -> int] does not satisfy noalloc
 noalloc option plain | refused: g is @noalloc, but it owns a Option[fn() -> int] in x, and dropping it may free it | refused: g is @noalloc, but it owns a Option[fn() -> int] in x, and dropping it may free it
 noalloc tuple generic | refused: g asks T | refused: g asks T
 noalloc tuple generic-option | refused: g asks T | refused: g asks T
+noalloc tuple generic-borrow | refused: (fn() -> int, int) does not satisfy noalloc | refused: (fn() -> int, int) does not satisfy noalloc
 noalloc tuple plain | refused: g is @noalloc, but it owns a (fn() -> int, int) in x, and dropping it may free it | refused: g is @noalloc, but it owns a (fn() -> int, int) in x, and dropping it may free it
 noalloc named generic | refused: Bad is bound to T for g, which is bounded by noalloc, and Bad.drop does not keep @noalloc | refused: Bad is bound to T for g, which is bounded by noalloc, and Bad.drop does not keep @noalloc
 noalloc named generic-option | refused: Bad is bound to T for g, which is bounded by noalloc, and Bad.drop does not keep @noalloc | refused: Bad is bound to T for g, which is bounded by noalloc, and Bad.drop does not keep @noalloc
+noalloc named generic-borrow | refused: Bad is bound to T for g, which is bounded by noalloc, and Bad.drop does not keep @noalloc | refused: Bad is bound to T for g, which is bounded by noalloc, and Bad.drop does not keep @noalloc
 noalloc named plain | refused: g is @noalloc, but it drops a Bad, which calls Bad.drop (line N), which formats an f-string, which allocates the string | refused: g is @noalloc, but it drops a Bad, which calls Bad.drop (line N), which formats an f-string, which allocates the string
 noalloc fn-named generic | ok | ok
 noalloc fn-named generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noalloc, and its drop does not keep @noalloc
+noalloc fn-named generic-borrow | ok | ok
 noalloc fn-named plain | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it
 noalloc closure-nocap generic | ok | ok
 noalloc closure-nocap generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noalloc, and its drop does not keep @noalloc
+noalloc closure-nocap generic-borrow | ok | ok
 noalloc closure-nocap plain | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it
 noalloc closure-int generic | ok | refused: the closure is passed to g for T, which is bounded by noalloc, and dropping it does not keep @noalloc
 noalloc closure-int generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noalloc, and its drop does not keep @noalloc
+noalloc closure-int generic-borrow | ok | ok
 noalloc closure-int plain | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it
+noalloc closure-u-int generic | ok | refused: the closure is passed to g for T, which is bounded by noalloc, and dropping it does not keep @noalloc
+noalloc closure-u-int generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noalloc, and its drop does not keep @noalloc
+noalloc closure-u-int generic-borrow | ok | ok
+noalloc closure-u-int plain | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it
+noalloc closure-u-bad generic | ok | refused: the closure is passed to g for T, which is bounded by noalloc, and dropping it does not keep @noalloc
+noalloc closure-u-bad generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by noalloc, and its drop does not keep @noalloc
+noalloc closure-u-bad generic-borrow | ok | ok
+noalloc closure-u-bad plain | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @noalloc, but it owns a fn() -> int in x, and dropping it may free it
 nopanic closure generic | ok | refused: the closure is passed to g for T, which is bounded by nopanic, and dropping it does not keep @nopanic
 nopanic closure generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by nopanic, and its drop does not keep @nopanic
+nopanic closure generic-borrow | ok | ok
 nopanic closure plain | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it
 nopanic closure-var generic | refused: f is passed to g for T, which is bounded by nopanic, and it does not keep @nopanic | refused: f is passed to g for T, which is bounded by nopanic, and it does not keep @nopanic
 nopanic closure-var generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by nopanic, and its drop does not keep @nopanic
+nopanic closure-var generic-borrow | refused: f is passed to g for T, which is bounded by nopanic, and it does not keep @nopanic | refused: f is passed to g for T, which is bounded by nopanic, and it does not keep @nopanic
 nopanic closure-var plain | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it
 nopanic struct generic | refused: g asks T | refused: g asks T
 nopanic struct generic-option | refused: g asks T | refused: g asks T
+nopanic struct generic-borrow | refused: Holder does not satisfy nopanic | refused: Holder does not satisfy nopanic
 nopanic struct plain | refused: g is @nopanic, but it owns a Holder in x, and dropping it may free it | refused: g is @nopanic, but it owns a Holder in x, and dropping it may free it
 nopanic handle generic | refused: g asks T | refused: g asks T
 nopanic handle generic-option | refused: g asks T | refused: g asks T
+nopanic handle generic-borrow | refused: shared Holder does not satisfy nopanic | refused: shared Holder does not satisfy nopanic
 nopanic handle plain | refused: g is @nopanic, but it drops a shared Holder, and releasing it may free it | refused: g is @nopanic, but it drops a shared Holder, and releasing it may free it
 nopanic option generic | refused: g asks T | refused: g asks T
 nopanic option generic-option | refused: g asks T | refused: g asks T
+nopanic option generic-borrow | refused: Option[fn() -> int] does not satisfy nopanic | refused: Option[fn() -> int] does not satisfy nopanic
 nopanic option plain | refused: g is @nopanic, but it owns a Option[fn() -> int] in x, and dropping it may free it | refused: g is @nopanic, but it owns a Option[fn() -> int] in x, and dropping it may free it
 nopanic tuple generic | refused: g asks T | refused: g asks T
 nopanic tuple generic-option | refused: g asks T | refused: g asks T
+nopanic tuple generic-borrow | refused: (fn() -> int, int) does not satisfy nopanic | refused: (fn() -> int, int) does not satisfy nopanic
 nopanic tuple plain | refused: g is @nopanic, but it owns a (fn() -> int, int) in x, and dropping it may free it | refused: g is @nopanic, but it owns a (fn() -> int, int) in x, and dropping it may free it
 nopanic named generic | refused: Bad is bound to T for g, which is bounded by nopanic, and Bad.drop does not keep @nopanic | refused: Bad is bound to T for g, which is bounded by nopanic, and Bad.drop does not keep @nopanic
 nopanic named generic-option | refused: Bad is bound to T for g, which is bounded by nopanic, and Bad.drop does not keep @nopanic | refused: Bad is bound to T for g, which is bounded by nopanic, and Bad.drop does not keep @nopanic
+nopanic named generic-borrow | refused: Bad is bound to T for g, which is bounded by nopanic, and Bad.drop does not keep @nopanic | refused: Bad is bound to T for g, which is bounded by nopanic, and Bad.drop does not keep @nopanic
 nopanic named plain | refused: g is @nopanic, but it drops a Bad, which calls Bad.drop (line N), which calls panic, which panics | refused: g is @nopanic, but it drops a Bad, which calls Bad.drop (line N), which calls panic, which panics
 nopanic fn-named generic | ok | ok
 nopanic fn-named generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by nopanic, and its drop does not keep @nopanic
+nopanic fn-named generic-borrow | ok | ok
 nopanic fn-named plain | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it
 nopanic closure-nocap generic | ok | ok
 nopanic closure-nocap generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by nopanic, and its drop does not keep @nopanic
+nopanic closure-nocap generic-borrow | ok | ok
 nopanic closure-nocap plain | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it
 nopanic closure-int generic | ok | refused: the closure is passed to g for T, which is bounded by nopanic, and dropping it does not keep @nopanic
 nopanic closure-int generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by nopanic, and its drop does not keep @nopanic
+nopanic closure-int generic-borrow | ok | ok
 nopanic closure-int plain | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it
+nopanic closure-u-int generic | ok | refused: the closure is passed to g for T, which is bounded by nopanic, and dropping it does not keep @nopanic
+nopanic closure-u-int generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by nopanic, and its drop does not keep @nopanic
+nopanic closure-u-int generic-borrow | ok | ok
+nopanic closure-u-int plain | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it
+nopanic closure-u-bad generic | ok | refused: the closure is passed to g for T, which is bounded by nopanic, and dropping it does not keep @nopanic
+nopanic closure-u-bad generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by nopanic, and its drop does not keep @nopanic
+nopanic closure-u-bad generic-borrow | ok | ok
+nopanic closure-u-bad plain | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @nopanic, but it owns a fn() -> int in x, and dropping it may free it
 realtime closure generic | ok | refused: the closure is passed to g for T, which is bounded by realtime, and dropping it does not keep @realtime
 realtime closure generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by realtime, and its drop does not keep @realtime
+realtime closure generic-borrow | ok | ok
 realtime closure plain | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it
 realtime closure-var generic | refused: f is passed to g for T, which is bounded by realtime, and it does not keep @realtime | refused: f is passed to g for T, which is bounded by realtime, and it does not keep @realtime
 realtime closure-var generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by realtime, and its drop does not keep @realtime
+realtime closure-var generic-borrow | refused: f is passed to g for T, which is bounded by realtime, and it does not keep @realtime | refused: f is passed to g for T, which is bounded by realtime, and it does not keep @realtime
 realtime closure-var plain | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it
 realtime struct generic | refused: g asks T | refused: g asks T
 realtime struct generic-option | refused: g asks T | refused: g asks T
+realtime struct generic-borrow | refused: Holder does not satisfy realtime | refused: Holder does not satisfy realtime
 realtime struct plain | refused: g is @realtime, but it owns a Holder in x, and dropping it may free it | refused: g is @realtime, but it owns a Holder in x, and dropping it may free it
 realtime handle generic | refused: g asks T | refused: g asks T
 realtime handle generic-option | refused: g asks T | refused: g asks T
+realtime handle generic-borrow | refused: shared Holder does not satisfy realtime | refused: shared Holder does not satisfy realtime
 realtime handle plain | refused: g is @realtime, but it drops a shared Holder, and releasing it may free it | refused: g is @realtime, but it drops a shared Holder, and releasing it may free it
 realtime option generic | refused: g asks T | refused: g asks T
 realtime option generic-option | refused: g asks T | refused: g asks T
+realtime option generic-borrow | refused: Option[fn() -> int] does not satisfy realtime | refused: Option[fn() -> int] does not satisfy realtime
 realtime option plain | refused: g is @realtime, but it owns a Option[fn() -> int] in x, and dropping it may free it | refused: g is @realtime, but it owns a Option[fn() -> int] in x, and dropping it may free it
 realtime tuple generic | refused: g asks T | refused: g asks T
 realtime tuple generic-option | refused: g asks T | refused: g asks T
+realtime tuple generic-borrow | refused: (fn() -> int, int) does not satisfy realtime | refused: (fn() -> int, int) does not satisfy realtime
 realtime tuple plain | refused: g is @realtime, but it owns a (fn() -> int, int) in x, and dropping it may free it | refused: g is @realtime, but it owns a (fn() -> int, int) in x, and dropping it may free it
 realtime named generic | refused: Bad is bound to T for g, which is bounded by realtime, and Bad.drop does not keep @realtime | refused: Bad is bound to T for g, which is bounded by realtime, and Bad.drop does not keep @realtime
 realtime named generic-option | refused: Bad is bound to T for g, which is bounded by realtime, and Bad.drop does not keep @realtime | refused: Bad is bound to T for g, which is bounded by realtime, and Bad.drop does not keep @realtime
+realtime named generic-borrow | refused: Bad is bound to T for g, which is bounded by realtime, and Bad.drop does not keep @realtime | refused: Bad is bound to T for g, which is bounded by realtime, and Bad.drop does not keep @realtime
 realtime named plain | refused: g is @realtime, but it drops a Bad, which calls Bad.drop (line N), which calls time.sleep, which is not declared @realtime (package time) | refused: g is @realtime, but it drops a Bad, which calls Bad.drop (line N), which calls time.sleep, which is not declared @realtime (package time)
 realtime fn-named generic | ok | ok
 realtime fn-named generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by realtime, and its drop does not keep @realtime
+realtime fn-named generic-borrow | ok | ok
 realtime fn-named plain | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it
 realtime closure-nocap generic | ok | ok
 realtime closure-nocap generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by realtime, and its drop does not keep @realtime
+realtime closure-nocap generic-borrow | ok | ok
 realtime closure-nocap plain | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it
 realtime closure-int generic | ok | refused: the closure is passed to g for T, which is bounded by realtime, and dropping it does not keep @realtime
 realtime closure-int generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by realtime, and its drop does not keep @realtime
+realtime closure-int generic-borrow | ok | ok
 realtime closure-int plain | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it
+realtime closure-u-int generic | ok | refused: the closure is passed to g for T, which is bounded by realtime, and dropping it does not keep @realtime
+realtime closure-u-int generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by realtime, and its drop does not keep @realtime
+realtime closure-u-int generic-borrow | ok | ok
+realtime closure-u-int plain | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it
+realtime closure-u-bad generic | ok | refused: the closure is passed to g for T, which is bounded by realtime, and dropping it does not keep @realtime
+realtime closure-u-bad generic-option | ok | refused: fn() -> int is bound to T for g, which is bounded by realtime, and its drop does not keep @realtime
+realtime closure-u-bad generic-borrow | ok | ok
+realtime closure-u-bad plain | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it | refused: g is @realtime, but it owns a fn() -> int in x, and dropping it may free it

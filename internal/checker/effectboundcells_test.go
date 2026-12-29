@@ -35,7 +35,7 @@ func TestEffectBoundCells(t *testing.T) {
 	var cells []cell
 	for _, e := range effectCellEffects {
 		for _, w := range effectCellWhats {
-			for _, f := range []string{"generic", "generic-option", "plain"} {
+			for _, f := range []string{"generic", "generic-option", "generic-borrow", "plain"} {
 				cells = append(cells, cell{e.name, w.name, f})
 			}
 		}
@@ -100,7 +100,7 @@ func TestEffectBoundCells(t *testing.T) {
 		if r.main == "ok" && r.head != "ok" && !effectCellNewlyRefused(c.eff, c.what, c.form) {
 			t.Errorf("%s %s %s: main accepts it and the head says %s; only a closure whose environment breaks the effect is newly refused (#2228)", c.eff, c.what, c.form, r.head)
 		}
-		if c.form != "plain" && effectCellOwns(c.what) && got[c] == "ok" {
+		if (c.form == "generic" || c.form == "generic-option") && effectCellOwns(c.what) && got[c] == "ok" {
 			t.Errorf("%s %s %s: accepted, but dropping the closure drops a Bad, whose drop breaks @%s", c.eff, c.what, c.form, c.eff)
 		}
 		if r.main != r.head {
@@ -137,28 +137,33 @@ var effectCellEffects = []effectCellEffect{
 }
 
 // What is given: the lines that make it, the argument, and the type of
-// the plain function's parameter.
-type effectCellWhat struct{ name, setup, arg, param string }
+// the plain function's parameter; or, with call, a private generic
+// outer[U] whose closure for g captures its u, called by main as call
+// says (syntax's review of #2236).
+type effectCellWhat struct{ name, setup, arg, param, call string }
 
 const effectCellClosure = "fn() -> int { return b.n }"
 
 var effectCellWhats = []effectCellWhat{
-	{"closure", "    let b = Bad{ n: 1 }\n", effectCellClosure, "fn() -> int"},
-	{"closure-var", "    let b = Bad{ n: 1 }\n    let f = " + effectCellClosure + "\n", "f", "fn() -> int"},
-	{"struct", "    let b = Bad{ n: 1 }\n", "Holder{ f: " + effectCellClosure + " }", "Holder"},
-	{"handle", "    let b = Bad{ n: 1 }\n", "shared Holder{ f: " + effectCellClosure + " }", "shared Holder"},
-	{"option", "    let b = Bad{ n: 1 }\n", "Some(" + effectCellClosure + ")", "Option[fn() -> int]"},
-	{"tuple", "    let b = Bad{ n: 1 }\n", "(" + effectCellClosure + ", 1)", "(fn() -> int, int)"},
-	{"named", "    let b = Bad{ n: 1 }\n", "b", "Bad"},
-	{"fn-named", "", "one", "fn() -> int"},
-	{"closure-nocap", "", "fn() -> int { return 1 }", "fn() -> int"},
-	{"closure-int", "    let k = 1\n", "fn() -> int { return k }", "fn() -> int"},
+	{"closure", "    let b = Bad{ n: 1 }\n", effectCellClosure, "fn() -> int", ""},
+	{"closure-var", "    let b = Bad{ n: 1 }\n    let f = " + effectCellClosure + "\n", "f", "fn() -> int", ""},
+	{"struct", "    let b = Bad{ n: 1 }\n", "Holder{ f: " + effectCellClosure + " }", "Holder", ""},
+	{"handle", "    let b = Bad{ n: 1 }\n", "shared Holder{ f: " + effectCellClosure + " }", "shared Holder", ""},
+	{"option", "    let b = Bad{ n: 1 }\n", "Some(" + effectCellClosure + ")", "Option[fn() -> int]", ""},
+	{"tuple", "    let b = Bad{ n: 1 }\n", "(" + effectCellClosure + ", 1)", "(fn() -> int, int)", ""},
+	{"named", "    let b = Bad{ n: 1 }\n", "b", "Bad", ""},
+	{"fn-named", "", "one", "fn() -> int", ""},
+	{"closure-nocap", "", "fn() -> int { return 1 }", "fn() -> int", ""},
+	{"closure-int", "    let k = 1\n", "fn() -> int { return k }", "fn() -> int", ""},
+	{"closure-u-int", "", "fn() -> int {\n        discard u\n        return 1\n    }", "fn() -> int", "outer(5)"},
+	{"closure-u-bad", "", "fn() -> int {\n        discard u\n        return 1\n    }", "fn() -> int", "outer(Bad{ n: 1 })"},
 }
 
 // effectCellOwns says whether what is a closure, given bare, whose
-// environment holds a Bad.
+// environment holds a Bad: outer(Bad{ n: 1 })'s closure holds one as
+// its U.
 func effectCellOwns(what string) bool {
-	return what == "closure" || what == "closure-var"
+	return what == "closure" || what == "closure-var" || what == "closure-u-bad"
 }
 
 // effectCellNewlyRefused says whether #2228 may refuse a cell main
@@ -168,13 +173,14 @@ func effectCellOwns(what string) bool {
 // instance does not see.
 func effectCellNewlyRefused(eff, what, form string) bool {
 	switch {
-	case form == "plain":
+	case form == "plain" || form == "generic-borrow":
+		// A borrowed T is not dropped by the callee (rename's review).
 		return false
 	case form == "generic-option":
 		return true
 	case effectCellOwns(what):
 		return true
-	case what == "closure-int":
+	case what == "closure-int" || what == "closure-u-int":
 		return eff != "noblock"
 	}
 	return false
@@ -205,8 +211,18 @@ func effectCellProgram(eff, what, form string) string {
 	case "generic-option":
 		b.WriteString("fn g[T](x: Option[T]) => drop(x)\n\n")
 		arg = "Some(" + arg + ")"
+	case "generic-borrow":
+		// Bounded by the effect as written, which the body, borrowing
+		// x and never dropping it, does not ask by itself; pub, since
+		// a private function's bounds are inferred, not written.
+		b.WriteString("pub fn g[T: " + eff + "](x: T) {\n}\n\n")
 	default:
 		b.WriteString("fn g(x: " + w.param + ") => drop(x)\n\n")
+	}
+	if w.call != "" {
+		b.WriteString("fn outer[U](u: U) {\n    g(" + arg + ")\n}\n\n")
+		b.WriteString("fn main() {\n    " + w.call + "\n}\n")
+		return b.String()
 	}
 	b.WriteString("fn main() {\n" + w.setup + "    g(" + arg + ")\n}\n")
 	return b.String()

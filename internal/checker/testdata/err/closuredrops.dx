@@ -33,6 +33,23 @@ fn na[T](x: T) => drop(x)
 @noblock
 fn nb_opt[T](x: Option[T]) => drop(x)
 
+// A private function's own U that its closure captures is asked what
+// the callee's T is bounded by, as passing u itself asks it (syntax's
+// review of #2236): outer(5) keeps @noblock, and outer(Sleepy{...}) is
+// refused at its call.
+fn outer[U](u: U) {
+    nb(fn() -> int {
+        discard u
+        return 1
+    })
+}
+
+// A T the function only borrows is not dropped by it, and a closure that
+// does not outlive the call points at what it captures (rename's review
+// of #2236): look keeps @noblock, and s lives on.
+@noblock
+fn look[T: fn() -> int](f: T) -> int => f()
+
 fn main() {
     nb_opt(Some(one))  // ERROR "fn() -> int is bound to T for nb_opt, which is bounded by noblock, and its drop does not keep @noblock"
     let s = Sleepy{ n: 1 }
@@ -45,5 +62,9 @@ fn main() {
     nb(fn() -> int { return k })
     na(fn() -> int { return 5 })
     na(one)
-    nb_opt(Some(one))  // ERROR "fn() -> int is bound to T for nb_opt, which is bounded by noblock, and its drop does not keep @noblock"
+    outer(5)
+    let s3 = Sleepy{ n: 7 }
+    println(f"{look(fn() -> int { return s3.n })} {s3.n}")
+    outer(Sleepy{ n: 6 })  // ERROR "Sleepy is bound to U for outer, which is bounded by noblock, and Sleepy.drop does not keep @noblock"
+    nb_opt(Some(one))      // ERROR "fn() -> int is bound to T for nb_opt, which is bounded by noblock, and its drop does not keep @noblock"
 }
