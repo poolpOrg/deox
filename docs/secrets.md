@@ -615,6 +615,67 @@ preparation; it is still a failure until a reading with the
 preparation made one of these two ways, beside its non-zero control,
 says otherwise.
 
+**What a pass at the default duration establishes.** A test that
+passes `-ct` at the default ten seconds read |t| under 10 in one run,
+on one machine, against zeros and against the fixed pattern. That
+bounds the difference the run could have seen, and no more. Welch's t
+grows with the square root of the calls, so the smallest difference
+that a ten-second run fails is ten times the run's standard error,
+which follows from the spread of the times and the calls a second.
+From the per-run statistics on record, scaled to three classes and ten
+seconds by that rule (cut ticks, nominal), it is about 0.022% of a
+call for pkey's `has_zero` (20 ns a call, 10 million calls a second,
+window 34), 0.012% to 0.017% for mldsa's `bounded` test in #2196's
+form (170 to 210 ns, window 35), 0.025% (gcc) and 0.042% (LLVM) for
+window 29's multiply chain (2.1 µs), and 0.056% for curve25519's
+`x25519` over the point under LLVM (18 µs, window 29). Each difference
+on record sits near or below its floor: `has_zero`'s 0.027% on C would
+read about 12 at ten seconds, just over the bound; the chain's 0.011%
+about 4.6 (gcc) and 2.5 (LLVM), a pass; `bounded`'s 0.003% of window
+35 about 2. So a pass at ten seconds says nothing about a difference
+below one to six hundredths of a percent of a call, a fraction of one
+tick for a function of tens of nanoseconds, and #1892's `bounded`
+test, which read 3.7 at ten seconds and 6.3 to 7.1 at sixty, is the
+case in point; a longer run, or the same run repeated, is what reaches
+such a difference.
+
+Three things make that floor looser than it reads:
+
+- **A run's |t| is not reproducible to better than a few times.** The
+  standard error the runner prints takes the calls as independent.
+  Over five separate 30-second processes of the same binary, the
+  difference's spread across runs was 0.4 to 4.0 times that nominal
+  error with the cut (windows 29 and 35), and 0.7 to 1.7 times without
+  it. The widest is window 29's chain under gcc, whose runs read |t|
+  5.7, 8.5, 9.3, 44.1 and 45.5: the cut dropped 0.2% to 0.3% of the
+  calls in three runs and a quarter in the other two, where the times'
+  spread fell from about 210 ticks to 16. One reading at the default
+  duration is therefore one draw, and two runs of the mask form of
+  `bounded`'s test read 6.2 and 3.0 at sixty seconds (window 20).
+- **For a short function the cut does not cut.** A call of tens to
+  hundreds of nanoseconds is tens to hundreds of ticks, and many calls
+  tie at the cut-off: `has_zero`'s ticks lost 0.1% and 0.0% of each
+  class in windows 33 and 34, and window 35's tests 0.1% to 1.2%,
+  against the tenth the cut is designed for. By the rule above, such a
+  reading is to be read again before it is a finding either way; it is
+  the normal case for the smallest functions, not an accident of a
+  run.
+- **The difference is a fraction of a tick.** `has_zero`'s 0.027% is
+  about 0.016 ticks a call, far below the counter's resolution, so it
+  shows only in means over hundreds of millions of calls. The runner
+  sees it because it averages; what an attacker can do with a
+  difference of that size is not measured or estimated here.
+
+What was never measured: how often a test with no difference fails at
+the default duration on a quiet machine, or how often one with a given
+difference passes (the record has single runs and five-process
+windows, not a distribution of ten-second verdicts); any machine but
+the one the record names (an AMD Ryzen AI Max+ 395 under Linux); a
+`-ct` run in CI, which no job makes; and how the floor moves with
+load, since the windows on record were taken behind a gate on a quiet
+machine. The figures above come from the window files (#1892, #1896,
+#2002 and #2195's window 35), not from a run of the default duration.
+
 **What a timing test keeps.** At the release level a C compiler deletes
 what a function computes and nothing reads, and a timing test whose
 result nothing reads would time what is left and pass: mldsa's
