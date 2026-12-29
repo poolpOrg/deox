@@ -91,7 +91,9 @@ func makersOf(n *types.Named) []string {
 // its empty value when it has one, else the functions that make one,
 // else what its package offers.
 func (c *Checker) makeAdvice(n *types.Named, withDefault bool) string {
-	if withDefault && c.hasDefault(n) {
+	if withDefault && c.hasDefault(n) && c.droppedDefault(n) == "" {
+		// As the call T() takes it: a type with a drop has no default
+		// value, which nobody wrote (main's review of #2241).
 		return fmt.Sprintf("%s() is an empty one", n)
 	}
 	if m := makersOf(n); len(m) > 0 {

@@ -7,6 +7,8 @@
 // type of another package gets its methods only there: the refusal of
 // == does not advise a method that cannot be declared.
 
+import "arena"
+
 struct Node {
     n: int
 }
@@ -29,6 +31,7 @@ fn main() {
     let h = Heap[int]{}                                     // ERROR "Heap[int] has fields that are not exported, so only package prelude writes a literal of it; make one with heap(...)"
     let hi = Heap[int]{ items: [] }                         // ERROR "Heap[int] has fields that are not exported, so only package prelude writes a literal of it; make one with heap(...)"
     let om = OrderedMap[string, int]{ nodes: [], root: 0 }  // ERROR "OrderedMap[string, int] has fields that are not exported"
+    let ar = arena.Arena{ raw: 1 }                          // ERROR "arena.Arena has fields that are not exported, so only package arena writes a literal of it; make one with arena.new(...)"
     let g = Heap[int]()                                     // ERROR "Heap[int] has no default value, and its fields are not exported outside package prelude; make one with heap(...)"
 
     let a = shared Node{ n: 1 }
