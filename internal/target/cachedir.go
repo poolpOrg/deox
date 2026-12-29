@@ -121,12 +121,10 @@ func checkedCache(dir string, perm os.FileMode) string {
 	why := cacheRelative(dir)
 	if why == "" {
 		if _, err := os.Lstat(dir); os.IsNotExist(err) {
-			if err := os.MkdirAll(dir, perm); err != nil {
+			cacheWindow("absent", dir)
+			if err := makeCacheDir(dir, perm); err != nil {
 				return dir
 			}
-			// The mode it is made with is its own, not what the umask
-			// leaves of it (#2215): 0700.
-			os.Chmod(dir, perm)
 		}
 		why = cacheRefused(dir)
 	}
@@ -143,6 +141,10 @@ func checkedCache(dir string, perm os.FileMode) string {
 	}
 	return ""
 }
+
+// cacheWindow is called where another process could put something at
+// a cache root's name while deox makes it: a test plants a link there.
+var cacheWindow = func(stage, dir string) {}
 
 // cacheRelative says why a relative cache place is refused, "" for an
 // absolute one: it would be another cache in each directory a run
