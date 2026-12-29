@@ -107,17 +107,20 @@ var (
 )
 
 // rerunLines is what -ctrerun said of a package's passing timing
-// tests: each test line that has a rerun line under it, and that line.
+// tests: each test line that has rerun lines under it, and those, one
+// for each class the rerun judged.
 func rerunLines(output []byte) []string {
 	var lines []string
-	test := ""
+	test, shown := "", false
 	for _, line := range strings.Split(string(output), "\n") {
 		switch {
 		case strings.HasPrefix(line, "ok   ct ") || strings.HasPrefix(line, "FAIL ct "):
-			test = line
+			test, shown = line, false
 		case strings.HasPrefix(line, "     rerun ") && test != "":
-			lines = append(lines, test, line)
-			test = ""
+			if !shown {
+				lines, shown = append(lines, test), true
+			}
+			lines = append(lines, line)
 		}
 	}
 	return lines

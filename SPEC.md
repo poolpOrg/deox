@@ -5282,9 +5282,11 @@ runs out first; an error the function returns fails it too. A pass is
 evidence about this machine, not a proof, and a busy machine fails what
 a quiet one passes, which is why the timing is asked for. With
 `-ctrerun`, a test that passes with a |t| of 3 or more is timed again
-for six times as long, the report says whether that t grew by the
-square root of the length as a real difference's would, and the test
-fails if the rerun's |t| exceeds 10 or the rerun gives no figure. It
+for six times as long, the report says for each class that reached 3
+whether its t grew by the square root of the length as a real
+difference's would, and the test fails if the rerun's |t| exceeds 10
+or the rerun gives no figure; `-cttime` and `-ctrerun` are refused
+without `-ct`. It
 is the check of time behind the rules of secrets (§4.6); the targets
 without the hosted runtime run no timing tests.
 

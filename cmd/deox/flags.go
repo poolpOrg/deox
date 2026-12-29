@@ -235,6 +235,18 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			break
 		}
 	}
+	// What -ct does more of means nothing without it: refused, where it
+	// was once run as plain tests and the flag dropped unsaid (#2220).
+	if !f.ct {
+		switch {
+		case f.ctRerun && f.ctTime > 0:
+			return rest, fmt.Errorf("-cttime and -ctrerun are of the timing -ct does: give -ct with them")
+		case f.ctRerun:
+			return rest, fmt.Errorf("-ctrerun times again what -ct timed: give -ct with it")
+		case f.ctTime > 0:
+			return rest, fmt.Errorf("-cttime is how long -ct times each test: give -ct with it")
+		}
+	}
 	if f.backend != "c" && f.backend != "llvm" {
 		return rest, fmt.Errorf("unknown backend %q; use c or llvm", f.backend)
 	}

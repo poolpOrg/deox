@@ -407,16 +407,20 @@ per class as a plain test, as a `@fuzz` function runs over its corpus.
 root of the calls, and noise does not (#1896). With `-ctrerun`, a test
 that passes with a |t| of 3 or more, for zeros or for the fixed
 pattern, is timed again in a process of its own for six times the
-budget (a minute at the default), and the line under it reads that
-class by the square-root rule: g is the rerun's signed t over √6 times
-the first's, 1 for a difference that held. A rerun past 10 fails the
-test, as `-cttime` at that length would, and so does a rerun that
+budget (a minute at the default), and a line under it reads each class
+that reached 3, both when both did, by the square-root rule: g is the
+rerun's signed t over √6 times the first's, 1 for a difference that
+held. A rerun past 10 in either class fails the test, whatever its
+sign, as `-cttime` at that length would, and so does a rerun that
 times out or gives no figure, with what it printed on its standard
 error under the test. Below 10 the line is a report and changes no
 verdict: **grew** when g is at least a half and the rerun's |t| at
-least 7; **did not grow** when g is under a half, a flipped sign
-included; **unclear** when g is a half or more with |t| under 7, or
-when the fractions the cut took are unknown, more than 0.01 apart
+least 7; **did not grow** when g is under a half, a sign that flipped
+with |t| under 7 included; **unclear** when g is a half or more with
+|t| under 7; when the sign flipped and the rerun's |t| is 7 or more, a
+difference past every null on record but the other way, which the
+rule says nothing of (#2220); or when the fractions the cut took are
+unknown, more than 0.01 apart
 between the classes in either run, or more than 0.01 apart for a class
 between the two runs. The cut-off is set once per process from its
 first calls, so a rerun's can land elsewhere and take every class
