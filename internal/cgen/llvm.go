@@ -40,8 +40,16 @@ func FramePointers(ll string) string {
 			line = "define " + strings.TrimPrefix(line, "define internal ")
 			lines[i] = line
 		}
-		if strings.HasPrefix(line, "define ") && strings.HasSuffix(line, ") {") {
-			lines[i] = strings.TrimSuffix(line, " {") + ` "frame-pointer"="all" {`
+		// Whatever attributes the definition has already (noinline,
+		// cold, inlinehint), before a debug location: one with any was
+		// left without, kept no frame record, and a walk of the chain
+		// from a function it called skipped its caller (#2182).
+		if strings.HasPrefix(line, "define ") && strings.HasSuffix(line, " {") && !strings.Contains(line, `"frame-pointer"`) {
+			at := len(line) - len(" {")
+			if j := strings.Index(line, " !dbg "); j >= 0 {
+				at = j
+			}
+			lines[i] = line[:at] + ` "frame-pointer"="all"` + line[at:]
 		}
 	}
 	return strings.Join(lines, "\n")

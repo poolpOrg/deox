@@ -54,14 +54,10 @@ fn burn_b(n: int) -> int {
 // run_a and run_b are kept out of the closures that start them, so that
 // a profile names them when burn_a and burn_b are inlined.
 @noinline
-fn run_a(n: int, out: chan int) {
-    out <- burn_a(n)
-}
+fn run_a(n: int, out: chan int) => out <- burn_a(n)
 
 @noinline
-fn run_b(n: int, out: chan int) {
-    out <- burn_b(n)
-}
+fn run_b(n: int, out: chan int) => out <- burn_b(n)
 
 // A task that waits on a channel nobody sends on until the end.
 fn waiter(gate: chan int, got: chan int) {
@@ -225,13 +221,9 @@ fn right(mine: chan int, theirs: chan int, wg: sync.WaitGroup) {
     drop(wg)
 }
 
-fn sleeper() {
-    time.sleep(time.seconds(3600))
-}
+fn sleeper() => time.sleep(time.seconds(3600))
 
-fn locker(m: sync.Mutex[int]) {
-    m.lock(fn(v) { v += 1 })
-}
+fn locker(m: sync.Mutex[int]) => m.lock(fn(v) { v += 1 })
 
 // left and right each wait for the other to send first; main waits for
 // both; a third task sleeps and a fourth wants a mutex main holds.
@@ -267,6 +259,31 @@ fn after(n: int) -> int {
         x = (x * 22695477 + 1 + i) % 2147483648
     }
     return x
+}
+
+// Two functions with attributes, one calling the other and parked
+// under it: an LLVM -profile build's chain of frame records had no
+// record of a function with any attribute, and a walk from its callee
+// skipped its caller, chain_outer here.
+@noinline
+fn chain_mid(c: chan int) {
+    discard <-c
+    println("mid")
+}
+
+@noinline
+fn chain_outer(c: chan int) {
+    chain_mid(c)
+    println("outer")
+}
+
+fn chain() {
+    let c = chan int()
+    let g = task.group()
+    g.start(fn() { chain_outer(c) })
+    time.sleep(time.milliseconds(100))
+    runtime.dump_tasks()
+    os.exit(0)
 }
 
 // A profile of a window of the run: spin is inside it, after is not.
@@ -305,12 +322,14 @@ fn main() {
         println(f"{sort_rounds(n) >= 0}")
     } else if mode == "heap" {
         heap(args.get(2) or "")
+    } else if mode == "chain" {
+        chain()
     } else if mode == "deadlock" {
         deadlock(args.len() > 2)
     } else if mode == "window" {
         window(args.get(3) or "", n)
     } else {
-        eprintln("usage: prof hot N | tasks N | blocked | foreign N | heap FILE | deadlock [dump] | window N FILE")
+        eprintln("usage: prof hot N | tasks N | blocked | foreign N | heap FILE | chain | deadlock [dump] | window N FILE")
         os.exit(2)
     }
 }
