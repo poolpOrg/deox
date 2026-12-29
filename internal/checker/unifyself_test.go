@@ -34,7 +34,7 @@ func TestUnifySelfBindCells(t *testing.T) {
 		{"typed second of three", three + main("use_(fn(x) => x + 1, fn(x: int) -> int => x, fn(x) => x * 2)"), "ok T=int"},
 		{"typed last of three", three + main("use_(fn(x) => x + 1, fn(x) => x * 2, fn(x: int) -> int => x)"), "ok T=int"},
 		// Two typed closures that disagree, after an untyped one.
-		{"typed ones disagree", three + main("use_(fn(x) => x, fn(x: int) -> int => x, fn(x: bool) -> bool => x)"), "one: cannot use a value of type fn(bool) -> bool as fn(int) -> int"},
+		{"typed ones disagree", three + main("use_(fn(x) => x, fn(x: int) -> int => x, fn(x: bool) -> bool => x)"), "one: cannot use a value of type fn(bool) -> bool as fn(int) -> int in argument h of use_"},
 		// One parameter bound through another: U to T, T to itself.
 		{"through a second parameter", "fn use_[T, U](f: fn(T) -> U, g: fn(U) -> T, h: fn(T) -> int) -> int => h(g(f(1)))\n\n" + main("use_(fn(x) => x, fn(y) => y, fn(z: int) -> int => z)"), "ok T=int,U=int"},
 		// The bind reached through a tuple and through an Option the
@@ -52,6 +52,16 @@ func TestUnifySelfBindCells(t *testing.T) {
 		{"own call, the same T", rec("f(x, y, n - 1)"), "ok T=T T=int"},
 		{"own call, a tuple of T", rec("f((x, 1), x, n - 1)"), "f[T] instantiates itself with ever larger types"},
 		{"own call, an Option of T", rec("f(Some(x), x, n - 1)"), "f[T] instantiates itself with ever larger types"},
+		// An argument refused against a parameter type with no type
+		// parameter left in it gets one message, the argument check's,
+		// as the same call of a function that is not generic does: the
+		// hint it carries stays (rename's review).
+		{"one message, a unit to rescale", "unit m\nunit km = 1000 * m\n\nfn h[T](d: f64[m], x: T) -> int => 3\n\nfn main() {\n    let d: f64[km] = 2.0\n    println(f\"{h(d, 1)}\")\n}\n", "one: cannot use a value of type f64[km] as f64[m] in argument d of h: 1 km is 1000 m; rescale one side, f64[m].rescale(x)"},
+		{"one message, a unit with no rescale", "unit m\nunit s\n\nfn h[T](d: f64[m], x: T) -> int => 3\n\nfn main() {\n    let d: f64[s] = 2.0\n    println(f\"{h(d, 1)}\")\n}\n", "one: cannot use a value of type f64[s] as f64[m] in argument d of h"},
+		{"one message, a missing as", "fn g[T](x: u8, y: T) -> int => 0\n\nfn main() {\n    let n: int = 3\n    println(f\"{g(n, 1)}\")\n}\n", "one: cannot use a value of type int as u8 in argument x of g"},
+		{"one message, a constant that does not fit", "fn g[T](x: u8, y: T) -> int => 0\n\n" + main("g(300, 1)"), "one: the constant 300 does not fit in u8, which holds 0 to 255; use u16, which holds it"},
+		{"one message, a List for a slice", "fn g[T](xs: []u8, y: T) -> int => 0\n\nfn main() {\n    let l = [1, 2]\n    println(f\"{g(l, 1)}\")\n}\n", "one: cannot use a value of type List[int] as []u8 in argument xs of g"},
+		{"one message, a borrow passed with &", "fn g[T](x: int, y: T) -> int => 0\n\nfn main() {\n    let mut n = 3\n    println(f\"{g(&n, 1)}\")\n}\n", "one: parameter x of g is a borrow; pass n without &"},
 	} {
 		info, errs := Check(Config{StdRoot: stdRoot}, "cell.dx", []byte(c.src))
 		var got string
