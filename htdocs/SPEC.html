@@ -3018,6 +3018,26 @@ is left or one comes that has not waited that long. So no task waits
 for ever, and none waits much longer than a millisecond plus its turn
 while the holders keep giving their thread up; a task that never parks
 keeps its thread whatever it holds (§6.2).</p>
+<p>A function that panics while <code>lock</code> or <code>get</code> runs it <strong>poisons</strong> the
+mutex (#2105). Each task keeps the list of the mutexes it holds through
+<code>lock</code> and <code>get</code>, and a panic, before any cleanup of its frames runs,
+marks each of them with its message and releases it. A later <code>lock</code>,
+<code>get</code> or <code>swap</code> of a poisoned mutex, by a cleanup of that panic or by
+another task, a task already parked on it among them, takes the lock
+and panics with <code>poisoned mutex: a function panicked holding its lock:</code>
+and the first panic's message (§11.16), so the half-changed value is
+never read, and nothing waits for a lock no task will release. A
+<code>sync.Once</code> whose function panics is poisoned so, through the mutex
+<code>run</code> takes. A poisoned mutex stays poisoned: there is no way to clear
+the mark. The list costs an uncontended <code>lock</code> or <code>get</code> a few
+instructions: a read of the running task's head, a push before the
+function and a pop after it, and the check. A cleanup's <code>onexit</code> in
+the function that panicked still reaches the value through its borrow,
+after the release; no task can be inside then, as each panics on the
+mark once it takes the lock, without touching the value. With
+<code>-DDX_PANIC_NO_CLEANUP</code> (docs/freestanding.md) the frames' cleanups do
+not run, and the mutexes are poisoned and released all the same: they
+are the runtime's state, not the frames'.</p>
 <h3 id="64-channels-and-select"><a href="#64-channels-and-select">6.4 Channels and select</a></h3>
 <p>Typed, optionally buffered, with the usual send/receive/close and a <code>select</code>
 over several. Sending a value sends a copy, which the sender's last use
@@ -6816,6 +6836,7 @@ that opens the report (§7.6):</p>
 <tr><td>a change through one <code>shared</code> handle while a borrow through another lives (§2.3)</td><td><code>exclusivity violation: ...</code></td></tr>
 <tr><td>a copy of an interface value whose box holds a resource (§3.1)</td><td><code>copy of an interface value that holds a resource: ...</code></td></tr>
 <tr><td>a <code>sync.WaitGroup</code> count below zero</td><td><code>wait group count went negative</code></td></tr>
+<tr><td><code>lock</code>, <code>get</code> or <code>swap</code> of a <code>sync.Mutex</code> a function panicked holding, and <code>Once.run</code> through one (§6.3)</td><td><code>poisoned mutex: a function panicked holding its lock: MSG</code>, MSG the first panic's, or <code>poisoned mutex: a function panicked holding its lock, and its message could not be kept</code></td></tr>
 <tr><td>a C callback that would wait</td><td><code>a callback from C cannot wait: ...</code></td></tr>
 <tr><td>no memory for a new task's stack</td><td><code>cannot allocate a task stack</code></td></tr>
 <tr><td>stack exhausted</td><td><code>stack overflow</code></td></tr>

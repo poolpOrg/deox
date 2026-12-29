@@ -727,7 +727,7 @@ fn (h: Handle[T]) take() -&gt; T  // The task's result. Keeps h.</pre>
 fn mutex[T: shareable](v: own T) -&gt; Mutex[T]  // Wraps v in a new lock.
 fn wait_group() -&gt; WaitGroup  // A new wait group with a count of zero.
 fn (m: Mutex[T]) lock(f: fn(mut T))  // Runs f with exclusive access to the value, waiting for the lock.
-fn (m: Mutex[T]) get[U](f: fn(mut T) -&gt; U) -&gt; U  // Like lock, returning what f returns.</pre>
+fn (m: Mutex[T]) get[U](f: fn(mut T) -&gt; U) -&gt; U  // Like lock, returning what f returns, and poisoned as lock is if f panics.</pre>
 <pre class="code">package math
 fn sqrt[U: unit](x: float[U**2]) -&gt; float[U]  // The square root of x; NaN for a negative x.
 fn pow(x: float, y: float) -&gt; float  // x raised to the power y.
