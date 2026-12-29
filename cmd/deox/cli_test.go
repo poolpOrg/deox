@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -933,5 +934,76 @@ func TestCacheDirIsTheTargets(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", "")
 	if got, want := cacheDir(), target.CacheDir(); got != want {
 		t.Errorf("the driver's cache is %s, target.CacheDir %s", got, want)
+	}
+}
+
+// TestPlantedCacheNotTrusted: with no home and no $DEOX_CACHE, the
+// cache used to be one name in the temporary directory, the same for
+// every user, so that another user could plant an executable there
+// that `deox run` then ran (#2215). The cache is now this user's own
+// (deox-cache-UID, made 0700); one that anyone can write into is
+// refused with a word on stderr, and the build caches in a directory
+// of its own, removed when it ends.
+func TestPlantedCacheNotTrusted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("owner and mode are Unix's")
+	}
+	tmp, dir := t.TempDir(), t.TempDir()
+	src := filepath.Join(dir, "hello.dx")
+	if err := os.WriteFile(src, []byte("fn main() { println(\"the real program\") }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Another user's run fills the shared name, as the old fallback did,
+	// and its executables are replaced with one of the planter's.
+	shared := filepath.Join(tmp, "deox-cache")
+	if out, errs, code := cli(t, shared, dir, "", "run", src); code != 0 || out != "the real program\n" {
+		t.Fatalf("deox run with DEOX_CACHE: exit %d, %q\n%s", code, out, errs)
+	}
+	bins, _ := filepath.Glob(filepath.Join(shared, "bin", "*"))
+	if len(bins) == 0 {
+		t.Fatalf("no executable recorded in %s", shared)
+	}
+	for _, b := range bins {
+		// Removed first: the file may still be open where it ran.
+		os.Remove(b)
+		if err := os.WriteFile(b, []byte("#!/bin/sh\necho planted\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The per-user name too, as another user can make it first: a copy
+	// of the planted cache that anyone can write into.
+	own := filepath.Join(tmp, "deox-cache-"+strconv.Itoa(os.Getuid()))
+	if err := os.CopyFS(own, os.DirFS(shared)); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{shared, own} {
+		if err := os.Chmod(d, 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(driver(t), "run", src)
+	cmd.Dir = dir
+	for _, kv := range os.Environ() {
+		switch strings.SplitN(kv, "=", 2)[0] {
+		case "HOME", "DEOX_CACHE", "XDG_CACHE_HOME", "TMPDIR":
+			continue
+		}
+		cmd.Env = append(cmd.Env, kv)
+	}
+	cmd.Env = append(cmd.Env, "TMPDIR="+tmp)
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("deox run with no home: %v\n%s", err, errs.String())
+	}
+	if out.String() != "the real program\n" {
+		t.Errorf("deox run with no home ran %q, want the real program: a planted executable was run", out.String())
+	}
+	if n := strings.Count(errs.String(), own); n != 1 {
+		t.Errorf("the refused cache %s was named %d times on stderr, want once:\n%s", own, n, errs.String())
+	}
+	left, _ := filepath.Glob(filepath.Join(tmp, "deox-nocache-*"))
+	if len(left) > 0 {
+		t.Errorf("the run's own cache was left behind: %v", left)
 	}
 }

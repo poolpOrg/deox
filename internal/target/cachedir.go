@@ -1,6 +1,7 @@
 package target
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -43,3 +44,23 @@ func OwnCacheDir() string {
 	}
 	return ""
 }
+
+// Stubs for #2215's tests, filled in by the change that follows them.
+
+// cacheWarn is where a refused cache directory is reported.
+var cacheWarn io.Writer = os.Stderr
+
+// cacheTrust says why a directory of these owner, group and mode is
+// not trusted by the user uid of group gid, "" when it is.
+func cacheTrust(owner, group uint32, mode os.FileMode, uid, gid int) string { return "" }
+
+// ModuleCacheRoot is where fetched modules live (checker.CacheRoot).
+func ModuleCacheRoot() string { return "" }
+
+// RemoveProcessCache removes the cache CacheDir made for this process
+// alone, if it made one.
+func RemoveProcessCache() {}
+
+// forgetCacheWarnings forgets which refused directories were said,
+// as a new process starts without them.
+func forgetCacheWarnings() {}

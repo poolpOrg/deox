@@ -31,22 +31,6 @@ func TestCacheDir(t *testing.T) {
 		if d, want := CacheDir(), filepath.Join(home, ".cache", "deox"); d != want {
 			t.Errorf("with neither, the cache is %s, want %s", d, want)
 		}
-		// No home either: CacheDir falls back to the temporary directory,
-		// OwnCacheDir to none, and the caches that are linked or trusted
-		// keep nothing rather than share that directory.
-		t.Setenv("HOME", "")
-		if _, err := os.UserHomeDir(); err == nil {
-			t.Skip("a home directory without $HOME")
-		}
-		if d, want := CacheDir(), filepath.Join(os.TempDir(), "deox-cache"); d != want {
-			t.Errorf("with no home, the cache is %s, want %s", d, want)
-		}
-		if d := OwnCacheDir(); d != "" {
-			t.Errorf("with no home, the user's own cache is %s, want none", d)
-		}
-		if f := shimCacheFile("k"); f != "" {
-			t.Errorf("with no home, the shim's answers are kept in %s, want nowhere", f)
-		}
 	}
 }
 
@@ -55,14 +39,13 @@ func TestCacheDir(t *testing.T) {
 // that read $DEOX_CACHE and fell back to os.UserCacheDir on its own
 // (the test runner's runtimes, the xcrun shim's answers) went to
 // ~/Library/Caches/deox on a Mac, where neither `deox env` nor `deox
-// clean` looks (#2213). The fetched modules' rule, checker.CacheRoot,
-// is its own and is let be. The check is by text, in cmd/ and
+// clean` looks (#2213). The fetched modules' place, checker.CacheRoot,
+// goes through ModuleCacheRoot since #2215. The check is by text, in cmd/ and
 // internal/'s Go outside tests: a read through os.LookupEnv or a named
 // constant, or in tools/, would pass it.
 func TestOneCacheRule(t *testing.T) {
 	allowed := map[string]bool{
 		filepath.Join("internal", "target", "cachedir.go"): true,
-		filepath.Join("internal", "checker", "module.go"):  true,
 	}
 	root := filepath.Join("..", "..")
 	var found []string
@@ -118,5 +101,155 @@ func TestShimAnswersInTheCache(t *testing.T) {
 	f := shimCacheFile("k")
 	if want := filepath.Join(CacheDir(), "shim"); filepath.Dir(f) != want {
 		t.Errorf("the shim's answers are kept in %s, want %s", filepath.Dir(f), want)
+	}
+}
+
+// TestCacheTrust: a cache directory is trusted when this user owns it
+// and no one else can write into it: not its group, unless that group
+// is the user's own, and not the others.
+func TestCacheTrust(t *testing.T) {
+	const me, mine, other, theirs = 1000, 1000, 1001, 100
+	for _, c := range []struct {
+		owner, group uint32
+		mode         os.FileMode
+		why          string // a part of the reason, "" when trusted
+	}{
+		{me, mine, 0o755, ""},
+		{me, mine, 0o700, ""},
+		{me, mine, 0o775, ""},
+		{me, theirs, 0o755, ""},
+		{me, theirs, 0o775, "its group"},
+		{me, mine, 0o777, "every user"},
+		{me, mine, 0o1777, "every user"},
+		{other, mine, 0o700, "owned by uid 1001"},
+	} {
+		why := cacheTrust(c.owner, c.group, c.mode, me, mine)
+		if (why == "") != (c.why == "") || !strings.Contains(why, c.why) {
+			t.Errorf("owner %d, group %d, mode %o: %q, want %q", c.owner, c.group, c.mode, why, c.why)
+		}
+	}
+}
+
+// TestCacheWithNoHome: with no $DEOX_CACHE, $XDG_CACHE_HOME or home,
+// the cache is a directory of this user's own in the temporary
+// directory, made 0700, and not the one name every user shares
+// (#2215). One another user made first, or that anyone can write into,
+// is refused, said once, and nothing is cached in it: CacheDir is then
+// a directory of this process alone.
+func TestCacheWithNoHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("owner and mode are Unix's")
+	}
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("HOME", "")
+	t.Setenv("DEOX_CACHE", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	if _, err := os.UserHomeDir(); err == nil {
+		t.Skip("a home directory without $HOME")
+	}
+	var warned strings.Builder
+	saved := cacheWarn
+	t.Cleanup(func() { cacheWarn = saved; forgetCacheWarnings() })
+	cacheWarn = &warned
+	forgetCacheWarnings()
+
+	own := filepath.Join(tmp, "deox-cache-"+strconv.Itoa(os.Getuid()))
+	if d := OwnCacheDir(); d != own {
+		t.Fatalf("with no home, the cache is %q, want %s", d, own)
+	}
+	st, err := os.Stat(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o700 {
+		t.Errorf("the per-user cache was made %o, want 700", st.Mode().Perm())
+	}
+	if CacheDir() != own || ModuleCacheRoot() != own {
+		t.Errorf("CacheDir %s and ModuleCacheRoot %s, want %s for both", CacheDir(), ModuleCacheRoot(), own)
+	}
+	if warned.Len() != 0 {
+		t.Errorf("a cache made where there was none was warned of: %s", warned.String())
+	}
+
+	// Anyone can write into it now, as when another user made it first.
+	if err := os.Chmod(own, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if d := OwnCacheDir(); d != "" {
+		t.Errorf("a cache anyone can write into is kept in: %s", d)
+	}
+	process := CacheDir()
+	if process == own || process == "" || !strings.HasPrefix(process, tmp) {
+		t.Errorf("with the per-user cache refused, CacheDir is %q, want a directory of this process's in %s", process, tmp)
+	}
+	if again := CacheDir(); again != process {
+		t.Errorf("the process's cache moved: %s, then %s", process, again)
+	}
+	if d := ModuleCacheRoot(); d != process {
+		t.Errorf("the modules go to %s, want the process's cache %s", d, process)
+	}
+	if shimCacheFile("k") != "" {
+		t.Errorf("the shim's answers are kept with the per-user cache refused")
+	}
+	if n := strings.Count(warned.String(), own); n != 1 {
+		t.Errorf("the refused cache was named %d times, want once:\n%s", n, warned.String())
+	}
+	RemoveProcessCache()
+	if _, err := os.Stat(process); !os.IsNotExist(err) {
+		t.Errorf("the process's cache is still there after RemoveProcessCache: %v", err)
+	}
+}
+
+// TestCacheRefusedFromTheEnvironment: $DEOX_CACHE and the home cache
+// are held to the same rule: one anyone can write into is refused and
+// said, once; one that is not there is made, and nothing is said.
+func TestCacheRefusedFromTheEnvironment(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("owner and mode are Unix's")
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	var warned strings.Builder
+	saved := cacheWarn
+	t.Cleanup(func() { cacheWarn = saved; forgetCacheWarnings(); RemoveProcessCache() })
+	cacheWarn = &warned
+	forgetCacheWarnings()
+
+	open := filepath.Join(t.TempDir(), "shared")
+	if err := os.Mkdir(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEOX_CACHE", open)
+	if d := OwnCacheDir(); d != "" {
+		t.Errorf("$DEOX_CACHE that anyone can write into is kept in: %s", d)
+	}
+	OwnCacheDir()
+	if n := strings.Count(warned.String(), open); n != 1 {
+		t.Errorf("the refused $DEOX_CACHE was named %d times, want once:\n%s", n, warned.String())
+	}
+
+	home := t.TempDir()
+	t.Setenv("DEOX_CACHE", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", home)
+	warned.Reset()
+	want := filepath.Join(home, ".cache", "deox")
+	if d := OwnCacheDir(); d != want {
+		t.Errorf("the home cache, not there yet, is %q, want %s", d, want)
+	}
+	if _, err := os.Stat(want); err != nil {
+		t.Errorf("the home cache was not made: %v", err)
+	}
+	if warned.Len() != 0 {
+		t.Errorf("a home cache made where there was none was warned of: %s", warned.String())
+	}
+	if err := os.Chmod(want, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if d := OwnCacheDir(); d != "" {
+		t.Errorf("a home cache anyone can write into is kept in: %s", d)
 	}
 }
