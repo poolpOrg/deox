@@ -749,6 +749,9 @@ keeps or a slot it takes a value out of once, and the tools show it
 if the variable outside had changed: a closure that outlives the call
 changes its copy of a variable, and the code outside reads that
 variable after the closure is made, not inside another closure (#1416).
+An `onexit` or `onerror` written above the closure, in a block the
+closure is made in, reads after it: it runs when that block ends
+(#2231).
 The message names the three ways out: pass the closure where it is
 called, to a borrowed `fn` parameter; keep the state in a `shared`
 value both read; or have the closure return what it computes. A
