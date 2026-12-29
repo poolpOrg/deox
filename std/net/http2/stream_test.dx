@@ -321,8 +321,8 @@ fn (t: ForgedTrailers) handle(req: http.Request) -> http.Response {
 // its own did not promise that: a connection's task that read the
 // reset after the handler had answered asked the producer for its
 // first piece, as it must for a stream it still holds open (#2207).
-// heard counts the ends it heard of, and stays 0 when it answered at
-// its five seconds.
+// heard counts the ends it heard of: 0 while it waits, and when it
+// answered at its five seconds.
 struct Late : StreamHandler {
     rig: Rig2
     heard: sync.AtomicInt
@@ -362,8 +362,10 @@ fn (l: Late) open(req: http.Request, body: Body) -> http.Response {
     }
     let began = time.now()
     while cc.usable() && time.since(began) < 3 * time.second { time.sleep(20 * time.millisecond) }
+    // First: a handler that never heard of the reset keeps the
+    // connection open too, and is the cause to name.
+    assert(heard.load() == 1, "the handler did not hear of the reset")
     assert(!cc.usable(), "the idle connection was kept open: the reset stream's producer still ran")
-    assert(heard.load() == 1, "the handler answered before it heard of the reset")
     assert(rig.asked.load() == 0, "the producer of a reset stream was asked for a piece")
     cc.close()
     return Ok
