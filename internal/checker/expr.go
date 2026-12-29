@@ -6182,10 +6182,20 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 		// Each field it names would be refused, and each it leaves out
 		// is missing: one refusal says what can be written instead.
 		c.errorf(e.At, "%s", c.hiddenLit(n))
+		// The values are still read, each as its field's type where the
+		// field is known, so that an untyped one, [] for a List, adds
+		// no line of its own (values' review of #2241).
 		for _, fi := range e.Fields {
-			if fi.Value != nil {
-				c.expr(fi.Value, nil)
+			if fi.Value == nil {
+				continue
 			}
+			var want types.Type
+			for _, sf := range st.Fields {
+				if sf.Name == fi.Name && !containsParam(sf.Type) {
+					want = sf.Type
+				}
+			}
+			c.expr(fi.Value, want)
 		}
 		return c.invalidOp(e.At)
 	}
