@@ -5321,7 +5321,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		c.checkGPUAtomic(callee.fn, binds, e.At)
 	}
 	if callee.fn != nil {
-		c.recordInstance(callee.fn, c.instanceBinds(callee, binds), e.At)
+		noteClosures(c.recordInstance(callee.fn, c.instanceBinds(callee, binds), e.At), params, bound)
 	}
 	if gpuFast(callee.fn) {
 		c.checkGPUFast(callee.fn, binds, e.At)

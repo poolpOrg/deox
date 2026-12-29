@@ -272,11 +272,15 @@ for an aggregate that holds one, for the drop after a call that an
 interface or a `fn` type keeps and the function only lends, and for a
 type argument bound to a type parameter bounded by the effect. A
 function value bound so is read where the instance is made, from the
-value passed for a parameter of the bare type parameter (#2228): a
+value passed for a parameter of the bare type parameter that the
+function keeps (#2228): one it only borrows is not dropped by it. A
 named function and a closure that captures nothing have no
-environment; a closure's drop drops each of its captures and, when it
-outlives the call, frees the box that holds them, which only
-`@noblock` allows. A function given inside another type, `Some(f)` for
+environment, and one that does not outlive the call points at the
+caller's variables; a closure that does outlive it frees the box that
+holds its captures, which only `@noblock` allows, and drops each of
+them. A capture whose type is a private function's own type parameter
+asks it the effect, as passing the value itself does: `nb(fn() => u)`
+in a private `outer[U]` asks `U: noblock`. A function given inside another type, `Some(f)` for
 an `Option[T]`, has an environment not known there, and is refused as
 the closure in a struct is. The way out is to borrow the value, to
 hand it on, or to bound the type parameter. A function that is not `pub` has that bound inferred from

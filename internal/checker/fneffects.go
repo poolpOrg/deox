@@ -280,7 +280,10 @@ func (e *effectsPass) instances() {
 				for i, prm := range fn.Sig.Params {
 					if prm.Type == types.Type(tp) && i < len(in.ci.Args) && in.ci.Args[i] != nil {
 						passed = true
-						if e.fnValue(in.ci.Args[i], want, tp, e.name(fn)) {
+						// Only a parameter the instance keeps is dropped by
+						// it; one it borrows stays the caller's (rename's
+						// review of #2236).
+						if e.fnValue(in.ci.Args[i], want, tp, e.name(fn)) && prm.Mode == ast.Own {
 							e.fnDrop(in.ci.Args[i], want, tp, e.name(fn))
 						}
 					}
@@ -366,13 +369,14 @@ func (e *effectsPass) fnValue(a ast.Expr, want Effect, tp *types.TypeParam, call
 	return true
 }
 
-// fnDrop refuses the function value a passed for tp when dropping it
-// does not keep want: the generic function drops what it is given, and
-// a closure's drop drops its environment (#2228). A named function and
-// a closure that captures nothing have none; a closure that outlives
-// the call frees the box that holds its captures, which only @noblock
-// allows, and drops each capture; any other value's environment is not
-// known here.
+// fnDrop refuses the function value a passed for tp, to a parameter
+// the generic function keeps, when dropping it does not keep want: the
+// function drops what it keeps, and a closure's drop drops its
+// environment (#2228). A named function and a closure that captures
+// nothing have none, and one that does not outlive the call points at
+// the caller's variables; a closure that outlives the call frees the
+// box that holds its captures, which only @noblock allows, and drops
+// each capture; any other value's environment is not known here.
 func (e *effectsPass) fnDrop(a ast.Expr, want Effect, tp *types.TypeParam, callee string) {
 	bad := func(what, how string, missing Effect) {
 		e.c.errorf(a.Pos(), "%s is passed to %s for %s, which is bounded by %s, and dropping it does not keep @%s: %s; capture what keeps it, or take the bound off %s",
@@ -385,7 +389,9 @@ func (e *effectsPass) fnDrop(a ast.Expr, want Effect, tp *types.TypeParam, calle
 		}
 	case *ast.FuncLit:
 		cl := e.c.info.Closures[x]
-		if cl == nil || len(cl.Captures) == 0 {
+		if cl == nil || len(cl.Captures) == 0 || !cl.Escapes {
+			// A closure that does not outlive the call holds its
+			// captures by pointer: its drop drops none of them.
 			return
 		}
 		const frees = NoAlloc | NoPanic | Realtime
