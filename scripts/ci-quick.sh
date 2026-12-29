@@ -970,6 +970,7 @@ bash32_run='((declare|local|typeset)[[:space:]]+-[a-zA-Z]*[Ang]|(^|[[:space:];|&
 # FILE:LINE: TEXT; comment lines left out, and a line that ends in
 # "# bash32: data", one that holds the forms as data (these patterns,
 # ci-quick-test.sh's cases).
+# shellcheck disable=SC2317 # called from bash32_lint, which lint calls through run
 bash32_check() {
 	grep -nE -- "$1" "$2" | grep -vE '^[0-9]+:[[:space:]]*#|# bash32: data$' | sed "s|^|$2:|"
 }
@@ -978,6 +979,7 @@ bash32_check() {
 # free of what bash 3.2 cannot parse; those macOS runs free of bash 4's
 # run-time forms too; and bash32_scripts holding every script apple.yml
 # names.
+# shellcheck disable=SC2317 # called through run, from lint
 bash32_lint() {
 	local f bad=0 hits named
 	for f in scripts/*.sh $bash32_scripts; do
