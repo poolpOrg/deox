@@ -2247,7 +2247,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 			bounds = append(bounds, b.String())
 		}
 		bounds = append(bounds, markers...)
-		c.errorf(pos, "%s may be any type here, and this needs it to be %s; bound it: [%s: %s]", atp.Name, strings.Join(markers, " and "), atp.Name, strings.Join(bounds, " + "))
+		c.errorf(pos, "%s may be any type here, and this needs it to be %s%s; bound it: [%s: %s]", atp.Name, strings.Join(markers, " and "), c.typeAskedVia(tp, markers[0]), atp.Name, strings.Join(bounds, " + "))
 		c.attachNeeds(atp, markers, tp)
 	}
 	if sb := tp.SignatureBound(); sb != nil {

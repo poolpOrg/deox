@@ -250,13 +250,49 @@ func (c *Checker) inferTypeBounds(p *pkg, late bool) {
 			tp.Bounds = append([]types.Type(nil), b...)
 		}
 	}
-	// A written marker is the fields' when, written without it, they
-	// ask it: each is taken out alone and the fields asked again.
-	type refusal struct {
-		markers []string
-		at      typeAsk
+	// A written marker is the fields' when the fields ask it with it
+	// taken out, and with every other marker found to be the fields'
+	// taken out too: a marker asked only through another refused one is
+	// asked by nothing once that one goes. The candidates are those the
+	// fields ask with each taken out alone; then all the candidates
+	// still standing are taken out at once, and those the fields no
+	// longer ask stay written, until none drops. So two types that hold
+	// each other, A[T: hashable] holding a B[T] and B[T: hashable] an
+	// A[T], with no field that asks hashable, keep both, as main does;
+	// and the result is the same whatever order, and whichever files,
+	// the types are declared in.
+	type cand struct {
+		tp *types.TypeParam
+		j  int
+		m  string
+		at typeAsk
 	}
-	refused := map[*types.TypeParam]*refusal{}
+	without := func(out []cand) {
+		for x, b := range saved {
+			var keep []types.Type
+			for k, t := range b {
+				drop := false
+				for _, cd := range out {
+					if cd.tp == x && cd.j == k {
+						drop = true
+					}
+				}
+				if !drop {
+					keep = append(keep, t)
+				}
+			}
+			x.Bounds = keep
+		}
+	}
+	asked := func(asks []typeAsk, tp *types.TypeParam, m string) (typeAsk, bool) {
+		for _, a := range asks {
+			if a.tp == tp && types.MarkerImplies(a.marker, m) {
+				return a, true
+			}
+		}
+		return typeAsk{}, false
+	}
+	var cands []cand
 	for _, pt := range pts {
 		for _, tp := range pt.tps {
 			for j, b := range saved[tp] {
@@ -264,21 +300,44 @@ func (c *Checker) inferTypeBounds(p *pkg, late bool) {
 				if m == "" {
 					continue
 				}
-				tp.Bounds = append(append([]types.Type(nil), saved[tp][:j]...), saved[tp][j+1:]...)
-				for _, a := range c.fieldAsks(pts) {
-					if a.tp == tp && types.MarkerImplies(a.marker, m) {
-						r := refused[tp]
-						if r == nil {
-							r = &refusal{at: a}
-							refused[tp] = r
-						}
-						r.markers = append(r.markers, m)
-						break
-					}
+				one := []cand{{tp: tp, j: j, m: m}}
+				without(one)
+				if a, ok := asked(c.fieldAsks(pts), tp, m); ok {
+					one[0].at = a
+					cands = append(cands, one[0])
 				}
 				restore()
 			}
 		}
+	}
+	for len(cands) > 0 {
+		without(cands)
+		asks := c.fieldAsks(pts)
+		restore()
+		var next []cand
+		for _, cd := range cands {
+			if a, ok := asked(asks, cd.tp, cd.m); ok {
+				cd.at = a
+				next = append(next, cd)
+			}
+		}
+		if len(next) == len(cands) {
+			break
+		}
+		cands = next
+	}
+	type refusal struct {
+		markers []string
+		at      typeAsk
+	}
+	refused := map[*types.TypeParam]*refusal{}
+	for _, cd := range cands {
+		r := refused[cd.tp]
+		if r == nil {
+			r = &refusal{at: cd.at}
+			refused[cd.tp] = r
+		}
+		r.markers = append(r.markers, cd.m)
 	}
 	// What the fields ask, learned for good.
 	if c.infer.typeOwners == nil {
@@ -319,6 +378,21 @@ func (c *Checker) inferTypeBounds(p *pkg, late bool) {
 			c.file = saved
 		}
 	}
+}
+
+// typeAskedVia names the private type whose parameter tp is, and the
+// field that asks marker of it, for a refusal of an argument that lacks
+// it: ", as Cache asks it at a.dx:7"; "" for any other parameter.
+func (c *Checker) typeAskedVia(tp *types.TypeParam, marker string) string {
+	name, ok := c.infer.typeOwners[tp]
+	if !ok {
+		return ""
+	}
+	o := c.infer.origins[tp][marker]
+	if o == nil {
+		return ""
+	}
+	return fmt.Sprintf(", as %s asks it at %s%s", name, o.where(), c.through(o, marker))
 }
 
 // typeOwner is the type name of the private type whose parameter tp is.
