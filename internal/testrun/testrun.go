@@ -550,7 +550,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	// DEOX_TEST_BATCH: the plain tests in one process, a batch for each
 	// run of them between the simulated ones (batch.go).
-	batchOn, batchReverse, err := testBatch()
+	batchOn, batchReverse, err := testBatch(false)
 	if err != nil {
 		return nil, err
 	}
