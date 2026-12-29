@@ -284,7 +284,9 @@ func cacheForeign(dir string) ([]string, error) {
 	}
 	var foreign []string
 	for _, e := range entries {
-		if !slices.Contains(CacheEntries, e.Name()) {
+		// macOS's Finder leaves a .DS_Store in a directory it shows: not
+		// deox's, but no sign the root is anything but a cache.
+		if !slices.Contains(CacheEntries, e.Name()) && e.Name() != ".DS_Store" {
 			foreign = append(foreign, e.Name())
 		}
 	}

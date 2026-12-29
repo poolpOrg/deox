@@ -97,7 +97,7 @@ func TestCleanTagRefusal(t *testing.T) {
 	if err := writeCacheTag(tag); err != nil {
 		t.Fatal(err)
 	}
-	plant(t, old, "obj/a.o", "mod/m/f", "tree-sitter/p.so")
+	plant(t, old, "obj/a.o", "mod/m/f", "tree-sitter/p.so", ".DS_Store")
 	plant(t, project, "bin/tool", "src/a.dx")
 	plant(t, bad, CacheTag)
 	for _, c := range []struct {
