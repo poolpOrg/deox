@@ -686,7 +686,18 @@ secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames Tes
 job_secret_scan() {
 	local part=${SECRET_PART:-all} status=0 out n
 	case "$part" in
-	all | gcc)
+	all | gcc | gcc-frames | clang | clang-frames | ct-[1-3]) ;;
+	*)
+		echo "SECRET_PART is gcc, gcc-frames, clang, clang-frames or ct-1 to ct-3, not $part" >&2
+		return 2
+		;;
+	esac
+	# One test a part, in order, all of them for all: ifs, not case's
+	# fall-through terminator, which is bash 4's. macOS runs this file
+	# under its /bin/bash, 3.2 (#2197: apple.yml's iOS job and SDL step
+	# failed to parse it from #1894 on; ci-quick.sh's lint refuses the
+	# form, bash32_lint).
+	if [ "$part" = all ] || [ "$part" = gcc ]; then
 		out=$(run_tests secret-gcc "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "$secret_tests" 2>&1 | tee /dev/stderr) || status=1
 		frames_run_check secret-gcc "$secret_gcc_tests" "$out" || status=1
 		n=$(grep -cE -- '^--- PASS: TestSecret[A-Za-z0-9_]+ ' <<< "$out" || true)
@@ -694,16 +705,17 @@ job_secret_scan() {
 			echo "secret-gcc: only $n TestSecret tests passed, fewer than $secret_c_min" >&2
 			status=1
 		fi
-		;;&
-	all | gcc-frames)
+	fi
+	if [ "$part" = all ] || [ "$part" = gcc-frames ]; then
 		frames_run secret-gcc-frames "$skips_cgen" TestAesGcmFrames '' ./internal/testrun -count=1 -timeout 15m -run '^TestAesGcmFrames$' || status=1
-		;;&
-	all | clang)
+	fi
+	if [ "$part" = all ] || [ "$part" = clang ]; then
 		secret_c_clang - || status=1
-		;;&
-	all | clang-frames)
+	fi
+	if [ "$part" = all ] || [ "$part" = clang-frames ]; then
 		secret_c_clang TestAesGcmFrames frames || status=1
-		;;&
+	fi
+	case "$part" in
 	all)
 		# Every timing test of std built at -O2 with gcc and with clang,
 		# the sink in its body and what it times present (#1896): no
@@ -714,11 +726,6 @@ job_secret_scan() {
 	ct-[1-3])
 		# The same, a third of its packages, by ct_weights (ct_part).
 		ct_part "${part#ct-}" 3 || status=1
-		;;
-	gcc | gcc-frames | clang | clang-frames) ;;
-	*)
-		echo "SECRET_PART is gcc, gcc-frames, clang, clang-frames or ct-1 to ct-3, not $part" >&2
-		return 2
 		;;
 	esac
 	return "$status"

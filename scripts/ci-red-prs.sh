@@ -8,6 +8,12 @@
 # each tick (lanes.md, rule 20): on 8 December four pull requests sat
 # red for up to two hours with auto-merge set, and nothing said so.
 # Prints nothing when none is red; one call to GitHub.
+#
+# Without BRANCH it also prints each workflow whose newest finished run
+# on main (a push, not cancelled) failed, one a line, "main: WORKFLOW
+# red at SHA (run ID)": a second call. The leader's tick read ci.yml's
+# runs alone, and apple.yml's macOS and iOS jobs stayed red on main from
+# 8 December to the triage of #2197, three weeks, unseen.
 set -euo pipefail
 
 branch=${1:-}
@@ -23,3 +29,14 @@ gh pr list --state open -L 200 --json number,title,headRefName,isDraft,statusChe
 			echo "$line ($head)"
 		fi
 	done
+
+if [ -z "$branch" ]; then
+	# The newest 200 pushes to main: every workflow that runs on one has
+	# a finished run among them, unless it has not run for that long.
+	gh run list --branch main --event push -L 200 --json workflowName,status,conclusion,headSha,databaseId \
+		--jq '[.[] | select(.status == "completed" and .conclusion != "cancelled" and .conclusion != "skipped")]
+			| group_by(.workflowName)[]
+			| first
+			| select(.conclusion != "success")
+			| "main: \(.workflowName) \(.conclusion) at \(.headSha[0:9]) (run \(.databaseId))"'
+fi
