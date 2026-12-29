@@ -55,8 +55,11 @@ var (
 // A shim of macOS, xcrun or a compiler of shimDir, is the same file
 // whichever clang it runs: its identity adds that clang's, as above,
 // which xcrun --find names. That is one process, once in a process for
-// each shim and choice of Xcode ($DEVELOPER_DIR, $TOOLCHAINS); a
-// compiler that is no shim runs none.
+// each shim and choice of Xcode ($DEVELOPER_DIR, $TOOLCHAINS), which
+// every deox process that builds on macOS pays, a cached one too;
+// xcrun answers from a cache of its own, and its cost there is to be
+// read from main's apple run (#2205). A compiler that is no shim runs
+// none.
 func CCIdentity(cc string) string {
 	ccPathMu.Lock()
 	path, ok := ccPaths[cc]
@@ -74,7 +77,15 @@ func CCIdentity(cc string) string {
 		return cc
 	}
 	id := fileIdentity(path)
-	if xcrun, tool := shimOf(path); xcrun != "" {
+	xcrun, tool := shimOf(path)
+	if xcrun == "" {
+		// A link to a shim from elsewhere (a /usr/local/bin/cc to
+		// /usr/bin/clang) is that shim.
+		if real, err := filepath.EvalSymlinks(path); err == nil && real != path {
+			xcrun, tool = shimOf(real)
+		}
+	}
+	if xcrun != "" {
 		behind := shimRuns(xcrun, tool)
 		if behind == "" {
 			// xcrun found none: the compile that follows fails with its
@@ -103,7 +114,12 @@ func fileIdentity(path string) string {
 // so the xcrun to ask and the tool it runs: xcrun itself, which deox
 // runs as `xcrun --sdk SDK clang` (the xcode toolchain), or a compiler
 // of shimDir, which runs the xcrun beside it. "" for any other: by its
-// name and directory, with no process and no read of the file.
+// name and directory, with no process and no read of the file. For
+// xcrun the question is `xcrun --find clang`, without the --sdk the
+// compile passes: clang comes from the toolchain, not the SDK, in the
+// Xcodes of today, and the SDK is in the key through the flags; were
+// a platform to carry a clang of its own again, the twin would be
+// `xcrun --sdk SDK --find clang`.
 func shimOf(path string) (xcrun, tool string) {
 	base := filepath.Base(path)
 	if base == "xcrun" {

@@ -210,6 +210,22 @@ func TestCCIdentityBehindTheShim(t *testing.T) {
 	if viaCC17 := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt"); viaCC17 == viaCC16 {
 		t.Errorf("the shims' cc running another clang keeps its key")
 	}
+	// A link to that shim from elsewhere, as a /usr/local/bin/cc to
+	// /usr/bin/clang, is the shim.
+	linked := t.TempDir()
+	if err := os.Symlink(filepath.Join(shim, "cc"), filepath.Join(linked, "cc")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", linked)
+	pointXcrun(t, shim, clang16)
+	ForgetCCIdentities()
+	viaLink16 := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt")
+	pointXcrun(t, shim, clang17)
+	ForgetCCIdentities()
+	if viaLink17 := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt"); viaLink17 == viaLink16 {
+		t.Errorf("a link to the shims' cc running another clang keeps its key")
+	}
+	t.Setenv("PATH", shim)
 
 	// A compiler that is no shim is not run for its key: a cc that logs
 	// when it runs, keyed ten times, logs nothing.
