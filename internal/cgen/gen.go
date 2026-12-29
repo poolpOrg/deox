@@ -674,6 +674,9 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	g.emitFuzz(out)
 	g.emitInits(out)
 	out.WriteString("\nstatic void dx_main_task(void *arg) {\n\t(void)arg;\n")
+	// A batch's key, out of the arguments before any of the package's
+	// code runs (#2219).
+	out.WriteString("\tdx_test_batch_key();\n")
 	// The package's directory, for a runner that cannot start the test
 	// in it: the iOS simulator's (internal/testrun/ios.go).
 	out.WriteString("\t{\n\t\tconst char *dir = getenv(\"DEOX_TEST_DIR\");\n\t\tif (dir != NULL && *dir != 0 && chdir(dir) != 0) {\n\t\t\tfprintf(stderr, \"cannot enter %s: %s\\n\", dir, strerror(errno));\n\t\t\tdx_exit_code = 2;\n\t\t\treturn;\n\t\t}\n\t}\n")
@@ -691,7 +694,7 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--bench\") == 0) {\n\t\tdx_run_bench(dx_argv[2]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-ct\") == 0) {\n\t\tfor (int i = 0; dx_ct_names[i]; i++) printf(\"%s\\n\", dx_ct_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 4 && strcmp(dx_argv[1], \"--ct\") == 0) {\n\t\tdx_run_ct(dx_argv[2], strtod(dx_argv[3], NULL));\n\t\treturn;\n\t}\n")
-	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --list-seeds | --run NAME | --run-batch NAME... | --list-benches | --bench NAME | --list-fuzz | --run-fuzz NAME [FILE...] | --list-ct | --ct NAME SECONDS\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
+	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --list-seeds | --run NAME | --run-batch KEY NAME... | --list-benches | --bench NAME | --list-fuzz | --run-fuzz NAME [FILE...] | --list-ct | --ct NAME SECONDS\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
 	out.WriteString("\nint main(int argc, char **argv) {\n\tdx_init(argc, argv);\n\tdx_run(dx_main_task, NULL);\n}\n")
 }
 

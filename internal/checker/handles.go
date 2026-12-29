@@ -18,10 +18,29 @@ import (
 // whose T is a handle, and that instance is refused where it is made,
 // naming the type argument.
 
-// refWritten is where ref T is written for a type parameter T.
+// refWritten is where ref T is written for a type parameter T, and
+// how: kw is the source's spelling, ref, shared or ref mut, which the
+// refusal names (#2223).
 type refWritten struct {
 	at   token.Pos
 	file string
+	kw   string
+	// name is the type parameter's, as written there: a caller's
+	// parameter that reaches it is named beside it (syntax's review of
+	// #2226).
+	name string
+}
+
+// refKeyword is how a ref is spelled in the source: shared, ref mut
+// (refused, but still named so), or ref.
+func refKeyword(mut, shared bool) string {
+	switch {
+	case shared:
+		return "shared"
+	case mut:
+		return "ref mut"
+	}
+	return "ref"
 }
 
 // handleArg is a type argument that is a handle, given to a generic
@@ -54,8 +73,8 @@ func (c *Checker) handleOfHandle(ref *types.Ref, at token.Pos) bool {
 }
 
 // noteRefParam records that ref T is written for the type parameter
-// t, when it is one.
-func (c *Checker) noteRefParam(t types.Type, at token.Pos) {
+// t, when it is one, spelled kw.
+func (c *Checker) noteRefParam(t types.Type, kw string, at token.Pos) {
 	tp, ok := t.(*types.TypeParam)
 	if !ok || tp.Unit != nil {
 		return
@@ -64,7 +83,7 @@ func (c *Checker) noteRefParam(t types.Type, at token.Pos) {
 		c.refParams = map[*types.TypeParam]refWritten{}
 	}
 	if _, seen := c.refParams[tp]; !seen {
-		c.refParams[tp] = refWritten{at: at, file: c.file}
+		c.refParams[tp] = refWritten{at: at, file: c.file, kw: kw, name: tp.Name}
 	}
 }
 
@@ -132,7 +151,11 @@ func (c *Checker) checkHandleInstances() {
 		out = append(out, refusal{file, at, msg})
 	}
 	why := func(tp *types.TypeParam, b types.Type, w refWritten) string {
-		return fmt.Sprintf("has %s for %s, a handle, and the ref %s written at %s:%s would make a handle to a handle, which is refused: nothing is reached through it, as a field or a method is found through one handle", b, tp.Name, tp.Name, filepath.Base(w.file), w.at)
+		reaches := ""
+		if w.name != tp.Name {
+			reaches = ", which " + tp.Name + " reaches,"
+		}
+		return fmt.Sprintf("has %s for %s, a handle, and the %s %s written at %s:%s%s would make a handle to a handle, which is refused: nothing is reached through it, as a field or a method is found through one handle", b, tp.Name, w.kw, w.name, filepath.Base(w.file), w.at, reaches)
 	}
 	for _, ic := range c.instCalls {
 		// In order of the type parameters, for one message per call.

@@ -407,7 +407,9 @@ dx_drops *dx_drops_now(void);
 /* Parks the task until ns nanoseconds have passed. */
 void dx_sleep_ns(int64_t ns);
 int64_t dx_now_ns(void);  /* monotonic */
-/* deox test --run-batch NAME... (internal/testrun/batch.go). */
+/* deox test --run-batch KEY NAME... (internal/testrun/batch.go): the
+ * key taken out of the arguments, then the names run. */
+void dx_test_batch_key(void);
 void dx_test_batch(int n, char **names, void (*run)(const char *));
 int64_t dx_unix_ns(void); /* wall clock */
 

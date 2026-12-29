@@ -1911,7 +1911,7 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		if c.handleOfHandle(r, t.At) {
 			return types.Typ[types.Invalid]
 		}
-		c.noteRefParam(elem, t.At)
+		c.noteRefParam(elem, refKeyword(t.Mut, t.Shared), t.At)
 		return r
 	case *ast.ChanType:
 		elem := c.typeOf(t.Elem, scope)

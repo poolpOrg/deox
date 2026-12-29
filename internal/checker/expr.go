@@ -1182,16 +1182,10 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 			return c.invalidOp(e.At)
 		}
 		if isHandle(t) {
-			kw := "ref"
-			if e.Shared {
-				kw = "shared"
-			} else if e.Mut {
-				kw = "ref mut"
-			}
-			c.errorf(e.At, "%s of a handle, %s, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself", kw, t)
+			c.errorf(e.At, "%s of a handle, %s, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself", refKeyword(e.Mut, e.Shared), t)
 			return c.invalidOp(e.At)
 		}
-		c.noteRefParam(t, e.At)
+		c.noteRefParam(t, refKeyword(e.Mut, e.Shared), e.At)
 		c.consume(x, "box with ref")
 		if x.borrowed && !types.IsTrivial(t) {
 			return c.invalidOp(e.At)

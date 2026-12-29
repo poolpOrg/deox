@@ -3,6 +3,8 @@ package testrun
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -18,25 +20,40 @@ import (
 // A batch (#2203) runs a package's plain tests in one process, one
 // after another, where each used to be a process of its own: on a
 // phone's simulator a launch costs half a second, far more than most
-// tests. The test binary's --run-batch NAME... (dx_test_batch, deox.c)
-// runs the names in order and writes a line on its standard error
-// before and after each,
+// tests. The test binary's --run-batch KEY NAME... (dx_test_batch,
+// deox.c) runs the names in order and writes a line on its standard
+// error before and after each,
 //
-//	\x1edeox-test start NAME
-//	\x1edeox-test end NAME RC NS
+//	\x1edeox-test KEY start NAME
+//	\x1edeox-test KEY end NAME RC NS
 //
 // RC the test's exit code and NS its own time in nanoseconds, and
 // after a test whose end leaves the process unfit for the rest (one
 // that made os.notify heard, which turns the deadlock check off),
 //
-//	\x1edeox-test break NAME WHY
+//	\x1edeox-test KEY break NAME WHY
 //
-// and stops. runBatch reads the lines as they come and gives each test
+// and stops. KEY is made at random for each launch (batchLaunch), and
+// the binary takes it out of its arguments before any of the package's
+// code runs (dx_test_batch_key): a test cannot write a line of the
+// runtime's, and one it writes, its end line forged to pass, is its
+// output (#2219). The key is an argument, not a descriptor of its own
+// or a variable: simctl and adb carry a process's arguments and its two
+// streams to the device and back, and nothing else this needs. runBatch reads the lines as they come and gives each test
 // the verdict a process of its own would give it; a test that ends the
 // process (a panic, a signal, an exit, a timeout) has the process's
 // verdict, and the names after it are run in another launch.
 
 const batchMark = "\x1edeox-test "
+
+// newBatchKey is a launch's key: 128 random bits in hex.
+func newBatchKey() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
 
 // batchGrace is how long the pipe is read after the process ended:
 // what is left in it, unless a child the test started holds it open.
@@ -243,7 +260,7 @@ type batchResult struct {
 }
 
 // runBatch runs names through argv (the test binary, after any of
-// Options.Exec) with --run-batch, in dir with env, each test timed out
+// Options.Exec) with --run-batch and a key, in dir with env, each test timed out
 // after timeout from its start line, and returns a verdict per name in
 // order.
 func runBatch(argv []string, dir string, env []string, names []string, timeout time.Duration) []batchResult {
@@ -266,7 +283,12 @@ type batchEvent struct {
 // batchLaunch is one launch: the verdicts of the tests it ran, at
 // least one, the first of names among them.
 func batchLaunch(argv []string, dir string, env []string, names []string, timeout time.Duration) []batchResult {
-	args := append(append(append([]string{}, argv[1:]...), "--run-batch"), names...)
+	key, err := newBatchKey()
+	if err != nil {
+		return []batchResult{{name: names[0], failed: true, output: []byte(err.Error() + "\n")}}
+	}
+	mark := []byte(batchMark + key + " ")
+	args := append(append(append([]string{}, argv[1:]...), "--run-batch", key), names...)
 	cmd := exec.Command(argv[0], args...)
 	cmd.Dir = dir
 	cmd.Env = env
@@ -357,13 +379,13 @@ read:
 		// may not end in a newline: a print("x") puts the mark in the
 		// middle of the line, after the test's own bytes (main's and
 		// values' reviews of #2206).
-		if k := bytes.Index(line, []byte(batchMark)); k > 0 {
+		if k := bytes.Index(line, mark); k > 0 {
 			output.Write(line[:k])
 			line = line[k:]
 		}
-		f := strings.Fields(strings.TrimPrefix(string(line), batchMark))
+		f := strings.Fields(string(bytes.TrimPrefix(line, mark)))
 		switch {
-		case !bytes.HasPrefix(line, []byte(batchMark)):
+		case !bytes.HasPrefix(line, mark):
 			output.Write(line)
 		case !running && !stopped && next < len(names) && len(f) == 2 && f[0] == "start" && f[1] == names[next]:
 			running, started = true, time.Now()
@@ -400,7 +422,8 @@ read:
 		case !running && len(f) >= 2 && f[0] == "break" && next > 0 && f[1] == names[next-1]:
 			stopped = true
 		default:
-			// A test that writes the marker itself: its own output.
+			// A line with the key that is none of the above: kept, as
+			// the test's.
 			output.Write(line)
 		}
 	}
