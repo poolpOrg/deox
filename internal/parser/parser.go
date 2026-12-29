@@ -1988,7 +1988,7 @@ func (p *Parser) parseUnary() ast.Expr {
 		p.next()
 		return &ast.UnaryExpr{At: pos, Op: token.NOT, X: p.parseUnary()}
 	}
-	if p.is(token.IDENT) && p.tok.Lit == "weak" && p.peek(1).Pos.Line == pos.Line && weakOperand(p.peek(1).Kind) {
+	if p.is(token.IDENT) && p.tok.Lit == "weak" && p.peek(1).Pos.Line == pos.Line && weakOperand(p.peek(1)) {
 		// weak x, the non-owning handle #608 step 12 removed: the
 		// handle is the link. weak(x), weak[i] and weak - 1 stay a
 		// call, an index and a subtraction, of a name weak.
@@ -3300,18 +3300,22 @@ func (p *Parser) weakType(pos token.Pos) ast.Type {
 	return &ast.RefType{At: pos, Mut: mut, Shared: mut, Elem: p.parseTypeOperand()}
 }
 
-// weakOperand reports whether a token of kind k after the name weak
-// begins the operand of a weak x that #608 step 12 removed: what
-// startsOperand says, but for (, [, - and !, after which weak is a name
-// called, indexed or subtracted from.
-func weakOperand(k token.Kind) bool {
-	switch k {
+// weakOperand reports whether the token t after the name weak begins
+// the operand of a weak x that #608 step 12 removed: what startsOperand
+// says, but for (, [, - and !, after which weak is a name called,
+// indexed or subtracted from, and for the word and, Python's &&, which
+// parseBinary refuses with its fix (values' review).
+func weakOperand(t token.Token) bool {
+	if t.Kind == token.IDENT && t.Lit == "and" {
+		return false
+	}
+	switch t.Kind {
 	case token.LPAREN, token.LBRACK, token.SUB, token.NOT:
 		return false
 	case token.SHARED, token.REF:
 		return true
 	}
-	return startsOperand(k)
+	return startsOperand(t.Kind)
 }
 
 // weakExpr reads weak x, which #608 step 12 removed, as x, refusing it

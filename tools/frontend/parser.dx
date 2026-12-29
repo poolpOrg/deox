@@ -1905,7 +1905,7 @@ fn (p: mut Parser) parse_unary() -> Result[Expr, Bail] {
     }
     if p.is(Kind.Ident) && p.tok.lit == "weak" {
         let n = p.peek(1)
-        if n.pos.line == pos.line && weak_operand(n.kind) {
+        if n.pos.line == pos.line && weak_operand(n) {
             // weak x, the non-owning handle #608 step 12 removed: the
             // handle is the link.
             return p.weak_expr(pos)
@@ -3276,10 +3276,13 @@ fn (p: mut Parser) weak_type(pos: Pos) -> Result[Type, Bail] {
     return Ok(Type.RefType(RefType{ at: pos, mut_: mut_, shared_: mut_, elem: Some(p.parse_type_operand()?) }))
 }
 
-// Whether a token of kind k after the name weak begins the operand of
-// a weak x: starts_operand's, but for (, [, - and !, after which weak is
-// a name called, indexed or subtracted from (parser.go, weakOperand).
-fn weak_operand(k: Kind) -> bool {
+// Whether the token t after the name weak begins the operand of a weak
+// x: starts_operand's, but for (, [, - and !, after which weak is a
+// name called, indexed or subtracted from, and for the word and
+// (parser.go, weakOperand).
+fn weak_operand(t: Token) -> bool {
+    if t.kind == Kind.Ident && t.lit == "and" { return false }
+    let k = t.kind
     return match k {
         Lparen | Lbrack | Sub | Not => false
         Shared | Ref => true
