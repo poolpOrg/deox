@@ -2,9 +2,9 @@
 // (SPEC §2.4: a named type is judged as the type it is declared over;
 // #2184's example, from values' probe of it): a List of handles and a
 // program's own generic struct bound to a handle, each under a name.
-// Counted by live_boxes and drop lines, as namedhandle.dx's. A named
-// Option of a handle, `type Back = Option[shared Ring]`, joins the row
-// with #2185's fix: on the LLVM backend one in a field crashes, cycle
+// Counted by live_boxes and drop lines, as namedhandle.dx's. And a
+// named Option of a handle, `type Back = Option[shared Ring]`: before
+// #2185's fix one in a field crashed the LLVM backend's program, cycle
 // or not.
 import "runtime"
 
@@ -12,6 +12,7 @@ struct Ring {
     name: string
     kids: Option[Kids]
     held: Option[Held]
+    maybe: Option[Back]
 }
 
 struct Gs[T] {
@@ -20,10 +21,13 @@ struct Gs[T] {
 
 type Kids = List[shared Ring]
 type Held = Gs[shared Ring]
+type Back = Option[shared Ring]
 
 fn (r: own Ring) drop() => println(f"drop {r.name}")
 
-fn ring(name: string) -> shared Ring => shared Ring{ name: name, kids: None, held: None }
+fn ring(name: string) -> shared Ring {
+    return shared Ring{ name: name, kids: None, held: None, maybe: None }
+}
 
 fn kids() {
     let r = ring("named list")
@@ -37,6 +41,12 @@ fn held() {
     r.held = Some(Gs[shared Ring]{ v: q } as Held)
 }
 
+fn option() {
+    let r = ring("named option")
+    let q = r
+    r.maybe = Some(Some(q) as Back)
+}
+
 fn main() {
     let before = runtime.live_boxes()
     kids()
@@ -45,4 +55,7 @@ fn main() {
     held()
     runtime.collect_cycles()
     println(f"named generic struct: {runtime.live_boxes() - before} left")
+    option()
+    runtime.collect_cycles()
+    println(f"named option: {runtime.live_boxes() - before} left")
 }
