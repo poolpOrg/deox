@@ -1,0 +1,134 @@
+// A named type over an Option of a handle (#2185): type Back =
+// Option[shared Ring] is the Option it names, a nullable pointer, as
+// the Option itself is, wherever it stands: a field, a local, a
+// parameter, a result, an enum's payload, a List's element and a Map's
+// value; an Option of one, written Option[Back] and Back?; a named
+// Result over a handle; and a named tuple and array holding an
+// Option[shared T]. The LLVM backend took Back for the Option's tagged
+// form in a conversion and copied the box's first word for the pointer.
+struct Ring {
+    name: string
+    maybe: Option[Back]
+    also: Back?
+}
+
+type Back = Option[shared Ring]
+
+type Next = Back
+
+type Fallible = Result[shared Ring, string]
+
+type Pair = (int, Option[shared Ring])
+
+type Slots = [2]Option[shared Ring]
+
+enum Hold {
+    Empty
+    Some(Back)
+}
+
+fn ring(name: string) -> shared Ring => shared Ring{ name: name, maybe: None, also: None }
+
+fn name_of(b: Back) -> string {
+    return match b as Option[shared Ring] {
+        Some(r) => r.name
+        None    => "none"
+    }
+}
+
+fn back_of(r: shared Ring) -> Back {
+    let o: Option[shared Ring] = Some(r)
+    return o as Back
+}
+
+fn none_back() -> Back {
+    let o: Option[shared Ring] = None
+    return o as Back
+}
+
+fn hold_name(h: Hold) -> string {
+    return match h {
+        Hold.Some(b) => name_of(b)
+        Hold.Empty   => "empty"
+    }
+}
+
+fn fallible(ok: bool) -> Fallible {
+    if ok {
+        let ok_r: Result[shared Ring, string] = Ok(ring("ok"))
+        return ok_r as Fallible
+    }
+    let err_r: Result[shared Ring, string] = Err("no")
+    return err_r as Fallible
+}
+
+fn main() {
+    let other = ring("other")
+    let r = ring("r")
+
+    // A field: Option[Back] and Back?, assigned, read and replaced.
+    r.maybe = Some(Some(other) as Back)
+    r.also = Some(back_of(other))
+    let inner = match r.maybe {
+        Some(b) => name_of(b)
+        None    => "unset"
+    }
+    println(f"field {inner} {name_of(r.also or none_back())}")
+    r.maybe = Some(none_back())
+    r.also = None
+    let gone = match r.maybe {
+        Some(b) => name_of(b)
+        None    => "unset"
+    }
+    println(f"replaced {gone} {r.also == None}")
+
+    // A local, a parameter and a result, through a second name too.
+    let local: Back = back_of(r)
+    let next: Next = local as Next
+    println(f"local {name_of(local)} {name_of(next as Back)} {name_of(none_back())}")
+
+    // An enum's payload.
+    println(f"enum {hold_name(Hold.Some(back_of(other)))} {hold_name(Hold.Empty)}")
+
+    // A List's element and a Map's value.
+    let mut xs = [Back][]
+    xs.push(back_of(other))
+    xs.push(none_back())
+    xs.push(back_of(r))
+    println(f"list {xs.len()} {name_of(xs[0])} {name_of(xs[1])} {name_of(xs[2])}")
+    let mut m = [string, Back]{}
+    m["a"] = back_of(other)
+    m["b"] = none_back()
+    let a = m.get("a") or none_back()
+    let b = m.get("b") or none_back()
+    println(f"map {m.len()} {name_of(a)} {name_of(b)}")
+
+    // A named Result over a handle.
+    let fr = match fallible(true) as Result[shared Ring, string] {
+        Ok(x)  => x.name
+        Err(e) => e
+    }
+    let fe = match fallible(false) as Result[shared Ring, string] {
+        Ok(x)  => x.name
+        Err(e) => e
+    }
+    println(f"result {fr} {fe}")
+
+    // A named tuple and a named array holding an Option[shared Ring].
+    let p: Pair = (7, Some(other)) as Pair
+    let s: Slots = [Some(r), None] as Slots
+    let pn = match (p as (int, Option[shared Ring])).1 {
+        Some(x) => x.name
+        None    => "none"
+    }
+    let sa = s as [2]Option[shared Ring]
+    let s0 = match sa[0] {
+        Some(x) => x.name
+        None    => "none"
+    }
+    let s1 = match sa[1] {
+        Some(x) => x.name
+        None    => "none"
+    }
+    println(f"tuple {(p as (int, Option[shared Ring])).0} {pn} array {s0} {s1}")
+}

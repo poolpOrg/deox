@@ -40,11 +40,30 @@ type Layout struct {
 // RoundUp rounds n up to a multiple of the alignment a.
 func RoundUp(n, a int64) int64 { return (n + a - 1) / a * a }
 
+// OptionOf is t, or, for a named type over another named type (type
+// Back = Option[shared T]), the type its chain of names ends at: the
+// Option, the Result or the struct it names. A named type over an
+// Option is that Option, laid out and passed as it is (SPEC §3.3), so
+// the niche form is decided on it (#2185).
+func OptionOf(t Type) Type {
+	for {
+		n, ok := t.(*Named)
+		if !ok {
+			return t
+		}
+		u, ok := n.Underlying().(*Named)
+		if !ok {
+			return t
+		}
+		t = u
+	}
+}
+
 // IsNiche reports whether an Option of t is represented as t itself,
 // with null for None: a handle, a channel or an arena pointer, none of
 // which is ever null when there.
 func IsNiche(t Type) bool {
-	n, ok := t.(*Named)
+	n, ok := OptionOf(t).(*Named)
 	if !ok || n.Obj == nil || n.Obj.Name() != "Option" || n.Obj.Pkg == nil || n.Obj.Pkg.Name != "prelude" || len(n.Args) != 1 {
 		return false
 	}

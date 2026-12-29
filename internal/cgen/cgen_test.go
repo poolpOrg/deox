@@ -916,6 +916,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "through a handle 7\nthrough a tuple's handle 8\nthrough a struct's handle 9\nthrough a list's handle 12\nthrough an option's handle 13\nmethod through a handle 2\nmethod through a tuple's handle 2\npush through a handle 3\nthe one object 10\npassed 11\nkept 2 3\n",
 		},
 		{
+			// A named type over an Option of a handle is the nullable
+			// pointer the Option is, wherever it stands (#2185).
+			file:    "namedoption.dx",
+			wantOut: "field other other\nreplaced none true\nlocal r r none\nenum other empty\nlist 3 other none r\nmap 2 other none\nresult ok no\ntuple 7 other array r none\n",
+		},
+		{
 			// A closure without parameter types takes T from a typed one
 			// after it among the arguments (#2172).
 			file:    "closureinferorder.dx",
@@ -3056,6 +3062,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/closurehandle.dx", must: true},
 		{file: "../checker/testdata/ok/namedfneffects.dx", must: true},
 		{file: "../checker/testdata/ok/closureinferorder.dx", must: true},
+		{file: "../checker/testdata/ok/namedoption.dx", must: true},
 		{file: "../checker/testdata/ok/namednum.dx", must: true},
 		{file: "../checker/testdata/ok/sliceborrow.dx", must: true},
 		{file: "../checker/testdata/ok/unitclosure.dx", must: true},

@@ -16,7 +16,8 @@ import (
 // optNiche returns the payload type when t is an Option represented as a
 // nullable pointer.
 func (g *Gen) optNiche(t types.Type) (types.Type, bool) {
-	n, ok := t.(*types.Named)
+	// A named type over the Option is the Option (#2185).
+	n, ok := types.OptionOf(t).(*types.Named)
 	if !ok || g.optionType == nil || n.Origin() != g.optionType || len(n.Args) != 1 {
 		return nil, false
 	}
