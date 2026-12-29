@@ -26,7 +26,7 @@ func fakeBatchBinary(t *testing.T, log string) string {
 		"echo \"$*\" >> '" + log + "'\n" +
 		"[ \"$1\" = --run-batch ] || exit 2\n" +
 		"shift\n" +
-		"case $1 in nostart*) echo 'usage: no --run-batch here' >&2; exit 2 ;; esac\n" +
+		"case $1 in nostart*) echo 'usage: no --run-batch here' >&2; exit 2 ;; inithang*) exec sleep 30 ;; esac\n" +
 		"for n in \"$@\"; do\n" +
 		"  printf '\\036deox-test start %s\\n' \"$n\" >&2\n" +
 		"  case $n in\n" +
@@ -38,6 +38,9 @@ func fakeBatchBinary(t *testing.T, log string) string {
 		"  exits3*) exit 3 ;;\n" +
 		"  noise*) printf '\\036deox-test end other 0 1\\n' >&2; echo \"after noise\" ;;\n" +
 		"  breaks*) printf '\\036deox-test end %s 0 1000\\n\\036deox-test break %s os.notify\\n' \"$n\" \"$n\" >&2; exit 0 ;;\n" +
+		"  nonl*) printf 'partial %s' \"$n\" ;;\n" +
+		"  late*) printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2; echo 'leak report' >&2; exit 23 ;;\n" +
+		"  exithang*) printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2; exec sleep 30 ;;\n" +
 		"  esac\n" +
 		"  printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2\n" +
 		"done\n"
@@ -58,7 +61,18 @@ func TestBatchRunner(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "launches")
 	bin := fakeBatchBinary(t, log)
-	names := []string{"pass_a", "fail_b", "dies_c", "pass_d", "hangs_e", "exits0_f", "pass_g", "exits3_h", "noise_i", "breaks_j", "nostart_l", "pass_k"}
+	names := []string{"pass_a", "fail_b", "dies_c", "pass_d", "hangs_e", "exits0_f", "pass_g", "exits3_h", "noise_i", "breaks_j", "nostart_l", "pass_k",
+		// Output with no newline before the end line, and a death after
+		// it in the same launch, which must stay dies_n's (main's
+		// review of #2206).
+		"nonl_m", "pass_p", "dies_n",
+		// A hang before the first start line (the initialisers'), and one
+		// after an end line (the process's end): timed out too.
+		"inithang_r", "pass_s", "exithang_q", "pass_o",
+		// A process that fails after a test's end line, as
+		// LeakSanitizer's exit does: that test fails (values' review of
+		// #2206).
+		"late_x", "pass_y"}
 	got := runBatch([]string{bin}, dir, nil, names, 2*time.Second)
 	if len(got) != len(names) {
 		t.Fatalf("%d verdicts for %d tests: %+v", len(got), len(names), got)
@@ -69,18 +83,27 @@ func TestBatchRunner(t *testing.T) {
 		not                    []string // none of these
 	}
 	wants := map[string]want{
-		"pass_a":    {output: []string{"out of pass_a\n"}, not: []string{"fail_b"}},
-		"fail_b":    {failed: true, output: []string{"error: fail_b failed\n"}, not: []string{"pass_a", "dies_c"}},
-		"dies_c":    {failed: true, died: true, output: []string{"panic: dies_c\n"}},
-		"pass_d":    {output: []string{"out of pass_d\n"}},
-		"hangs_e":   {failed: true, timedOut: true},
-		"exits0_f":  {output: []string{"exits0_f leaves\n"}},
-		"pass_g":    {output: []string{"out of pass_g\n"}},
-		"exits3_h":  {failed: true},
-		"noise_i":   {output: []string{"\x1edeox-test end other 0 1\n", "after noise\n"}},
-		"breaks_j":  {},
-		"nostart_l": {failed: true, output: []string{"usage: no --run-batch here\n"}},
-		"pass_k":    {output: []string{"out of pass_k\n"}},
+		"pass_a":     {output: []string{"out of pass_a\n"}, not: []string{"fail_b"}},
+		"fail_b":     {failed: true, output: []string{"error: fail_b failed\n"}, not: []string{"pass_a", "dies_c"}},
+		"dies_c":     {failed: true, died: true, output: []string{"panic: dies_c\n"}},
+		"pass_d":     {output: []string{"out of pass_d\n"}},
+		"hangs_e":    {failed: true, timedOut: true},
+		"exits0_f":   {output: []string{"exits0_f leaves\n"}},
+		"pass_g":     {output: []string{"out of pass_g\n"}},
+		"exits3_h":   {failed: true},
+		"noise_i":    {output: []string{"\x1edeox-test end other 0 1\n", "after noise\n"}},
+		"breaks_j":   {},
+		"nostart_l":  {failed: true, output: []string{"usage: no --run-batch here\n"}},
+		"pass_k":     {output: []string{"out of pass_k\n"}},
+		"nonl_m":     {output: []string{"partial nonl_m"}, not: []string{"pass_p", "dies_n", "deox-test"}},
+		"pass_p":     {output: []string{"out of pass_p\n"}, not: []string{"nonl_m"}},
+		"dies_n":     {failed: true, died: true, output: []string{"panic: dies_n\n"}},
+		"inithang_r": {failed: true, timedOut: true},
+		"pass_s":     {output: []string{"out of pass_s\n"}},
+		"exithang_q": {failed: true, timedOut: true},
+		"pass_o":     {output: []string{"out of pass_o\n"}},
+		"late_x":     {failed: true, output: []string{"leak report\n"}},
+		"pass_y":     {output: []string{"out of pass_y\n"}, not: []string{"leak report"}},
 	}
 	for i, r := range got {
 		if r.name != names[i] {
@@ -121,7 +144,7 @@ func TestBatchRunner(t *testing.T) {
 		}
 		firsts = append(firsts, f[1])
 	}
-	if got, want := strings.Join(firsts, " "), "pass_a pass_d exits0_f pass_g noise_i nostart_l pass_k"; got != want {
+	if got, want := strings.Join(firsts, " "), "pass_a pass_d exits0_f pass_g noise_i nostart_l pass_k inithang_r pass_s pass_o pass_y"; got != want {
 		t.Errorf("launches began with %s, want %s", got, want)
 	}
 }
@@ -263,6 +286,33 @@ func TestBatchPackages(t *testing.T) {
 		}
 	}
 
+	// A test whose last output has no newline: the runtime's end line
+	// follows it on the same line, and a death later in the launch is
+	// still the dying test's (main's review of #2206).
+	nonl := batchFixture(t, map[string]string{
+		"nonl_test.dx": `@test fn a_print() {
+    print("no newline here")
+}
+
+@test fn b_passes() {
+    assert(1 + 1 == 2)
+}
+
+@test fn c_panics() {
+    panic("c gives up")
+}
+`,
+	})
+	for _, mode := range []string{"", "1"} {
+		report, got := run(mode, nonl)
+		if v := verdicts(report); v["a_print"] != "ok" || v["b_passes"] != "ok" || v["c_panics"] != "FAIL" {
+			t.Errorf("DEOX_TEST_BATCH=%q, output with no newline: %v:\n%s", mode, v, report)
+		}
+		if mode == "1" && strings.Join(got, "\n") != "--run-batch a_print b_passes c_panics" {
+			t.Errorf("output with no newline: launches %q, want the one", got)
+		}
+	}
+
 	// Each test's TMPDIR, under $DEOX_TEST_TMPBASE: both tests write the
 	// same name, and neither finds the other's.
 	tmp := batchFixture(t, map[string]string{
@@ -368,6 +418,72 @@ func TestBatchEntryHostedOnly(t *testing.T) {
 		}
 		if got := strings.Contains(c, `"--run-batch"`); got != tc.want {
 			t.Errorf("%v: --run-batch in the test main %v, want %v", tc.tg, got, tc.want)
+		}
+	}
+}
+
+// TestBatchRefusal: what keeps a package's tests a process each. A
+// package-level binding of the package's own files whose value can
+// change (bindingMayChange), a sanitizer and coverage; a value, or a
+// ref to one, does not (the leader's and values' reviews of #2206).
+func TestBatchRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		name, decl, want string
+	}{
+		{"value", `let names = ["a", "b"]`, ""},
+		{"number", `let limit = 3`, ""},
+		{"ref to a value", `struct Pt {
+    x: int
+}
+
+let origin = ref Pt{ x: 0 }`, ""},
+		{"simd lanes", `let lanes: [2]Simd[u64, 4] = [
+    [1, 2, 3, 4],
+    [5, 6, 7, 8],
+]`, ""},
+		{"a hasher's secret lanes", `import "crypto/sha3"
+
+let h = sha3.new()`, ""},
+		{"a destructor", `struct Counted {
+    v: int
+}
+
+fn (c: own Counted) drop() {
+}
+
+let counted = Counted{ v: 1 }`, ""},
+		{"let mut", `let mut count = 0`, "the package-level let mut count"},
+		{"atomic", `import "sync"
+
+let drops = sync.atomic(0)`, "the package-level let drops, which holds sync.AtomicInt"},
+		{"mutex", `import "sync"
+
+let guard = sync.mutex(0)`, "the package-level let guard, which holds sync.Mutex"},
+		{"made of them", `import "sync"
+
+let once = sync.once()`, "the package-level let once, which holds sync.AtomicInt"},
+		{"channel", `let ticks = chan int(1)`, "the package-level let ticks, which holds a channel"},
+		{"a resource", `import "os"
+
+let file = os.open("x")`, "the package-level let file, which holds "},
+	} {
+		dir := batchFixture(t, map[string]string{"pkg_test.dx": tc.decl + "\n\n@test fn one() {\n    assert(true)\n}\n"})
+		info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Test: true}, dir)
+		if len(errs) > 0 {
+			t.Errorf("%s: %v", tc.name, errs)
+			continue
+		}
+		got := batchRefusal(Options{}, info)
+		if tc.want == "" && got != "" || tc.want != "" && !strings.HasPrefix(got, tc.want) {
+			t.Errorf("%s: refused for %q, want %q", tc.name, got, tc.want)
+		}
+		if tc.name == "value" {
+			if got := batchRefusal(Options{CFlags: []string{"-O1", "-fsanitize=address,undefined"}}, info); got != "the sanitizer -fsanitize=address,undefined" {
+				t.Errorf("a sanitizer: refused for %q", got)
+			}
+			if got := batchRefusal(Options{Cover: true}, info); got != "coverage" {
+				t.Errorf("coverage: refused for %q", got)
+			}
 		}
 	}
 }
