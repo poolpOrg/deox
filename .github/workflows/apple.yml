@@ -282,9 +282,14 @@ jobs:
     # only, at #776). That part fails the pull request.
     if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'ios' }}
     runs-on: macos-15
-    # The simulator's two steps take 40 to 47 minutes; one that hangs
-    # is ended at 60, not left to hold a macOS runner.
-    timeout-minutes: 60
+    # The simulator's two steps take 40 to 47 minutes on a usual runner,
+    # and a slow one runs the same tests 1.47 times as long: on main's
+    # run 52481947377 (43801b999) the simulator step needed about 63
+    # minutes and the job about 70, and 60 cancelled it with nothing
+    # hung (#2197). 90 lets a slow runner finish; one that hangs is
+    # still ended, not left to hold a macOS runner. Fewer simulator
+    # launches per package, not a higher limit, is what shortens it.
+    timeout-minutes: 90
     continue-on-error: ${{ github.event_name != 'pull_request' || vars.CI_PLATFORMS == 'on' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
