@@ -34,11 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>shared.md</b></nav>
 <main>
 <h1 id="shared-objects-a-design-sketch"><a href="#shared-objects-a-design-sketch">Shared objects: a design sketch</a></h1>
-<p>Status: built but for 9c-3B, the <code>weak</code> keyword, which the user
-holds (2026-12-28, main at 1177e4d98). Parts 1 to 8, 9's 9a, 9c-1,
-9c-2 and 9c-3A, and 10, the prose, are built; 9b was not needed; 9c-3B
-waits on the user's word ("keep weak for now, remove it later",
-2026-12-20), and with it SPEC's status line and the tick of step 12.
+<p>Status: built (2026-12-29, main at a6e5f491c). Parts 1 to 8, 9's 9a,
+9c-1, 9c-2, 9c-3A and 9c-3B, and 10, the prose, are built; 9b was not
+needed. 9c-3B, the <code>weak</code> keyword, went on the user's word of
+2026-12-29, after "keep weak for now, remove it later" (2026-12-20);
+SPEC's status line says so, and the tick of step 12 is #608's.
 A cycle through a closure's captures (#1995, #2136 and #2140), one
 through a named tuple, array, handle or function type that holds a
 handle (found in values' review of #2140), and one through a generic
@@ -419,7 +419,7 @@ the two backends' paths for it, the debugger scripts' printers and
 reflection's kinds. <code>types.Ref</code> keeps its <code>Mut</code> flag, which is
 <code>shared T</code>. Tests: an err program for each refused spelling, and
 the fix's own; the whole suite.</p>
-<p><em>Done, but for 9c-3B.</em> 9a, #1690: what was left of <code>ref T</code> moves to
+<p><em>Done.</em> 9a, #1690: what was left of <code>ref T</code> moves to
 <code>sync.Frozen</code> or a value. 9b, #1696, the test programs' <code>ref</code> made
 <code>shared</code>, was closed unmerged on 2026-12-14 under decision 6: the
 immutable <code>ref T</code> stays, so the rewrite was not needed, and the
@@ -427,18 +427,20 @@ test programs' <code>weak</code> and <code>upgrade()</code> sites moved in 9c-2 
 fix. 9c-1, #1806: the messages say <code>shared</code>. 9c-2, #1881: <code>ref
 mut</code>, <code>weak</code> and <code>upgrade()</code> refused, with <code>deox fix</code>. 9c-3 was
 split: 9c-3A, #1893, <code>types.Weak</code> and the box header's weak count
-go; 9c-3B, removing the <code>weak</code> keyword from the parser, which
-9c-2's refusal and its fix still read, is the user's call.</p>
+go; 9c-3B, on the user's word of 2026-12-29: <code>weak</code> is no keyword,
+the parser refuses <code>weak T</code>, <code>weak mut T</code> and <code>weak x</code> with the
+edit <code>deox fix</code> makes (<code>ref T</code>, <code>shared T</code>, <code>x.copy()</code>, a second
+handle as <code>weak x</code> was), and a name <code>weak</code> is a name.</p>
 </li>
 <li><strong>The prose</strong>, with part 9: see below. Tick step 12.</li>
 </ol>
-<p><em>Done</em>, but for the tick. The tutorial's chapter 10 is rewritten
+<p><em>Done.</em> The tutorial's chapter 10 is rewritten
 ("Handles: ref and shared", its file name kept); the passing <code>ref
 mut</code> of the design pages and SYNTAX's keyword note are <code>shared</code>
 (#1972); htdocs/security.html, the from-* pages and the reference
-say <code>shared T</code> is built (#1974). SPEC's status line (§0, line 62)
-says what main does, and changes only when 9c-3B lands, as does the
-tick of step 12.</p>
+say <code>shared T</code> is built (#1974). SPEC's status line (§2, line 62)
+says step 12 is built, 9c-3B among it (2026-12-29); the tick of
+step 12 is #608's.</p>
 <h2 id="the-prose-that-moves-with-it"><a href="#the-prose-that-moves-with-it">The prose that moves with it</a></h2>
 <p>Named by the tracker:</p>
 <ul>

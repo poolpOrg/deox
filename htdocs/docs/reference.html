@@ -218,13 +218,13 @@ suffix: its type comes from where it stands. SPEC §4.2.</li>
 </ul>
 <p>The keywords are <code>fn let mut pub if else for while loop match return
 break continue select chan onexit onerror unsafe asm extern
-own ref shared weak discard or in as with where true false nil</code>, and
+own ref shared discard or in as with where true false nil</code>, and
 <code>var</code> is reserved. These are keywords only where a declaration or
 clause expects them, and names elsewhere: <code>type struct enum interface
-import unit const from link borrow</code>. <code>weak</code> is still reserved: a
-program that writes it is refused, with the edit <code>deox fix</code> makes
-(<code>shared</code>, <code>ref</code>, or the handle itself), until the keyword is removed
-(#608 step 12).</p>
+import unit const from link borrow</code>. <code>weak</code> is no keyword: <code>weak T</code>,
+<code>weak mut T</code> and <code>weak x</code>, the handle #608 step 12 removed, are
+refused with the edit <code>deox fix</code> makes (<code>ref T</code>, <code>shared T</code>,
+<code>x.copy()</code>), and a name <code>weak</code> is a name.</p>
 <p>Operators, highest first; one line binds equally and associates left:</p>
 <pre class="code">postfix   x.f  t.0  x[i]  f(x)  x?
 unary     -x  !x  ~x  &amp;x  *p  &lt;-ch  ref x  shared x

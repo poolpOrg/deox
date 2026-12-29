@@ -158,9 +158,7 @@ as a type.
 <code>select(...)</code> could stand, so a function is not named <code>select</code>
 (<code>subtle</code> has <code>choose</code>).
 The two lists are the language after #608. The compiler differs in
-three words: it also reserves <code>weak</code>, which it parses only to refuse,
-with the edit <code>deox fix</code> makes, until the keyword is removed (#608
-step 12); and <code>from</code> and <code>borrow</code> are contextual, in a borrowed result,
+two words: <code>from</code> and <code>borrow</code> are contextual, in a borrowed result,
 <code>-&gt; borrow T from p</code>, which step 11 refuses wherever the function's
 body says it: what stays is a cycle of calls, a hook, a function
 with no body and what an arena made (<code>borrow T</code> is its type).
