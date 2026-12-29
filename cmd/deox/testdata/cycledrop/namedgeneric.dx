@@ -1,0 +1,48 @@
+// Cycles through a named type declared over a generic type's instance
+// (SPEC §2.4: a named type is judged as the type it is declared over;
+// #2184's example, from values' probe of it): a List of handles and a
+// program's own generic struct bound to a handle, each under a name.
+// Counted by live_boxes and drop lines, as namedhandle.dx's. A named
+// Option of a handle, `type Back = Option[shared Ring]`, joins the row
+// with #2185's fix: on the LLVM backend one in a field crashes, cycle
+// or not.
+import "runtime"
+
+struct Ring {
+    name: string
+    kids: Option[Kids]
+    held: Option[Held]
+}
+
+struct Gs[T] {
+    v: T
+}
+
+type Kids = List[shared Ring]
+type Held = Gs[shared Ring]
+
+fn (r: own Ring) drop() => println(f"drop {r.name}")
+
+fn ring(name: string) -> shared Ring => shared Ring{ name: name, kids: None, held: None }
+
+fn kids() {
+    let r = ring("named list")
+    let q = r
+    r.kids = Some([q] as Kids)
+}
+
+fn held() {
+    let r = ring("named generic struct")
+    let q = r
+    r.held = Some(Gs[shared Ring]{ v: q } as Held)
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    kids()
+    runtime.collect_cycles()
+    println(f"named list: {runtime.live_boxes() - before} left")
+    held()
+    runtime.collect_cycles()
+    println(f"named generic struct: {runtime.live_boxes() - before} left")
+}
