@@ -707,6 +707,14 @@ func TestTaskDumpParked(t *testing.T) {
 					for _, blk := range blocks {
 						head, _, _ := strings.Cut(blk, "\n")
 						if strings.Contains(head, r.state) && strings.Contains(blk, "  at "+b.fn(r.fn)) {
+							// And in the closure that started it,
+							// which ends in the call: the LLVM
+							// backend's entry of a closure, into which
+							// the link folds the body, kept no frame
+							// under that call (#2187's review).
+							if !strings.Contains(blk, "  at <closure ") {
+								t.Errorf("the task parked in %s is not shown in the closure that called it:\n%s", b.fn(r.fn), dump)
+							}
 							return
 						}
 					}

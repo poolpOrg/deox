@@ -12028,7 +12028,8 @@ static bool dx_dump_after_call(uintptr_t v) {
 	if (p[-6] == 0xff && ((p[-5] & 0xf8) == 0x90 || p[-5] == 0x15)) return true; /* call *disp32 */
 	/* The same through a SIB byte, as a call of a fn value kept on the
 	 * stack is (call *0x28(%rsp), ff 54 24 28): left out, the caller
-	 * of such a call was missing from a release dump (#2187). */
+	 * of such a call was missing from a release dump (#2187). A SIB
+	 * with no base and a disp32 (mod 00, base 101) is not taken. */
 	if (p[-3] == 0xff && p[-2] == 0x14) return true;                  /* call *(sib) */
 	if (p[-4] == 0xff && p[-3] == 0x54) return true;                  /* call *disp8(sib) */
 	if (p[-7] == 0xff && p[-6] == 0x94) return true;                  /* call *disp32(sib) */
