@@ -525,6 +525,96 @@ func checkForged(t *testing.T, how, report string, keys []string) {
 	}
 }
 
+// TestBatchProcessState: what a test leaves in the process that the
+// runtime holds outside any binding, which a process of its own drops
+// at its end, is not the next test's in a batch (#2219): a CPU profile
+// it started and did not stop is stopped, and written, after it; and
+// the environment, which C's setenv can change, is the batch's own
+// again before each test. In order and reversed, the verdicts are a
+// process each's.
+func TestBatchProcessState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the launch logger is a shell script")
+	}
+	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
+		t.Skipf("no C compiler: %v", err)
+	}
+	log := filepath.Join(t.TempDir(), "launches")
+	logged := launchLogger(t, log)
+	files := map[string]string{
+		// rename's probes of #2219: a profile left running, and a
+		// variable set through C.
+		"prof_test.dx": `import "runtime"
+
+@test fn a_leaves() -> Result[(), prelude.Error] {
+    runtime.start_cpu_profile("a_leaves.prof")?
+    return Ok(())
+}
+
+@test fn b_starts() -> Result[(), prelude.Error] {
+    runtime.start_cpu_profile("b_starts.prof")?
+    runtime.stop_cpu_profile()?
+    return Ok(())
+}
+`,
+		"env.dx": `import "ffi"
+import "stdlib.h"
+
+pub fn set(name: string, v: string) {
+    let n = ffi.to_cstring(name)
+    let x = ffi.to_cstring(v)
+    unsafe { stdlib.setenv(n.ptr(), x.ptr(), 1) }
+}
+
+pub fn unset(name: string) {
+    let n = ffi.to_cstring(name)
+    unsafe { stdlib.unsetenv(n.ptr()) }
+}
+`,
+		"env_test.dx": `import "os"
+
+@test fn c_sets() {
+    set("DEOX_BATCH_PROBE", "1")
+    set("DEOX_BATCH_KEPT", "changed")
+    unset("DEOX_BATCH_GONE")
+}
+
+@test fn d_clean() {
+    assert(os.env("DEOX_BATCH_PROBE") == None)
+    assert(os.env("DEOX_BATCH_KEPT") == Some("kept"))
+    assert(os.env("DEOX_BATCH_GONE") == Some("here"))
+}
+`,
+	}
+	t.Setenv("DEOX_BATCH_KEPT", "kept")
+	t.Setenv("DEOX_BATCH_GONE", "here")
+	for _, mode := range []string{"", "1", "reverse"} {
+		t.Setenv("DEOX_TEST_BATCH", mode)
+		dir := batchFixture(t, files)
+		var out strings.Builder
+		if _, err := Run(Options{StdRoot: "../../std", Exec: logged}, dir, &out); err != nil {
+			t.Fatalf("DEOX_TEST_BATCH=%q: %v\n%s", mode, err, out.String())
+		}
+		report := out.String()
+		got, _ := keyedLaunches(t, log)
+		v := verdicts(report)
+		for _, name := range []string{"a_leaves", "b_starts", "c_sets", "d_clean"} {
+			if v[name] != "ok" {
+				t.Errorf("DEOX_TEST_BATCH=%q: %s is %q, want ok:\n%s", mode, name, v[name], report)
+			}
+		}
+		if mode != "" && len(got) != 1 {
+			t.Errorf("DEOX_TEST_BATCH=%s: launches %q, want the one batch", mode, got)
+		}
+		// The profile left running is written, as at a process's end.
+		for _, p := range []string{"a_leaves.prof", "b_starts.prof"} {
+			if st, err := os.Stat(filepath.Join(dir, p)); err != nil || st.Size() == 0 {
+				t.Errorf("DEOX_TEST_BATCH=%q: the profile %s: %v", mode, p, err)
+			}
+		}
+	}
+}
+
 // TestBatchEntryHostedOnly: --run-batch is the hosted test main's; the
 // freestanding one (wasi, none) is unchanged.
 func TestBatchEntryHostedOnly(t *testing.T) {
