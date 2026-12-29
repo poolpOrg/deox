@@ -1039,3 +1039,36 @@ func TestPlantedCacheNotTrusted(t *testing.T) {
 		}
 	}
 }
+
+// TestCleanOnlyTheUsersOwn: deox clean empties the cache deox env
+// names when it is this user's own, refused for its mode or not; one
+// that is not (here a link to nothing; another user's link is in
+// internal/target's TestCacheOwnership) is named and left, with a
+// failing status (#2215).
+func TestCleanOnlyTheUsersOwn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("owner and mode are Unix's")
+	}
+	dir := t.TempDir()
+	open := filepath.Join(t.TempDir(), "open")
+	if err := os.MkdirAll(filepath.Join(open, "obj"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, code := cli(t, open, dir, "", "clean"); code != 0 {
+		t.Errorf("deox clean of a cache of the user's own, refused for its mode: exit %d\n%s", code, errs)
+	}
+	if _, err := os.Stat(filepath.Join(open, "obj")); err == nil {
+		t.Errorf("deox clean left the objects of a cache of the user's own")
+	}
+	dangling := filepath.Join(t.TempDir(), "dangling")
+	if err := os.Symlink(filepath.Join(dir, "nowhere"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	_, errs, code := cli(t, dangling, dir, "", "clean")
+	if code == 0 || !strings.Contains(errs, "not emptying "+dangling) {
+		t.Errorf("deox clean of a link to nothing: exit %d\n%s", code, errs)
+	}
+}

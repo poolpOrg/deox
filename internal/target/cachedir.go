@@ -160,6 +160,27 @@ func RemoveProcessCache() {
 	}
 }
 
+// cacheOwnership says why a cache place is not this user's own, ""
+// when it is: isLink and linkOwner are the place's own (Lstat), and
+// resolved, isDir and owner what it leads to (Stat). A link is followed
+// when this user owns it: one another user owns could be pointed
+// elsewhere at any time, into this user's files, and one to nothing
+// would have the cache made where its owner chose.
+func cacheOwnership(isLink bool, linkOwner uint32, resolved, isDir bool, owner uint32, uid int) string {
+	const elsewhere = "; set DEOX_CACHE to a directory of your own"
+	switch {
+	case isLink && int(linkOwner) != uid:
+		return fmt.Sprintf("it is a link owned by uid %d, not this user (uid %d)%s", linkOwner, uid, elsewhere)
+	case !resolved:
+		return "it is a link to nothing" + elsewhere
+	case !isDir:
+		return "it is not a directory" + elsewhere
+	case int(owner) != uid:
+		return fmt.Sprintf("it is owned by uid %d, not this user (uid %d)%s", owner, uid, elsewhere)
+	}
+	return ""
+}
+
 // cacheTrust says why the directory dir, owned by owner and of mode
 // mode, is not trusted by the user uid, "" when it is: this user owns
 // it, and no one else can write into it, its group no more than the

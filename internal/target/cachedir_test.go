@@ -312,3 +312,31 @@ func TestCacheRefusedFromTheEnvironment(t *testing.T) {
 		t.Errorf("a home cache anyone can write into is kept in: %s", d)
 	}
 }
+
+// TestCacheOwnership: what deox clean empties must be this user's own,
+// whatever its mode: a link another user owns, as at the no-home name
+// in the temporary directory pointing into this user's files, is not,
+// nor is a link to nothing, a file, or another user's directory (#2215).
+func TestCacheOwnership(t *testing.T) {
+	const me, other = 1000, 1001
+	for _, c := range []struct {
+		isLink          bool
+		linkOwner       uint32
+		resolved, isDir bool
+		owner           uint32
+		why             string
+	}{
+		{false, me, true, true, me, ""},
+		{true, me, true, true, me, ""},
+		{true, other, true, true, me, "a link owned by uid 1001"},
+		{true, me, false, false, 0, "a link to nothing"},
+		{false, me, true, false, me, "not a directory"},
+		{false, other, true, true, other, "owned by uid 1001"},
+		{true, me, true, true, other, "owned by uid 1001"},
+	} {
+		why := cacheOwnership(c.isLink, c.linkOwner, c.resolved, c.isDir, c.owner, me)
+		if (why == "") != (c.why == "") || !strings.Contains(why, c.why) {
+			t.Errorf("%+v: %q, want %q", c, why, c.why)
+		}
+	}
+}

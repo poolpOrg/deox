@@ -111,17 +111,24 @@ func cleanCommand(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	// The cache deox env names, refused or not: a refused one of the
-	// user's own is emptied here as any (#2215).
+	// The cache deox env names, when it is this user's own: one refused
+	// for its mode alone (a umask of 002) is emptied as any; one that is
+	// another user's, or a link another user owns, is named and left
+	// (#2215): emptying through it would remove what it points to.
+	status := 0
 	cache := target.CachePlace()
 	var dirs []string
-	for _, d := range []string{"obj", "bin", "rt", "rt-test", "debug", "run", "script", "std", "cc", "shim"} {
-		dirs = append(dirs, filepath.Join(cache, d))
+	if why := target.CacheNotOwn(cache); why != "" {
+		fmt.Fprintf(stderr, "deox clean: not emptying %s: %s\n", cache, why)
+		status = 1
+	} else {
+		for _, d := range []string{"obj", "bin", "rt", "rt-test", "debug", "run", "script", "std", "cc", "shim"} {
+			dirs = append(dirs, filepath.Join(cache, d))
+		}
 	}
 	if mods {
 		dirs = append(dirs, filepath.Join(checker.CacheRoot(), "mod"))
 	}
-	status := 0
 	for _, d := range dirs {
 		if _, err := os.Lstat(d); err != nil {
 			continue
