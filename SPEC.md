@@ -59,9 +59,10 @@ This is the central design decision; everything else follows from it.
 Implementation status: the design of this section is #608's. The
 checker and the backends implement it as far as #608's step 11, as
 below: values, `.copy()` and the modes read from bodies, and results
-read from bodies. Of step 12, `ref mut` and `weak` are refused, with
-the edit `deox fix` makes for each, and the immutable `ref T` stays
-beside `shared T`, as decided on 2026-12-14. A result that is a part of a parameter is
+read from bodies. Step 12 is built: `ref mut` is refused, with the
+edit `deox fix` makes, `weak` is no keyword and the parser refuses
+`weak T` and `weak x` with theirs (9c-3B, 2026-12-29), and the
+immutable `ref T` stays beside `shared T`, as decided on 2026-12-14. A result that is a part of a parameter is
 read from the body with nothing written: a value result is read in
 place, not copied; a slice is returned as `-> []T`, with nothing else
 written; and a resource or a type parameter's result is lent.

@@ -697,7 +697,7 @@ func (k *kernelPass) walk(fn *types.Func) {
 		case *ast.FString:
 			refuse(x.Pos(), "a kernel cannot allocate: an f-string makes a string, a heap value; compute numbers, and format them on the host")
 			return false
-		case *ast.RefExpr, *ast.WeakExpr:
+		case *ast.RefExpr:
 			refuse(n.(ast.Node).Pos(), "a kernel cannot allocate: a ref is a heap value; keep the value in a local")
 			return false
 		case *ast.ChanExpr:

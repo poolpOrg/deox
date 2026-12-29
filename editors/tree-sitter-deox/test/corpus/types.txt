@@ -11,7 +11,6 @@ fn f(
     g: (),
     h: ref T,
     i: ref mut T,
-    j: weak mut T,
     k: chan Job,
     l: fn(int, own string) -> bool,
     m: *mut T,
@@ -63,10 +62,6 @@ fn f(
       (parameter
         (identifier)
         (ref_type
-          (type_identifier)))
-      (parameter
-        (identifier)
-        (weak_type
           (type_identifier)))
       (parameter
         (identifier)

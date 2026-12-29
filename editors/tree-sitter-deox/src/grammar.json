@@ -2363,10 +2363,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "weak_type"
-        },
-        {
-          "type": "SYMBOL",
           "name": "chan_type"
         },
         {
@@ -2858,35 +2854,6 @@
             {
               "type": "STRING",
               "value": "shared"
-            }
-          ]
-        },
-        {
-          "type": "FIELD",
-          "name": "element",
-          "content": {
-            "type": "SYMBOL",
-            "name": "_type"
-          }
-        }
-      ]
-    },
-    "weak_type": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "STRING",
-          "value": "weak"
-        },
-        {
-          "type": "CHOICE",
-          "members": [
-            {
-              "type": "STRING",
-              "value": "mut"
-            },
-            {
-              "type": "BLANK"
             }
           ]
         },
@@ -4425,10 +4392,6 @@
         {
           "type": "SYMBOL",
           "name": "ref_expression"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "weak_expression"
         },
         {
           "type": "SYMBOL",
@@ -6403,23 +6366,6 @@
         ]
       }
     },
-    "weak_expression": {
-      "type": "PREC",
-      "value": 10,
-      "content": {
-        "type": "SEQ",
-        "members": [
-          {
-            "type": "STRING",
-            "value": "weak"
-          },
-          {
-            "type": "SYMBOL",
-            "name": "_expression"
-          }
-        ]
-      }
-    },
     "as_expression": {
       "type": "PREC_LEFT",
       "value": 9,
@@ -7131,10 +7077,6 @@
         {
           "type": "SYMBOL",
           "name": "ref_type"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "weak_type"
         },
         {
           "type": "SYMBOL",

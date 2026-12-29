@@ -196,7 +196,6 @@
   "chan"
   "ref"
   "mut"
-  "weak"
   "shared"
   "with"
   "where"

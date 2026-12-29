@@ -44,12 +44,14 @@ type bailout struct{}
 
 // Parser holds parsing state.
 type Parser struct {
-	file   string
-	lex    *lexer.Lexer
-	tok    token.Token // current token
-	prev   token.Pos   // where the token before it began
-	ahead  []token.Token
-	errors ErrorList
+	file string
+	lex  *lexer.Lexer
+	tok  token.Token // current token
+	prev token.Pos   // where the token before it began
+	// prevTok is that token, whose end weakExpr's fix needs.
+	prevTok token.Token
+	ahead   []token.Token
+	errors  ErrorList
 
 	// exprLevel < 0 means a struct literal may not start here because a
 	// block follows (if/for/while/match/with headers), as in Go.
@@ -98,6 +100,7 @@ func ParseFileComments(name string, src []byte) (*ast.File, []lexer.Comment, err
 
 func (p *Parser) next() {
 	p.prev = p.tok.Pos
+	p.prevTok = p.tok
 	if len(p.ahead) > 0 {
 		p.tok = p.ahead[0]
 		p.ahead = p.ahead[1:]
@@ -1254,6 +1257,9 @@ func (p *Parser) parseTypeOperand() ast.Type {
 	p.splitPow()
 	switch p.tok.Kind {
 	case token.IDENT:
+		if p.tok.Lit == "weak" && p.peek(1).Pos.Line == pos.Line && (p.peek(1).Kind == token.MUT || startsType(p.peek(1).Kind) && p.peek(1).Kind != token.LBRACK) {
+			return p.weakType(pos)
+		}
 		if p.tok.Lit == "borrow" && startsType(p.peek(1).Kind) {
 			// borrow T: what an arena made; borrow alone is a name.
 			p.next()
@@ -1311,10 +1317,6 @@ func (p *Parser) parseTypeOperand() ast.Type {
 		// the tree moves to it (docs/shared.md).
 		p.next()
 		return &ast.RefType{At: pos, Mut: true, Shared: true, Elem: p.parseTypeOperand()}
-	case token.WEAK:
-		p.next()
-		mut := p.got(token.MUT)
-		return &ast.WeakType{At: pos, Mut: mut, Elem: p.parseTypeOperand()}
 	case token.CHAN:
 		p.next()
 		return &ast.ChanType{At: pos, Elem: p.parseTypeOperand()}
@@ -1477,7 +1479,7 @@ func exprAsType(e ast.Expr) ast.Type {
 // startsType reports whether a token of kind k can begin a type.
 func startsType(k token.Kind) bool {
 	switch k {
-	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.SHARED, token.CHAN, token.MUL, token.POW, token.FN, token.EXTERN, token.AT:
+	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.SHARED, token.CHAN, token.MUL, token.POW, token.FN, token.EXTERN, token.AT:
 		return true
 	}
 	return false
@@ -1487,7 +1489,7 @@ func startsType(k token.Kind) bool {
 // an expression. Used where either may appear (generic arguments).
 func (p *Parser) startsTypeOnly() bool {
 	switch p.tok.Kind {
-	case token.REF, token.WEAK, token.SHARED, token.MUL, token.POW, token.FN:
+	case token.REF, token.SHARED, token.MUL, token.POW, token.FN:
 		return true
 	case token.LBRACK:
 		// `[]T` or `[N]T` is a type; `[a, b]` is an array literal. Only the
@@ -1947,7 +1949,7 @@ func (p *Parser) startsExpr() bool {
 	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.FSTRING, token.CMDSTRING,
 		token.RUNE, token.TRUE, token.FALSE, token.NIL, token.LPAREN, token.LBRACK,
 		token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.POW, token.LARROW,
-		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE, token.REF, token.WEAK, token.SHARED,
+		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE, token.REF, token.SHARED,
 		token.RETURN, token.BREAK, token.CONTINUE:
 		return true
 	}
@@ -1986,6 +1988,12 @@ func (p *Parser) parseUnary() ast.Expr {
 		p.next()
 		return &ast.UnaryExpr{At: pos, Op: token.NOT, X: p.parseUnary()}
 	}
+	if p.is(token.IDENT) && p.tok.Lit == "weak" && p.peek(1).Pos.Line == pos.Line && weakOperand(p.peek(1).Kind) {
+		// weak x, the non-owning handle #608 step 12 removed: the
+		// handle is the link. weak(x), weak[i] and weak - 1 stay a
+		// call, an index and a subtraction, of a name weak.
+		return p.weakExpr(pos)
+	}
 	switch p.tok.Kind {
 	case token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.LARROW:
 		op := p.tok.Kind
@@ -1998,9 +2006,6 @@ func (p *Parser) parseUnary() ast.Expr {
 	case token.SHARED:
 		p.next()
 		return &ast.RefExpr{At: pos, Mut: true, Shared: true, X: p.parseUnary()}
-	case token.WEAK:
-		p.next()
-		return &ast.WeakExpr{At: pos, X: p.parseUnary()}
 	case token.DOTDOT, token.DOTDOTEQ:
 		// A range with no lower bound, as in xs[..n].
 		inclusive := p.is(token.DOTDOTEQ)
@@ -2157,7 +2162,7 @@ func (p *Parser) parseStarArg() ast.Expr {
 		i++
 	}
 	switch k := p.kindAt(i); {
-	case k == token.MUT, k == token.CHAN, k == token.REF, k == token.SHARED, k == token.WEAK, k == token.EXTERN, k == token.AT,
+	case k == token.MUT, k == token.CHAN, k == token.REF, k == token.SHARED, k == token.EXTERN, k == token.AT,
 		k == token.LBRACK && p.kindAt(i+1) == token.RBRACK && startsType(p.kindAt(i+2)),
 		k == token.FN && p.funcTypeAt(i):
 		return &ast.TypeExpr{T: p.parseType()}
@@ -2487,7 +2492,7 @@ func (p *Parser) parsePrimary() ast.Expr {
 // `[N]T{...}` rather than a one-element array literal.
 func (p *Parser) startsTypeAfterBracket() bool {
 	switch p.tok.Kind {
-	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.SHARED, token.CHAN, token.MUL, token.POW, token.FN:
+	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.SHARED, token.CHAN, token.MUL, token.POW, token.FN:
 		return true
 	}
 	return false
@@ -2648,7 +2653,7 @@ func (p *Parser) arrayTypeAt(i int) bool {
 		// A name, and not `as`, a keyword: [int][] as Names converts
 		// a list.
 		return true
-	case token.REF, token.WEAK, token.SHARED, token.CHAN, token.FN:
+	case token.REF, token.SHARED, token.CHAN, token.FN:
 		return true
 	case token.LPAREN:
 		// A tuple type is followed by the elements; a call is not.
@@ -3275,6 +3280,84 @@ func startsOperand(k token.Kind) bool {
 	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.RUNE, token.FSTRING,
 		token.TRUE, token.FALSE, token.LPAREN, token.LBRACK, token.NOT, token.SUB:
 		return true
+	}
+	return false
+}
+
+// weakType reads weak T and weak mut T, the non-owning handle #608 step
+// 12 removed, as the handle each becomes, ref T and shared T, refusing
+// it with the fix that writes so. weak[T] stays a name's instance.
+func (p *Parser) weakType(pos token.Pos) ast.Type {
+	p.next()
+	mut := p.got(token.MUT)
+	end := p.tok.Pos.Offset
+	if mut {
+		p.fixf(pos, "Write shared", pos.Offset, end, "shared ", "weak handles are removed: write shared T for weak mut T, which keeps its object alive; a cycle it closes is freed by the cycle collector, at its threshold, at runtime.collect_cycles() or when the task ends, and a drop in it runs then (#608 step 12)")
+	} else {
+		p.fixf(pos, "Write ref", pos.Offset, end, "ref ", "weak handles are removed: write ref T for weak T, which keeps its object alive; a cycle it closes is freed by the cycle collector, at its threshold, at runtime.collect_cycles() or when the task ends, and a drop in it runs then (#608 step 12)")
+	}
+	return &ast.RefType{At: pos, Mut: mut, Shared: mut, Elem: p.parseTypeOperand()}
+}
+
+// weakOperand reports whether a token of kind k after the name weak
+// begins the operand of a weak x that #608 step 12 removed: what
+// startsOperand says, but for (, [, - and !, after which weak is a name
+// called, indexed or subtracted from.
+func weakOperand(k token.Kind) bool {
+	switch k {
+	case token.LPAREN, token.LBRACK, token.SUB, token.NOT:
+		return false
+	case token.SHARED, token.REF:
+		return true
+	}
+	return startsOperand(k)
+}
+
+// weakExpr reads weak x, which #608 step 12 removed, as x, refusing it
+// with the fix that writes x.copy(): a second handle on x's object, as
+// weak x was, so that a ref T used again after is not moved, and a
+// shared T is copied as it would be anyway. x is put in parentheses
+// first where it is no primary expression; where its end is not known,
+// the fix takes weak away alone.
+func (p *Parser) weakExpr(pos token.Pos) ast.Expr {
+	p.next()
+	start := p.tok.Pos.Offset
+	x := p.parseUnary()
+	edits := []token.Edit{{Off: pos.Offset, End: start, New: ""}}
+	if end, ok := p.prevEnd(); ok {
+		if primaryExpr(x) {
+			edits = append(edits, token.Edit{Off: end, End: end, New: ".copy()"})
+		} else {
+			edits[0].New = "("
+			edits = append(edits, token.Edit{Off: end, End: end, New: ").copy()"})
+		}
+	}
+	p.fixEdits(pos, "Use the handle", edits, "weak is removed: use the handle itself, which keeps its object alive: x.copy() is a second handle on it, as weak x was (#608 step 12)")
+	return x
+}
+
+// prevEnd is the offset just after the token before the current one,
+// where it is a name, a ) or a ]: the end of what was just read.
+func (p *Parser) prevEnd() (int, bool) {
+	t := p.prevTok
+	switch t.Kind {
+	case token.IDENT:
+		return t.Pos.Offset + len(t.Lit), t.Lit != ""
+	case token.RPAREN, token.RBRACK:
+		return t.Pos.Offset + 1, true
+	}
+	return 0, false
+}
+
+// primaryExpr says whether x binds tighter than a selector after it, so
+// that x.copy() copies x: an operator, a prefix one among them, or a
+// conversion written x as T needs parentheses first.
+func primaryExpr(x ast.Expr) bool {
+	switch x := x.(type) {
+	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.ParenExpr:
+		return true
+	case *ast.CallExpr:
+		return !x.As
 	}
 	return false
 }

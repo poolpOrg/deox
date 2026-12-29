@@ -192,10 +192,6 @@
       {
         "type": "unit_expression",
         "named": true
-      },
-      {
-        "type": "weak_expression",
-        "named": true
       }
     ]
   },
@@ -365,10 +361,6 @@
       },
       {
         "type": "unit_type",
-        "named": true
-      },
-      {
-        "type": "weak_type",
         "named": true
       }
     ]
@@ -2210,10 +2202,6 @@
         },
         {
           "type": "slice_type",
-          "named": true
-        },
-        {
-          "type": "weak_type",
           "named": true
         }
       ]
@@ -4169,37 +4157,6 @@
     }
   },
   {
-    "type": "weak_expression",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "_expression",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "weak_type",
-    "named": true,
-    "fields": {
-      "element": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "_type",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "where_clause",
     "named": true,
     "fields": {},
@@ -4722,10 +4679,6 @@
   {
     "type": "visibility_modifier",
     "named": true
-  },
-  {
-    "type": "weak",
-    "named": false
   },
   {
     "type": "where",

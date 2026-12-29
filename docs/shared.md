@@ -1,10 +1,10 @@
 # Shared objects: a design sketch
 
-Status: built but for 9c-3B, the `weak` keyword, which the user
-holds (2026-12-28, main at 1177e4d98). Parts 1 to 8, 9's 9a, 9c-1,
-9c-2 and 9c-3A, and 10, the prose, are built; 9b was not needed; 9c-3B
-waits on the user's word ("keep weak for now, remove it later",
-2026-12-20), and with it SPEC's status line and the tick of step 12.
+Status: built (2026-12-29, main at a6e5f491c). Parts 1 to 8, 9's 9a,
+9c-1, 9c-2, 9c-3A and 9c-3B, and 10, the prose, are built; 9b was not
+needed. 9c-3B, the `weak` keyword, went on the user's word of
+2026-12-29, after "keep weak for now, remove it later" (2026-12-20);
+SPEC's status line says so, and the tick of step 12 is #608's.
 A cycle through a closure's captures (#1995, #2136 and #2140), one
 through a named tuple, array, handle or function type that holds a
 handle (found in values' review of #2140), and one through a generic
@@ -380,7 +380,7 @@ files; 9 refuses; 10 is the prose.
    `shared T`. Tests: an err program for each refused spelling, and
    the fix's own; the whole suite.
 
-   *Done, but for 9c-3B.* 9a, #1690: what was left of `ref T` moves to
+   *Done.* 9a, #1690: what was left of `ref T` moves to
    `sync.Frozen` or a value. 9b, #1696, the test programs' `ref` made
    `shared`, was closed unmerged on 2026-12-14 under decision 6: the
    immutable `ref T` stays, so the rewrite was not needed, and the
@@ -388,17 +388,19 @@ files; 9 refuses; 10 is the prose.
    fix. 9c-1, #1806: the messages say `shared`. 9c-2, #1881: `ref
    mut`, `weak` and `upgrade()` refused, with `deox fix`. 9c-3 was
    split: 9c-3A, #1893, `types.Weak` and the box header's weak count
-   go; 9c-3B, removing the `weak` keyword from the parser, which
-   9c-2's refusal and its fix still read, is the user's call.
+   go; 9c-3B, on the user's word of 2026-12-29: `weak` is no keyword,
+   the parser refuses `weak T`, `weak mut T` and `weak x` with the
+   edit `deox fix` makes (`ref T`, `shared T`, `x.copy()`, a second
+   handle as `weak x` was), and a name `weak` is a name.
 10. **The prose**, with part 9: see below. Tick step 12.
 
-   *Done*, but for the tick. The tutorial's chapter 10 is rewritten
+   *Done.* The tutorial's chapter 10 is rewritten
    ("Handles: ref and shared", its file name kept); the passing `ref
    mut` of the design pages and SYNTAX's keyword note are `shared`
    (#1972); htdocs/security.html, the from-* pages and the reference
-   say `shared T` is built (#1974). SPEC's status line (§0, line 62)
-   says what main does, and changes only when 9c-3B lands, as does the
-   tick of step 12.
+   say `shared T` is built (#1974). SPEC's status line (§2, line 62)
+   says step 12 is built, 9c-3B among it (2026-12-29); the tick of
+   step 12 is #608's.
 
 ## The prose that moves with it
 

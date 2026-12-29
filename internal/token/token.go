@@ -111,7 +111,6 @@ const (
 	BORROW
 	REF
 	MUT
-	WEAK
 	SHARED
 	FROM
 	DISCARD
@@ -147,7 +146,7 @@ var names = [...]string{
 	BREAK: "break", CONTINUE: "continue", SELECT: "select",
 	CHAN: "chan", WITH: "with",
 	ONEXIT: "onexit", ONERROR: "onerror", UNSAFE: "unsafe", ASM: "asm", EXTERN: "extern",
-	LINK: "link", OWN: "own", BORROW: "borrow", REF: "ref", MUT: "mut", WEAK: "weak", SHARED: "shared",
+	LINK: "link", OWN: "own", BORROW: "borrow", REF: "ref", MUT: "mut", SHARED: "shared",
 	FROM: "from", DISCARD: "discard", ORKW: "or", IN: "in", WHERE: "where", AS: "as",
 	TRUE: "true", FALSE: "false", NIL: "nil",
 }

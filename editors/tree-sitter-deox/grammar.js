@@ -467,7 +467,6 @@ module.exports = grammar({
       $.array_type,
       $.tuple_type,
       $.ref_type,
-      $.weak_type,
       $.chan_type,
       $.pointer_type,
       $.borrow_type,
@@ -530,7 +529,6 @@ module.exports = grammar({
 
     ref_type: $ => seq(choice(seq('ref', optional('mut')), 'shared'), field('element', $._type)),
 
-    weak_type: $ => seq('weak', optional('mut'), field('element', $._type)),
 
     chan_type: $ => prec(1, seq('chan', field('element', $._type))),
 
@@ -737,7 +735,6 @@ module.exports = grammar({
       $.chan_expression,
       $.unary_expression,
       $.ref_expression,
-      $.weak_expression,
       $.binary_expression,
       $.as_expression,
       $.range_expression,
@@ -967,7 +964,6 @@ module.exports = grammar({
 
     ref_expression: $ => prec(PREC.unary, seq(choice(seq('ref', optional('mut')), 'shared'), $._expression)),
 
-    weak_expression: $ => prec(PREC.unary, seq('weak', $._expression)),
 
     // x as T: a conversion. It binds tighter than * and looser than a
     // prefix operator, so -x as u8 converts -x. x as? T is the downcast
@@ -1046,7 +1042,6 @@ module.exports = grammar({
     _type_argument: $ => choice(
       $.slice_type,
       $.ref_type,
-      $.weak_type,
       $.pointer_type,
       $.function_type,
       $.chan_type,
