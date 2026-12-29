@@ -337,6 +337,7 @@ library internal/testrun/cryptoframes_test.go TestCryptoFrames
 library internal/testrun/ctmsan_test.go TestCtMsan
 library internal/testrun/ctvalgrind_test.go ctValgrind
 library internal/testrun/ctvalgrind_test.go TestCtValgrind
+library internal/testrun/device_test.go TestDeviceBatch
 library internal/testrun/device_test.go TestDeviceBuildRuntimeCache
 library internal/testrun/frames_test.go TestAesGcmFrames
 library internal/testrun/frames_test.go TestAesGcmO2

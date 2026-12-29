@@ -71,6 +71,12 @@ func runOnDevice(opts Options, dir string, info *checker.Info, out io.Writer) (*
 		return nil, err
 	}
 	defer dev.cleanup()
+	return runDeviceTests(opts, dev, info, out)
+}
+
+// runDeviceTests lists the tests on dev and runs them there, each in a
+// process of its own.
+func runDeviceTests(opts Options, dev device, info *checker.Info, out io.Writer) (*Result, error) {
 	bg := context.Background()
 	list, err := dev.run(bg, "", "--list")
 	if err != nil {
@@ -81,7 +87,8 @@ func runOnDevice(opts Options, dir string, info *checker.Info, out io.Writer) (*
 		timeout = 60 * time.Second
 	}
 	res := &Result{}
-	for _, name := range strings.Fields(string(list)) {
+	names := strings.Fields(string(list))
+	for _, name := range names {
 		res.Names = append(res.Names, name)
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(bg, timeout)
