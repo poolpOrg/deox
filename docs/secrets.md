@@ -626,20 +626,23 @@ From the per-run statistics on record, scaled to three classes and ten
 seconds by that rule (cut ticks, nominal), it is about 0.022% of a
 call for pkey's `has_zero` (20 ns a call, 10 million calls a second,
 window 34), 0.012% to 0.017% for mldsa's `bounded` test in #2196's
-form (170 to 210 ns, window 35), 0.025% (gcc) and 0.042% (LLVM) for
-window 29's multiply chain (2.1 µs), and 0.056% for curve25519's
-`x25519` over the point under LLVM (18 µs, window 29). Each difference
-on record sits near or below its floor: `has_zero`'s 0.027% on C would
-read about 12 at ten seconds, just over the bound; the chain's 0.011%
-about 4.6 (gcc) and 2.5 (LLVM), a pass; `bounded`'s 0.003% of window
-35 about 2. So a pass at ten seconds says nothing about a difference
-below one to six hundredths of a percent of a call, a fraction of one
-tick for a function of tens of nanoseconds, and #1892's `bounded`
-test, which read 3.7 at ten seconds and 6.3 to 7.1 at sixty, is the
-case in point; a longer run, or the same run repeated, is what reaches
-such a difference.
+form (170 to 210 ns, window 35), 0.042% (LLVM) and, under gcc, 0.039%
+or 0.003% for window 29's multiply chain (2.1 µs), as the cut-off sat
+at 9,000 ticks or at 6,240 (0.025% over the five runs blended), and
+0.056% for curve25519's `x25519` over the point under LLVM (18 µs,
+window 29). Each difference on record sits near or below its floor:
+`has_zero`'s 0.027% on C would read about 12 at ten seconds, just over
+the bound; the chain's 0.011% about 2.9 under gcc at the usual cut and
+2.5 under LLVM, a pass, though about 34 under gcc in the runs whose
+cut-off had moved; `bounded`'s 0.003% of window 35 about 2. So a pass
+at ten seconds says nothing about a difference below one to six
+hundredths of a percent of a call, a fraction of one tick for a
+function of tens of nanoseconds, and #1892's `bounded` test, which
+read 3.7 at ten seconds and 6.3 to 7.1 at sixty, is the case in point;
+a longer run, or the same run repeated, is what reaches such a
+difference.
 
-Three things make that floor looser than it reads:
+Three things qualify it:
 
 - **A run's |t| is not reproducible to better than a few times.** The
   standard error the runner prints takes the calls as independent.
@@ -648,16 +651,20 @@ Three things make that floor looser than it reads:
   error with the cut (windows 29 and 35), and 0.7 to 1.7 times without
   it. The widest is window 29's chain under gcc, whose runs read |t|
   5.7, 8.5, 9.3, 44.1 and 45.5: the cut dropped 0.2% to 0.3% of the
-  calls in three runs and a quarter in the other two, where the times'
-  spread fell from about 210 ticks to 16. One reading at the default
+  calls in three runs and a quarter in the other two, where the
+  cut-off itself had moved, from about 9,000 ticks to 6,240, just
+  above the mean of about 6,231, and the times' spread fell from about
+  215 ticks to 15. Without the cut the same five runs read |t| 0.7 to
+  3.1, so 44.1 and 45.5 are readings of the cut that the uncut times
+  do not back, not a measured effect. One reading at the default
   duration is therefore one draw, and two runs of the mask form of
   `bounded`'s test read 6.2 and 3.0 at sixty seconds (window 20). A
   null, where both classes were the same value and no difference was
   possible, read 2.8 under LLVM, 3.4 under C with clang and 6.2 under
   C with gcc at sixty seconds (window 22, 2026-12-20, on #1896), where
-  an ideal t reads above 4 about once in 15,000 runs: on this machine
-  a reading of 3 to 7 at that length is within what a null does, and
-  the floor differs by build.
+  an ideal t, read once, is above 4 about once in 15,000 runs: on this
+  machine a reading of 3 to 7 at that length is within what a null
+  does, and the floor differs by build.
 - **For a short function the cut does not cut.** A call of tens to
   hundreds of nanoseconds is tens to hundreds of ticks, and many calls
   tie at the cut-off: `has_zero`'s ticks lost 0.1% and 0.0% of each
