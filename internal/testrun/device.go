@@ -57,56 +57,14 @@ func runOnDevice(opts Options, dir string, info *checker.Info, out io.Writer) (*
 	default:
 		return nil, fmt.Errorf("the tests for %s run on a device, which deox does not reach yet; build them for the simulator, -target iossimulator/%s", opts.Target, opts.Target.Resolve().Arch)
 	}
-	c, err := cgen.GenerateTests(info)
-	if err != nil {
-		return nil, err
-	}
 	tmp, err := os.MkdirTemp("", "deox-devicetest-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
-	h, rt := cgen.Runtime()
-	for name, content := range map[string]string{"deox.h": h, "deox.c": rt, "prog.c": c} {
-		if err := os.WriteFile(filepath.Join(tmp, name), []byte(content), 0o644); err != nil {
-			return nil, err
-		}
-	}
-	bin := filepath.Join(tmp, "test")
-	args := append(append([]string{}, opts.CFlags...), "-std=gnu11", "-O1", "-fno-omit-frame-pointer", "-DDX_FRAME_POINTERS")
-	args = append(args, opts.Target.ThreadFlags()...)
-	args = append(args, opts.Target.CFlags()...)
-	args = append(args, "-Wno-unused", "-Wno-parentheses-equality")
-	// A program with inline assembly is compiled on its own, with the
-	// dialect of its templates, which the runtime is not in
-	// (cgen.AsmFlags).
-	prog := filepath.Join(tmp, "prog.c")
-	if flags := cgen.AsmFlags(opts.Target, c); len(flags) > 0 {
-		obj := filepath.Join(tmp, "prog.o")
-		cargs := append(append(append([]string{}, args...), flags...), "-c", "-I", tmp, "-o", obj, prog)
-		if ccOut, err := exec.Command(opts.CC, cargs...).CombinedOutput(); err != nil {
-			return nil, fmt.Errorf("C compilation failed:\n%s", ccOut)
-		}
-		prog = obj
-	}
-	args = append(args, "-o", bin, prog, filepath.Join(tmp, "deox.c"), "-I", tmp, "-lm")
-	// The link lines as a build links them: a framework: line is
-	// -framework, not a library of that name.
-	var libs []string
-	for _, l := range cgen.Links(info) {
-		if l != "m" {
-			libs = append(libs, l)
-		}
-	}
-	pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+	bin, err := buildForDevice(opts, info, tmp)
 	if err != nil {
 		return nil, err
-	}
-	args = append(args, pkgCFlags...)
-	args = append(args, linkArgs...)
-	args = append(args, opts.Target.LDFlags()...)
-	if ccOut, err := exec.Command(opts.CC, args...).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("C compilation failed:\n%s", ccOut)
 	}
 	abs, _ := filepath.Abs(dir)
 	if err := dev.setup(bin, abs); err != nil {
@@ -155,6 +113,71 @@ func runOnDevice(opts Options, dir string, info *checker.Info, out io.Writer) (*
 		fmt.Fprintf(out, "ok: %d passed\n", res.Passed)
 	}
 	return res, nil
+}
+
+// deviceCFlags are the C flags a device's test binary is compiled with,
+// its runtime too: opts.CFlags carry the target's compiler and its
+// --target, so the runtime cached for one target is never another's.
+func deviceCFlags(opts Options) []string {
+	args := append(append([]string{}, opts.CFlags...), "-std=gnu11", "-O1", "-fno-omit-frame-pointer", "-DDX_FRAME_POINTERS")
+	args = append(args, opts.Target.ThreadFlags()...)
+	args = append(args, opts.Target.CFlags()...)
+	return append(args, "-Wno-unused", "-Wno-parentheses-equality")
+}
+
+// buildForDevice compiles the package's test binary for opts.Target in
+// tmp and returns its path. The runtime is the one compiled for every
+// package tested with these flags, from the cache the hosted runner
+// keeps (rtcache.go, #2203); its source when it cannot be cached.
+func buildForDevice(opts Options, info *checker.Info, tmp string) (string, error) {
+	c, err := cgen.GenerateTests(info)
+	if err != nil {
+		return "", err
+	}
+	h, rt := cgen.Runtime()
+	for name, content := range map[string]string{"deox.h": h, "deox.c": rt, "prog.c": c} {
+		if err := os.WriteFile(filepath.Join(tmp, name), []byte(content), 0o644); err != nil {
+			return "", err
+		}
+	}
+	bin := filepath.Join(tmp, "test")
+	args := deviceCFlags(opts)
+	// A program with inline assembly is compiled on its own, with the
+	// dialect of its templates, which the runtime is not in
+	// (cgen.AsmFlags).
+	prog := filepath.Join(tmp, "prog.c")
+	if flags := cgen.AsmFlags(opts.Target, c); len(flags) > 0 {
+		obj := filepath.Join(tmp, "prog.o")
+		cargs := append(append(append([]string{}, args...), flags...), "-c", "-I", tmp, "-o", obj, prog)
+		if ccOut, err := exec.Command(opts.CC, cargs...).CombinedOutput(); err != nil {
+			return "", fmt.Errorf("C compilation failed:\n%s", ccOut)
+		}
+		prog = obj
+	}
+	runtime := runtimeObject(opts.CC, args, tmp, h, rt)
+	if runtime == "" {
+		runtime = filepath.Join(tmp, "deox.c")
+	}
+	args = append(args, "-o", bin, prog, runtime, "-I", tmp, "-lm")
+	// The link lines as a build links them: a framework: line is
+	// -framework, not a library of that name.
+	var libs []string
+	for _, l := range cgen.Links(info) {
+		if l != "m" {
+			libs = append(libs, l)
+		}
+	}
+	pkgCFlags, linkArgs, err := target.LinkFlags(libs)
+	if err != nil {
+		return "", err
+	}
+	args = append(args, pkgCFlags...)
+	args = append(args, linkArgs...)
+	args = append(args, opts.Target.LDFlags()...)
+	if ccOut, err := exec.Command(opts.CC, args...).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("C compilation failed:\n%s", ccOut)
+	}
+	return bin, nil
 }
 
 // adb is an Android device or emulator: the binary and the package's
