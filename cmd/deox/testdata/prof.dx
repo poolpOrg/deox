@@ -54,14 +54,10 @@ fn burn_b(n: int) -> int {
 // run_a and run_b are kept out of the closures that start them, so that
 // a profile names them when burn_a and burn_b are inlined.
 @noinline
-fn run_a(n: int, out: chan int) {
-    out <- burn_a(n)
-}
+fn run_a(n: int, out: chan int) => out <- burn_a(n)
 
 @noinline
-fn run_b(n: int, out: chan int) {
-    out <- burn_b(n)
-}
+fn run_b(n: int, out: chan int) => out <- burn_b(n)
 
 // A task that waits on a channel nobody sends on until the end.
 fn waiter(gate: chan int, got: chan int) {
@@ -225,13 +221,9 @@ fn right(mine: chan int, theirs: chan int, wg: sync.WaitGroup) {
     drop(wg)
 }
 
-fn sleeper() {
-    time.sleep(time.seconds(3600))
-}
+fn sleeper() => time.sleep(time.seconds(3600))
 
-fn locker(m: sync.Mutex[int]) {
-    m.lock(fn(v) { v += 1 })
-}
+fn locker(m: sync.Mutex[int]) => m.lock(fn(v) { v += 1 })
 
 // left and right each wait for the other to send first; main waits for
 // both; a third task sleeps and a fourth wants a mutex main holds.
