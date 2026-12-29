@@ -5237,6 +5237,20 @@ int dx_select(dx_sel_case *cases, int n, bool has_default) {
 
 static char *dx_cstr(dx_string s); /* below, with the other file operations */
 
+/* Every open of a path the program gives passes O_NOCTTY: a process
+ * that leads its session with no controlling terminal would otherwise
+ * take the first terminal it opens as its controlling one, on Linux and
+ * Android, and die of the hangup when the terminal's other side closes
+ * (a test of std/os/pty, in a batch adb's shell had exec'd, #2244).
+ * Nothing of std's wants a terminal that way: pty.spawn's child opens
+ * its slave itself and asks for it with TIOCSCTTY. 0 where there is no
+ * such flag. */
+#ifdef O_NOCTTY
+#define DX_NOCTTY O_NOCTTY
+#else
+#define DX_NOCTTY 0
+#endif
+
 int dx_rt_open(dx_string path, int *fd_out) {
 #ifdef DX_SIM
 	int fe = dx_sim_disk_fault(DX_DISK_OPEN, -1);
@@ -5244,7 +5258,7 @@ int dx_rt_open(dx_string path, int *fd_out) {
 #endif
 	char *cpath = dx_cstr(path);
 	if (cpath == NULL) return EINVAL;
-	int fd = open(cpath, O_RDONLY | O_CLOEXEC);
+	int fd = open(cpath, O_RDONLY | O_CLOEXEC | DX_NOCTTY);
 	int e = errno;
 	free(cpath);
 	if (fd < 0) return e;
@@ -8407,7 +8421,7 @@ static char *dx_cstr(dx_string s) {
 int dx_rt_append(dx_string path, int *fd_out) {
 	char *c = dx_cstr(path);
 	if (c == NULL) return EINVAL;
-	int fd = open(c, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+	int fd = open(c, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | DX_NOCTTY, 0644);
 	int e = errno;
 	free(c);
 	if (fd < 0) return e;
@@ -8748,7 +8762,7 @@ int dx_rt_open_with(dx_string path, bool rd, bool wr, bool append, bool create, 
 	 * only for reading: refused here, where the system would either
 	 * refuse or quietly truncate. */
 	if ((!rd && !wr) || ((create || create_new || trunc) && !wr)) return EINVAL;
-	int flags = O_CLOEXEC | (rd && wr ? O_RDWR : wr ? O_WRONLY : O_RDONLY);
+	int flags = O_CLOEXEC | DX_NOCTTY | (rd && wr ? O_RDWR : wr ? O_WRONLY : O_RDONLY);
 	if (append) flags |= O_APPEND;
 	if (create_new) flags |= O_CREAT | O_EXCL;
 	else if (create) flags |= O_CREAT;
@@ -10308,7 +10322,7 @@ int dx_rt_create(dx_string path, int *fd_out) {
 #endif
 	char *c = dx_cstr(path);
 	if (c == NULL) return EINVAL;
-	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | DX_NOCTTY, 0644);
 	int e = errno;
 	free(c);
 	if (fd < 0) return e;
@@ -11534,7 +11548,7 @@ done:
 }
 
 static int dx_prof_open(const char *path) {
-	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | DX_NOCTTY, 0644);
 	return fd;
 }
 
