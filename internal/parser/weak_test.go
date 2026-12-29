@@ -52,6 +52,7 @@ func TestWeakRefused(t *testing.T) {
 		"fn f(x: weak[int]) { }",
 		"fn f(x: weak.Node) { }",
 		"fn weak() { }",
+		"fn f() { let a = n as weak * 2\n let b = n as weak ** 2 }",
 	} {
 		if _, err := ParseFile("t.dx", []byte(src)); err != nil && strings.Contains(err.Error(), "weak") {
 			t.Errorf("%q: a name weak is refused: %v", src, err)

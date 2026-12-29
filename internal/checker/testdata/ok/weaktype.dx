@@ -1,0 +1,11 @@
+// A type named weak, which 9c-3B makes a name (#608 step 12): x as weak
+// * 2 converts and then multiplies, as for any other name (syntax's
+// review of #2181).
+type weak = int
+
+fn main() {
+    let n = 3
+    let a = n as weak * 2
+    let b = (n as weak) * 2
+    println(f"{a as int} {b as int}")
+}
