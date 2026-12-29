@@ -276,11 +276,17 @@ func (a *adb) cleanup() { a.shell(context.Background(), "rm -rf "+a.remote) }
 const adbNames = 3000
 
 // batch is adb shell with the command line run: its arguments, the
-// batch's, are joined to it by adb. The shell execs the binary, so that
-// no process on the device but the binary holds the batch's key in its
-// arguments, where a test could read them (#2219).
+// batch's, are joined to it by adb. The shell runs the binary as its
+// child, as it does a test of its own (run), and does not exec it:
+// adbd makes that shell its session's leader, and a binary that leads
+// its session takes the first terminal it opens as its controlling
+// one, and is killed by the hangup when the test closes it, the batch
+// with it (std/os/pty's a_master_alone on main's Android job, #2219).
+// The shell keeps the batch's key in its arguments, then, which a test
+// can read only by looking for it in another process
+// (/proc/PPID/cmdline), as on the simulator.
 func (a *adb) batch() (argv, env []string, most int) {
-	return []string{a.adb, "shell", fmt.Sprintf("mkdir -p %s/tmp/batch && cd %s/pkg && TMPDIR=%s/tmp/batch DEOX_TEST_TMPBASE=%s/tmp exec %s/test", a.remote, a.remote, a.remote, a.remote, a.remote)}, nil, adbNames
+	return []string{a.adb, "shell", fmt.Sprintf("mkdir -p %s/tmp/batch && cd %s/pkg && TMPDIR=%s/tmp/batch DEOX_TEST_TMPBASE=%s/tmp %s/test", a.remote, a.remote, a.remote, a.remote, a.remote)}, nil, adbNames
 }
 
 // simulator is the booted iOS simulator, which sees this machine's
