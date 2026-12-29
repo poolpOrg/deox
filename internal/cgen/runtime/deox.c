@@ -4663,6 +4663,25 @@ static void dx_bt_lines(const dx_bt_image *im, dx_bt_frame *fr, int n, bool sort
 #include <dlfcn.h>
 #endif
 
+/* Whether sym, a frame's function, is the C entry of prev, the frame
+ * below it, under the LLVM backend: one function to the reader, so one
+ * frame. A function called from C (main, the entry of a task) has an
+ * entry that only calls the definition, ll_ and the same name; a
+ * closure's entry is dxc_c<n> and its body dxc_fnll<n>, of the same
+ * number, which the link may fold into the entry (#2187), and then only
+ * the entry is a frame. A closure that calls itself again is a body
+ * above that entry, and stays (#2230, as the task dump since #2192). */
+static bool dx_bt_entry_of(const char *prev, const char *sym) {
+	if (sym == NULL || prev == NULL) return false;
+	if (strncmp(prev, "ll_", 3) == 0 && strcmp(prev + 3, sym) == 0) return true;
+	if (strncmp(prev, "dxc_fnll", 8) != 0 || strncmp(sym, "dxc_c", 5) != 0) return false;
+	const char *a = prev + 8, *b = sym + 5;
+	while (*a >= '0' && *a <= '9' && *a == *b) a++, b++;
+	/* The same number, at least a digit, each name ending there or at
+	 * a compiler's suffix (dx_bt_demangle). */
+	return a != prev + 8 && (*a == '\0' || *a == '.') && (*b == '\0' || *b == '.');
+}
+
 /* A run of the same frame, a recursion that overflowed the stack, is
  * written once and counted: the frame just written at [mark, b->len)
  * is taken back when it is the one before it, and the count is written
@@ -4744,11 +4763,9 @@ static void dx_backtrace(void) {
 		const char *prev = NULL;
 		for (int i = 0; i < n; i++) {
 			const char *sym = dx_bt_symbol(&im, fr[i].addr);
-			/* Under the LLVM backend a function called from C (main, the
-			 * entry of a task, a closure) has a C entry that only calls
-			 * the definition, ll_ and the same name: one function to the
-			 * reader, so one frame. */
-			bool entry = sym != NULL && prev != NULL && strncmp(prev, "ll_", 3) == 0 && strcmp(prev + 3, sym) == 0;
+			/* An IR function's C entry above its definition: one frame
+			 * (dx_bt_entry_of). */
+			bool entry = dx_bt_entry_of(prev, sym);
 			prev = sym;
 			if (entry) continue;
 			size_t mark = b.len;
@@ -4795,7 +4812,7 @@ static void dx_backtrace(void) {
 		size_t mark = b.len;
 		const char *sym = dladdr((char *)pcs[i] - 1, &info) != 0 ? info.dli_sname : NULL;
 		/* An IR function's C entry, as in the ELF loop above: one frame. */
-		bool entry = sym != NULL && prev != NULL && strncmp(prev, "ll_", 3) == 0 && strcmp(prev + 3, sym) == 0;
+		bool entry = dx_bt_entry_of(prev, sym);
 		prev = sym;
 		if (entry) continue;
 		dx_bt_puts(&b, "  at ");
