@@ -180,7 +180,10 @@ func (c *Checker) fieldAsks(pts []*privType) []typeAsk {
 								}
 								tp.Bounds = append(tp.Bounds, c.markerType(in.Marker))
 								ask := typeAsk{tp: tp, marker: in.Marker, field: f, file: pt.file}
-								if owner[gp] {
+								if _, earlier := c.infer.typeOwners[gp]; owner[gp] || earlier {
+									// A private type of this half, or of the
+									// package's files resolved before its
+									// test files.
 									ask.via = gp
 								}
 								out = append(out, ask)
@@ -321,10 +324,14 @@ func (c *Checker) inferTypeBounds(p *pkg, late bool) {
 				next = append(next, cd)
 			}
 		}
-		if len(next) == len(cands) {
+		// Each keeps the ask that stands with all of them gone, so its
+		// refusal names that field, not one that asked only through
+		// another refused marker.
+		stable := len(next) == len(cands)
+		cands = next
+		if stable {
 			break
 		}
-		cands = next
 	}
 	type refusal struct {
 		markers []string
