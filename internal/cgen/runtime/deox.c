@@ -11018,6 +11018,7 @@ typedef struct dx_prof_loc {
 	uint64_t func; /* function id, 1-based */
 	bool program;  /* a function of the program, not the runtime's or C's */
 	bool glue;     /* what stands between a task's entry and the program */
+	bool entry;    /* the LLVM backend's C entry of a closure, dxc_c<n> */
 } dx_prof_loc;
 
 /* The generated function that calls main.main is nothing a profile's
@@ -11256,7 +11257,10 @@ static void dx_prof_symbolize(const uintptr_t *addrs, size_t n, dx_prof_loc *loc
 					if (strncmp(raw, "dxc_fn", 6) == 0) snprintf(name, sizeof name, "<closure %.20s>", raw + (strncmp(raw + 6, "ll", 2) == 0 ? 8 : 6));
 					/* Its C entry, dxc_c<n>, where the link folded the
 					 * body in: the same number. */
-					else if (strncmp(raw, "dxc_c", 5) == 0 && raw[5] >= '0' && raw[5] <= '9') snprintf(name, sizeof name, "<closure %.20s>", raw + 5);
+					else if (strncmp(raw, "dxc_c", 5) == 0 && raw[5] >= '0' && raw[5] <= '9') {
+						snprintf(name, sizeof name, "<closure %.20s>", raw + 5);
+						l->entry = true;
+					}
 					else if (strncmp(raw, "dxc_thunk", 9) == 0) snprintf(name, sizeof name, "<spawn %.20s>", raw + (strncmp(raw + 9, "ll", 2) == 0 ? 11 : 9));
 				} else if (strncmp(sym, "dxcb_", 5) == 0) {
 					/* What C calls to reach a function of the program. */
@@ -12028,7 +12032,8 @@ static bool dx_dump_after_call(uintptr_t v) {
 	if (p[-6] == 0xff && ((p[-5] & 0xf8) == 0x90 || p[-5] == 0x15)) return true; /* call *disp32 */
 	/* The same through a SIB byte, as a call of a fn value kept on the
 	 * stack is (call *0x28(%rsp), ff 54 24 28): left out, the caller
-	 * of such a call was missing from a release dump (#2187). */
+	 * of such a call was missing from a release dump (#2187). A SIB
+	 * with no base and a disp32 (mod 00, base 101) is not taken. */
 	if (p[-3] == 0xff && p[-2] == 0x14) return true;                  /* call *(sib) */
 	if (p[-4] == 0xff && p[-3] == 0x54) return true;                  /* call *disp8(sib) */
 	if (p[-7] == 0xff && p[-6] == 0x94) return true;                  /* call *disp32(sib) */
@@ -12258,10 +12263,19 @@ static void dx_dump_run(void) {
 			snprintf(line, sizeof line, "\ntask %zu%s [%s]:\n", i + 1, d->is_main ? " (main)" : "", what);
 			dx_dump_puts(&out, line);
 			int shown = 0;
+			const dx_prof_loc *prev = NULL;
 			for (int j = 0; j < d->n && locs != NULL; j++) {
 				const uintptr_t *at = bsearch(&d->pcs[j], addrs, nu, sizeof *addrs, dx_prof_cmp_addr);
 				const dx_prof_loc *l = &locs[at - addrs];
 				if (!l->program) continue;
+				/* Under the LLVM backend a closure's call is two frames,
+				 * its body's and, right above it, its C entry's, of the
+				 * same number: one line says it. A closure that calls
+				 * itself again is a body above that entry, and shown
+				 * (#2191). */
+				bool folded = l->entry && prev != NULL && !prev->entry && strcmp(strs.v[l->name], strs.v[prev->name]) == 0;
+				prev = l;
+				if (folded) continue;
 				const char *file = strs.v[l->file];
 				size_t flen = strlen(file);
 				if (l->line > 0 && flen > 3 && strcmp(file + flen - 3, ".dx") == 0) snprintf(line, sizeof line, "  at %s (%s:%d)\n", strs.v[l->name], file, l->line);

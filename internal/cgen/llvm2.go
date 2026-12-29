@@ -1662,12 +1662,15 @@ func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature, scrub bo
 		return
 	case hasAgg:
 		body = fmt.Sprintf("%s r; %s(%s); return r;", cRet, irBody, strings.Join(append([]string{"&r"}, args...), ", "))
+	// The link folds the body into this entry, whose calls are then
+	// its own: the entry keeps its frame under the body's last call as
+	// the body would (DX_NO_SIBCALL, mayPark; #2187's review).
 	case sig.Result != nil && isUnit(sig.Result):
-		body = fmt.Sprintf("%s(%s); return (%s){0};", irBody, strings.Join(args, ", "), cRet)
+		body = fmt.Sprintf("%s(%s); DX_NO_SIBCALL(); return (%s){0};", irBody, strings.Join(args, ", "), cRet)
 	case sig.Result != nil:
-		body = "return " + l.fromBridge(sig.Result, fmt.Sprintf("%s(%s)", irBody, strings.Join(args, ", "))) + ";"
+		body = "return DX_NOTAIL(" + l.fromBridge(sig.Result, fmt.Sprintf("%s(%s)", irBody, strings.Join(args, ", "))) + ");"
 	default:
-		body = fmt.Sprintf("%s(%s);", irBody, strings.Join(args, ", "))
+		body = fmt.Sprintf("%s(%s); DX_NO_SIBCALL();", irBody, strings.Join(args, ", "))
 	}
 	fmt.Fprintf(&l.g.funcs, "%s %s(%s) { %s }\n", cRet, cThunk, strings.Join(thunkParams, ", "), body)
 }

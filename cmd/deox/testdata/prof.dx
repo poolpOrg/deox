@@ -309,6 +309,23 @@ fn (w: ChanWaiter) wait_on() {
 @noinline
 fn park_iface(w: Waiter) => w.wait_on()
 
+// A closure that calls itself, through a fn value it is handed, once
+// before it parks: two levels of it, which a dump shows as two lines,
+// where one closure waiting is one (#2191).
+struct Again {
+    f: fn(Again, int)
+    c1: chan int
+    c2: chan int
+    c3: chan int
+    c4: chan int
+}
+
+@noinline
+fn again_closure(a: Again) {
+    let f = a.f
+    f(a, 1)
+}
+
 // A loop written as tail recursion around a receive (#2182): it calls
 // itself last, so it keeps the jump, and runs as long as values come;
 // parked, it is named, being on the stack once. These are @noinline,
@@ -393,6 +410,7 @@ fn parked() {
     let send = chan int()
     let recv = chan int()
     let quiet = chan int()
+    let still = chan int()
     let closed = chan int()
     close(closed)
     let (sa, sb) = (chan int(), chan int())
@@ -422,6 +440,28 @@ fn parked() {
             g.start(fn() { drain(closed, inner) })
             g.start(fn() { park_fnvalue(fn() { discard <-quiet }) })
             g.start(fn() { park_iface(ChanWaiter{ c: quiet }) })
+            g.start(fn() {
+                // Which closure is chosen at run time, so that the LLVM
+                // backend cannot see it and fold its levels into one.
+                let f = if os.args().len() > 99 {
+                    fn(a: Again, k: int) { }
+                } else {
+                    fn(a: Again, k: int) {
+                        if k == 0 {
+                            select {
+                                y1 = <-a.c1 => discard y1
+                                y2 = <-a.c2 => discard y2
+                                y3 = <-a.c3 => discard y3
+                                y4 = <-a.c4 => discard y4
+                            }
+                            return
+                        }
+                        let f = a.f
+                        f(a, k - 1)
+                    }
+                }
+                again_closure(Again{ f: f, c1: quiet, c2: sa, c3: sb, c4: still })
+            })
             // A closure whose last statement parks: named, as
             // <closure N>.
             g.start(fn() {
