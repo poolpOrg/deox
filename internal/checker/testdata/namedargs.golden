@@ -1,13 +1,22 @@
 fn lit plain	ok
 fn lit explicit	ok
-fn lit inferred	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
-fn lit inferred-last	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
-fn lit incaller	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn lit inferred	ok
+fn lit inferred-last	ok
+fn lit incaller	ok
 fn lit tplain	ok
 fn lit texplicit	ok
 fn lit tinferred	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn lit tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn lit tonly	refused cannot infer T for use_; write use_[...](...)
+fn lit twant	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn lit twant-closure	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn lit twant-none	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn lit twant-call	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn lit twant-lit	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn lit twant-float	refused cannot use a value of type fn(int) -> int as KT[float] for parameter f of use_
+fn lit twant-const	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn lit twant-fixed	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn lit tclosures	refused cannot use a value of type fn(int) -> int as KT[T] for parameter f of use_
 fn under plain	refused cannot use a value of type fn(int) -> int as K in argument f of use_
 fn under explicit	refused cannot use a value of type fn(int) -> int as K in argument f of use_
 fn under inferred	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
@@ -18,6 +27,15 @@ fn under texplicit	refused cannot use a value of type fn(int) -> int as KT[int] 
 fn under tinferred	refused cannot use a value of type fn(int) -> int as KT[T] for parameter f of use_
 fn under tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn under tonly	refused cannot infer T for use_; write use_[...](...)
+fn under twant	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn under twant-closure	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn under twant-none	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn under twant-call	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn under twant-lit	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn under twant-float	refused cannot use a value of type fn(int) -> int as KT[float] for parameter f of use_
+fn under twant-const	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn under twant-fixed	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn under tclosures	refused cannot use a value of type fn(int) -> int as KT[T] for parameter f of use_
 fn named plain	ok
 fn named explicit	ok
 fn named inferred	ok
@@ -28,16 +46,34 @@ fn named texplicit	ok
 fn named tinferred	ok
 fn named tinferred-last	ok
 fn named tonly	ok
+fn named twant	ok
+fn named twant-closure	ok
+fn named twant-none	ok
+fn named twant-call	ok
+fn named twant-lit	ok
+fn named twant-float	refused cannot use a value of type KT[int] as KT[float] for parameter f of use_
+fn named twant-const	ok
+fn named twant-fixed	ok
+fn named tclosures	ok
 fn-untyped lit plain	ok
 fn-untyped lit explicit	ok
-fn-untyped lit inferred	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
-fn-untyped lit inferred-last	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
-fn-untyped lit incaller	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
+fn-untyped lit inferred	ok
+fn-untyped lit inferred-last	ok
+fn-untyped lit incaller	ok
 fn-untyped lit tplain	ok
 fn-untyped lit texplicit	ok
 fn-untyped lit tinferred	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn-untyped lit tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn-untyped lit tonly	refused cannot infer T for use_; write use_[...](...)
+fn-untyped lit twant	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped lit twant-closure	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped lit twant-none	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped lit twant-call	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped lit twant-lit	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped lit twant-float	refused cannot use a value of type fn(float) -> float as KT[float] for parameter f of use_
+fn-untyped lit twant-const	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped lit twant-fixed	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped lit tclosures	refused cannot use a value of type fn(T) as KT[T] for parameter f of use_
 fn-untyped under plain	refused cannot use a value of type fn(int) -> int as K in argument f of use_
 fn-untyped under explicit	refused cannot use a value of type fn(int) -> int as K in argument f of use_
 fn-untyped under inferred	refused cannot use a value of type fn(int) -> int as K for parameter f of use_
@@ -48,6 +84,15 @@ fn-untyped under texplicit	refused cannot use a value of type fn(int) -> int as 
 fn-untyped under tinferred	refused cannot use a value of type fn(int) -> int as KT[T] for parameter f of use_
 fn-untyped under tinferred-last	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
 fn-untyped under tonly	refused cannot infer T for use_; write use_[...](...)
+fn-untyped under twant	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped under twant-closure	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped under twant-none	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped under twant-call	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped under twant-lit	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped under twant-float	refused cannot use a value of type fn(int) -> int as KT[float] for parameter f of use_
+fn-untyped under twant-const	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped under twant-fixed	refused cannot use a value of type fn(int) -> int as KT[int] for parameter f of use_
+fn-untyped under tclosures	refused cannot use a value of type fn(int) -> int as KT[T] for parameter f of use_
 fn-untyped named plain	ok
 fn-untyped named explicit	ok
 fn-untyped named inferred	ok
@@ -58,6 +103,15 @@ fn-untyped named texplicit	ok
 fn-untyped named tinferred	ok
 fn-untyped named tinferred-last	ok
 fn-untyped named tonly	ok
+fn-untyped named twant	ok
+fn-untyped named twant-closure	ok
+fn-untyped named twant-none	ok
+fn-untyped named twant-call	ok
+fn-untyped named twant-lit	ok
+fn-untyped named twant-float	refused cannot use a value of type KT[int] as KT[float] for parameter f of use_
+fn-untyped named twant-const	ok
+fn-untyped named twant-fixed	ok
+fn-untyped named tclosures	ok
 tuple lit plain	ok
 tuple lit explicit	ok
 tuple lit inferred	ok
@@ -68,6 +122,15 @@ tuple lit texplicit	ok
 tuple lit tinferred	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
 tuple lit tinferred-last	ok
 tuple lit tonly	refused cannot infer T for use_; write use_[...](...)
+tuple lit twant	ok
+tuple lit twant-closure	ok
+tuple lit twant-none	ok
+tuple lit twant-call	ok
+tuple lit twant-lit	ok
+tuple lit twant-float	ok
+tuple lit twant-const	ok
+tuple lit twant-fixed	ok
+tuple lit tclosures	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
 tuple under plain	refused cannot use a value of type (int, int) as K in argument f of use_
 tuple under explicit	refused cannot use a value of type (int, int) as K in argument f of use_
 tuple under inferred	refused cannot use a value of type (int, int) as K for parameter f of use_
@@ -78,6 +141,15 @@ tuple under texplicit	refused cannot use a value of type (int, int) as KT[int] i
 tuple under tinferred	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
 tuple under tinferred-last	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
 tuple under tonly	refused cannot infer T for use_; write use_[...](...)
+tuple under twant	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
+tuple under twant-closure	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
+tuple under twant-none	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
+tuple under twant-call	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
+tuple under twant-lit	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
+tuple under twant-float	refused cannot use a value of type (int, int) as KT[float] for parameter f of use_
+tuple under twant-const	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
+tuple under twant-fixed	refused cannot use a value of type (int, int) as KT[int] for parameter f of use_
+tuple under tclosures	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
 tuple named plain	ok
 tuple named explicit	ok
 tuple named inferred	ok
@@ -88,6 +160,15 @@ tuple named texplicit	ok
 tuple named tinferred	ok
 tuple named tinferred-last	ok
 tuple named tonly	ok
+tuple named twant	ok
+tuple named twant-closure	ok
+tuple named twant-none	ok
+tuple named twant-call	ok
+tuple named twant-lit	ok
+tuple named twant-float	refused cannot use a value of type KT[int] as KT[float] for parameter f of use_
+tuple named twant-const	ok
+tuple named twant-fixed	ok
+tuple named tclosures	ok
 tuple-u8 lit plain	ok
 tuple-u8 lit explicit	ok
 tuple-u8 lit inferred	ok
@@ -98,6 +179,15 @@ tuple-u8 lit texplicit	ok
 tuple-u8 lit tinferred	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
 tuple-u8 lit tinferred-last	ok
 tuple-u8 lit tonly	refused cannot infer T for use_; write use_[...](...)
+tuple-u8 lit twant	ok
+tuple-u8 lit twant-closure	ok
+tuple-u8 lit twant-none	ok
+tuple-u8 lit twant-call	ok
+tuple-u8 lit twant-lit	ok
+tuple-u8 lit twant-float	ok
+tuple-u8 lit twant-const	ok
+tuple-u8 lit twant-fixed	ok
+tuple-u8 lit tclosures	refused cannot use a value of type (int, int) as KT[T] for parameter f of use_
 tuple-u8 under plain	refused cannot use a value of type (int, u8) as K in argument f of use_
 tuple-u8 under explicit	refused cannot use a value of type (int, u8) as K in argument f of use_
 tuple-u8 under inferred	refused cannot use a value of type (int, u8) as K for parameter f of use_
@@ -108,6 +198,15 @@ tuple-u8 under texplicit	refused cannot use a value of type (int, u8) as KT[int]
 tuple-u8 under tinferred	refused cannot use a value of type (int, u8) as KT[T] for parameter f of use_
 tuple-u8 under tinferred-last	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
 tuple-u8 under tonly	refused cannot infer T for use_; write use_[...](...)
+tuple-u8 under twant	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
+tuple-u8 under twant-closure	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
+tuple-u8 under twant-none	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
+tuple-u8 under twant-call	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
+tuple-u8 under twant-lit	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
+tuple-u8 under twant-float	refused cannot use a value of type (int, u8) as KT[float] for parameter f of use_
+tuple-u8 under twant-const	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
+tuple-u8 under twant-fixed	refused cannot use a value of type (int, u8) as KT[int] for parameter f of use_
+tuple-u8 under tclosures	refused cannot use a value of type (int, u8) as KT[T] for parameter f of use_
 tuple-u8 named plain	ok
 tuple-u8 named explicit	ok
 tuple-u8 named inferred	ok
@@ -118,6 +217,15 @@ tuple-u8 named texplicit	ok
 tuple-u8 named tinferred	ok
 tuple-u8 named tinferred-last	ok
 tuple-u8 named tonly	ok
+tuple-u8 named twant	ok
+tuple-u8 named twant-closure	ok
+tuple-u8 named twant-none	ok
+tuple-u8 named twant-call	ok
+tuple-u8 named twant-lit	ok
+tuple-u8 named twant-float	refused cannot use a value of type KT[int] as KT[float] for parameter f of use_
+tuple-u8 named twant-const	ok
+tuple-u8 named twant-fixed	ok
+tuple-u8 named tclosures	ok
 array lit plain	ok
 array lit explicit	ok
 array lit inferred	ok
@@ -128,6 +236,15 @@ array lit texplicit	ok
 array lit tinferred	refused cannot use a value of type [2]int as KT[T] for parameter f of use_
 array lit tinferred-last	ok
 array lit tonly	refused cannot infer T for use_; write use_[...](...)
+array lit twant	ok
+array lit twant-closure	ok
+array lit twant-none	ok
+array lit twant-call	ok
+array lit twant-lit	ok
+array lit twant-float	ok
+array lit twant-const	ok
+array lit twant-fixed	ok
+array lit tclosures	refused cannot use a value of type [2]int as KT[T] for parameter f of use_
 array under plain	refused cannot use a value of type [2]int as K in argument f of use_
 array under explicit	refused cannot use a value of type [2]int as K in argument f of use_
 array under inferred	refused cannot use a value of type [2]int as K for parameter f of use_
@@ -138,6 +255,15 @@ array under texplicit	refused cannot use a value of type [2]int as KT[int] in ar
 array under tinferred	refused cannot use a value of type [2]int as KT[T] for parameter f of use_
 array under tinferred-last	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
 array under tonly	refused cannot infer T for use_; write use_[...](...)
+array under twant	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
+array under twant-closure	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
+array under twant-none	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
+array under twant-call	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
+array under twant-lit	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
+array under twant-float	refused cannot use a value of type [2]int as KT[float] for parameter f of use_
+array under twant-const	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
+array under twant-fixed	refused cannot use a value of type [2]int as KT[int] for parameter f of use_
+array under tclosures	refused cannot use a value of type [2]int as KT[T] for parameter f of use_
 array named plain	ok
 array named explicit	ok
 array named inferred	ok
@@ -148,11 +274,20 @@ array named texplicit	ok
 array named tinferred	ok
 array named tinferred-last	ok
 array named tonly	ok
+array named twant	ok
+array named twant-closure	ok
+array named twant-none	ok
+array named twant-call	ok
+array named twant-lit	ok
+array named twant-float	refused cannot use a value of type KT[int] as KT[float] for parameter f of use_
+array named twant-const	ok
+array named twant-fixed	ok
+array named tclosures	ok
 string lit plain	ok
 string lit explicit	ok
-string lit inferred	refused cannot use a value of type string as K for parameter f of use_
-string lit inferred-last	refused cannot use a value of type string as K for parameter f of use_
-string lit incaller	refused cannot use a value of type string as K for parameter f of use_
+string lit inferred	ok
+string lit inferred-last	ok
+string lit incaller	ok
 string under plain	refused cannot use a value of type string as K in argument f of use_
 string under explicit	refused cannot use a value of type string as K in argument f of use_
 string under inferred	refused cannot use a value of type string as K for parameter f of use_
@@ -165,9 +300,9 @@ string named inferred-last	ok
 string named incaller	ok
 fstring lit plain	ok
 fstring lit explicit	ok
-fstring lit inferred	refused cannot use a value of type string as K for parameter f of use_
-fstring lit inferred-last	refused cannot use a value of type string as K for parameter f of use_
-fstring lit incaller	refused cannot use a value of type string as K for parameter f of use_
+fstring lit inferred	ok
+fstring lit inferred-last	ok
+fstring lit incaller	ok
 fstring under plain	refused cannot use a value of type string as K in argument f of use_
 fstring under explicit	refused cannot use a value of type string as K in argument f of use_
 fstring under inferred	refused cannot use a value of type string as K for parameter f of use_
@@ -180,9 +315,9 @@ fstring named inferred-last	ok
 fstring named incaller	ok
 bool lit plain	ok
 bool lit explicit	ok
-bool lit inferred	refused cannot use a value of type bool as K for parameter f of use_
-bool lit inferred-last	refused cannot use a value of type bool as K for parameter f of use_
-bool lit incaller	refused cannot use a value of type bool as K for parameter f of use_
+bool lit inferred	ok
+bool lit inferred-last	ok
+bool lit incaller	ok
 bool under plain	refused cannot use a value of type bool as K in argument f of use_
 bool under explicit	refused cannot use a value of type bool as K in argument f of use_
 bool under inferred	refused cannot use a value of type bool as K for parameter f of use_
@@ -195,9 +330,9 @@ bool named inferred-last	ok
 bool named incaller	ok
 number lit plain	ok
 number lit explicit	ok
-number lit inferred	refused cannot use untyped int constant as K for parameter f of use_
-number lit inferred-last	refused cannot use untyped int constant as K for parameter f of use_
-number lit incaller	refused cannot use untyped int constant as K for parameter f of use_
+number lit inferred	ok
+number lit inferred-last	ok
+number lit incaller	ok
 number under plain	refused cannot use a value of type int as K in argument f of use_
 number under explicit	refused cannot use a value of type int as K in argument f of use_
 number under inferred	refused cannot use a value of type int as K for parameter f of use_
@@ -210,9 +345,9 @@ number named inferred-last	ok
 number named incaller	ok
 negative lit plain	ok
 negative lit explicit	ok
-negative lit inferred	refused cannot use untyped int constant as K for parameter f of use_
-negative lit inferred-last	refused cannot use untyped int constant as K for parameter f of use_
-negative lit incaller	refused cannot use untyped int constant as K for parameter f of use_
+negative lit inferred	ok
+negative lit inferred-last	ok
+negative lit incaller	ok
 negative under plain	refused cannot use a value of type int as K in argument f of use_
 negative under explicit	refused cannot use a value of type int as K in argument f of use_
 negative under inferred	refused cannot use a value of type int as K for parameter f of use_
@@ -225,9 +360,9 @@ negative named inferred-last	ok
 negative named incaller	ok
 float lit plain	ok
 float lit explicit	ok
-float lit inferred	refused cannot use untyped float constant as K for parameter f of use_
-float lit inferred-last	refused cannot use untyped float constant as K for parameter f of use_
-float lit incaller	refused cannot use untyped float constant as K for parameter f of use_
+float lit inferred	ok
+float lit inferred-last	ok
+float lit incaller	ok
 float under plain	refused cannot use a value of type f64 as K in argument f of use_
 float under explicit	refused cannot use a value of type f64 as K in argument f of use_
 float under inferred	refused cannot use a value of type f64 as K for parameter f of use_
@@ -248,6 +383,15 @@ handle lit texplicit	refused cannot use a value of type shared Box[int] as KT[in
 handle lit tinferred	refused cannot use a value of type shared Box[int] as KT[T] for parameter f of use_
 handle lit tinferred-last	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
 handle lit tonly	refused cannot infer T for use_; write use_[...](...)
+handle lit twant	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle lit twant-closure	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle lit twant-none	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle lit twant-call	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle lit twant-lit	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle lit twant-float	refused cannot use a value of type shared Box[int] as KT[float] for parameter f of use_
+handle lit twant-const	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle lit twant-fixed	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle lit tclosures	refused cannot use a value of type shared Box[int] as KT[T] for parameter f of use_
 handle under plain	refused cannot use a value of type shared Cell as K in argument f of use_
 handle under explicit	refused cannot use a value of type shared Cell as K in argument f of use_
 handle under inferred	refused cannot use a value of type shared Cell as K for parameter f of use_
@@ -258,6 +402,15 @@ handle under texplicit	refused cannot use a value of type shared Box[int] as KT[
 handle under tinferred	refused cannot use a value of type shared Box[int] as KT[T] for parameter f of use_
 handle under tinferred-last	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
 handle under tonly	refused cannot infer T for use_; write use_[...](...)
+handle under twant	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle under twant-closure	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle under twant-none	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle under twant-call	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle under twant-lit	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle under twant-float	refused cannot use a value of type shared Box[int] as KT[float] for parameter f of use_
+handle under twant-const	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle under twant-fixed	refused cannot use a value of type shared Box[int] as KT[int] for parameter f of use_
+handle under tclosures	refused cannot use a value of type shared Box[int] as KT[T] for parameter f of use_
 handle named plain	ok
 handle named explicit	ok
 handle named inferred	ok
@@ -268,3 +421,12 @@ handle named texplicit	ok
 handle named tinferred	ok
 handle named tinferred-last	ok
 handle named tonly	ok
+handle named twant	ok
+handle named twant-closure	ok
+handle named twant-none	ok
+handle named twant-call	ok
+handle named twant-lit	ok
+handle named twant-float	refused cannot use a value of type KT[int] as KT[float] for parameter f of use_
+handle named twant-const	ok
+handle named twant-fixed	ok
+handle named tclosures	ok

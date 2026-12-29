@@ -1302,8 +1302,13 @@ fn(int) -> int`, `apply(fn(x: int) -> int => x + 1, true)` for
 `apply[T](f: Step, x: T)` compiles as `apply[bool](...)` does (#2169).
 A literal says nothing of a type parameter its parameter's named type
 mentions: for `first[T](p: PairOf[T])`, `first((7, 8))` does not infer
-`T`. Only a literal adapts: a value of the declared-over type is
-refused, inferred or not, and is written with `as`.
+`T`, and neither does the type wanted of the result for a closure
+literal. Once another argument says `T`, the literal is of the named
+type with that `T`, whatever the order of the arguments: for
+`first[T](p: PairOf[T], x: T)`, `first((7, 8), 0)` is `first[int]`,
+and `(7, 8)` a `PairOf[int]`. Only a literal adapts: a
+value of the declared-over type is refused, inferred or not, and is
+written with `as`.
 An expected interface does not say what a result that is a bare type
 parameter is, when the arguments that mention it have their types
 already: in `keep(first(cs))`, with `keep` taking a `Named` and `cs`

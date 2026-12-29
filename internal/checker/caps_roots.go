@@ -71,7 +71,12 @@ var stdRoots = map[string]map[Cap]string{
 		// alone does: it is charged here, and the C function is not.
 		CapRandom: `EVP_DigestSign EVP_PKEY_encrypt EVP_PKEY_keygen
 			Key.private_encrypted_der`,
-		// BIO_ctrl asks a memory BIO how much it holds; EVP_PKEY2PKCS8,
+		// BIO_ctrl asks a memory BIO how much it holds, and is 0 only
+		// because the BIOs std makes are memory ones (BIO_s_mem,
+		// BIO_new_mem_buf): on a file or a socket BIO some of its
+		// commands open a file or act on a descriptor
+		// (BIO_C_SET_FILENAME), so declaring BIO_s_file or BIO_s_socket
+		// asks this 0 again (asm, #1984). EVP_PKEY2PKCS8,
 		// i2d_PKCS8_PRIV_KEY_INFO and PKCS8_PRIV_KEY_INFO_free encode a
 		// key and free the structure; OPENSSL_cleanse zeroes memory
 		// (#1901): none reaches the world outside.
