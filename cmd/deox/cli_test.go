@@ -1072,3 +1072,54 @@ func TestCleanOnlyTheUsersOwn(t *testing.T) {
 		t.Errorf("deox clean of a link to nothing: exit %d\n%s", code, errs)
 	}
 }
+
+// TestCleanThroughAPlantedLink: with no home, deox clean's place is
+// deox-cache-UID in the temporary directory, a name another user can
+// make first, as a link into this user's files. Clean must not empty
+// what such a link points to: it leaves a place that is a link, or a
+// directory another user owns, and says so (#2215). A link of another
+// user's cannot be made here without root; this one is the test's own,
+// which clean refuses all the same, any link being refused: what it
+// checks is that clean empties nothing through a link. Another user's
+// directory is covered in internal/target's TestCleanable.
+func TestCleanThroughAPlantedLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("owner and mode are Unix's")
+	}
+	tmp, dir := t.TempDir(), t.TempDir()
+	victim := filepath.Join(t.TempDir(), "project")
+	for _, d := range []string{"obj", "bin"} {
+		if err := os.MkdirAll(filepath.Join(victim, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(victim, d, "keep"), []byte("mine"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := filepath.Join(tmp, "deox-cache-"+strconv.Itoa(os.Getuid()))
+	if err := os.Symlink(victim, own); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(driver(t), "clean")
+	cmd.Dir = dir
+	for _, kv := range os.Environ() {
+		switch strings.SplitN(kv, "=", 2)[0] {
+		case "HOME", "DEOX_CACHE", "XDG_CACHE_HOME", "TMPDIR":
+			continue
+		}
+		cmd.Env = append(cmd.Env, kv)
+	}
+	cmd.Env = append(cmd.Env, "TMPDIR="+tmp)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Errorf("deox clean through a link at the no-home name succeeded:\n%s", out)
+	}
+	if !strings.Contains(string(out), "not emptying "+own) {
+		t.Errorf("deox clean did not say what it left:\n%s", out)
+	}
+	for _, d := range []string{"obj", "bin"} {
+		if _, err := os.Stat(filepath.Join(victim, d, "keep")); err != nil {
+			t.Errorf("deox clean removed %s through the link: %v", filepath.Join(victim, d), err)
+		}
+	}
+}

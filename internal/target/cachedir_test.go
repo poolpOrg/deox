@@ -340,3 +340,27 @@ func TestCacheOwnership(t *testing.T) {
 		}
 	}
 }
+
+// TestCleanable: deox clean empties its place only when it is a real
+// directory this user owns, refused for its mode or not: not a link,
+// even one of the user's own (it could lead anywhere), nor another
+// user's directory, nor a file (#2215).
+func TestCleanable(t *testing.T) {
+	const me, other = 1000, 1001
+	for _, c := range []struct {
+		isLink, isDir bool
+		owner         uint32
+		why           string
+	}{
+		{false, true, me, ""},
+		{true, true, me, "a link"},
+		{true, false, other, "a link"},
+		{false, false, me, "not a directory"},
+		{false, true, other, "owned by uid 1001"},
+	} {
+		why := cleanRefusal(c.isLink, c.isDir, c.owner, me)
+		if (why == "") != (c.why == "") || !strings.Contains(why, c.why) {
+			t.Errorf("%+v: %q, want %q", c, why, c.why)
+		}
+	}
+}

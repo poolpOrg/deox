@@ -199,3 +199,7 @@ func cacheTrust(dir string, owner uint32, mode os.FileMode, uid int) string {
 	}
 	return ""
 }
+
+// cleanRefusal says why deox clean leaves a place, "" when it may empty
+// it (a stub until the change that follows the tests).
+func cleanRefusal(isLink, isDir bool, owner uint32, uid int) string { return "" }
