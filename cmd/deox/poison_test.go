@@ -18,6 +18,9 @@ import (
 var poisonShapes = []struct {
 	shape, first, poisoned, stdout string
 }{
+	// A program's own message that starts with the head: the mark is
+	// the head and then that message, the head twice (checkPoisonRun).
+	{"lookalike", poisonHead + "the program's own words", poisonHead + "the program's own words", ""},
 	{"control", "main panics after the lock", "", "the unwind's cleanup took the lock\n"},
 	{"relock", "f panics holding the lock", "f panics holding the lock", ""},
 	{"get", "f panics holding the lock", "f panics holding the lock", ""},
@@ -116,14 +119,18 @@ func checkPoisonRun(t *testing.T, shape string, err error, stdout, stderr, first
 			t.Errorf("%s: want a later lock to panic with %q, after the first panic:\n%s", shape, poisonHead+poisoned, stderr)
 		}
 	} else {
-		if strings.Contains(stderr, "poisoned mutex") {
-			t.Errorf("%s: nothing is poisoned here:\n%s", shape, stderr)
+		// Every panic is the first: nothing is poisoned here, though the
+		// first may read like a poisoned lock's (lookalike).
+		for _, l := range strings.Split(stderr, "\n") {
+			if strings.HasPrefix(l, "panic: ") && l != "panic: "+first {
+				t.Errorf("%s: nothing is poisoned here, and %q is another panic:\n%s", shape, l, stderr)
+			}
 		}
 		if !firstToo && !strings.Contains(stderr, "panic: "+first) {
 			t.Errorf("%s: want the panic %q:\n%s", shape, first, stderr)
 		}
 	}
-	if strings.Contains(stderr, "holding its lock: poisoned mutex") {
+	if shape != "lookalike" && strings.Contains(stderr, "holding its lock: poisoned mutex") {
 		t.Errorf("%s: a poisoned lock's message under a second head:\n%s", shape, stderr)
 	}
 	if strings.Contains(stderr, "deadlock") || strings.Contains(stderr, "cleanup waited") {

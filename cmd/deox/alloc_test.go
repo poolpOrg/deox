@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -212,6 +213,32 @@ func TestAllocFailure(t *testing.T) {
 				}
 				if fixedRuns != 1 {
 					t.Errorf("%d refusals gave the fixed text, want 1: the copy of the panic's message", fixedRuns)
+				}
+			})
+
+			// The fixed text passed on (#2105, asm's review): the first
+			// copy refused alone, a waiter that holds a lock wakes to the
+			// fixed text, and the lock it holds is poisoned with that
+			// text as it is, which its cleanup's panic gives, with no
+			// head before it. Before, the runtime took it for a message
+			// of its own only by the head, which the fixed text lacks.
+			t.Run("poisonchain", func(t *testing.T) {
+				if runtime.GOOS != "linux" {
+					t.Skip("a refusal by site is an ELF build's")
+				}
+				src, _ := filepath.Abs("testdata/allocfail/poisonchain.dx")
+				bin := filepath.Join(dir, backend+"-poisonchain")
+				allocBuild(t, cache, dir, "-DDX_TEST_ALLOC_FAIL", "-backend="+backend, "-o", bin, src)
+				const fixed = "panic: poisoned mutex: a function panicked holding its lock, and its message could not be kept\n"
+				out, aborted, _ := siteRun(t, bin, "dx_mutex_poison_keep@1!", "DEOX_WORKERS=4")
+				body := stripAsites(out)
+				switch {
+				case !strings.Contains(out, "dx-asite refused "):
+					t.Errorf("the copy was not refused:\n%s", out)
+				case !aborted || !strings.Contains(body, "panic: f panics with a waiter that holds a lock\n"):
+					t.Errorf("want the first panic and an abort:\n%s", out)
+				case strings.Count(body, fixed) != 2 || strings.Contains(body, "holding its lock: poisoned mutex"):
+					t.Errorf("want the fixed text twice, the waiter's and its cleanup's, with no head before it:\n%s", out)
 				}
 			})
 

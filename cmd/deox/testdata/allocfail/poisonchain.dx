@@ -1,0 +1,34 @@
+// A waiter that holds a lock wakes to a poisoned one (#2105): its own
+// panic, the poisoned lock's, poisons the lock it holds, and its
+// cleanup that locks that one again panics. With the first panic's copy
+// refused, the first mutex holds the fixed text, and so must the second:
+// the runtime knows the text as its own, and puts no head before it
+// (TestAllocFailure, by site).
+import "sync"
+import "task"
+import "time"
+
+struct Guard {
+    m: sync.Mutex[int]
+}
+
+fn (g: own Guard) drop() {
+    g.m.lock(fn(v) { v += 1 })
+    println("the unwind's cleanup took the lock")
+}
+
+fn main() {
+    let m = sync.mutex(0)
+    let g = task.group()
+    let w = m.copy()
+    m.lock(fn(v) {
+        let mine = w.copy()
+        g.start(fn() {
+            let b = sync.mutex(0)
+            let gb = Guard{ m: b.copy() }
+            b.lock(fn(x) { mine.lock(fn(y) { y += 1 }) })
+        })
+        time.sleep(20 * time.millisecond)
+        panic("f panics with a waiter that holds a lock")
+    })
+}
