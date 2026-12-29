@@ -1250,7 +1250,7 @@ fn (p: mut Parser) parse_type_operand() -> Result[Type, Bail] {
     let k = p.tok.kind
     if k == Kind.Ident {
         let n = p.peek(1)
-        if p.tok.lit == "weak" && n.pos.line == pos.line && (n.kind == Kind.Mut || starts_type(n.kind) && n.kind != Kind.Lbrack) {
+        if p.tok.lit == "weak" && n.pos.line == pos.line && (n.kind == Kind.Mut || starts_type(n.kind) && n.kind != Kind.Lbrack && n.kind != Kind.Mul && n.kind != Kind.Pow) {
             return p.weak_type(pos)
         }
         if p.tok.lit == "borrow" && starts_type(p.peek(1).kind) {

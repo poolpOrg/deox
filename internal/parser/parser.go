@@ -1257,7 +1257,7 @@ func (p *Parser) parseTypeOperand() ast.Type {
 	p.splitPow()
 	switch p.tok.Kind {
 	case token.IDENT:
-		if p.tok.Lit == "weak" && p.peek(1).Pos.Line == pos.Line && (p.peek(1).Kind == token.MUT || startsType(p.peek(1).Kind) && p.peek(1).Kind != token.LBRACK) {
+		if p.tok.Lit == "weak" && p.peek(1).Pos.Line == pos.Line && (p.peek(1).Kind == token.MUT || startsType(p.peek(1).Kind) && !weakNameNext(p.peek(1).Kind)) {
 			return p.weakType(pos)
 		}
 		if p.tok.Lit == "borrow" && startsType(p.peek(1).Kind) {
@@ -3286,7 +3286,8 @@ func startsOperand(k token.Kind) bool {
 
 // weakType reads weak T and weak mut T, the non-owning handle #608 step
 // 12 removed, as the handle each becomes, ref T and shared T, refusing
-// it with the fix that writes so. weak[T] stays a name's instance.
+// it with the fix that writes so. weak[T] stays a name's instance, and
+// x as weak * 2 a product (weakNameNext).
 func (p *Parser) weakType(pos token.Pos) ast.Type {
 	p.next()
 	mut := p.got(token.MUT)
@@ -3360,4 +3361,12 @@ func primaryExpr(x ast.Expr) bool {
 		return !x.As
 	}
 	return false
+}
+
+// weakNameNext reports whether a token of kind k after a name weak in a
+// type keeps it a name: [ opens its instance's arguments, and * or **
+// after x as weak multiplies; a weak raw pointer, weak *T, was never a
+// handle (syntax's review).
+func weakNameNext(k token.Kind) bool {
+	return k == token.LBRACK || k == token.MUL || k == token.POW
 }
