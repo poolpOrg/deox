@@ -384,6 +384,55 @@ func TestObjectKeyByCompiler(t *testing.T) {
 	}
 }
 
+// TestObjectKeyBehindTheShim: the driver's cached objects for the iOS
+// targets are compiled through xcrun, a shim that runs the clang
+// xcode-select or $DEVELOPER_DIR chose; their key holds that clang, so
+// that another Xcode selected, or Xcode upgraded, compiles them again
+// rather than link the old clang's objects with the new one's (#2205).
+func TestObjectKeyBehindTheShim(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in shim is a shell script")
+	}
+	t.Cleanup(target.ForgetCCIdentities)
+	dir := t.TempDir()
+	to := filepath.Join(dir, "to")
+	shim := "#!/bin/sh\nPATH=/usr/bin:/bin\nif [ \"$1\" = --find ]; then cat '" + to + "'; exit; fi\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "xcrun"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var clangs []string
+	for _, name := range []string{"clang16", "clang17"} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\necho "+name+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		clangs = append(clangs, p)
+	}
+	t.Setenv("PATH", dir)
+	ios, err := target.Parse("iossimulator/arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := []string{"--sdk", "iphonesimulator", "clang", "--target=arm64-apple-ios17.0-simulator", "-O2"}
+	// Each clang its own Xcode, chosen by $DEVELOPER_DIR as xcrun reads
+	// it: the shim's answer is kept in the cache by that choice.
+	t.Setenv("DEOX_CACHE", t.TempDir())
+	key := func(clang string) string {
+		if err := os.WriteFile(to, []byte(clang+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("DEVELOPER_DIR", filepath.Join(dir, filepath.Base(clang)+".app"))
+		target.ForgetCCIdentities() // a new process, as each build is
+		return objectKey(ios, "xcrun", flags, "header", "unit text")
+	}
+	if a, b := key(clangs[0]), key(clangs[1]); a == b {
+		t.Errorf("xcrun running another clang keeps the object key %s", a)
+	}
+	if a, a2 := key(clangs[0]), key(clangs[0]); a != a2 {
+		t.Errorf("xcrun running one clang has two object keys")
+	}
+}
+
 func TestObjectKeySeparatesTargets(t *testing.T) {
 	targets := target.All()
 	for _, a := range []string{"amd64", "arm64"} {
