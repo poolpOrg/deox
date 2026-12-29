@@ -210,6 +210,11 @@ func mayChange(t types.Type, seen map[*types.Named]bool) string {
 	return ""
 }
 
+// chunkNames is one run of names (#2209's review: not yet).
+func chunkNames(names []string, most int) [][]string {
+	return [][]string{names}
+}
+
 // batchResult is one test's verdict in a batch.
 type batchResult struct {
 	name     string

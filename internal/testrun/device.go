@@ -34,8 +34,9 @@ type device interface {
 	cleanup()
 	// batch is the command, and its environment, that runs the
 	// binary's --run-batch NAME... there, its arguments after these,
-	// each test with a $TMPDIR of its own (DEOX_TEST_TMPBASE).
-	batch() (argv, env []string)
+	// each test with a $TMPDIR of its own (DEOX_TEST_TMPBASE); and the
+	// most bytes of names one launch may carry, 0 for no bound.
+	batch() (argv, env []string, most int)
 }
 
 // runOnDevice builds the package's tests for opts.Target and runs them
@@ -107,8 +108,11 @@ func runDeviceTests(opts Options, dev device, info *checker.Info, out io.Writer)
 				run[i], run[j] = run[j], run[i]
 			}
 		}
-		argv, env := dev.batch()
-		results := runBatch(argv, "", env, run, timeout)
+		argv, env, most := dev.batch()
+		var results []batchResult
+		for _, chunk := range chunkNames(run, most) {
+			results = append(results, runBatch(argv, "", env, chunk, timeout)...)
+		}
 		for i := range results {
 			// As a process of its own says here: adb's line ends made
 			// plain, and no line on how the process died.
@@ -265,10 +269,16 @@ func (a *adb) run(ctx context.Context, test string, args ...string) ([]byte, err
 
 func (a *adb) cleanup() { a.shell(context.Background(), "rm -rf "+a.remote) }
 
+// adbNames is the most bytes of test names one adb shell carries: adb
+// joins its arguments into one service request, which older adb and
+// adbd versions cap at 4 KiB, the command before the names included
+// (values' review of #2209; std/net's names alone are 14,796 bytes).
+const adbNames = 3000
+
 // batch is adb shell with the command line run: its arguments, the
 // batch's, are joined to it by adb.
-func (a *adb) batch() (argv, env []string) {
-	return []string{a.adb, "shell", fmt.Sprintf("mkdir -p %s/tmp/batch && cd %s/pkg && TMPDIR=%s/tmp/batch DEOX_TEST_TMPBASE=%s/tmp %s/test", a.remote, a.remote, a.remote, a.remote, a.remote)}, nil
+func (a *adb) batch() (argv, env []string, most int) {
+	return []string{a.adb, "shell", fmt.Sprintf("mkdir -p %s/tmp/batch && cd %s/pkg && TMPDIR=%s/tmp/batch DEOX_TEST_TMPBASE=%s/tmp %s/test", a.remote, a.remote, a.remote, a.remote, a.remote)}, nil, adbNames
 }
 
 // simulator is the booted iOS simulator, which sees this machine's
@@ -307,8 +317,11 @@ func (s *simulator) cleanup() { os.RemoveAll(s.tmp) }
 
 // batch is simctl spawn, with the package's directory and the base of
 // each test's TMPDIR passed through as SIMCTL_CHILD_ variables.
-func (s *simulator) batch() (argv, env []string) {
-	return []string{"xcrun", "simctl", "spawn", "booted", s.bin}, append(os.Environ(), "SIMCTL_CHILD_DEOX_TEST_DIR="+s.dir, "SIMCTL_CHILD_TMPDIR="+s.tmp, "SIMCTL_CHILD_DEOX_TEST_TMPBASE="+s.tmp)
+// The names are arguments of simctl and then of the binary, in a
+// process's argument space (ARG_MAX, 1 MiB on macOS), and std's most
+// for one package is 15 KB: no bound is needed.
+func (s *simulator) batch() (argv, env []string, most int) {
+	return []string{"xcrun", "simctl", "spawn", "booted", s.bin}, append(os.Environ(), "SIMCTL_CHILD_DEOX_TEST_DIR="+s.dir, "SIMCTL_CHILD_TMPDIR="+s.tmp, "SIMCTL_CHILD_DEOX_TEST_TMPBASE="+s.tmp), 0
 }
 
 func fileExists(p string) bool {

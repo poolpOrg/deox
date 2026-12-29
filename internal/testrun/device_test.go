@@ -2,6 +2,7 @@ package testrun
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -134,6 +135,7 @@ func TestDeviceRuntimeKeyByTarget(t *testing.T) {
 // logger of its launches.
 type hostDevice struct {
 	bin, dir, logger string
+	most             int // the most bytes of names a launch carries, as adb's
 }
 
 func (h *hostDevice) setup(bin, dir string) error { h.bin, h.dir = bin, dir; return nil }
@@ -146,8 +148,8 @@ func (h *hostDevice) run(ctx context.Context, test string, args ...string) ([]by
 
 func (h *hostDevice) cleanup() {}
 
-func (h *hostDevice) batch() (argv, env []string) {
-	return []string{h.logger, h.bin}, append(os.Environ(), "DEOX_TEST_DIR="+h.dir)
+func (h *hostDevice) batch() (argv, env []string, most int) {
+	return []string{h.logger, h.bin}, append(os.Environ(), "DEOX_TEST_DIR="+h.dir), h.most
 }
 
 // TestDeviceBatch: on a device the package's tests run as one batch
@@ -165,6 +167,7 @@ func TestDeviceBatch(t *testing.T) {
 	}
 	log := filepath.Join(t.TempDir(), "launches")
 	logger := launchLogger(t, log)[0]
+	most := 0
 	run := func(mode string, files map[string]string) (string, []string) {
 		t.Helper()
 		t.Setenv("DEOX_TEST_BATCH", mode)
@@ -177,7 +180,7 @@ func TestDeviceBatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		dev := &hostDevice{logger: logger}
+		dev := &hostDevice{logger: logger, most: most}
 		dev.setup(bin, dir)
 		var out strings.Builder
 		if _, err := runDeviceTests(Options{CC: cc}, dev, info, &out); err != nil {
@@ -221,6 +224,15 @@ func TestDeviceBatch(t *testing.T) {
 			t.Errorf("DEOX_TEST_BATCH=%q: the panic, as a process of its own reports it here:\n%s", tc.mode, report)
 		}
 	}
+	// A device that carries few names a launch (adb) runs the batch in
+	// runs that fit (values' review of #2209): a_passes and b_panics,
+	// 18 bytes, then c_passes.
+	most = 20
+	if report, got := run("", plain); strings.Join(got, "\n") != "--list\n--run-batch a_passes b_panics\n--run-batch c_passes" || verdicts(report)["c_passes"] != "ok" {
+		t.Errorf("at most 20 bytes of names a launch: launches %q:\n%s", got, report)
+	}
+	most = 0
+
 	// A package that keeps a process per test does so on a device too.
 	report, got := run("", map[string]string{"globals_test.dx": `let mut count = 0
 
@@ -236,5 +248,48 @@ func TestDeviceBatch(t *testing.T) {
 `})
 	if v := verdicts(report); v["first"] != "ok" || v["second"] != "ok" || strings.Join(got, "\n") != "--list\n--run first\n--run second" {
 		t.Errorf("a package-level let mut on a device: %v, launches %q:\n%s", v, got, report)
+	}
+}
+
+// TestBatchChunks: chunkNames keeps the names' order and each run's
+// names within the bound; adb's command, the names joined to it, stays
+// under the 4 KiB that older adb and adbd take, for as many names as
+// std/net has (values' review of #2209).
+func TestBatchChunks(t *testing.T) {
+	for _, tc := range []struct {
+		names []string
+		most  int
+		want  string
+	}{
+		{[]string{"aa", "bbb", "c"}, 0, "aa bbb c"},
+		{[]string{"aa", "bbb", "c"}, 7, "aa bbb|c"},
+		{[]string{"aa", "bbb", "c"}, 6, "aa|bbb c"},
+		{[]string{"a_long_name", "b"}, 4, "a_long_name|b"},
+		{nil, 4, ""},
+	} {
+		var runs []string
+		for _, c := range chunkNames(tc.names, tc.most) {
+			runs = append(runs, strings.Join(c, " "))
+		}
+		if got := strings.Join(runs, "|"); got != tc.want {
+			t.Errorf("chunkNames(%q, %d) = %q, want %q", tc.names, tc.most, got, tc.want)
+		}
+	}
+	var names []string
+	for i := 0; i < 220; i++ {
+		names = append(names, fmt.Sprintf("a_test_name_as_long_as_std_nets_longest_are_on_average_%03d", i))
+	}
+	a := &adb{adb: "adb", remote: "/data/local/tmp/deox-test-0123456789ab"}
+	argv, _, most := a.batch()
+	total := 0
+	for _, c := range chunkNames(names, most) {
+		line := strings.Join(append(append(append([]string{}, argv[2:]...), "--run-batch"), c...), " ")
+		if len(line) > 4096 {
+			t.Errorf("an adb shell of %d bytes, over 4 KiB", len(line))
+		}
+		total += len(c)
+	}
+	if total != len(names) {
+		t.Errorf("%d names in the runs, want %d", total, len(names))
 	}
 }
