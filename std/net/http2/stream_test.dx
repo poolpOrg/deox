@@ -313,14 +313,26 @@ fn (t: ForgedTrailers) handle(req: http.Request) -> http.Response {
     return Ok
 }
 
-// A handler that takes its time, then answers with a body that waits
-// for nothing but its stop: for a stream its client gave up on first.
-struct Late : http.Handler {
+// A handler that answers once its stream is over, with a body that
+// waits for nothing but its stop: for a stream its client gave up on
+// first. It waits for its body's ended(), which the connection's task
+// closes once it has read the reset and retired the stream, so the
+// head reaches that task after the reset, never before. A sleep of
+// its own did not promise that: a connection's task that read the
+// reset after the handler had answered asked the producer for its
+// first piece, as it must for a stream it still holds open (#2207).
+// heard counts the ends it heard of, and stays 0 when it answered at
+// its five seconds.
+struct Late : StreamHandler {
     rig: Rig2
+    heard: sync.AtomicInt
 }
 
-fn (l: Late) handle(req: http.Request) -> http.Response {
-    time.sleep(150 * time.millisecond)
+fn (l: Late) open(req: http.Request, body: Body) -> http.Response {
+    select {
+        <-body.ended()                => discard l.heard.add(1)
+        <-time.after(5 * time.second) => {}
+    }
     return http.streaming(200, "text/plain", Pieces{ path: "/wait", made: 0, rig: l.rig.copy() })
 }
 
@@ -338,17 +350,20 @@ fn (l: Late) handle(req: http.Request) -> http.Response {
     cfg.http.header_timeout = 300 * time.millisecond
     let g = task.group()
     let mut listener = Some(l)
-    let h = Late{ rig: rig.copy() }
-    g.start(fn() { if let Some(ln) = listener.take() { discard cfg.serve(ln, h.copy()) } })
+    let heard = sync.atomic(0)
+    let h = Late{ rig: rig.copy(), heard: heard.copy() }
+    g.start(fn() { if let Some(ln) = listener.take() { discard cfg.serve_streams(ln, h.copy()) } })
     let cc = connect(net.dial(addr) or panic("dial"), client())
-    // The client gives up long before the handler answers.
+    // The client gives up before the handler answers, which it does
+    // only once the stream is over.
     match cc.open(req_for(f"http://{addr}", "/"), time.after(20 * time.millisecond)) {
-        Ok(_)  => panic("the head came before the handler's sleep was over")
+        Ok(_)  => panic("the head came before the stream was reset")
         Err(_) => { }
     }
     let began = time.now()
     while cc.usable() && time.since(began) < 3 * time.second { time.sleep(20 * time.millisecond) }
     assert(!cc.usable(), "the idle connection was kept open: the reset stream's producer still ran")
+    assert(heard.load() == 1, "the handler answered before it heard of the reset")
     assert(rig.asked.load() == 0, "the producer of a reset stream was asked for a piece")
     cc.close()
     return Ok
