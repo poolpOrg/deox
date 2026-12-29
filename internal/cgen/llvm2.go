@@ -1816,6 +1816,9 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 			fn.body.WriteString("\tunreachable\n")
 		}
 	}
+	// What a closure reaches is not inferred: it may park, and keeps
+	// its frame under the call it ends with (mayPark).
+	fn.attrs += ` "disable-tail-calls"="true"`
 	l.assemble(ret, name, params, "")
 	l.fn = outer
 }

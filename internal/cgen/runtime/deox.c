@@ -4134,6 +4134,12 @@ static bool dx_bt_demangle(const char *sym, dx_bt_buf *b) {
 		dx_bt_puts(b, "<closure>");
 		return true;
 	}
+	if (strncmp(sym, "dxc_c", 5) == 0 && sym[5] >= '0' && sym[5] <= '9') {
+		/* The LLVM backend's C entry of a closure, dxc_c<n>, into which
+		 * the link folds its IR body, dxc_fnll<n> (#2187). */
+		dx_bt_puts(b, "<closure>");
+		return true;
+	}
 	if (dx_bt_prefix(&sym, "dxc_thunk")) {
 		dx_bt_puts(b, "<spawn>");
 		return true;
@@ -11248,6 +11254,9 @@ static void dx_prof_symbolize(const uintptr_t *addrs, size_t n, dx_prof_loc *loc
 					/* The LLVM backend's bodies are dxc_fnll<n> and
 					 * dxc_thunkll<n>: the same number. */
 					if (strncmp(raw, "dxc_fn", 6) == 0) snprintf(name, sizeof name, "<closure %.20s>", raw + (strncmp(raw + 6, "ll", 2) == 0 ? 8 : 6));
+					/* Its C entry, dxc_c<n>, where the link folded the
+					 * body in: the same number. */
+					else if (strncmp(raw, "dxc_c", 5) == 0 && raw[5] >= '0' && raw[5] <= '9') snprintf(name, sizeof name, "<closure %.20s>", raw + 5);
 					else if (strncmp(raw, "dxc_thunk", 9) == 0) snprintf(name, sizeof name, "<spawn %.20s>", raw + (strncmp(raw + 9, "ll", 2) == 0 ? 11 : 9));
 				} else if (strncmp(sym, "dxcb_", 5) == 0) {
 					/* What C calls to reach a function of the program. */
@@ -12017,6 +12026,12 @@ static bool dx_dump_after_call(uintptr_t v) {
 	if (p[-2] == 0xff && (p[-1] & 0xf8) == 0x10) return true;         /* call *(%reg) */
 	if (p[-3] == 0xff && (p[-2] & 0xf8) == 0x50) return true;         /* call *disp8(%reg) */
 	if (p[-6] == 0xff && ((p[-5] & 0xf8) == 0x90 || p[-5] == 0x15)) return true; /* call *disp32 */
+	/* The same through a SIB byte, as a call of a fn value kept on the
+	 * stack is (call *0x28(%rsp), ff 54 24 28): left out, the caller
+	 * of such a call was missing from a release dump (#2187). */
+	if (p[-3] == 0xff && p[-2] == 0x14) return true;                  /* call *(sib) */
+	if (p[-4] == 0xff && p[-3] == 0x54) return true;                  /* call *disp8(sib) */
+	if (p[-7] == 0xff && p[-6] == 0x94) return true;                  /* call *disp32(sib) */
 	return false;
 }
 

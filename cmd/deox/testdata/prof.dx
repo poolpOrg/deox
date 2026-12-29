@@ -253,6 +253,192 @@ fn deadlock(dump: bool) {
     })
 }
 
+// One task parked in each way a task parks, each in a function of its
+// own whose last statement is the park (#2182): a release build's
+// compiler turns such a call into a jump, and the function's frame was
+// gone from the dump. @noinline, so that what is checked is the tail
+// call and not inlining into the closure that starts it.
+@noinline
+fn park_sleep() => time.sleep(time.seconds(3600))
+
+@noinline
+fn park_send(c: chan int) => c <- 1
+
+@noinline
+fn park_recv(c: chan int) {
+    discard <-c
+}
+
+@noinline
+fn park_select(a: chan int, b: chan int) {
+    select {
+        v = <-a => discard v
+        w = <-b => discard w
+    }
+}
+
+@noinline
+fn park_wait_group(w: sync.WaitGroup) => w.wait()
+
+@noinline
+fn park_once(o: sync.Once) => o.run(fn() { })
+
+@noinline
+fn park_lock(m: sync.Mutex[int]) => m.lock(fn(v) { v += 1 })
+
+@noinline
+fn park_task_wait(g: task.Group) => g.wait()
+
+// Ending in a call through a fn value and through an interface: what
+// either reaches is not known, so each may park (#2187's review).
+@noinline
+fn park_fnvalue(f: fn()) => f()
+
+interface Waiter {
+    fn wait_on()
+}
+
+struct ChanWaiter {
+    c: chan int
+}
+
+fn (w: ChanWaiter) wait_on() {
+    discard <-w.c
+}
+
+@noinline
+fn park_iface(w: Waiter) => w.wait_on()
+
+// A loop written as tail recursion around a receive (#2182): it calls
+// itself last, so it keeps the jump, and runs as long as values come;
+// parked, it is named, being on the stack once. These are @noinline,
+// as the park_ functions are, so that the LLVM backend does not fold
+// them into the closures that start them.
+@noinline
+fn serve(c: chan int, n: int) -> int {
+    let v = <-c or -1
+    if v < 0 { return n }
+    return serve(c, n + 1)
+}
+
+// The same through two functions.
+@noinline
+fn ping(c: chan int, n: int) -> int {
+    let v = <-c or -1
+    if v < 0 { return n }
+    return pong(c, n + 1)
+}
+
+@noinline
+fn pong(c: chan int, n: int) -> int {
+    let v = <-c or -1
+    if v < 0 { return n }
+    return ping(c, n + 1)
+}
+
+// The same through a fn value: recursion the generator does not see,
+// so the function is one that may park and does not call itself, and
+// keeps its frame under the call it ends with. Each round then takes
+// stack: it is the one shape that runs out of stack in a release build
+// where main ran it for as long as values came (#2182).
+struct Hop {
+    f: fn(chan int, int, Hop) -> int
+}
+
+@noinline
+fn serve_fv(c: chan int, n: int, h: Hop) -> int {
+    let v = <-c or -1
+    if v < 0 { return n }
+    let f = h.f
+    return f(c, n + 1, h)
+}
+
+// A function that calls itself keeps its jumps on every path, the one
+// that parks through another function too: parked in g.wait() on its
+// way out, it has no frame of its own left, and the dump names
+// task.Group.wait alone, in a build that turns tail calls into jumps
+// (#2182).
+@noinline
+fn drain(c: chan int, g: task.Group) {
+    let v = <-c or -1
+    if v < 0 {
+        g.wait()
+        return
+    }
+    drain(c, g)
+}
+
+// recurse: one of the loops above over n values from a task, run on
+// the main task's stack; prints how many it took.
+fn recurse(kind: string, n: int) {
+    let c = chan int(4096)
+    let g = task.group()
+    g.start(fn() {
+        for i in 0..n { c <- i }
+        close(c)
+    })
+    if kind == "self" {
+        println(f"{serve(c, 0)}")
+    } else if kind == "mutual" {
+        println(f"{ping(c, 0)}")
+    } else {
+        println(f"{serve_fv(c, 0, Hop{ f: serve_fv })}")
+    }
+}
+
+// Each park_ function's task, with main holding the mutex and running
+// the Once's function, so that the two wanting them park; then the
+// dump, from main.
+fn parked() {
+    let send = chan int()
+    let recv = chan int()
+    let quiet = chan int()
+    let closed = chan int()
+    close(closed)
+    let (sa, sb) = (chan int(), chan int())
+    let w = sync.wait_group()
+    w.add(1)
+    let o = sync.once()
+    let m = sync.mutex(0)
+    let inner = task.group()
+    inner.start(fn() { time.sleep(time.seconds(3600)) })
+    let g = task.group()
+    let (w2, o2, m2) = (w.copy(), o.copy(), m.copy())
+    m.lock(fn(v) {
+        let (w3, o3, m3) = (w2.copy(), o2.copy(), m2.copy())
+        o.run(fn() {
+            let (w4, o4, m4) = (w3.copy(), o3.copy(), m3.copy())
+            g.start(fn() { park_sleep() })
+            g.start(fn() { park_send(send) })
+            g.start(fn() { park_recv(recv) })
+            g.start(fn() { park_select(sa, sb) })
+            g.start(fn() { park_wait_group(w4.copy()) })
+            g.start(fn() { park_once(o4.copy()) })
+            g.start(fn() { park_lock(m4.copy()) })
+            g.start(fn() { park_task_wait(inner) })
+            g.start(fn() { discard serve(quiet, 0) })
+            g.start(fn() { discard ping(quiet, 0) })
+            g.start(fn() { discard serve_fv(quiet, 0, Hop{ f: serve_fv }) })
+            g.start(fn() { drain(closed, inner) })
+            g.start(fn() { park_fnvalue(fn() { discard <-quiet }) })
+            g.start(fn() { park_iface(ChanWaiter{ c: quiet }) })
+            // A closure whose last statement parks: named, as
+            // <closure N>.
+            g.start(fn() {
+                discard quiet
+                select {
+                    x1 = <-sa    => discard x1
+                    x2 = <-sb    => discard x2
+                    x3 = <-quiet => discard x3
+                }
+            })
+            time.sleep(time.milliseconds(100))
+            runtime.dump_tasks()
+            os.exit(0)
+        })
+    })
+}
+
 fn after(n: int) -> int {
     let mut x = 3
     for i in 0..n {
@@ -326,10 +512,14 @@ fn main() {
         chain()
     } else if mode == "deadlock" {
         deadlock(args.len() > 2)
+    } else if mode == "parked" {
+        parked()
+    } else if mode == "recurse" {
+        recurse(args.get(2) or "", strings.parse_int(args.get(3) or "") or 0)
     } else if mode == "window" {
         window(args.get(3) or "", n)
     } else {
-        eprintln("usage: prof hot N | tasks N | blocked | foreign N | heap FILE | chain | deadlock [dump] | window N FILE")
+        eprintln("usage: prof hot N | tasks N | blocked | foreign N | heap FILE | chain | deadlock [dump] | parked | recurse self|mutual|fnvalue N | window N FILE")
         os.exit(2)
     }
 }

@@ -23,6 +23,9 @@ import (
 // Function state
 
 type fnState struct {
+	// parks says the function may park the task (mayPark): its exits
+	// keep the calls before them from being tail calls (DX_NO_SIBCALL).
+	parks bool
 	// ctSink says the function is a @ct_test: what it discards and the
 	// locals it writes are kept (ctKeep, #1896).
 	ctSink bool
@@ -567,6 +570,9 @@ func (g *Gen) ret(expr string) {
 		if expr != "" && expr != "(*r_out)" {
 			g.w("*r_out = %s;", expr)
 		}
+		if g.fn.parks {
+			g.w("DX_NO_SIBCALL();")
+		}
 		g.w("return;")
 		return
 	}
@@ -575,9 +581,15 @@ func (g *Gen) ret(expr string) {
 		// in its source.
 		expr = "(dx_unit_){ 0 }"
 	}
-	if expr == "" {
+	switch {
+	case expr == "" && g.fn.parks:
+		g.w("DX_NO_SIBCALL();")
 		g.w("return;")
-	} else {
+	case expr == "":
+		g.w("return;")
+	case g.fn.parks:
+		g.w("return DX_NOTAIL(%s);", expr)
+	default:
 		g.w("return %s;", expr)
 	}
 }
@@ -6483,6 +6495,8 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	outer := g.fn
 	fs := newFnState(outer.inst)
 	fs.scrub, fs.closureMark = scrub, scrub
+	// What a closure reaches is not inferred: it may park.
+	fs.parks = true
 	g.begin(fs, outer.file, lit.Pos())
 	fs.srcFile = outer.srcFile
 	fs.retType = sig.Result
@@ -6563,6 +6577,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			poll()
 			g.popScope()
 			g.w("@POP@")
+			g.w("DX_NO_SIBCALL();")
 		}
 	} else {
 		g.genBlockStmts(lit.Body.Stmts)
@@ -6570,6 +6585,8 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			g.at(lit.Body.End)
 			g.popScope()
 			g.w("@POP@")
+			// A closure may park (fs.parks), as a function's end does.
+			g.w("DX_NO_SIBCALL();")
 			g.endOfValueFn(sig)
 		}
 	}

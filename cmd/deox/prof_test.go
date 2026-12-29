@@ -661,6 +661,149 @@ func TestTaskDump(t *testing.T) {
 	}
 }
 
+// TestTaskDumpParked dumps prof.dx's parked mode, a task parked in each
+// way a task parks, each in a function whose last statement is the
+// park, and checks that every one is named in its task's frames, in
+// the state it parks in. An optimised build's compiler turns a call in
+// tail position into a jump, and a function ending in time.sleep, a
+// WaitGroup's wait or a task group's wait had no frame left on its
+// parked task's stack: the dump did not name it, in a release build
+// or a -profile one, on either backend (#2182).
+func TestTaskDumpParked(t *testing.T) {
+	rows := []struct{ fn, state string }{
+		{"park_sleep", "[sleep]"},
+		{"park_send", "[chan send on 0x"},
+		{"park_recv", "[chan receive on 0x"},
+		{"park_select", "[select on 2 channel operations]"},
+		{"park_wait_group", "[WaitGroup wait on 0x"},
+		{"park_once", "[mutex lock on 0x"},
+		{"park_lock", "[mutex lock on 0x"},
+		{"park_task_wait", "[WaitGroup wait on 0x"},
+		// Loops written as tail recursion, parked in their receive:
+		// a function that calls itself keeps its jump, and is on the
+		// stack once.
+		{"serve", "[chan receive on 0x"},
+		{"ping", "[chan receive on 0x"},
+		{"serve_fv", "[chan receive on 0x"},
+		{"park_fnvalue", "[chan receive on 0x"},
+		{"park_iface", "[chan receive on 0x"},
+	}
+	for _, b := range buildProf(t) {
+		t.Run(b.name, func(t *testing.T) {
+			cmd := exec.Command(b.bin, "parked")
+			cmd.Env = profEnv()
+			var errb bytes.Buffer
+			cmd.Stderr = &errb
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("%v\n%s", err, errb.String())
+			}
+			dump := errb.String()
+			if !strings.Contains(dump, "task dump: 17 tasks") {
+				t.Fatalf("the dump does not count 17 tasks:\n%s", dump)
+			}
+			blocks := strings.Split(dump, "\ntask ")[1:]
+			for _, r := range rows {
+				t.Run(r.fn, func(t *testing.T) {
+					for _, blk := range blocks {
+						head, _, _ := strings.Cut(blk, "\n")
+						if strings.Contains(head, r.state) && strings.Contains(blk, "  at "+b.fn(r.fn)) {
+							return
+						}
+					}
+					t.Errorf("no task in state %q is shown in %s:\n%s", r.state, b.fn(r.fn), dump)
+				})
+			}
+			// The closure that ends in a park, its select on three
+			// channels.
+			closures := []struct{ name, state string }{
+				{"block closure", "[select on 3 channel operations]"},
+			}
+			for _, c := range closures {
+				t.Run(strings.ReplaceAll(c.name, " ", "_"), func(t *testing.T) {
+					for _, blk := range blocks {
+						head, _, _ := strings.Cut(blk, "\n")
+						if !strings.Contains(head, c.state) {
+							continue
+						}
+						if !strings.Contains(blk, "  at <closure ") {
+							t.Errorf("the %s parked in %q is not named:\n%s", c.name, c.state, dump)
+						}
+						return
+					}
+					t.Errorf("no %s parked in %q:\n%s", c.name, c.state, dump)
+				})
+			}
+			// The limit, pinned as it is: drain calls itself, so it
+			// keeps its jumps on every path, the one that leaves
+			// through g.wait() too. Where the C backend's -O2 makes a
+			// jump of that call and the walk is exact (-profile),
+			// drain's frame is gone and task.Group.wait, which parks,
+			// is named. A release build has no frame pointers, and its
+			// scan of the stack for return addresses can find drain's
+			// from before the jump: it showed "drain, Group.wait,
+			// drain", an inaccuracy of the scan itself (the dump says
+			// when it scanned), so drain is not checked there. A debug build makes no jumps and has both. The
+			// LLVM backend folds Group.wait into drain, whose call is
+			// not made a jump there, on main as here: drain is named.
+			t.Run("drain", func(t *testing.T) {
+				for _, blk := range blocks {
+					head, _, _ := strings.Cut(blk, "\n")
+					if !strings.Contains(head, "[WaitGroup wait on 0x") || strings.Contains(blk, "park_") {
+						continue
+					}
+					group, drain := strings.Contains(blk, "  at task.Group.wait"), strings.Contains(blk, "  at "+b.fn("drain"))
+					switch {
+					case b.llvm:
+						if !drain {
+							t.Errorf("the LLVM backend's task parked in drain's g.wait() does not name drain:\n%s", dump)
+						}
+					case !group:
+						t.Errorf("the task parked in drain's g.wait() does not name task.Group.wait:\n%s", dump)
+					case b.name == "profile" && drain:
+						t.Errorf("drain is named, where its tail call is a jump and the walk exact:\n%s", dump)
+					case b.name == "debug" && !drain:
+						t.Errorf("a debug build, which makes no jumps, does not name drain:\n%s", dump)
+					}
+					return
+				}
+				t.Errorf("no task parked in drain's g.wait():\n%s", dump)
+			})
+		})
+	}
+}
+
+// TestTailRecursionRuns runs prof.dx's loops written as tail recursion
+// over 1,500,000 values in each optimised build. On the C backend one
+// that calls itself, or two that call each other, keep the jump though
+// they may park, and run as long as values come (#2182). The one shape
+// that does not: a loop that recurses through a fn value is, to the
+// generator, a function that may park and does not call itself, so it
+// keeps its frame under the call it ends with, and runs out of stack
+// where main ran it to the end. The LLVM backend makes a jump of none
+// of the three, on main as here: each runs out of stack. The rows pin
+// both.
+func TestTailRecursionRuns(t *testing.T) {
+	const n = "1500000"
+	for _, b := range buildProf(t) {
+		if b.name == "debug" {
+			// -O0 makes no jumps of tail calls, on main as here.
+			continue
+		}
+		t.Run(b.name, func(t *testing.T) {
+			for _, kind := range []string{"self", "mutual", "fnvalue"} {
+				out, err := exec.Command(b.bin, "recurse", kind, n).CombinedOutput()
+				if kind != "fnvalue" && !b.llvm {
+					if err != nil || strings.TrimSpace(string(out)) != n {
+						t.Errorf("recurse %s %s: %v, want %s:\n%s", kind, n, err, n, out)
+					}
+				} else if err == nil || !strings.Contains(string(out), "stack overflow") {
+					t.Errorf("recurse %s %s: %v, want a stack overflow:\n%s", kind, n, err, out)
+				}
+			}
+		})
+	}
+}
+
 // TestTaskDumpClangAliases builds prof.dx for a debugger (-g) with
 // clang as $CC and dumps the hung program's tasks: every frame of a
 // parked task is shown. clang's assembler makes the weak alias a debug

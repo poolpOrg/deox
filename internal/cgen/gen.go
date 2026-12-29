@@ -3168,6 +3168,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	fs.noCheck = fs.noPanic || g.uncheckedLeaf(inst)
 	fs.scrub = g.scrubs(inst)
 	fs.ctSink = g.isCtTest(inst.fn)
+	fs.parks = g.mayPark(inst.fn)
 	if fs.noCheck && !fs.noPanic && leafSink != nil {
 		need, _ := g.leafNeed(inst.fn)
 		leafSink(inst.name, need)
@@ -3215,6 +3216,9 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.at(d.Body.End)
 		g.popScope()
 		g.w("@POP@")
+		if g.fn.parks {
+			g.w("DX_NO_SIBCALL();")
+		}
 		g.endOfValueFn(sig)
 	}
 	g.fn = nil
@@ -3267,6 +3271,41 @@ func (g *Gen) endOfValueFn(sig *types.Signature) {
 	if g.resultCType(sig) != "void" || isNever(sig.Result) {
 		g.w("__builtin_trap();")
 	}
+}
+
+// mayPark says whether fn is not known never to park the task: its
+// effects, inferred over its package's call graph, do not keep NoBlock
+// (#2182). Such a function keeps its frame under the calls it ends with
+// (DX_NO_SIBCALL, and "disable-tail-calls" on IR), so that a task
+// parked under it has its frame for a task dump and a profile to name.
+func (g *Gen) mayPark(fn *types.Func) bool {
+	if fn != nil && g.recursive(fn) {
+		// A function that calls itself, directly or through others,
+		// keeps its jumps: a loop written as tail recursion around a
+		// receive runs as long as values come, and is on the stack
+		// once, which is all a dump needs (SPEC §10).
+		return false
+	}
+	return fn == nil || g.info.Effects[fn]&checker.NoBlock == 0 || g.callsUnknown(fn)
+}
+
+// callsUnknown says whether fn's body calls a function value, an
+// interface's method or a function a type parameter's bound names:
+// the effects of what those reach are the caller's to know, so fn may
+// keep NoBlock and still park through them (#2187's review).
+func (g *Gen) callsUnknown(fn *types.Func) bool {
+	if fn.Decl == nil || fn.Decl.Body == nil {
+		return false
+	}
+	found := false
+	walkNodes(fn.Decl.Body, func(n any) {
+		if c, ok := n.(*ast.CallExpr); ok && !found {
+			if ci := g.info.Calls[c]; ci != nil && (ci.Kind == checker.CallValue || ci.Dynamic || ci.Static != nil) {
+				found = true
+			}
+		}
+	})
+	return found
 }
 
 func endsWithReturn(b *ast.Block) bool {
