@@ -997,7 +997,7 @@ scans the 64 KiB below an AES-GCM seal or forged open for its keys, H's
 powers and the plaintext, under every CPU mask, on both backends in
 fast and release builds, and TestAesGcmHeap (internal/cgen) looks for
 the plaintext in freed heap blocks. Found on 2026-12-30 (#2395): its
-LLVM rows do not cover the calls they scan (the test's helper inlines
+LLVM rows do not yet cover the calls they scan (the test's helper inlines
 a 64 KiB array), until #2395's first PR keeps that array out of line.
 
 | flow | scalar | trivial aggregate | with a drop | Option / Result |
@@ -1890,13 +1890,14 @@ Each step stands alone, with its own test:
      leaves no key material and no plaintext below a call, on every
      kernel, under gcc and, since #1752 (below), under clang as cc,
      but for one case found on 2026-12-30 and not yet fixed (#2395): on
-     amd64, on the LLVM backend with the hardware kernels, a forged
-     open leaves 48 to 64 bytes of H's powers about 600 bytes below the
-     call; arm64 is not yet measured. The test's LLVM rows do not cover
-     the call they scan, until #2395's first PR; with a window shown to
-     cover it, the seal, the C backend and `DEOX_CPU=none` leave none,
-     and no key or plaintext bytes were found. The C backend's fast
-     build on the 512-bit kernels was the
+     amd64, on the LLVM backend with the hardware kernels, a seal or a
+     forged open leaves 48 to 64 bytes of H's powers 584 to 600 bytes
+     below the call. The test's LLVM rows do not yet cover the call
+     they scan, until #2395's first PR; with a window shown to cover
+     it, the C backend and `DEOX_CPU=none` leave none, and no key or
+     plaintext bytes were found. arm64 has not been measured with a
+     covering window: its clean rows are unproven, not known leaky.
+     The C backend's fast build on the 512-bit kernels was the
      exception, from the tail kernel, which read the schedule and the
      powers through their box and so made no mark, until reading a
      `@secret` field through a handle or a `sync.Frozen`'s `get()`
@@ -1937,7 +1938,7 @@ Each step stands alone, with its own test:
      `poly16` and `sum8`; and POLYVAL's `blocks256`, `blocks512` and
      `powers_wide`. `TestAesGcmFrames` now passes under clang 23 and
      gcc 16, on both backends, fast and release, on every path, though
-     its LLVM rows do not cover the call they scan (found 2026-12-30,
+     its LLVM rows do not yet cover the call they scan (found 2026-12-30,
      #2395, above).
      `TestCryptoFrames` adds scans through the other keyed packages
      (#1760), extended by #1823 to the operations listed in
