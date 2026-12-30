@@ -20,7 +20,14 @@ a run on main, a merge group or a run by hand:
   began failing, and the range since main was last green, which is where
   the culprit is; reverts for those merges only, and no comment on the
   pull requests merged after the red began;
-- on a green: a comment on the open "main is red" issue, which it closes.
+- on a green: a comment on the open "main is red" issue, which it closes;
+- on a push to main, red or green: the driver's shard weights. A test
+  the weights step warned of (scripts/test.sh's stale_weights, "the
+  driver's shard weights drift") in this run and in the finished run
+  before it keeps one issue, "the driver's shard weights need a
+  refresh", open, commented on; a run where no test drifts twice
+  closes it. Its title is not a red's, so a query for "is red" does not
+  find it.
 
 With REPORT_WORKFLOW=apple.yml it is apple.yml's report instead, after
 its macOS and iOS jobs on a push to main: the same red and green, from
@@ -69,6 +76,8 @@ APPLE = WORKFLOW == "apple.yml"
 # not begin with each other's, so neither closes the other's issue.
 RED = "main's apple run is red" if APPLE else "main is red"
 RUN_NAME = "main's apple run (macOS, iOS)" if APPLE else "main's full run"
+# The weights issue's title begins with this: not a red's.
+STALE = "the driver's shard weights need a refresh"
 GREEN = "main's apple run" if APPLE else "main"
 SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY", "/dev/stderr")
 # A test is slow over this many seconds of work: the larger of its own
@@ -220,6 +229,36 @@ def red_began(history, failed):
     return ongoing, start, green
 
 
+# The driver's shards' jobs, and the tests their weights step warned
+# of in this run (job_tests fills it from the logs it reads).
+DRIVER_JOB = "test ./cmd/deox ("
+DRIFT = set()
+
+
+def drift_in(log):
+    """The tests a driver job's log has a weights drift annotation for,
+    as the log shows it ("##[warning]TestX took N s, weighted ..." or
+    "... and has no weight"); before the warnings, the step's red said
+    the same as an error, which counts too."""
+    return set(re.findall(r"##\[(?:warning|error)\](Test\w+) took \d+ s(?:, weighted| and has no weight)", log))
+
+
+def drift_of(run_id):
+    """drift_in over a finished run's driver jobs."""
+    names, page = set(), 1
+    while True:
+        d = api(f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100&page={page}")
+        if not d:
+            break
+        for j in d["jobs"]:
+            if j["name"].startswith(DRIVER_JOB) and j["conclusion"] in ("success", "failure"):
+                names |= drift_in(gh("api", "--allow-escape-sequences", f"repos/{REPO}/actions/jobs/{j['id']}/logs") or "")
+        if len(d["jobs"]) < 100:
+            break
+        page += 1
+    return names
+
+
 def job_tests():
     """({package: {test: (work, result, own)}}, [failed job]) from this
     run's job logs (scripts/test.sh runs go test -v): work, in seconds, is
@@ -244,6 +283,8 @@ def job_tests():
         log = gh("api", "--allow-escape-sequences", f"repos/{REPO}/actions/jobs/{j['id']}/logs")
         if not log:
             continue
+        if j["name"].startswith(DRIVER_JOB):
+            DRIFT.update(drift_in(log))
         pend = []
         subs = {}
         for line in log.splitlines():
@@ -327,6 +368,8 @@ def main():
             out += report_green()
     else:
         out.append(f"\nThe run ended {RESULT}: nothing posted{'' if APPLE else ', and its slow list is not uploaded'}.")
+    if not APPLE and EVENT == "push" and RESULT in ("success", "failure"):
+        out += report_weights(history)
     with open(SUMMARY, "a") as f:
         f.write("\n".join(out) + "\n")
 
@@ -380,9 +423,39 @@ def pr_of(subject):
     return m.group(1) if m else None
 
 
-def red_issue():
+def red_issue(prefix=None):
     found = api(f"repos/{REPO}/issues?state=open&per_page=50")
-    return next((i for i in (found or []) if i["title"].startswith(RED) and "pull_request" not in i), None)
+    return next((i for i in (found or []) if i["title"].startswith(prefix or RED) and "pull_request" not in i), None)
+
+
+def report_weights(history):
+    """The weights issue (STALE): open, or commented on, while a test
+    drifts in this run and in the finished run before it; closed on a
+    run where none does. Lines for the summary."""
+    if not history:
+        return []
+    prev = history[0]
+    url = f"https://github.com/{REPO}/actions/runs/{RUN}"
+    twice = sorted(DRIFT & drift_of(prev["id"]))
+    issue = red_issue(STALE)
+    if twice:
+        body = (f"{', '.join(twice)} drifted from driver_weights on two finished main runs in a row: "
+                f"{prev['sha'][:9]} ({prev['url']}) and {SHA[:9]} ({url}); the weights step's warnings, "
+                "\"the driver's shard weights drift\", name each with its time and weight. No red: the shards "
+                "are dealt on figures no longer true, and a shard near its timeout is the step's red. The fix "
+                "is the refresh of driver_weights in scripts/test.sh; this closes on the first main run where "
+                "no test drifts twice.")
+        if issue:
+            post("api", "-X", "POST", f"repos/{REPO}/issues/{issue['number']}/comments", "-f", f"body={body}")
+        else:
+            post("api", "-X", "POST", f"repos/{REPO}/issues", "-f", f"title={STALE}: {', '.join(twice)}", "-f", f"body={body}")
+        return [f"\nThe driver's weights drift twice running: {', '.join(twice)} ({'#' + str(issue['number']) if issue else 'a new issue'})."]
+    if issue:
+        post("api", "-X", "POST", f"repos/{REPO}/issues/{issue['number']}/comments", "-f",
+             f"body=No test drifted from driver_weights on two main runs in a row at {SHA[:9]} ({url}): closing.")
+        post("api", "-X", "PATCH", f"repos/{REPO}/issues/{issue['number']}", "-f", "state=closed")
+        return [f"\nThe driver's weights: no test drifts twice; #{issue['number']} closed."]
+    return []
 
 
 def report_red(base, commits, failed, history):
