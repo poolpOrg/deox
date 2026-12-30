@@ -558,10 +558,12 @@ By promise, the timing tests in the table. Beyond them, by kind:
   secret (#608 step 12, part 9): every kernel now marks the stack, and
   the scrub reaches its frame.
   `TestAesGcmFrames` (internal/testrun) holds every build of both
-  backends to this on amd64 and macOS arm64, each row with a read shown
-  to cover the call (its reach) and the cipher's own bytes searched as
-  well (#2395); Linux arm64 still logs its rows, not measured with a
-  covering window.
+  backends to this on amd64, macOS arm64 and Linux arm64, each row with
+  a read shown to cover the call (its reach) and the cipher's own bytes
+  searched as well (#2395). Linux arm64's rows were logged, not held,
+  until main's run of f9793ff61 (CI run 52843558830) read all eighty of
+  them clean with a covering read, both backends, fast and release,
+  with and without the CPU's instructions.
   Found on 2026-12-30 and fixed by #2395's second PR: on the LLVM
   backend a seal or a forged open left a copy of the whole cipher on
   the stack, at every size class, fast and release. On amd64 that was

@@ -55,8 +55,10 @@ func TestAesGcmFrames(t *testing.T) {
 	// widest kernels it has; the 256-bit ones, which a CPU with VAES and
 	// no AVX-512 runs; the four-block kernel on AES-NI alone; and the
 	// portable code. On arm64, test the default and portable paths.
-	// macOS arm64 has been measured clean on both backends; Linux arm64
-	// remains logged until measured there.
+	// Linux arm64's rows were logged and not held until main's run of
+	// f9793ff61 (run 52843558830, the arm64 job's third shard) read all
+	// eighty clean with a covering read (#2395); they are held there as
+	// on macOS since.
 	arm64 := runtime.GOARCH == "arm64"
 	avx512 := false
 	masks := []string{""}
@@ -109,12 +111,6 @@ func TestAesGcmFrames(t *testing.T) {
 						if reach, _ := strconv.Atoi(r[7]); reach < 0 || reach > 32768 {
 							t.Errorf("the read does not cover the call's own calls (#2395): %s", r[0])
 						}
-					}
-					if arm64 && runtime.GOOS != "darwin" {
-						for _, r := range rows {
-							t.Logf("arm64, not asserted: %s", r[0])
-						}
-						return
 					}
 					for _, r := range rows {
 						k, _ := strconv.Atoi(r[3])
