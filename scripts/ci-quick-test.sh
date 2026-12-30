@@ -684,11 +684,13 @@ grep -qx 'rc=1' <<< "$got" || { echo "FAIL: stale_weights off main, the change e
 # naming the files and what to do when one is; one it cannot compare
 # exits 2. git ls-remote and gh's compare are stand-ins.
 mkdir -p "$tmp/stale"
+# shellcheck disable=SC2016 # the stand-ins' own code, expanded when they run
 printf '#!/bin/sh\nif [ "$1" = ls-remote ]; then printf "%%s\\trefs/heads/main\\n" "$STALE_TIP"; exit 0; fi\nexec "$REAL_GIT" "$@"\n' > "$tmp/stale/git"
+# shellcheck disable=SC2016 # the same
 printf '#!/bin/sh\n[ -n "$STALE_CMP" ] || exit 1\nprintf "%%b" "$STALE_CMP"\n' > "$tmp/stale/gh"
 chmod +x "$tmp/stale/git" "$tmp/stale/gh"
 real_git=$(command -v git)
-stale() { printf '%s\n' a.go SPEC.md | REAL_GIT=$real_git PATH="$tmp/stale:$PATH" STALE_TIP=$1 STALE_CMP=$2 GITHUB_ACTIONS= bash scripts/ci-stale-base.sh "$3" 7; echo "rc=$?"; }
+stale() { printf '%s\n' a.go SPEC.md | REAL_GIT=$real_git PATH="$tmp/stale:$PATH" STALE_TIP=$1 STALE_CMP=$2 GITHUB_ACTIONS='' bash scripts/ci-stale-base.sh "$3" 7; echo "rc=$?"; }
 got=$(stale aaa '' aaa)
 { grep -qx 'rc=0' <<< "$got" && grep -q "tested merged into main's tip aaa" <<< "$got"; } || { echo "FAIL: ci-stale-base on main's tip: $got" >&2; status=1; }
 got=$(stale ccc 'ahead 2 2\nb.go\nREADME.md\n' bbb)
