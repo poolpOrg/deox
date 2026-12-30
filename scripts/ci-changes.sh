@@ -143,8 +143,9 @@ job_runs() {
 	# which the Android job's emulator runs through and whose timing
 	# arm64's runner shows: the Android job, and the batch tests five
 	# times on quick-arm64 (#2239's two main reds). tsan_pr: the
-	# packages tsan-tasks runs and the runtime under them (std/task,
-	# std/sync, std/runtime): tsan-tasks.
+	# packages tsan-tasks runs, the runtime under them and the
+	# scheduler's C (std/task, std/sync, std/context, std/runtime,
+	# deox.c): tsan-tasks.
 	case "$1" in
 	crypto)
 		[[ $path == std/crypto/* || $path == std/internal/ct/* || $path == std/internal/frames/* || $path == std/net/quic/* || $path == std/net/http/* || $path == std/net/http2/* || $path == std/net/http3/* || $path == std/net/https/* ]] && return 0
@@ -236,11 +237,16 @@ job_runs() {
 		# test main (internal/cgen/gen.go), which #2239 changed too; they
 		# are left out on purpose, since nearly every runtime or code
 		# generator change would then pay the Android job's 11 minutes.
-		[[ $path =~ ^internal/testrun/(device|batch)\.go$ ]]
+		[[ $path =~ ^internal/testrun/(device|batch)(_test)?\.go$ ]]
 		return
 		;;
 	tsan_pr)
-		[[ $path == std/task/* || $path == std/sync/* || $path == std/runtime/* ]]
+		# The packages tsan-tasks tests, the runtime under them, and the
+		# scheduler's C (deox.c), where a task race would come from: 35
+		# of main's commits touched deox.c in the 14 days to 30 December,
+		# some 2.5 a day at the job's 152 s.
+		[[ $path == std/task/* || $path == std/sync/* || $path == std/context/* || $path == std/runtime/* ]] && return 0
+		[[ $path == internal/cgen/runtime/deox.c ]]
 		return
 		;;
 	wasi)
