@@ -16,6 +16,11 @@ interface Named {
     fn name() -> string
 }
 
+// A method that takes its receiver ends the box: no static one.
+interface Ender {
+    fn finish(own) -> int
+}
+
 interface Turn {
     fn name() -> string
     fn turn(mut)
@@ -25,7 +30,9 @@ fn (c: Color) name() -> string => match c { Red => "red", Green => "green", Blue
 fn (c: mut Color) turn() {
     c = match c { Red => Color.Green, Green => Color.Blue, Blue => Color.Red }
 }
+fn (c: Color) finish() -> int => match c { Red => 1, Green => 2, Blue => 3 }
 fn (n: Never) name() -> string => "never"
+fn (n: Never) finish() -> int => 7
 fn (l: Loud) name() -> string => "loud"
 fn (l: own Loud) drop() => println("loud dropped")
 fn (s: Shape) name() -> string => match s { Dot => "dot", Line(n) => f"line {n}" }
@@ -105,6 +112,17 @@ fn main() {
     let s: Named = Shape.Line(3)
     let d: Named = Shape.Dot
     println(f"{s.name()} {d.name()}")
+
+    // An interface with an own method frees the box its method takes
+    // the value out of: such a box stays on the heap.
+    let mut done = 0
+    for i in 0..4 {
+        let e: Ender = pick(i)
+        done += e.finish()
+        let n: Ender = Never{}
+        done += n.finish()
+    }
+    println(f"finished {done}")
 
     // ? boxes an error with no data into Error.
     for i in [2, -1] {

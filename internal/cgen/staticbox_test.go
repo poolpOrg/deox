@@ -25,6 +25,13 @@ interface Named {
     fn name() -> string
 }
 
+interface Ender {
+    fn finish(own) -> int
+}
+
+enum Done { Yes, No }
+fn (d: Done) finish() -> int => match d { Yes => 1, No => 2 }
+
 fn (c: Color) name() -> string => match c { Red => "red", Green => "green", Blue => "blue" }
 fn (n: Never) name() -> string => "never"
 fn (l: Loud) name() -> string => "loud"
@@ -52,6 +59,8 @@ fn main() {
     let l: Named = Loud{}
     let s: Named = Shape.Dot
     let k: Named = Key{ k: 7 }
+    let d: Ender = Done.No
+    println(f"{d.finish()}")
     println(f"{a.name()} {b.name()} {c.name()} {l.name()} {s.name()} {k.name()}")
     match twice(-1) {
         Ok(n)  => println(f"{n}")
@@ -67,7 +76,9 @@ fn main() {
 // candidate and never freed, and copied by a mut method as any shared
 // box is. A conversion of any other type allocates its box as before:
 // one with a drop of its own (the drop runs per box), a payload, or a
-// secret, which a static box would leave unwiped in the image. On the C
+// secret, which a static box would leave unwiped in the image; and any
+// value boxed into an interface with an own method, whose table frees
+// the box the method takes the value out of (main's review of #2307). On the C
 // backend and in the LLVM backend's C half, whose bridges box.
 // cmd/deox's TestStaticBox runs the same shapes, ASan and WASI included.
 func TestStaticBoxSites(t *testing.T) {
@@ -99,6 +110,7 @@ func TestStaticBoxSites(t *testing.T) {
 		{"Loud", 0},
 		{"Shape", 0},
 		{"Key", 0},
+		{"Done", 0},
 	}
 	for _, unit := range []struct{ backend, c string }{{"c", c}, {"llvm", half}} {
 		for _, r := range rows {

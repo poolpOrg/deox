@@ -23,6 +23,7 @@ loud dropped
 loud
 loud dropped
 line 3 dot
+finished 35
 ok 4
 err worse
 collected
