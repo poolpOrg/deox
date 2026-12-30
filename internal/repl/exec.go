@@ -183,7 +183,7 @@ func assembleInput(decls []*decl, st *stmt, p *program) {
 	for _, path := range paths {
 		f.synth(fmt.Sprintf("import %q", path))
 	}
-	f.synth("fn " + showFunc + "[T](v: T) {}")
+	f.synth("fn " + showFunc + "[T](" + shownParam + ": T) {}")
 	list := func(vs []value, each func(value) string) string {
 		var out []string
 		for _, v := range vs {

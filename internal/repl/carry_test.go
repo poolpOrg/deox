@@ -32,6 +32,11 @@ let mut fs = [fn()][]
 fs.push(fn() { x += 1 })
 x
 `, "x: int = 0\nfs: List[fn()] = []\n", []string{"[4]:1: x is changed inside the closure at [3]:1:9, which keeps its own copy of it", "and read here after it"}, []string{"line ", "[3]:1:9: x"}},
+		{"a later read in a call, shown", `let mut x = 0
+let mut fs = [fn()][]
+fs.push(fn() { x += 1 })
+println(f"{x}")
+`, "x: int = 0\nfs: List[fn()] = []\n", []string{"[4]:1: x is changed inside the closure at [3]:1:9", "and read here after it"}, []string{"line ", "returns nothing", "\n["}},
 		{"a read in the closure's own input", `let mut y = 0
 let mut gs = [fn()][]
 gs.push(fn() { y += 1 }); println(f"{y}")

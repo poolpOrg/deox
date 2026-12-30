@@ -32,6 +32,11 @@ import (
 // is told so.
 const showFunc = "__repl_show"
 
+// shownParam is the parameter of showFunc: an error about the value an
+// input shows names it, a cascade of the input's own error, and so
+// names showFunc, which drops it beside another (#2265's review).
+const shownParam = showFunc + "n"
+
 // lineRef is how a message names another place in its file: line N,
 // or at N:M.
 var lineRef = regexp.MustCompile(`\b(?:line ([0-9]+)|at ([0-9]+):([0-9]+))\b`)
@@ -441,7 +446,7 @@ func assemble(decls []*decl, stmts []*stmt, save bool) *file {
 		f.text(d.input, d.line, d.col, d.text)
 	}
 	if !save {
-		f.synth("fn " + showFunc + "[T](v: T) {}")
+		f.synth("fn " + showFunc + "[T](" + shownParam + ": T) {}")
 	}
 	f.synth("fn main() -> Result[(), Error] {")
 	depth := 0
