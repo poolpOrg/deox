@@ -206,11 +206,6 @@ func closureShareCells() []closureShareCell {
 // value is shareable and the checker can see its captures, refused
 // everywhere else.
 func closureShareWant(c closureShareCell) bool {
-	if c.kind == "named" && (c.use == "ifjoin" || c.use == "plainjoin") {
-		// A bare function's name as an if's branch is refused on main
-		// as well ("this call returns nothing"), a matter of its own.
-		return false
-	}
 	switch c.use {
 	case "bound", "letbound", "task", "reassign", "ifjoin", "boxseq", "optseq", "boxseqs":
 		return c.shareable
