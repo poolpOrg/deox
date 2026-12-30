@@ -129,7 +129,11 @@ starts the scheduler as `dx_run` does, but with every worker on a
 thread of its own, none on the caller's, and no main task: it runs the
 packages' initialisers as one task and waits for it, then returns.
 Nothing ends the process when no task is left; the library lives as
-long as the process that loaded it.
+long as the process that loaded it. An initialiser that calls C which
+calls one of the library's exports back would wait in that once for
+the start that waits for it, for ever: an export entered on one of
+the library's workers while the start runs panics instead, saying so
+(#2273, `TestLibInitCallsBack`).
 
 Not a constructor, as Go has. Work in a static initialiser runs before
 the app's `main`, in an order the app does not choose, and Apple asks

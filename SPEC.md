@@ -5705,7 +5705,10 @@ on sockets as any task does, unless the exported function is
 `@noblock`, written or inferred (§6.1): nothing it reaches
 parks, so it runs on the calling thread as a guest, as above, for the
 cost of a stack switch instead of a hand-off to a worker and back. A
-call from a task that is in a foreign call is a callback, as above. A
+call from a task that is in a foreign call is a callback, as above,
+but not while the library is starting: an export that the
+initialisers reach, through C that calls the library back, panics,
+since it would wait for the start that waits for it. A
 panic in a library aborts the process, as in a program. A library
 leaves the process's signals to its host: it does not ignore
 `SIGPIPE` as a program does, and a write to a closed pipe or socket on

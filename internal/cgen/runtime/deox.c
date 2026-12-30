@@ -3961,7 +3961,13 @@ static void dx_lib_inits_task(void *arg) {
 	dx_lib_inits();
 }
 
+/* Whether the library's start is running: its initialisers run as a
+ * task on a worker, and the thread that entered first waits for them
+ * in the once below (#2273). */
+static _Atomic bool dx_lib_starting;
+
 static void dx_lib_start(void) {
+	atomic_store(&dx_lib_starting, true);
 	dx_init(0, NULL);
 	dx_stack_sizes();
 	dx_os_lib_threads(true);
@@ -3971,11 +3977,19 @@ static void dx_lib_start(void) {
 	dx_os_lib_threads(false);
 	free(workers);
 	dx_lib_handoff(dx_lib_inits_task, NULL);
+	atomic_store(&dx_lib_starting, false);
 }
 
 static pthread_once_t dx_lib_once = PTHREAD_ONCE_INIT;
 
 static void dx_lib_enter(void) {
+	/* An export entered on one of the library's own workers while its
+	 * start runs is a call from the initialisers' task, or a task they
+	 * started, through C: it would wait in the once for the start that
+	 * waits for it, for ever, so it panics instead (SPEC §9). A thread
+	 * of the host's waits for the start, as it always has. */
+	if (__builtin_expect(atomic_load(&dx_lib_starting), 0) && dx_worker_now() != NULL)
+		dx_panic_cstr("an export of this library was called while its initialisers run: they called C, which called the library back before its start was done (SPEC §9)");
 	pthread_once(&dx_lib_once, dx_lib_start);
 }
 #endif
