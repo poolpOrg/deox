@@ -77,6 +77,15 @@ func (c *Checker) keptLeaves(e ast.Expr, leaf func(ast.Expr)) {
 		for _, f := range x.Fields {
 			c.keptLeaves(f.Value, leaf)
 		}
+		if x.Fill != nil {
+			// T{ for f in fields[T] { f: value } }: each field's value
+			// (ast.FillStmt, by TestDanglingBindingKinds).
+			walkAST(reflect.ValueOf(x.Fill), func(n any) {
+				if fs, ok := n.(*ast.FillStmt); ok {
+					c.keptLeaves(fs.Value, leaf)
+				}
+			})
+		}
 	case *ast.TupleLit:
 		for _, el := range x.Elems {
 			c.keptLeaves(el, leaf)
@@ -261,9 +270,29 @@ func (c *Checker) danglingPointers(d *ast.FuncDecl) {
 	if d.Body == nil {
 		return
 	}
+	c.danglingAt(d.Body, nil)
+}
+
+// danglingInit refuses them in a package-level initializer, which is
+// kept for the program's life: a temporary's pointer in it dangles once
+// the initializer is done (ast.ValueDecl, by TestDanglingBindingKinds),
+// and each closure in it is a body of its own.
+func (c *Checker) danglingInit(value ast.Expr) {
+	if value != nil {
+		c.danglingAt(nil, value)
+	}
+}
+
+// danglingAt checks a body, or an initializer's value, and the closures
+// in it.
+func (c *Checker) danglingAt(body *ast.Block, value ast.Expr) {
+	var root any = body
+	if body == nil {
+		root = value
+	}
 	var lits []*ast.FuncLit
 	var blocks []blockSpan
-	walkAST(reflect.ValueOf(d.Body), func(n any) {
+	walkAST(reflect.ValueOf(root), func(n any) {
 		switch x := n.(type) {
 		case *ast.FuncLit:
 			lits = append(lits, x)
@@ -282,7 +311,7 @@ func (c *Checker) danglingPointers(d *ast.FuncDecl) {
 		return best
 	}
 	shown := map[ast.Expr]bool{}
-	c.danglingIn(d.Body, nil, "function", lits, blockOf, shown)
+	c.danglingIn(body, value, "function", lits, blockOf, shown)
 	for _, lit := range lits {
 		var inner []*ast.FuncLit
 		for _, l := range lits {
