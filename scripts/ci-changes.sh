@@ -139,6 +139,12 @@ job_runs() {
 	# the task runtime's files and the packages on them, which only the
 	# wasi job ran (wasi-pr, std/task on wasi/wasm32, std/runtime having
 	# no file for wasi; #1855's deox.c change broke it there).
+	# testrun_device: the test runner's batches and its device runs,
+	# which the Android job's emulator runs through and whose timing
+	# arm64's runner shows: the Android job, and the batch tests five
+	# times on quick-arm64 (#2239's two main reds). tsan_pr: the
+	# packages tsan-tasks runs and the runtime under them (std/task,
+	# std/sync, std/runtime): tsan-tasks.
 	case "$1" in
 	crypto)
 		[[ $path == std/crypto/* || $path == std/internal/ct/* || $path == std/internal/frames/* || $path == std/net/quic/* || $path == std/net/http/* || $path == std/net/http2/* || $path == std/net/http3/* || $path == std/net/https/* ]] && return 0
@@ -221,6 +227,18 @@ job_runs() {
 		[[ $path =~ ^internal/checker/testdata/(ok|err)/[^/]+\.dx$ ]]
 		return
 		;;
+	testrun_device)
+		# #2239 changed both: adb then ran the binary by exec, and
+		# std/os/pty failed in the emulator on main; and a batch's line
+		# read after its process was waited re-armed the timeout, which
+		# timed TestBatchRunner out on main's arm64 job (#2259).
+		[[ $path =~ ^internal/testrun/(device|batch)\.go$ ]]
+		return
+		;;
+	tsan_pr)
+		[[ $path == std/task/* || $path == std/sync/* || $path == std/runtime/* ]]
+		return
+		;;
 	wasi)
 		# The task runtime on wasi: its C (tasks, parking, the wasi host,
 		# deox.c; #1855), the wasm builder whose Asyncify pass parks a
@@ -271,7 +289,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi'
+heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi testrun_device tsan_pr'
 
 frontend=0
 jobs=0

@@ -177,6 +177,11 @@ jobs:
       crypto: ${{ steps.jobs.outputs.crypto }}
       secret: ${{ steps.jobs.outputs.secret }}
       runtime: ${{ steps.jobs.outputs.runtime }}
+      # A pull request's main-only jobs by path (scripts/ci-changes.sh):
+      # testrun_device runs the Android job and quick-arm64's batch
+      # tests, tsan_pr runs tsan-tasks.
+      testrun_device: ${{ steps.jobs.outputs.testrun_device }}
+      tsan_pr: ${{ steps.jobs.outputs.tsan_pr }}
       # The wasm exceptions' parts for wasm-pr, a JSON list: web-1 to
       # web-4 when wasm_web or wasm_ui, ui-1 to ui-4 when ui_features,
       # and wasi when wasi.
@@ -547,7 +552,7 @@ jobs:
   quick-arm64:
     name: quick (edited tests, arm64)
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && github.event.repository.private == false && needs.changes.outputs.arm64_edited == 'true' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && github.event.repository.private == false && (needs.changes.outputs.arm64_edited == 'true' || needs.changes.outputs.testrun_device == 'true') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 35
     permissions:
@@ -588,6 +593,15 @@ jobs:
       - run: scripts/ci-quick.sh unit - < "$RUNNER_TEMP/changed.txt"
         env:
           QUICK_ARM64: '1'
+      # A change to the runner's batches or device runs: the batch tests
+      # five times here, where main's arm64 job timed TestBatchRunner out
+      # on #2239's race (e3ee9e758; #2259 fixed it) after #2239's own
+      # edited tests had passed on this runner once. A race shows by
+      # chance: five runs give it more chances, they do not prove it
+      # gone. About 90 seconds of tests on an amd64 desk.
+      - if: ${{ needs.changes.outputs.testrun_device == 'true' }}
+        name: The batch tests, five times
+        run: scripts/ci-test.sh ./internal/testrun -count=5 -run '^TestBatch' -timeout 15m
 
   secret-scan:
     name: the secret and scrub tests (${{ matrix.part }})
@@ -1727,17 +1741,20 @@ jobs:
   tsan-tasks:
     name: std's tasks under TSan
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.tsan != 'false' && needs.changes.outputs.full == 'true' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && (needs.changes.outputs.tsan != 'false' && needs.changes.outputs.full == 'true' || needs.changes.outputs.tsan_pr == 'true') }}
     # std/sync, std/task and std/context, whose tests start tasks that
     # share values, built with -fsanitize=thread on each backend
     # (scripts/test.sh, job_sanitize_thread with TSAN_PACKAGES): the
     # sure witness of a race, where the plain run fails only by chance.
-    # About 40 seconds a backend (7 December). platforms.yml runs every
-    # package with tasks under TSan once a week; this runs these three on
-    # a pull request that touches them, the runtime or the compiler
+    # About 40 seconds a backend (7 December), 152 s for the job on
+    # main (30 December). platforms.yml runs every package with tasks
+    # under TSan once a week; this runs these three on every push to
+    # main, when the change touches them, the runtime or the compiler
     # (scripts/ci-changes.sh, tsan: the checker too, which decides what
-    # tasks may share), and on every push to main. #1580's
-    # race test in std/task, of #1575, had no TSan run before its merge.
+    # tasks may share), and on a pull request that touches std/task,
+    # std/sync or std/runtime (tsan_pr): since the quick tier a pull
+    # request ran it not at all. #1580's race test in std/task, of
+    # #1575, had no TSan run before its merge.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -2139,8 +2156,13 @@ jobs:
 
   android:
     name: Android (builds, and the tests in an emulator)
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.android != 'false' && needs.changes.outputs.full == 'true' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (needs.changes.outputs.android != 'false' && needs.changes.outputs.full == 'true' || needs.changes.outputs.testrun_device == 'true') }}
     needs: changes
+    # On a pull request too when it changes the test runner's batches
+    # or device runs (scripts/ci-changes.sh, testrun_device), which the
+    # emulator's tests run through: #2239 passed its pull request and
+    # main's emulator failed std/os/pty (768d3dcb8). About 11 minutes
+    # (671 s on 30 December), for those few pull requests.
     # docs/mobile.md, step 4: every example built for android/arm64 and
     # android/amd64 with the NDK the runner's image carries
     # ($ANDROID_NDK_HOME), then std's tests and the examples' selftests
