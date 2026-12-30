@@ -21,7 +21,10 @@ import (
 //   - closureshare_task.dx: captured by a task of a group, while main
 //     copies the same values;
 //   - closureshare_join.dx: an if that joins two such closures, given at
-//     the bound (main's review of #2247).
+//     the bound (main's review of #2247);
+//   - closureshare_boxseq.dx, closureshare_optseq.dx: a Box, and an
+//     Option, of such a closure, made after one of a closure with no
+//     captures: an instance of its own (#2249's key, with Shares).
 //
 // Each runs three times under ThreadSanitizer and once under
 // AddressSanitizer with UndefinedBehaviorSanitizer, on both backends,
@@ -44,6 +47,8 @@ func TestClosureSharesUnderSanitizers(t *testing.T) {
 				{"letbound", "2200000\n"},
 				{"task", "task 1100000\nmain 1100000\n"},
 				{"join", "2200000\n"},
+				{"boxseq", "3\n2200000\n"},
+				{"optseq", "2200000\n"},
 			} {
 				for _, san := range []struct {
 					name, flags string

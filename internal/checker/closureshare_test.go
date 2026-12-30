@@ -43,7 +43,7 @@ var closureShareCaptures = []struct{ name, let, body string }{
 }
 
 // Where the value is used.
-var closureShareUses = []string{"bound", "letbound", "task", "reassign", "param", "field", "chan", "ifjoin", "pick", "list", "listbound", "plainjoin"}
+var closureShareUses = []string{"bound", "letbound", "task", "reassign", "param", "field", "chan", "ifjoin", "pick", "list", "listbound", "plainjoin", "boxseq", "optseq", "boxseqs"}
 
 const closureSharePrelude = `import "task"
 
@@ -67,6 +67,34 @@ struct Box {
 fn seven() -> int => 7
 
 fn pick[F](a: F, b: F) -> F => b
+
+struct Box2[F] {
+    f: F
+}
+
+pub fn pbox[F: fn() -> int + shareable](b: Box2[F]) -> int {
+    let mut r = 0
+    with s = task.scope() {
+        s.start(fn() { r = (b.f)(); return Ok })
+        s.wait() or panic("x")
+    }
+    return r
+}
+
+pub fn popt[F: fn() -> int + shareable](o: Option[F]) -> int {
+    let mut r = 0
+    with s = task.scope() {
+        s.start(fn() {
+            match o {
+                Some(f) => r = f()
+                None    => r = 0
+            }
+            return Ok
+        })
+        s.wait() or panic("x")
+    }
+    return r
+}
 `
 
 type closureShareCell struct {
@@ -140,6 +168,20 @@ func closureShareCells() []closureShareCell {
 					// copied as one with none, its environment freed twice
 					// (an ASan use-after-free on main 6074a1462).
 					body = "let k0 = 1\n    let d = if k0 > 9 { fn() -> int { return 3 } } else { " + f.lit + " }\n    let e = d\n    println(f\"{d()} {e()}\")"
+				case "boxseq":
+					// A Box of a closure with no captures made first, then
+					// one of this closure, given at a bound over Box[F]:
+					// the instance is this closure's own (#2249's key, with
+					// Shares, the leader's ask on #2247).
+					body = "let a = Box2{ f: fn() -> int { return 3 } }\n    discard a\n    let d = Box2{ f: " + f.lit + " }\n    println(f\"{pbox(d)}\")"
+				case "boxseqs":
+					// A Box made first of a closure that may cross, then
+					// one of this closure: one that may not is not given
+					// the first's instance.
+					body = "let k0 = 1\n    let a = Box2{ f: fn() -> int { return k0 * 2 } }\n    discard a\n    let d = Box2{ f: " + f.lit + " }\n    println(f\"{pbox(d)}\")"
+				case "optseq":
+					// The same with Some.
+					body = "let a = Some(fn() -> int { return 3 })\n    discard a\n    let d = Some(" + f.lit + ")\n    println(f\"{popt(d)}\")"
 				case "chan":
 					body = "let c = chan fn() -> int(1)\n    c <- " + f.lit + "\n    let g = <-c"
 				}
@@ -170,7 +212,7 @@ func closureShareWant(c closureShareCell) bool {
 		return false
 	}
 	switch c.use {
-	case "bound", "letbound", "task", "reassign", "ifjoin":
+	case "bound", "letbound", "task", "reassign", "ifjoin", "boxseq", "optseq", "boxseqs":
 		return c.shareable
 	case "pick", "list":
 		return true
