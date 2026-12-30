@@ -1,0 +1,4 @@
+import "ffi"
+type Port = u16
+@export("v") let v: Port = 8080
+fn main() { println("ok") }

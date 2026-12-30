@@ -1894,9 +1894,10 @@ operators, conversions and constants in full.
 - C's own integer types (`c_int`, `c_long`, `c_char`, `c_ssize_t`, ...) exist
   only under C names in the FFI package, so a foreign signature reads like
   its header. `c_size_t`, `c_ssize_t`, `c_ptrdiff_t`, `c_intptr_t` and
-  `c_uintptr_t` are the pointer's width: `u64` and `i64` on a 64-bit
-  target, `u32` and `i32` on wasm32, as `c_long` is 32 bits on Windows
-  and wasm32. A binding is written against them, and an `int` passed to
+  `c_uintptr_t` are the pointer's width: `int` on a 64-bit target,
+  `u32` and `i32` on a 32-bit one (wasm32, armv7 and i686 Linux,
+  Cortex-M, rv32), as `c_long` is 32 bits on Windows and on every
+  32-bit target, and `c_char` has the target's sign. A binding is written against them, and an `int` passed to
   C is converted with `as`, which traps where it does not fit. There is no signed-size type in safe code: a call that returns
   a count or fails returns a `Result`, not minus one.
 
@@ -3200,8 +3201,16 @@ everything it contains is, and the compiler refuses to send or capture
 anything else. This is Rust's `Send` inference without the trait
 vocabulary.
 
-A function value is shareable when its captures are, and a `List[T]`
-or a `Map[K, V]` when what it holds is: a list of `shared` handles or
+A function value is shareable when its captures are and it changes
+none of them: tasks that call it at once then only read what it holds
+(#2222). That is known where the closure is written, and kept by a `let`
+of it: a named function, a closure that captures nothing, and a closure
+whose captures are all shareable and which assigns or changes none of
+them, in place or in its own copy, are shareable there. A value of a
+written function type, a parameter `f: fn() -> int`, a field, or a
+channel's or a list's element, carries no captures the compiler can
+see, and is not shareable. A `List[T]`
+or a `Map[K, V]` is shareable when what it holds is: a list of `shared` handles or
 of interface values is not shareable, and neither is a `Set` or a struct
 that holds one (#1504). A single buffer
 cannot have two count flavours, so the runtime uses **biased reference
@@ -5234,7 +5243,10 @@ others down, and reports each with its output when it fails. On a
 phone's simulator or device, where a launch costs more than most tests,
 the package's tests share a process instead (`DEOX_TEST_BATCH`, off
 there with `=0`, on here with `=1`): each starts with the exit code
-cleared in the package's directory, and a test that ends the process
+cleared in the package's directory, with the environment the process
+started with and the package-level `let mut`s of the packages it
+imports as their initialisers left them, and a CPU profile a test leaves running
+is stopped after it; a test that ends the process
 has the verdict it has alone, the tests after it run in another. The
 standard library's packages carry their own tests this way.
 
@@ -5494,8 +5506,12 @@ from its deox signature under a private name bound to the real
 symbol with an assembler label, so it can never clash with a header the
 runtime includes; `@c` structs are emitted with their fields in order,
 which is C's layout since every field type has C's representation; the
-`ffi` package holds C's types as distinct typedefs, with platform files
-for the ones whose width differs, C strings, and `string_data` and
+`ffi` package holds C's types as distinct typedefs, with platform files,
+by architecture and by system, for the ones whose width or sign
+differs (char is unsigned on Linux's arm64, arm and RISC-V, signed on
+x86 and on Apple's and Windows's arm64; long and the pointer-width
+types are 32 bits on every 32-bit target), held to each target's C
+compiler by `TestFfiTypesMatchC`, C strings, and `string_data` and
 `string_from` to pass a string's bytes to C and to take a buffer's
 back, where a pointer `cstring.ptr()` or `string_data` gives is
 refused, by what is written, when it would outlive its owner: kept
@@ -5700,7 +5716,13 @@ handler runs on the stack it interrupts. `deox build
 -buildmode=c-archive -o libNAME.a` writes a static library of the
 program's objects and the runtime's, with `libNAME.h` beside it, which
 declares each export with C's standard types (`int32_t`, `double`, the
-`@c` structs it names) and says in a comment what to link with. The
+`@c` structs it names) and says in a comment what to link with. A
+program links at most one deox c-archive: each carries the runtime and
+an entry of its own, so a second fails to link, and the linker names
+`deox_one_c_archive_per_program_build_the_others_c_shared` among the
+symbols it finds twice, as the header's comment says. Two deox
+libraries in one process are built `c-shared`, each with its own
+runtime, as below. The
 package has no `main`, and exports something; a parameter the header
 cannot spell in C (a tuple, a slice, a plain struct) is refused at the
 build, with what it can take. The runtime starts on the first call into
@@ -5713,8 +5735,13 @@ on sockets as any task does, unless the exported function is
 `@noblock`, written or inferred (§6.1): nothing it reaches
 parks, so it runs on the calling thread as a guest, as above, for the
 cost of a stack switch instead of a hand-off to a worker and back. A
-call from a task that is in a foreign call is a callback, as above. A
-panic in a library aborts the process, as in a program. A library
+call from a task that is in a foreign call is a callback, as above.
+While the library is starting, an export called from the
+initialisers' own task, through C that calls the library back,
+panics, since it would wait for the start that waits for it; any
+other caller, a task they started included, waits for the start to
+end. One the initialisers wait for still waits for good, with no
+message. A panic in a library aborts the process, as in a program. A library
 leaves the process's signals to its host: it does not ignore
 `SIGPIPE` as a program does, and a write to a closed pipe or socket on
 its threads, which block the signal (and on Darwin, where a socket's
@@ -5725,8 +5752,11 @@ fails with an error without the host's handler seeing it.
 the same header: it makes visible its exports and nothing of the
 runtime's, so that two libraries in one process each have their own,
 and a C function it declares and does not define is the host's, found
-when the library is loaded. The targets of phones are docs/mobile.md's
-later steps.
+when the library is loaded. Its runtime's threads never stop, so on
+ELF targets it is linked so that it stays loaded once opened, whatever
+`dlclose` says; on macOS unloading a deox dylib is not supported yet,
+and crashes the host (#2272). The targets of phones are
+docs/mobile.md's later steps.
 
 ## 10. Compiler and toolchain
 
@@ -7350,11 +7380,24 @@ these edges is a package-level `let mut` of a trivially copyable type
 ordering, so a reader sees for each word some value that was written to
 it, and a value of several words may mix two writes; nothing is
 undefined, and a program that needs more uses a channel, a lock or an
-atomic.
+atomic. The words are the variable's own reads and writes, of the whole
+or of a field or an element of it, `p.x = 1` and `a[i]` among them: each
+is a relaxed atomic access, so a loop that waits on another task's store
+sees it. A word is a pointer's size: on a 32-bit target an `i64` or a
+`float` is two words, each atomic and the value not. On WebAssembly,
+where a program runs one thread, and on a freestanding target, where an
+interrupt handler is the other side, the same accesses are plain loads
+and stores of a word, which are atomic there.
 
-Implementation status: not yet. A package-level `let mut` is an ordinary C
-global, and a race on it is undefined behaviour for the C compiler,
-which hoists a load out of a loop that waits on another task's store.
+A lend is not one of those reads and writes. `&v` for a `mut` parameter,
+a `mut` method called on `v`, or a borrow of an array of it as a slice,
+gives the callee a plain pointer to the variable for the call, and what
+the callee does through it is an ordinary access. If another task stores
+to the variable while it is lent, that is a data race in C's sense:
+undefined behaviour, which ThreadSanitizer reports and the optimiser may
+miscompile. A variable another task may write is lent to no one; the
+program copies it into a local, lends the local, and stores the result
+back (#2189).
 
 ### 11.19 Unsafe code
 

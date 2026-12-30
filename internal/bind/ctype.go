@@ -90,6 +90,11 @@ func parseType(s string) (*cType, error) {
 	return t, nil
 }
 
+// nullability is the qualifiers that say whether a pointer may be NULL,
+// which clang writes into a type where the header marks it (glibc 2.44
+// marks printf's format _Nonnull, #2276): nothing of its layout.
+var nullability = map[string]bool{"_Nonnull": true, "_Nullable": true, "_Null_unspecified": true, "_Nullable_result": true}
+
 func tokenizeType(s string) []string {
 	var out []string
 	for i := 0; i < len(s); {
@@ -115,7 +120,13 @@ func tokenizeType(s string) []string {
 			i = j
 		}
 	}
-	return out
+	kept := out[:0]
+	for _, t := range out {
+		if !nullability[t] {
+			kept = append(kept, t)
+		}
+	}
+	return kept
 }
 
 func (p *typeParser) peek() string {

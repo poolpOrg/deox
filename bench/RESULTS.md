@@ -13,6 +13,36 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-30, a page's budget: a collection's walks on a deep chain (#2264)
+
+#2264 (#2270) sends each of the cycle collector's five walks through a
+list the collecting thread drains, where the stack is low or, on
+WebAssembly, past DX_DROP_DEPTH levels, so that a chain as long as a
+program likes no longer exhausts the stack: natively a small task
+stack, under wasmtime the engine's (a segmentation fault, and "call
+stack exhausted", on main). A page that has cycle candidates links the
+collection, and with it the list, its drainer and the depth count.
+TestWebPageBudget's figures in CI, gzipped: main's after #2262, as the
+leader read them, against #2270's ready run 52668044167 (the wasm
+exceptions job, web-2), a merge of c83c1b712 with main:
+
+| page | main, after #2262 | #2270 |
+|---|---:|---:|
+| uibench page | 109,385 | 109,878 (+493) |
+| uibench page, with JSPI | 70,522 | 70,864 (+342) |
+| examples/todo's module | 133,164 | 133,624 (+460) |
+| examples/todo's module, with JSPI | 77,411 | 77,755 (+344) |
+
+Locally the growth was +339 to +515. What was tried to cut it: the
+walk's step out of line on WebAssembly, as dx_drop_out is, was worse in
+total (+48, +44, -10, -22 bytes against inline); the walks taking
+(box, ctx) themselves, with no wrapper a step, saved 3 to 17 bytes a
+page and is taken. Sharing the drops' own list is not safe: a
+collection may run inside a drop's drain, and its steps would wait
+behind it. The budgets are #2270's figures times 1.01, rounded up to
+the hundred, the leader's grant for a fix of a crash: 111,000, 71,600,
+135,000 and 78,600.
+
 ## 2026-12-28, a page's budget: a panicked collection's drain (#2121)
 
 #2121 (#2123) drains a cycle collection's members after one member's

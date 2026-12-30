@@ -1,0 +1,7 @@
+@build(!((arch == "arm" || arch == "arm64" || arch == "riscv32" || arch == "riscv64") && os != "darwin" && os != "windows"))
+
+// C's char where the ABI makes it signed: x86, wasm32, and Apple's
+// and Windows's arm64.
+
+/// C's `char`: 8 bits, signed here.
+pub type c_char = i8

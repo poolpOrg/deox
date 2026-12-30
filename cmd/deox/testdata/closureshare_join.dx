@@ -1,0 +1,41 @@
+// An if that joins two closures that may cross tasks, given at the
+// bound (#2222, main's review of #2247): the join may cross, since
+// both may, and the branch that ran is shared as it crosses.
+import "task"
+
+pub fn twice[F: fn() -> int + shareable](f: F) -> int {
+    let mut a = 0
+    let mut b = 0
+    with s = task.scope() {
+        s.start(fn() {
+            for i in 0..20000 { a += f() }
+            return Ok
+        })
+        s.start(fn() {
+            for i in 0..20000 { b += f() }
+            return Ok
+        })
+        s.wait() or panic("a task failed")
+    }
+    return a + b
+}
+
+fn main() {
+    let k = "a string long enough to live on the heap, not inline"
+    let xs = [k, k, k]
+    let ys = [k, k, k]
+    let d = if k.len() > 1000 {
+        fn() -> int {
+            let c = k
+            let l = ys
+            return c.len() + l.len()
+        }
+    } else {
+        fn() -> int {
+            let c = k
+            let l = xs
+            return c.len() + l.len()
+        }
+    }
+    println(f"{twice(d)}")
+}

@@ -1,0 +1,4 @@
+import "ffi"
+enum Color { Red, Green }
+@export("v") let v: Color = Color.Green
+fn main() { println("ok") }

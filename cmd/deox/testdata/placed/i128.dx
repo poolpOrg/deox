@@ -1,0 +1,4 @@
+import "ffi"
+
+@export("v") let v: i128 = 5
+fn main() { println("ok") }

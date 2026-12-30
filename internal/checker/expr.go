@@ -605,10 +605,19 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 			return types.Typ[types.Invalid]
 		}
 	}
+	if ws, ok := want.(*types.Signature); ok && ws.Shares && !ws.Plain {
+		// A variable or type parameter whose closure's environment may
+		// cross tasks: only such a value may stand in for it (#2222).
+		if os, ok := op.typ.(*types.Signature); ok && !os.Plain && !os.Shares && os.Extern == "" {
+			c.errorf(pos, "this closure cannot be given in %s: what it is given for crosses tasks, and a closure crosses only when everything it captures is shareable and it changes none of it (SPEC §6.3)", what)
+			return types.Typ[types.Invalid]
+		}
+	}
 	if _, isSig := want.(*types.Signature); !isSig && want != nil && op.typ != nil && types.Identical(op.typ, want) && !types.FnFlagsCover(want, c.flagsOf(op)) {
 		// A closure with captures inside the value, an Option's or a
-		// tuple's, where the wanted type says it has none (#2249).
-		c.errorf(pos, "this %s cannot be given in %s: a function value in it has captures, where %s holds only one with none, which is copied as it is (SPEC §2.9)", op.typ, what, want)
+		// tuple's, where the wanted type says it has none (#2249), or
+		// one that may not cross where it says it may (#2222).
+		c.errorf(pos, "this %s cannot be given in %s: a function value in it has captures, where %s holds only one with none, which is copied as it is (SPEC §2.9), or may not cross tasks where it holds one that may (SPEC §6.3)", op.typ, what, want)
 		return types.Typ[types.Invalid]
 	}
 	if op.mode != value {
@@ -976,7 +985,8 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 	}
 	if types.Identical(op.typ, want) {
 		// Not a closure with captures where a type says it has none
-		// (#2249): a join takes the type that covers the other.
+		// (#2249), or one that may not cross tasks where it says it may
+		// (#2222): a join takes the type that covers the other.
 		return types.FnFlagsCover(want, c.flagsOf(op))
 	}
 	// A public value is taken as secret where a secret is wanted: going
@@ -4958,6 +4968,14 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				}
 			}
 			c.escaping = p.Mode == ast.Own
+			if tp, ok := pt.(*types.TypeParam); ok && isClosure && types.HasMarker(tp, "shareable") {
+				// A closure for a parameter bounded shareable may cross
+				// tasks: it owns its environment, whose descriptor shares
+				// what it holds as it crosses (#2222), as a let of it does.
+				// One that borrows its caller's frame has none, and pays
+				// nothing where it never crosses.
+				c.escaping = true
+			}
 			opChg[i][0] = c.xlMark()
 			if isClosure && taskSpawn {
 				// The closure is a task's body: it captures as a spawned
@@ -5124,6 +5142,25 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	pass(true)
 	if generic {
+		// A T fixed by one argument and given another of the same type
+		// with weaker function flags takes the weaker: two closures for
+		// one T, the first that may cross tasks and the second that may
+		// not, make T one that may not, as a join of two branches does
+		// (#2222, main's review of #2247). A bound asks of the T so
+		// weakened, so that par(f) for F: shareable still asks it of each.
+		for i, p := range params {
+			tp, ok := p.Type.(*types.TypeParam)
+			if !ok || ops[i] == nil || ops[i].mode == invalid || ops[i].typ == nil {
+				continue
+			}
+			b, bound := binds[tp]
+			if !bound || !types.Identical(b, ops[i].typ) {
+				continue
+			}
+			if have := c.flagsOf(ops[i]); !types.FnFlagsCover(b, have) && types.FnFlagsCover(have, b) {
+				binds[tp] = have
+			}
+		}
 		// A closure that never says what a parameter is, one that only
 		// returns Err say, takes a type that still has a parameter in it
 		// from the call or from Err itself: T then stands for a type
@@ -5275,6 +5312,12 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 					c.needf(op.typ, "shareable", op.pos, "cannot pass a value of type %s to a task started in a scope or group; it is not shareable (SPEC §6.3): tasks run on other threads at once", op.typ)
 				} else if _, lit := unparenExpr(bound[i]).(*ast.FuncLit); taskSpawn && !lit && !types.IsShareable(op.typ) {
 					c.errorf(op.pos, "%s starts a task on %s, a function value of type %s that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: %s(fn() { ... })", name, exprString(bound[i]), op.typ, exprString(e.Fun))
+				} else if sig, ok := op.typ.(*types.Signature); taskSpawn && !lit && ok && sig.Shares && !sig.Plain {
+					// A closure that may cross, kept in a variable: the
+					// task's start reads its parameter's written type,
+					// which says nothing of the environment, and would
+					// not mark what it holds shared (#2222).
+					c.errorf(op.pos, "%s starts a task on %s, a closure kept in a variable, whose environment the task's start does not hand over; pass the closure itself: %s(fn() { ... }), or call %s in it", name, exprString(bound[i]), exprString(e.Fun), exprString(bound[i]))
 				}
 				continue
 			}
@@ -6607,6 +6650,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	// number: numbers alone unify as the two sides of an operator do, to
 	// a float when one of them is (SPEC §4.2).
 	var waiting, numbers []*operand
+	inferred := elem == nil
 	for _, el := range e.Elems {
 		op := c.valueExpr(el, elem, "array element")
 		if elem == nil && isOpen(op) {
@@ -6616,6 +6660,14 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		if elem == nil && untypedNumber(op) != types.Invalid {
 			numbers = append(numbers, op)
 			continue
+		}
+		if inferred && elem != nil && op.typ != nil && types.Identical(op.typ, elem) {
+			// An element with weaker function flags than those before
+			// it: the elements' type is the weaker, as a join's is
+			// (#2222, main's review of #2247).
+			if have := c.flagsOf(op); !types.FnFlagsCover(elem, have) && types.FnFlagsCover(have, elem) {
+				elem = have
+			}
 		}
 		c.fixOpen(op, elem)
 		t := c.assignTo(op, elem, "array element", el.Pos())
@@ -6697,8 +6749,8 @@ func (c *Checker) chanExpr(e *ast.ChanExpr) *operand {
 	return &operand{mode: value, typ: &types.Chan{Elem: elem}, pos: e.At}
 }
 
-// flagsOf is op's type as Plain goes: a named function written for a
-// value has no environment, as funcValue will record.
+// flagsOf is op's type as its function marks go: a named function
+// written for a value has no environment, as funcValue will record.
 func (c *Checker) flagsOf(op *operand) types.Type {
 	if op.mode == funcref {
 		if sig, ok := op.typ.(*types.Signature); ok {
@@ -6900,6 +6952,14 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		// Without captures the value has no environment: it may cross
 		// tasks and be copied, like a named function.
 		return &operand{mode: value, typ: sig.AsPlain(), pos: e.At}
+	}
+	if ci := c.info.Closures[e]; ci != nil && !ci.Task && closureShares(ci) {
+		// Its environment may cross tasks (SPEC §6.3, #2222). Not a
+		// task's body given where it is written: it crosses as the
+		// task, which its builder shares, never as a value, and it pays
+		// nothing for what it would not use.
+		ci.Shares = true
+		return &operand{mode: value, typ: sig.AsShares(), pos: e.At}
 	}
 	return &operand{mode: value, typ: sig, pos: e.At}
 }

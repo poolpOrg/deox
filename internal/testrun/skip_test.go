@@ -78,12 +78,14 @@ func TestErrorsAreNotSkips(t *testing.T) {
 			wantErr: "error(s)",
 		},
 		{
+			// os/pty, a terminal, which WASI has none of (SPEC §8.2): runtime
+			// was the fixture until #2254 built part of it for wasi.
 			name: "the package's own file imports a package not built for the target",
 			files: map[string]string{
-				"p.dx":      "import \"runtime\"\n\npub fn one() -> int => runtime.live_boxes() * 0 + 1\n",
+				"p.dx":      "import \"os/pty\"\n\npub fn one() -> int => if pty.open().is_ok() { 1 } else { 1 }\n",
 				"p_test.dx": "@test fn one_is_one() { assert(one() == 1, \"one\") }\n",
 			},
-			want:    "runtime",
+			want:    "os/pty",
 			wantErr: "error(s)",
 		},
 	}

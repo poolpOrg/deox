@@ -10,7 +10,7 @@ fn f(
     e: (int, string),
     g: (),
     h: ref T,
-    i: ref mut T,
+    i: shared T,
     k: chan Job,
     l: fn(int, own string) -> bool,
     m: *mut T,
@@ -107,7 +107,7 @@ types between the brackets of an expression
 ====================
 
 fn f() {
-    let a = List[ref mut Node].with_capacity(1)
+    let a = List[shared Node].with_capacity(1)
     let b = List[fn(string) -> string].with_capacity(1)
     let c = Map[string, []u8].with_capacity(10)
     let d = ffi.as_ptr[*ffi.c_int](p)
@@ -294,3 +294,44 @@ fn f(h: shared Node) -> shared Node {
           (integer_literal)
           (type_identifier))))
     (block)))
+
+====================
+ref mut, which the checker refuses: shared T (#608 step 12)
+====================
+
+fn f(h: ref mut Node) {
+    let a = ref mut Node{ v: 1 }
+    let b = List[ref mut Node].with_capacity(1)
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (ref_type
+          (type_identifier))))
+    (block
+      (let_declaration
+        (binding_pattern)
+        (ref_expression
+          (struct_literal
+            (identifier)
+            (field_initializer_list
+              (field_initializer
+                (field_identifier)
+                (integer_literal))))))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (selector_expression
+            (index_expression
+              (identifier)
+              (ref_type
+                (type_identifier)))
+            (field_identifier))
+          (arguments
+            (integer_literal)))))))

@@ -1,0 +1,6 @@
+// One of two static libraries a host links together (#2274): each
+// carries a runtime and a package entry of its own, so the link fails,
+// and the linker's message names the cause.
+
+@export("twoa_get")
+fn get() -> int => 1

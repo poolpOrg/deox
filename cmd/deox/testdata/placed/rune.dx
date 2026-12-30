@@ -1,0 +1,4 @@
+import "ffi"
+
+@export("v") let v: rune = 'x'
+fn main() { println("ok") }

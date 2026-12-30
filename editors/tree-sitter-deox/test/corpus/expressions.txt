@@ -354,7 +354,7 @@ handles
 ====================
 
 fn f() {
-    let a = ref mut Node{ value: 1, next: None }
+    let a = shared Node{ value: 1, next: None }
     let b = ref x
     match Some(a) {
         Some(n) => println(f"{n.value}")

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -557,6 +558,329 @@ func checkForged(t *testing.T, how, report string, keys []string) {
 		if strings.Contains(report, k) {
 			t.Errorf("%s: the batch's key %s is in what a test could read:\n%s", how, k, report)
 		}
+	}
+}
+
+// TestBatchProcessState: what a test leaves in the process that the
+// runtime holds outside any binding, which a process of its own drops
+// at its end, is not the next test's in a batch (#2219): a CPU profile
+// it started and did not stop is stopped, and written, after it; and
+// the environment, which C's setenv can change, is the batch's own
+// again before each test. In order and reversed, the verdicts are a
+// process each's.
+func TestBatchProcessState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the launch logger is a shell script")
+	}
+	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
+		t.Skipf("no C compiler: %v", err)
+	}
+	log := filepath.Join(t.TempDir(), "launches")
+	logged := launchLogger(t, log)
+	files := map[string]string{
+		// rename's probes of #2219: a profile left running, and a
+		// variable set through C.
+		"prof_test.dx": `import "runtime"
+
+@test fn a_leaves() -> Result[(), prelude.Error] {
+    runtime.start_cpu_profile("a_leaves.prof")?
+    return Ok(())
+}
+
+@test fn b_starts() -> Result[(), prelude.Error] {
+    runtime.start_cpu_profile("b_starts.prof")?
+    runtime.stop_cpu_profile()?
+    return Ok(())
+}
+`,
+		"env.dx": `import "ffi"
+import "stdlib.h"
+
+pub fn set(name: string, v: string) {
+    let n = ffi.to_cstring(name)
+    let x = ffi.to_cstring(v)
+    unsafe { stdlib.setenv(n.ptr(), x.ptr(), 1) }
+}
+
+pub fn unset(name: string) {
+    let n = ffi.to_cstring(name)
+    unsafe { stdlib.unsetenv(n.ptr()) }
+}
+`,
+		// main's probe of #2263: std/log's level and stamps, package-level
+		// let muts of an imported package, set by one test.
+		"log_test.dx": `import "log"
+
+@test fn e_quiet() {
+    log.set_level(log.Level.Error)
+    log.set_stamped(false)
+}
+
+@test fn f_info() {
+    log.info("hello from f_info")
+}
+`,
+		"env_test.dx": `import "os"
+
+@test fn c_sets() {
+    set("DEOX_BATCH_PROBE", "1")
+    set("DEOX_BATCH_KEPT", "changed")
+    unset("DEOX_BATCH_GONE")
+}
+
+@test fn d_clean() {
+    assert(os.env("DEOX_BATCH_PROBE") == None)
+    assert(os.env("DEOX_BATCH_KEPT") == Some("kept"))
+    assert(os.env("DEOX_BATCH_GONE") == Some("here"))
+}
+`,
+	}
+	t.Setenv("DEOX_BATCH_KEPT", "kept")
+	t.Setenv("DEOX_BATCH_GONE", "here")
+	for _, mode := range []string{"", "1", "reverse"} {
+		t.Setenv("DEOX_TEST_BATCH", mode)
+		dir := batchFixture(t, files)
+		var out strings.Builder
+		if _, err := Run(Options{StdRoot: "../../std", Exec: logged, Verbose: true}, dir, &out); err != nil {
+			t.Fatalf("DEOX_TEST_BATCH=%q: %v\n%s", mode, err, out.String())
+		}
+		report := out.String()
+		got, _ := keyedLaunches(t, log)
+		v := verdicts(report)
+		// f_info logs at Info, stamped, whatever e_quiet set before it:
+		// a process of its own starts from std/log's initialisers.
+		stamped := false
+		for _, line := range strings.Split(report, "\n") {
+			if strings.Contains(line, "INFO hello from f_info") {
+				stamped = !strings.HasPrefix(strings.TrimSpace(line), "INFO")
+			}
+		}
+		if !stamped {
+			t.Errorf("DEOX_TEST_BATCH=%q: f_info's log line, at Info and stamped, is not in the report:\n%s", mode, report)
+		}
+		for _, name := range []string{"a_leaves", "b_starts", "c_sets", "d_clean", "e_quiet", "f_info"} {
+			if v[name] != "ok" {
+				t.Errorf("DEOX_TEST_BATCH=%q: %s is %q, want ok:\n%s", mode, name, v[name], report)
+			}
+		}
+		if mode != "" && len(got) != 1 {
+			t.Errorf("DEOX_TEST_BATCH=%s: launches %q, want the one batch", mode, got)
+		}
+		// The profile left running is written, as at a process's end.
+		for _, p := range []string{"a_leaves.prof", "b_starts.prof"} {
+			if st, err := os.Stat(filepath.Join(dir, p)); err != nil || st.Size() == 0 {
+				t.Errorf("DEOX_TEST_BATCH=%q: the profile %s: %v", mode, p, err)
+			}
+		}
+	}
+}
+
+// TestBatchImportedState: a package-level let mut of a package the tests
+// import is set back to its first value before each test of a batch
+// when that value is a constant number or bool, or the zero value of an
+// array of them (cgen.BatchResets); an imported binding the batch cannot
+// set back, another let mut or a let that holds state that changes,
+// keeps the package's tests a process each (batchRefusal, #2263).
+func TestBatchImportedState(t *testing.T) {
+	for _, tc := range []struct {
+		name, dep, want, reset string
+	}{
+		{"a number", `let mut level = 1
+
+pub fn set(n: int) => level = n
+`, "", "level"},
+		{"a bool and a zeroed array", `let mut on = true
+let mut buf: [4]u64 = [4]u64{}
+
+pub fn set(b: bool) => on = b
+`, "", "on buf"},
+		{"an array with values", `let mut seen: [2]int = [1, 2]
+
+pub fn set(n: int) => seen[0] = n
+`, "", "seen"},
+		// main's probe of #2263: another initialiser stores into level;
+		// the batch keeps what the initialisers left, not the declared 1.
+		{"set by another initialiser", `pub let mut level = 1
+
+fn boot() -> int {
+    level = 5
+    return 0
+}
+
+let booted = boot()
+
+pub fn get() -> int => level + booted
+`, "", "level"},
+		// The leader's must: a copy of a secret in the batch's static
+		// storage would never be wiped.
+		{"a secret", `pub let mut key: [2]Secret[u64] = [2]Secret[u64]{}
+
+pub fn set(k: Secret[u64]) {
+    key[0] = k
+}
+`, "the package-level let mut key of example.com/m/dep", ""},
+		{"an exported let mut, which its host may write", `@export("lvl")
+let mut lvl: i32 = 1
+`, "the package-level let mut lvl of example.com/m/dep", ""},
+		{"a mutex", `import "sync"
+
+let guard = sync.mutex(0)
+
+pub fn get() -> int => guard.get(fn(x: mut int) -> int => x)
+`, "the package-level let guard of example.com/m/dep, which holds sync.Mutex", ""},
+	} {
+		root := batchFixture(t, map[string]string{
+			"deox.mod":        "module example.com/m\n",
+			"dep/dep.dx":      tc.dep,
+			"pkg/pkg_test.dx": "import \"example.com/m/dep\"\n\n@test fn one() {\n    assert(true)\n}\n",
+		})
+		info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Test: true}, filepath.Join(root, "pkg"))
+		if len(errs) > 0 {
+			t.Errorf("%s: %v", tc.name, errs)
+			continue
+		}
+		if got := batchRefusal(Options{}, info); tc.want == "" && got != "" || tc.want != "" && !strings.HasPrefix(got, tc.want) {
+			t.Errorf("%s: refused for %q, want %q", tc.name, got, tc.want)
+		}
+		var names []string
+		for _, v := range cgen.BatchResets(info) {
+			names = append(names, v.Name())
+		}
+		if got := strings.Join(names, " "); got != tc.reset {
+			t.Errorf("%s: set back before each test: %q, want %q", tc.name, got, tc.reset)
+		}
+	}
+}
+
+// TestBatchImportedSnapshot: a let mut of an imported package is, at the
+// start of each test of a batch, what the package's initialisers left
+// in it, as a process of its own finds it, though an initialiser other
+// than its own stored into it (main's probe of #2263): a_sets changes it,
+// b_reads wants the initialisers' 5, in order and reversed.
+func TestBatchImportedSnapshot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the launch logger is a shell script")
+	}
+	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
+		t.Skipf("no C compiler: %v", err)
+	}
+	log := filepath.Join(t.TempDir(), "launches")
+	logged := launchLogger(t, log)
+	root := batchFixture(t, map[string]string{
+		"deox.mod": "module example.com/m\n",
+		"p/p.dx": `pub let mut level = 1
+
+fn boot() -> int {
+    level = 5
+    return 0
+}
+
+let booted = boot()
+
+pub fn get() -> int => level + booted
+
+pub fn set(n: int) {
+    level = n
+}
+`,
+		"t/t_test.dx": `import "example.com/m/p"
+
+@test fn a_sets() {
+    p.set(9)
+    assert(p.get() == 9)
+}
+
+@test fn b_reads() {
+    assert(p.get() == 5, f"saw {p.get()}, want 5 as a process of its own does")
+}
+`,
+	})
+	for _, mode := range []string{"", "1", "reverse"} {
+		t.Setenv("DEOX_TEST_BATCH", mode)
+		var out strings.Builder
+		if _, err := Run(Options{StdRoot: "../../std", Exec: logged}, filepath.Join(root, "t"), &out); err != nil {
+			t.Fatalf("DEOX_TEST_BATCH=%q: %v\n%s", mode, err, out.String())
+		}
+		got, _ := keyedLaunches(t, log)
+		if v := verdicts(out.String()); v["a_sets"] != "ok" || v["b_reads"] != "ok" {
+			t.Errorf("DEOX_TEST_BATCH=%q: %v:\n%s", mode, v, out.String())
+		}
+		if mode != "" && len(got) != 1 {
+			t.Errorf("DEOX_TEST_BATCH=%s: launches %q, want the one batch", mode, got)
+		}
+	}
+}
+
+// TestStdBatchState: every package-level binding that can change in a
+// std package that std's own tests import is one the batch sets back
+// before each test, so that no std package's tests lose their batch to
+// it, on a device where the batch is the default: std/log's level and
+// stamps, internal/frames' buffer (#2263). The list the run finds is
+// what the test names; a new binding that cannot be set back fails here,
+// and is set back by the batch, or its importers' tests keep a process
+// each, by choice and with its reason in batchRefusal.
+func TestStdBatchState(t *testing.T) {
+	if testing.Short() {
+		t.Skip("checks every package of std")
+	}
+	var dirs []string
+	filepath.WalkDir("../../std", func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() != "testdata" {
+			if m, _ := filepath.Glob(filepath.Join(p, "*_test.dx")); len(m) > 0 {
+				dirs = append(dirs, p)
+			}
+		}
+		return nil
+	})
+	reset := map[string]bool{}
+	for _, dir := range dirs {
+		info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Test: true}, dir)
+		if len(errs) > 0 {
+			continue
+		}
+		if why := importedRefusal(info); why != "" {
+			t.Errorf("%s: its tests keep a process each for %s", dir, why)
+		}
+		for _, v := range cgen.BatchResets(info) {
+			reset[v.Pkg.Path+"."+v.Name()] = true
+		}
+	}
+	var got []string
+	for k := range reset {
+		got = append(got, k)
+	}
+	sort.Strings(got)
+	const want = "internal/frames.snap log.stamps log.threshold"
+	if strings.Join(got, " ") != want {
+		t.Errorf("std's bindings set back before each test: %q, want %q", strings.Join(got, " "), want)
+	}
+	// The checks above see std as this machine builds it. Every file of
+	// std, for whatever target, a _windows.dx or an _arm64.dx included,
+	// is read for a package-level let mut, which must be one of those
+	// (values' review of #2263).
+	var all []string
+	filepath.WalkDir("../../std", func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".dx") || strings.HasSuffix(p, "_test.dx") || strings.Contains(p, "/testdata/") {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg, _ := filepath.Rel("../../std", filepath.Dir(p))
+		for _, line := range strings.Split(string(b), "\n") {
+			rest, ok := strings.CutPrefix(strings.TrimPrefix(line, "pub "), "let mut ")
+			if !ok {
+				continue
+			}
+			name := strings.FieldsFunc(rest, func(r rune) bool { return r == ':' || r == ' ' || r == '=' })[0]
+			all = append(all, filepath.ToSlash(pkg)+"."+name)
+		}
+		return nil
+	})
+	sort.Strings(all)
+	if strings.Join(all, " ") != want {
+		t.Errorf("std's package-level let muts, every target's files: %q, want %q", strings.Join(all, " "), want)
 	}
 }
 

@@ -1,0 +1,4 @@
+import "ffi"
+let mut m: i32 = 1
+@export("v") let v: i32 = m
+fn main() { println("ok") }

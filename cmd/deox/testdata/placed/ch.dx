@@ -1,0 +1,4 @@
+import "ffi"
+
+@export("v") let v: ffi.c_char = 65
+fn main() { println("ok") }

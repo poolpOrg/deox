@@ -772,6 +772,7 @@ static void dx_prof_thread_start(int kind, void *worker);
 static void dx_prof_poll_event(void);
 static void dx_prof_slab(char *base);
 static void dx_prof_flush(void);
+static bool dx_prof_cpu_running(void);
 
 __attribute__((noreturn)) void dx_stack_overflow(void) {
 	/* The limit leaves a margin, so this runs on the overflowing task's
@@ -3956,9 +3957,17 @@ static void dx_lib_handoff(void (*fn)(void *), void *arg) {
 	pthread_mutex_destroy(&j.mu);
 }
 
+/* The task that runs the initialisers, while it runs them (#2273): the
+ * one task whose call back into the library cannot wait for the start,
+ * since the start waits for it. Set by the task itself and cleared
+ * before it ends, so no later task at the same address matches. */
+static _Atomic(dx_task *) dx_lib_init_task;
+
 static void dx_lib_inits_task(void *arg) {
 	(void)arg;
+	atomic_store_explicit(&dx_lib_init_task, dx_current(), memory_order_release);
 	dx_lib_inits();
+	atomic_store_explicit(&dx_lib_init_task, NULL, memory_order_release);
 }
 
 static void dx_lib_start(void) {
@@ -3976,6 +3985,17 @@ static void dx_lib_start(void) {
 static pthread_once_t dx_lib_once = PTHREAD_ONCE_INIT;
 
 static void dx_lib_enter(void) {
+	/* An export entered from the initialisers' own task, through C,
+	 * would wait in the once for the start that waits for that task,
+	 * for ever: it panics instead (SPEC §9). Any other caller waits for
+	 * the start to end, as it always has: a thread of the host's, or a
+	 * task the initialisers started on a worker. */
+	dx_task *init = atomic_load_explicit(&dx_lib_init_task, memory_order_acquire);
+	if (__builtin_expect(init != NULL, 0)) {
+		dx_worker *w = dx_worker_now();
+		if (w != NULL && w->current == init)
+			dx_panic_cstr("an export of this library was called while its initialisers run: they called C, which called the library back before its start was done (SPEC §9)");
+	}
 	pthread_once(&dx_lib_once, dx_lib_start);
 }
 #endif
@@ -7794,8 +7814,12 @@ static _Atomic int dx_signals_heard;
  * between two lines on the standard error that the runner reads, in
  * the state a process of its own would start it in as far as the
  * runtime sees it: the exit code cleared, the directory the batch
- * started in, and, under $DEOX_TEST_TMPBASE, a TMPDIR of its own. A
- * test that made os.notify heard ends the batch after its end line,
+ * started in, the environment it started with (but on Windows), and,
+ * under $DEOX_TEST_TMPBASE, a TMPDIR of its own; a CPU profile a test
+ * started and left running is stopped, and written, after it (#2219).
+ * deox has no detached task, so no task or timer of a test's outlives
+ * it; what else a test leaves is C's, through an import. A test that
+ * made os.notify heard ends the batch after its end line,
  * with a break line: the deadlock check is off for good from then on,
  * and the runner starts the rest in another process.
  *
@@ -7822,11 +7846,72 @@ void dx_test_batch_key(void) {
 	dx_argv[dx_argc] = NULL;
 }
 
-void dx_test_batch(int n, char **names, void (*run)(const char *)) {
+#ifndef _WIN32
+/* The environment as the batch found it, each "NAME=value" a copy. */
+static char **dx_batch_env_save(void) {
+	size_t n = 0;
+	while (environ[n] != NULL) n++;
+	char **saved = calloc(n + 1, sizeof *saved);
+	if (saved == NULL) dx_panic_cstr("out of memory");
+	for (size_t i = 0; i < n; i++) {
+		saved[i] = strdup(environ[i]);
+		if (saved[i] == NULL) dx_panic_cstr("out of memory");
+	}
+	return saved;
+}
+
+static bool dx_batch_env_has(char **saved, const char *entry) {
+	for (size_t i = 0; saved[i] != NULL; i++)
+		if (strcmp(saved[i], entry) == 0) return true;
+	return false;
+}
+
+/* Makes the environment saved again: a variable the last test set,
+ * changed or removed (C's setenv through an import of stdlib.h; std has
+ * none) is not the next test's, as it is not a process of its own's. */
+static void dx_batch_env_restore(char **saved) {
+	size_t n = 0;
+	while (environ[n] != NULL) n++;
+	char **drop = calloc(n + 1, sizeof *drop);
+	if (drop == NULL) dx_panic_cstr("out of memory");
+	size_t k = 0;
+	for (size_t i = 0; i < n; i++) {
+		const char *eq = strchr(environ[i], '=');
+		if (eq == NULL || dx_batch_env_has(saved, environ[i])) continue;
+		drop[k] = strndup(environ[i], (size_t)(eq - environ[i]));
+		if (drop[k] == NULL) dx_panic_cstr("out of memory");
+		k++;
+	}
+	/* Unset after the walk: unsetenv moves environ's entries. */
+	for (size_t i = 0; i < k; i++) {
+		unsetenv(drop[i]);
+		free(drop[i]);
+	}
+	free(drop);
+	for (size_t i = 0; saved[i] != NULL; i++) {
+		const char *eq = strchr(saved[i], '=');
+		if (eq == NULL) continue;
+		char *name = strndup(saved[i], (size_t)(eq - saved[i]));
+		if (name == NULL) dx_panic_cstr("out of memory");
+		const char *cur = getenv(name);
+		if (cur == NULL || strcmp(cur, eq + 1) != 0) setenv(name, eq + 1, 1);
+		free(name);
+	}
+}
+#endif
+
+void dx_test_batch(int n, char **names, void (*run)(const char *), void (*reset)(int)) {
 	/* The size dx_rt_cwd reads the directory with (os.cwd). */
 	char start_buf[4096];
 	const char *start = getcwd(start_buf, sizeof start_buf);
+	/* A profile taken from the start (DEOX_CPUPROFILE) is the batch's;
+	 * one a test starts and leaves running is that test's, which its
+	 * own process would write at its end (#2219). Read once: a test that
+	 * stops the batch's profile and starts one of its own leaves its own
+	 * running into the next test, which only that test can do. */
+	bool profiled = dx_prof_cpu_running();
 #ifndef _WIN32
+	char **env = dx_batch_env_save();
 	const char *base = getenv("DEOX_TEST_TMPBASE");
 	/* The two streams on one descriptor, so that a test's output and
 	 * the lines around it reach the runner in the order they were
@@ -7839,6 +7924,13 @@ void dx_test_batch(int n, char **names, void (*run)(const char *)) {
 	for (int i = 0; i < n; i++) {
 		fflush(stdout);
 		if (start != NULL && chdir(start) != 0) fprintf(stderr, "cannot enter %s: %s\n", start, strerror(errno));
+#ifndef _WIN32
+		if (i > 0) dx_batch_env_restore(env);
+#endif
+		/* The imported packages' let muts, as the initialisers left
+		 * them, which a process of its own starts with (#2263): copied
+		 * aside before the first test, back before each later one. */
+		if (reset != NULL) reset(i > 0);
 #ifndef _WIN32
 		if (base != NULL && *base != 0) {
 			size_t len = strlen(base) + strlen(names[i]) + 2;
@@ -7856,6 +7948,10 @@ void dx_test_batch(int n, char **names, void (*run)(const char *)) {
 		int64_t t0 = dx_now_ns();
 		run(names[i]);
 		int64_t dt = dx_now_ns() - t0;
+		if (!profiled && dx_prof_cpu_running()) {
+			int e = dx_prof_cpu_stop();
+			if (e != 0) fprintf(stderr, "deox: cannot write the CPU profile: %s\n", strerror(e));
+		}
 		fflush(stdout);
 		fprintf(stderr, "\036deox-test %s end %s %d %lld\n", dx_batch_key, names[i], dx_exit_code, (long long)dt);
 		if (atomic_load(&dx_signals_heard) && i + 1 < n) {
@@ -7865,6 +7961,10 @@ void dx_test_batch(int n, char **names, void (*run)(const char *)) {
 		}
 		fflush(stderr);
 	}
+#ifndef _WIN32
+	for (size_t i = 0; env[i] != NULL; i++) free(env[i]);
+	free(env);
+#endif
 	dx_exit_code = 0;
 }
 
@@ -10617,6 +10717,10 @@ static struct {
 	char path[4096];
 	bool at_exit;
 } dx_cpu = { .fd = -1 };
+
+/* Whether a CPU profile is being taken: deox test's batch stops one a
+ * test left running (dx_test_batch). */
+static bool dx_prof_cpu_running(void) { return atomic_load(&dx_cpu.on) != 0; }
 
 static struct {
 	_Atomic int req;  /* the number of the dump being taken */

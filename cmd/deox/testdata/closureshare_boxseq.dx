@@ -1,0 +1,42 @@
+// A Box of a closure with no captures made first, then a Box of a
+// closure that may cross tasks, called by two tasks of a scope at once
+// (#2222 on #2249's instance key): the second Box is an instance of its
+// own, its closure's mark kept, and what its environment holds is
+// shared as it crosses.
+import "task"
+
+struct Box[F] {
+    f: F
+}
+
+pub fn twice[F: fn() -> int + shareable](b: Box[F]) -> int {
+    let mut x = 0
+    let mut y = 0
+    with s = task.scope() {
+        s.start(fn() {
+            for i in 0..20000 { x += (b.f)() }
+            return Ok
+        })
+        s.start(fn() {
+            for i in 0..20000 { y += (b.f)() }
+            return Ok
+        })
+        s.wait() or panic("a task failed")
+    }
+    return x + y
+}
+
+fn main() {
+    let k = "a string long enough to live on the heap, not inline"
+    let xs = [k, k, k]
+    let a = Box{ f: fn() -> int { return 3 } }
+    println(f"{(a.f)()}")
+    let d = Box{
+        f: fn() -> int {
+            let c = k
+            let l = xs
+            return c.len() + l.len()
+        },
+    }
+    println(f"{twice(d)}")
+}

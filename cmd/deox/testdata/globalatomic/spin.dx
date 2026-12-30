@@ -1,0 +1,24 @@
+// One task waits on a package-level let mut bool another sets (#2189).
+// As an ordinary global, the optimiser may hoist the load out of the
+// loop, and the wait never ends (SPEC §11.18's own example); read
+// atomically, each turn loads it again.
+import "task"
+import "time"
+
+let mut flag = false
+let mut turns = 0
+
+fn main() {
+    let g = task.group()
+    g.start(fn() {
+        while !flag {
+            turns += 1
+        }
+    })
+    g.start(fn() {
+        time.sleep(20 * time.millisecond)
+        flag = true
+    })
+    g.wait()
+    println("done")
+}

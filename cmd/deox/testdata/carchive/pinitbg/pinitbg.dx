@@ -1,0 +1,29 @@
+// A library whose initialiser starts a task and does not wait for it:
+// the task calls C, which calls an export back while the library's
+// start still runs (the syntax lane's probe on #2279). That export
+// waits for the start to end and then runs, as on main: only the
+// initialisers' own task cannot wait for the start that waits for it.
+import "ffi"
+import "task"
+import "time"
+
+extern "c" fn host_hook() -> ffi.c_int
+
+fn mk() -> task.Group {
+    let g = task.group()
+    g.start(fn() {
+        let mut v: ffi.c_int = 0
+        unsafe { v = host_hook() }
+        println(f"bg task: hook gave {v}")
+    })
+    time.sleep(time.milliseconds(300))
+    return g
+}
+
+let pool = mk()
+
+@export("pinitbg_get")
+fn get() -> int => 42
+
+@export("pinitbg_seven")
+fn seven() -> int => 7

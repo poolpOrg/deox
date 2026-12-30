@@ -121,15 +121,18 @@ say_reasons() {
 # std/crypto/mlkem/mlkem.dx, which a pull request changed, and no
 # pull-request job ran it). The tests that read the whole of std's text
 # (its declarations, doc comments and capabilities) are the first rows:
-# any std .dx can break them. A test that compiles a program against
-# std, as most do, is not here: std is its library, not its data, and
-# the std package changed runs its own tests (unit's deox test). From a
-# go/parser sweep of every _test.go: the os and filepath calls that
-# open a path under std/, docs/, htdocs/ or examples/ or a root .md,
-# and every string literal naming one (a StdRoot option, a root
-# constant); the pull request that added the table lists each site,
-# mapped or left out, and why. data_reads_agree holds each name to a
-# func of its package's tests.
+# any std .dx can break them. So can a std file's @build line break
+# internal/testrun's TestErrorsAreNotSkips, whose fixture rests on what
+# wasi/wasm32 builds (#2285 moved it from std/runtime to os/pty when
+# #2266 made std/runtime build there). A test that compiles a program
+# against std, as most do, is not here: std is its library, not its
+# data, and the std package changed runs its own tests (unit's deox
+# test). From a go/parser sweep of every _test.go: the os and filepath
+# calls that open a path under std/, docs/, htdocs/ or examples/ or a
+# root .md, and every string literal naming one (a StdRoot option, a
+# root constant); the pull request that added the table lists each
+# site, mapped or left out, and why. data_reads_agree holds each name
+# to a func of its package's tests.
 # Not here, gaps accepted: main runs them. Of internal/checker's,
 # TestStdSortsForNone (the whole of std) takes 131 s -short on a
 # runner, which took a pull request's longest unit share from 146 s to
@@ -142,6 +145,7 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 ^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
 ^std/.+\.dx$ ./internal/refeval TestTasks|TestSolutions
 ^std/.+\.dx$ ./internal/cgen TestOwnBuiltinsClassified
+^std/.+\.dx$ ./internal/testrun TestErrorsAreNotSkips
 ^(std|examples|bench|tools|internal/refeval/tasks|internal/[^/]+/testdata)/.+\.dx$ ./internal/format TestTreeIsFormatted
 ^std/crypto/mlkem/mlkem\.dx$ ./internal/checker TestSecretsMLKEM
 ^std/crypto/mldsa/mldsa\.dx$ ./internal/checker TestSecretsMLDSA

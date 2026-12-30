@@ -1177,6 +1177,19 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		if cv.ptr {
 			target = "(*" + cv.name + ")"
 		}
+		if g.sharedGlobal(s.LHS) != nil {
+			// A package-level let mut: each word stored atomically
+			// (globalatomic.go). Trivially copyable, it drops nothing.
+			ct := g.cType(cv.typ)
+			if s.Op != token.ASSIGN {
+				r := g.tmp("r")
+				g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, g.genExpr(s.RHS, false))
+				g.w("DX_GSTORE(%s, %s, %s);", ct, target, g.arith(opOf(s.Op), cv.typ, "DX_GLOAD("+ct+", "+target+")", r))
+				return
+			}
+			g.w("DX_GSTORE(%s, %s, %s);", ct, target, g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), cv.typ))
+			return
+		}
 		if s.Op != token.ASSIGN {
 			// The value first, to the end, and then the target as the
 			// value left it: n += bump(&n) adds to the n that bump
@@ -1243,6 +1256,22 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			return
 		}
 		g.w("%s = %s;", place, r)
+		return
+	}
+	if g.sharedGlobal(s.LHS) != nil && !g.packedPlace(s.LHS) {
+		// A field or an element of a package-level let mut: located
+		// once, after the value, then each word stored atomically
+		// (globalatomic.go).
+		ct := g.cType(t)
+		if s.Op != token.ASSIGN {
+			g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, g.genExpr(s.RHS, false))
+			g.w("%s *%s = &%s;", ct, p, g.genPlace(s.LHS))
+			g.w("DX_GSTORE(%s, *%s, %s);", ct, p, g.arith(opOf(s.Op), t, "DX_GLOAD("+ct+", *"+p+")", r))
+			return
+		}
+		g.w("%s %s = %s;", ct, r, g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), t))
+		g.w("%s *%s = &%s;", ct, p, g.genPlace(s.LHS))
+		g.w("DX_GSTORE(%s, *%s, %s);", ct, p, r)
 		return
 	}
 	// A field of a @packed struct may lie at any address, and the
@@ -2771,6 +2800,11 @@ func (g *Gen) inOrder(exprs []ast.Expr, gen func(i int) string) []string {
 func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 	if lit := g.info.Literals[e]; lit != nil {
 		return g.genLiteral(lit, consume)
+	}
+	if g.sharedGlobal(e) != nil {
+		// A package-level let mut's place: each word read atomically
+		// (globalatomic.go, SPEC §11.18).
+		return g.sharedRead(e)
 	}
 	if consume && g.valueCopy(e) {
 		// A value taken where its source stays: read, then copied.
@@ -6481,8 +6515,16 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			ts = append(ts, c.t)
 		}
 		trace, shallow := g.envCollector(env, names, ts, wipe, "static ")
-		fmt.Fprintf(&g.protos, "static const dx_fn_desc %s_desc = { %s, %s, %s };\n", env, dropName, trace, shallow)
-		desc = "&" + env + "_desc"
+		if ci.Shares {
+			// A closure that may cross tasks: its descriptor carries the
+			// share (#2222).
+			share := g.envShare(env, envPtrs(names), ts, true, "static ")
+			fmt.Fprintf(&g.protos, "static const dx_fn_desc_shared %s_desc = { { %s, %s, %s }, %s };\n", env, dropName, trace, shallow, share)
+			desc = "&" + env + "_desc.fn"
+		} else {
+			fmt.Fprintf(&g.protos, "static const dx_fn_desc %s_desc = { %s, %s, %s };\n", env, dropName, trace, shallow)
+			desc = "&" + env + "_desc"
+		}
 		g.funcs.WriteString(d.String())
 	}
 

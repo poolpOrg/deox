@@ -480,6 +480,13 @@ func (b *binder) collect(root *node) {
 				}
 				pt, err := parseType(p.obj("type").str("qualType"))
 				if err != nil {
+					// What the written type says through a sugar this
+					// reader does not know, clang gives desugared too.
+					if d := p.obj("type").str("desugaredQualType"); d != "" {
+						pt, err = parseType(d)
+					}
+				}
+				if err != nil {
 					pt = nil
 				}
 				f.params = append(f.params, field{name: p.str("name"), typ: pt})
@@ -842,6 +849,10 @@ var ffiTypedefs = map[string]string{
 	"uint8_t": "u8", "uint16_t": "u16", "uint32_t": "u32", "uint64_t": "u64",
 	"intptr_t": "int", "uintptr_t": "int", "ptrdiff_t": "int",
 	"bool": "bool", "suseconds_t": "ffi.c_suseconds_t",
+	// clang's predefined spellings (21 and later): a builtin's
+	// redeclaration, strlen in string.h, takes the builtin's own type,
+	// which names size_t as __size_t, declared by no header (#2276).
+	"__size_t": "ffi.c_size_t", "__signed_size_t": "ffi.c_ssize_t", "__ptrdiff_t": "int",
 }
 
 var builtins = map[string]string{

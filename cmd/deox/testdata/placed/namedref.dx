@@ -1,0 +1,5 @@
+import "ffi"
+type Port = u16
+let p: Port = 80
+@export("v") let v: Port = p + 1
+fn main() { println("ok") }
