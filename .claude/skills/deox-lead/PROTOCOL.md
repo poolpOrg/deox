@@ -149,11 +149,14 @@ on with whatever else is yours.
   most 4 jobs:
 
   ```bash
-  flock "$AGENTS/test.lock" env -u DISPLAY -u WAYLAND_DISPLAY GOMAXPROCS=4 timeout 20m go test -p 4 ./internal/checker/...
+  flock "$AGENTS/test.lock" env -u DISPLAY -u WAYLAND_DISPLAY GOMAXPROCS=4 timeout 35m go test -p 4 -timeout 30m ./internal/checker/...
   ```
 
   `env -u DISPLAY -u WAYLAND_DISPLAY` keeps GTK and SDL tests off the
-  user's screen. Run compiler probes and experiments under a memory
+  user's screen. internal/checker in full needs `-timeout 30m`: it took
+  688 s on CI's amd64 runner and 782 s on arm64 (main's run 52748225206),
+  and 745 to 888 s on this desk at load, past go test's default 10
+  minutes; CI gives it 25 (#2352 is to make it faster). Run compiler probes and experiments under a memory
   limit, `ulimit -v 8000000` or
   `systemd-run --user --scope -p MemoryMax=8G`, and a `timeout`: a
   runaway compiler once took the machine down. ASan binaries are the
