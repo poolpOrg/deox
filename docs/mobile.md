@@ -618,7 +618,9 @@ Each step stands alone, with its own test:
   caller calls again with a larger one when the result says it did not
   fit, which costs Swift a loop and the library a second computation;
   on Android the `JNIEnv` makes the string, which no other host has.
-- **Stopping.** A library never stops its runtime. A plugin host that
-  unloads a shared library (`dlclose`) would need the workers ended
-  first; neither phone unloads an app's libraries, so it waits for
-  someone who does.
+- **Stopping.** A library never stops its runtime, so a shared library
+  stays loaded once opened: on ELF systems it is linked with
+  `-z nodelete`, and a host's `dlclose`, a plug-in host's on a rescan,
+  leaves it mapped, its threads still running (#2272). Unloading it for
+  real would need the workers ended first, with no task parked and no
+  C thread inside the runtime.
