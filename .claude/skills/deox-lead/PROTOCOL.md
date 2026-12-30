@@ -201,6 +201,22 @@ on with whatever else is yours.
   tests passed), merges go on. The leader sends the CI optimizer the
   line, and it measures driver_weights again in a one-file PR. With four
   shards near 54 % of their timeout, a stale weight is no emergency.
+- **macOS runners.** At most five macOS jobs run at once, and main's
+  Safari job, which holds main's ci verdict and its concurrency group,
+  needs one of them. Main's apple run takes three, for 18 to 30
+  minutes; an apple.yml dispatch with `jobs: all` takes three, one
+  with `macos` or `ios` takes one. So while main's apple run is in
+  progress (`gh run list -w apple.yml -b main -s in_progress`), at
+  most one one-runner dispatch; `all` only when main's apple run is
+  idle, and one at a time. On 30 December an `all` dispatch beside
+  main's apple run kept Safari queued 6m43 and main's ci group with it.
+  A dispatch is the leader's word, as before.
+- **Main's red issues.** ci.yml's report opens or comments on the issue
+  "main is red…" on a red push run and closes it on a green one;
+  apple.yml's report does the same on "main's apple run is red…". The
+  leader's tick reads both with one call, `gh issue list --state open
+  --search 'in:title "is red"' --json number,title,updatedAt,url`:
+  empty when neither is red, and a changed `updatedAt` is a new red.
 - **Commits** follow CONTRIBUTING.md: `area: what is now true`, lower
   case, under 72 characters, no full stop, and a body that says why.
   End each commit with the attribution trailer your session was given.

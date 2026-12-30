@@ -96,7 +96,8 @@ backend's IR unit gets the flag with the other `-m` flags
 - A host whose cores all have LSE (ARMv8.1-A) adds `-march=armv8.1-a`,
   or the `-mcpu` of such a core, through `$DEOX_CFLAGS`, which reaches
   the C units and the IR unit, and the same atomics are `ldadd` and
-  `ldset`.
+  `ldset`, with no exclusive left (`TestArm64LSEAtomics` reads both
+  backends' objects for none/arm64, with the flag and without).
 - The flag is gcc's since 10 and clang's since 12. An older compiler
   refuses it, and the build stops and says so
   (`TestOldCompilerOutlineAtomics`).
@@ -161,7 +162,8 @@ and `memcmp` are not hooks: the compiler may emit calls to them even
 under `-ffreestanding`, so the core defines them, weakly, for a host
 that has none.
 
-Out of memory is a panic, as in a hosted build.
+Out of memory is a panic, as in a hosted build (held on the M33 alone,
+by `TestCortexMBlink`'s allocfail; the other boards are #2374).
 
 ## What the checker refuses
 
@@ -217,8 +219,11 @@ found broken. They run by default: §2.8 says cleanup is deterministic
 and a panic is a scope exit. A host for which that is wrong builds with
 `DEOX_CFLAGS=-DDX_PANIC_NO_CLEANUP`, and `dx_host_panic` is then called
 at once, every frame left as the panic found it, the other members of a
-cycle collection whose member's drop panicked included (#2121). It is the host's
-choice, made once for the build like `-mgeneral-regs-only`, and not
+cycle collection whose member's drop panicked included (#2121;
+`TestFreestanding` holds it natively alone, on the host's architecture
+(amd64 in CI), #2374). It is the
+host's choice, made once for the build like `-mgeneral-regs-only`, and
+not
 the program's: the same code runs either way.
 
 **A host that goes on after a panic on the stack that panicked** (a
@@ -231,12 +236,14 @@ frames, now dead stack below the host's, keep what they held.
 the panic was (the panic records it), less the scrub's slack, and the
 registers, with cleanups run or not. A cleanup that holds a secret
 scrubs its own frames as it returns, so the depth the panic recorded is
-enough.
+enough. `TestFreestanding`'s panicscan.dx holds this natively alone, on
+the host's architecture (amd64 in CI; #2374).
 
 On `none/arm` and `none/riscv32` the panic masked interrupts and does
 not unmask them (see "Masked: a cycle collection and a panic" below):
-such a host comes back with them masked. The mask they had before the
-panic is not kept, so a host that goes on unmasks them itself, once it
+such a host comes back with them masked (not tested, #2374). The mask
+they had before the panic is not kept, so a host that goes on unmasks
+them itself, once it
 is back on a sound state: PRIMASK on a Cortex-M, mstatus.MIE on a
 RISC-V core.
 
@@ -445,7 +452,8 @@ In order, each step shipping on its own:
    registers are used for floats as the ABI says; a kernel that does
    not save them adds `-mgeneral-regs-only` through `$DEOX_CFLAGS`,
    and the runtime then leaves out its floats' text and math
-   (`DX_GENERAL_REGS_ONLY`, docs/simd.md step 6).
+   (`DX_GENERAL_REGS_ONLY`, docs/simd.md step 6; held natively alone,
+   on the host's architecture, amd64 in CI, #2374).
 4. **Volatile, atomics with orders, `@packed`/`@align`, `@section`,
    `@export`.** Each with a checker test and a backend test that reads
    the generated C or IR.
@@ -530,8 +538,9 @@ In order, each step shipping on its own:
    the first GiB and enters long mode. The arm64 one starts at EL1 on
    `virt` and calls the deox half's `mmu_on`, which turns the MMU
    on with inline assembly (docs/asm.md), without which RAM is device
-   memory and an unaligned access faults. Both map memory over tables the
-   deox half declares with `@align(4096) @export`, and the
+   memory and an unaligned access faults (not tested, #2374). Both map
+   memory over tables the deox half declares with `@align(4096)
+   @export`, and the
    deox half drives the serial port: arm64's PL011 through
    `volatile.read` and `volatile.write` at its address from
    `ffi.ptr_at`, x86-64's 16550 through `in` and `out` in inline
@@ -691,7 +700,8 @@ The steps, after the first three of the freestanding build:
    the scheduler sleeps the thread until the first. A call that would
    block in a hosted build (opening, reading, writing) lets the other
    tasks run first, as a hosted one hands its processor on: a task that
-   loops on reads would otherwise starve the one that writes. When every
+   loops on reads would otherwise starve the one that writes
+   (`TestWasmReadsLetWritersRun`, under wasmtime). When every
    task waits and none sleeps, the program panics with a deadlock where
    a hosted one would wait for ever: nothing outside can wake one here.
    The build links a program first without the scheduler; only one that
@@ -961,8 +971,9 @@ of its way:
   interrupt. A panic masks them from its
   start and never unmasks them: the program ends in the host's
   `dx_host_panic`, and the other context does not run, nor panic,
-  meanwhile. Its message is written into a buffer of the runtime's
-  before the mask (a failed check's, an assertion's): one interrupted
+  meanwhile (held on the M33 alone, by panicmask; #2374). Its message
+  is written into a buffer of the runtime's before the mask (a failed
+  check's, an assertion's): one interrupted
   there may be garbled by the other context's, which is a message and
   not a memory fault; no test makes it happen.
 - **The host's: its allocator.** `dx_host_alloc`, `dx_host_free` and
@@ -992,6 +1003,8 @@ of its way:
   stack's `Context` and refuses one at 0, one not 16-aligned, and one
   no larger than the runtime's margin (`runtime.stack_margin()`); what
   it cannot check is that the stack that runs is that one.
+  `TestFreestanding` holds the refusals natively alone, on the host's
+  architecture (amd64 in CI; #2374).
   `runtime.context(low)` checks nothing, for a context only saved
   into.
 - **A `Context` of another layout** is refused at the switch with a
@@ -1048,8 +1061,9 @@ the handler is compiled code it may use the floating-point and vector
 registers, and the entry saves those the convention lets a function
 change: the boot test's three entries do (`fxsave` on amd64, `q0` to
 `q7` and `q16` to `q31` on arm64, `ft0` to `ft11` and `fa0` to `fa7`
-on riscv64). A switch between contexts saves the ones a function
-keeps as well: irqswitchfp's PendSV on the M33 does (step 5);
+on riscv64; no test fails without them, #2374). A switch between
+contexts saves the ones a function keeps as well: irqswitchfp's PendSV
+on the M33 does (step 5);
 riscv32's targets are soft float, with no such registers.
 
 Recommended: this stays the author's, and the compiler adds nothing,
@@ -1172,8 +1186,9 @@ fn main() {
 | `stop()` | stops the timer and the interrupts | any context |
 
 Context 0 is the program's own. A context whose entry returns is ready
-no more and never runs again. The package defines the entries itself:
-`PendSV_Handler` and `SysTick_Handler` on the M33, which the board's
+no more and never runs again (not tested, #2374). The package defines
+the entries itself: `PendSV_Handler` and `SysTick_Handler` on the M33,
+which the board's
 vector table names, and the machine timer's trap on riscv32, which
 `run` points `mtvec` at. A program that imports it defines neither.
 
@@ -1182,14 +1197,16 @@ on its stack, the M33's s16 to s31 for code that used the FPU, and calls
 `pick`, a deox function of the package that is `@nopanic` and
 `@noalloc` and reads only the package's own words. It picks the next
 ready context after the running one, in order. An empty mask, or one
-with only the running context, keeps the running one: there is no
+with only the running context, keeps the running one (not
+tested, #2374): there is no
 number out of range to handle, since the package chooses. For another
 context, the entry calls `runtime.dx_context_switch` (the stack's
 limit, the cleanups, the cell and drop lists, the secret scrub's mark
 follow the stack), takes the other's stack pointer, and returns into
 it. The interrupt runs on the interrupted context's stack, inside the
 runtime's margin under it: `pick`'s bound, which the build prints, is
-6,384 bytes, below the 8 KiB margin.
+6,384 bytes, below the 8 KiB margin (no test checks the
+figure, #2374).
 
 **What it does not do.**
 - **A policy of the program's own.** Priorities, or a task that sleeps
@@ -1209,10 +1226,13 @@ runtime's margin under it: `pick`'s bound, which the build prints, is
   check, `cannot import "runtime/switch": no .dx files in ... for
   none/riscv64` (TestSwitchOtherArch), not at the link. The
   Cortex-M0+, also `arm`, is not served: the entry is Thumb-2 with the
-  FPU's registers, and its assembler refuses it. riscv32's entry is for
-  an integer core, rv32imac; one with F or D would have floating-point
-  registers it does not save, and no target builds for one (the
-  riscv32 targets are rv32imc and rv32imac, internal/target/cc.go).
+  FPU's registers, and its assembler refuses it. Being `arm`, a program
+  for it checks, and its build fails at the assembler
+  (`TestSwitchCortexM0p`).
+  riscv32's entry is for an integer core, rv32imac; one with F or D
+  would have floating-point registers it does not save, and no target
+  builds for one (the riscv32 targets are rv32imc and rv32imac,
+  internal/target/cc.go).
 - **The scrub's reach, across an interrupt.** An interrupt that lands
   in a function holding no secret, called by one that does and deeper
   than the 1 KiB slack under that one's mark, saves the registers it

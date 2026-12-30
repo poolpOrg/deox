@@ -162,6 +162,28 @@ exit 3
 			t.Fatal(err)
 		}
 	}
+	// A mktemp that, given no template, makes its directory somewhere
+	// else than $TMPDIR, as macOS's did on the apple job (#2383: in the
+	// user's own temporary directory, whatever TMPDIR the test set), and
+	// that makes a template's as the host's mktemp does. The script must
+	// name its directory under $TMPDIR itself, on every host.
+	realMktemp, err := exec.LookPath("mktemp")
+	if err != nil {
+		t.Skip("no mktemp")
+	}
+	elsewhere := t.TempDir()
+	mktemp := strings.NewReplacer("REAL", realMktemp, "ELSEWHERE", elsewhere).Replace(`#!/bin/sh
+for a in "$@"; do
+	case $a in
+	-*) ;;
+	*) exec REAL "$@" ;;
+	esac
+done
+exec REAL -d ELSEWHERE/tmp.XXXXXXXXXX
+`)
+	if err := os.WriteFile(filepath.Join(bin, "mktemp"), []byte(mktemp), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	env := func(simctl string, extra ...string) []string {
 		return append(append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+tmp, "DEOX_SIMCTL="+simctl, "DEOX_SIMULATOR="+simctlUDID), extra...)
 	}

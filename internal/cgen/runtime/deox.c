@@ -12829,6 +12829,12 @@ void dx_dump_tasks(void) {
 static void dx_prof_init(void) {
 	const char *env = getenv("DEOX_TASKDUMP");
 	int signo = SIGQUIT;
+#if defined(DX_LIB)
+	/* A library's signals are its host's: SIGQUIT is Android's thread
+	 * dump, a JVM's and a Go host's. Its dump is armed only when
+	 * DEOX_TASKDUMP asks for it (#2375). */
+	if (env == NULL) signo = 0;
+#endif
 	if (env != NULL) {
 		if (strcmp(env, "0") == 0 || strcmp(env, "off") == 0 || env[0] == '\0') signo = 0;
 		else if (strcmp(env, "QUIT") == 0) signo = SIGQUIT;
