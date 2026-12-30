@@ -850,7 +850,7 @@ jobs:
       - run: scripts/test.sh ci-job site
 
   driver:
-    name: test ./cmd/deox (${{ matrix.shard }}/4)
+    name: test ./cmd/deox (${{ matrix.shard }}/5)
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.full == 'true' }}
     # On GitHub's runners, for pull requests as for main, whatever
@@ -867,15 +867,19 @@ jobs:
     # job_driver) plus about 4 minutes of setup stay under this one, so
     # go test's own timeout, listing what was still running, fires first.
     timeout-minutes: 40
-    # Four shards, run at once (SHARD in scripts/test.sh): together
+    # Five shards, run at once (SHARD in scripts/test.sh): together
     # they run the job's tests, each test in one of them. Three ran at 61,
     # 77 and 79 % of go test's 30 minutes on 56e09bba0 with fresh weights,
-    # GitHub's runners varying by a fifth (#2319); four come to
-    # about 1000 s each.
+    # GitHub's runners varying by a fifth (#2319). Four came to about
+    # 1100 s each (61 %), and a runner at 1.35 times the weights' pace
+    # took one to 1407 s, past the weights step's three quarters
+    # (87f1891b2, #2406); 30 December's paces reached 1.35, and
+    # 0886093eb's 1.46. Five come to about 880 s (49 %): three quarters
+    # at a pace of 1.54, the timeout at 2.05.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -977,7 +981,7 @@ jobs:
           key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
       - run: scripts/test.sh ci-job driver
         env:
-          SHARD: ${{ matrix.shard }}/4
+          SHARD: ${{ matrix.shard }}/5
           # TestWebBrowser copies the page it built here, and the
           # component tests theirs under ui/, for the safari job, which
           # has no WebAssembly toolchain.
