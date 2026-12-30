@@ -350,6 +350,18 @@ func batchLaunch(argv []string, dir string, env []string, names []string, timeou
 	// under --run's timeout too (main's and values' reviews of #2206).
 	timer := time.After(timeout)
 	stopped := false // a break line: the process ends of its own accord
+	// rearm times the launch out from now, but once the process has
+	// ended: nothing is left to time out then, and the pipe is read for
+	// batchGrace alone. Its end and a line it wrote may be ready at
+	// once, and the end may be seen first; the line armed the timeout
+	// again, and a test whose child held the pipe read as timed out
+	// when the timeout came before the grace (main's arm64 job on
+	// e3ee9e758, childexit_t).
+	rearm := func() {
+		if !waited {
+			timer = time.After(timeout)
+		}
+	}
 	timedOut := false
 read:
 	for {
@@ -389,7 +401,7 @@ read:
 			output.Write(line)
 		case !running && !stopped && next < len(names) && len(f) == 2 && f[0] == "start" && f[1] == names[next]:
 			running, started = true, time.Now()
-			timer = time.After(timeout)
+			rearm()
 			// What came before the first test's line (the inits') is
 			// that test's, as it is in a process of its own; what came
 			// between an end line and this start is the test that ended,
@@ -417,7 +429,7 @@ read:
 			})
 			output.Reset()
 			running = false
-			timer = time.After(timeout)
+			rearm()
 			next++
 		case !running && len(f) >= 2 && f[0] == "break" && next > 0 && f[1] == names[next-1]:
 			stopped = true
