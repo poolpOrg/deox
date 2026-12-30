@@ -196,21 +196,31 @@ a task that is bound to a thread, which the scheduler does not have.
 The calling thread blocks for the call's length either way. Calling a
 library function that does network I/O from iOS's main thread freezes
 the interface, as it would in C; Swift's `Task.detached` or a
-background `DispatchQueue` is the answer there, and the sample apps
-show it.
+background `DispatchQueue` is the answer there. The sample app's
+tests call from threads of their own, with `Thread.detachNewThread`.
 
 ### What a library must not do to its host
 
 A program owns its process; a library shares one. In both library
 modes the runtime:
 
-- does not set `SIGPIPE` to ignored (`deox_os_posix.c` does today) but
-  asks each socket not to raise it (`MSG_NOSIGNAL` on Linux and
-  Android, `SO_NOSIGPIPE` on Darwin);
-- installs no handler for a signal the program did not ask for, and
-  chains to the previous handler for one it did. Android's runtime
-  takes `SIGSEGV` for its own null checks; `libsigchain` puts a native
-  library's handler behind ART's, so chaining is enough;
+- does not set `SIGPIPE` to ignored (a program does, `dx_os_init` in
+  `deox_os_posix.c`) but asks each socket not to raise it
+  (`MSG_NOSIGNAL` on Linux and Android, `SO_NOSIGPIPE` on Darwin);
+- installs no handler for a signal the program did not ask for. In a
+  library the task dump's is armed only when `DEOX_TASKDUMP` names a
+  signal (#2375), so the host's `SIGQUIT`, ART's thread dumps
+  included, stays the host's; a program arms it on `SIGQUIT` by
+  default. `SIGPROF`'s is installed when a CPU profile is started or a
+  dump is taken, both asked for, and stays installed after. For a
+  signal it asks for with `os.notify`, its handler replaces the
+  host's, an app's own crash reporter included, and does not chain to
+  it (`dx_rt_signal_notify` in `deox_os_posix.c` keeps no previous
+  action; not done, step 2), and nothing puts the host's back. It
+  installs none for `SIGSEGV`, which Android's runtime takes for its
+  own null checks, and none at start: a host's actions are the same
+  after its first calls as before (TestLibrarySignals, and
+  TestAndroidLibrary on the emulator);
 - reads its `DEOX_*` variables as a program does, which an app never
   sets.
 
@@ -420,8 +430,8 @@ Each step stands alone, with its own test:
    the scheduler 100 to 130 µs, the wake-up of a worker parked on a
    condition variable and then of the caller (see "Running a parking
    call on the calling thread"). Not done: chaining to a host's handler
-   for a signal the program subscribed to (`os/signal`), which no test
-   of this step needed.
+   for a signal the program subscribed to (`os.notify`), which no test
+   of this step needed: the program's handler replaces the host's.
 3. **`-buildmode=c-shared`.** Position-independent objects, the runtime
    included, under a cache key of their own; the shared library and its
    header. Test: a C host that `dlopen`s `libgreet.so` (`.dylib` on
@@ -499,8 +509,9 @@ Each step stands alone, with its own test:
    job of `ci.yml` runs that test with the runner's NDK, starts an
    x86-64 emulator of API 29 from its SDK, and runs std's tests and the
    examples' selftests there (`scripts/test.sh ci-job android`, then
-   `ci-job android-emulator`); it reports without failing the workflow
-   until it has been seen to pass. Its first runs had every example
+   `ci-job android-emulator`). It reported without failing the workflow
+   until it had been seen to pass; since 8 December its failure fails
+   "all checks". Its first runs had every example
    built for both targets, every example's selftest and 91 of std's
    107 packages pass in the emulator; of the others, those that link
    OpenSSL or SQLite (no Android build of either), make hard links
@@ -594,8 +605,9 @@ Each step stands alone, with its own test:
    libraries. `scripts/test.sh ci-job ios-app` and `ci-job
    android-app` run the library's own tests and each app's
    `build.sh test`, at the end of the `ios` and `android` jobs of
-   ci.yml, after the simulator's and the emulator's std tests; both
-   jobs still report without failing the workflow. Tested by the apps'
+   ci.yml, after the simulator's and the emulator's std tests; the
+   `ios` job still reports without failing the workflow, and the
+   `android` job fails it. Tested by the apps'
    tests, five each, which call every export from the test's thread
    and from eight threads of their own, and on Android through the
    activity on the main thread as well; by `TestMobileLibrary` (cmd/deox), whose C host calls

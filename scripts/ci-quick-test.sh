@@ -266,7 +266,7 @@ td_check() {
 	local want=$1 fn=$2 got
 	shift 2
 	# shellcheck disable=SC2034,SC2317 # changed is read by the functions eval'd from ci-quick.sh; the stub is called through $fn
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p; /^guard_pkgs()/,/^}/p; /^edited_only_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; guard_testrun() { guard_edited internal/testrun; }; guard_cmd() { guard_edited cmd/deox; }; guard_cgen() { guard_edited internal/cgen; }; guard_checker() { guard_edited internal/checker; }; "$fn") | paste -sd' ')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p; /^guard_pkgs()/,/^}/p; /^edited_only_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; guard_testrun() { guard_edited internal/testrun; }; guard_cmd() { guard_edited cmd/deox; }; guard_cgen() { guard_edited internal/cgen; }; guard_checker() { guard_edited internal/checker; }; unit_pkgs_cgen() { unit_pkgs | grep -x ./internal/cgen; }; "$fn") | paste -sd' ')
 	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
 }
 td_check './internal/cgen' testdata_pkgs internal/cgen/testdata/acvp.dx
@@ -330,7 +330,10 @@ td_check TestLentAgrees guard_checker internal/target/target.go
 td_check TestLentAgrees guard_checker std/strings/strings_test.dx
 td_check '' guard_checker internal/cgen/own.go
 td_check '' guard_checker internal/gpugen/gen.go
-td_check ./internal/cgen edited_only_pkgs internal/checker/expr.go
+# A checker change's internal/cgen is a unit package now (checker_readers),
+# so it is no longer edited-only: its guard test runs in its share.
+td_check '' edited_only_pkgs internal/checker/expr.go
+td_check ./internal/cgen unit_pkgs_cgen internal/checker/expr.go
 # Every package of the module a deps-held row's package imports, as go
 # list -deps says, is a trigger of that row: a new import is covered, or
 # this fails (#2037: internal/target and internal/gpugen). PACKAGE TEST
@@ -371,7 +374,7 @@ td_readers() {
 	local want=$1 got
 	shift
 	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
 	grep -qF -- "$want" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got', no '$want'" >&2; status=1; }
 }
 td_readers './internal/cgen TestPrograms refcycles.dx' internal/cgen/testdata/refcycles.dx
@@ -387,7 +390,7 @@ td_not_readers() {
 	local unwanted=$1 got
 	shift
 	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
 	! grep -qF -- "$unwanted" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got' has '$unwanted'" >&2; status=1; }
 }
 td_readers './cmd/deox TestAudit' cmd/deox/testdata/audit/app/main.dx
@@ -509,7 +512,7 @@ fi
 # A .dx the formatter's tree test walks, a checker fixture among them
 # (#2015's boundmuthandle.dx), runs TestTreeIsFormatted by name.
 # shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-got=$(printf 'internal/checker/testdata/ok/x.dx\n' | (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' ' ')
+got=$(printf 'internal/checker/testdata/ok/x.dx\n' | (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' ' ')
 grep -q 'internal/format TestTreeIsFormatted' <<< "$got" || { echo "FAIL: a checker fixture change does not run TestTreeIsFormatted: $got" >&2; status=1; }
 
 # ere_quote: a name with an extended regular expression's characters
@@ -566,26 +569,26 @@ grep -q 'ran: .*TestBlocks' <<< "$got" || { echo "FAIL: edited_first did not run
 # alone stays the driver's; the android and ios jobs' tests are left out
 # of the edited run and named in an annotation as main's.
 # shellcheck disable=SC2034,SC2154,SC2317 # read by, set by or called from what is eval'd from ci-quick.sh and test.sh
-got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
+got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"
 	eval "$(sed -n '/^matches_run()/,/^}/p; /^cross_test()/,/^}/p; /^device_test()/,/^}/p; /^toolset()/,/^}/p' scripts/ci-quick.sh)"
 	for t in './cmd/deox TestWindowsStdTests' './cmd/deox TestWindowsExamples/grid' './cmd/deox TestCrossObjects/windows_amd64' './cmd/deox TestCrossObjects' './cmd/deox TestCrossObjects/linux_arm64' './cmd/deox TestBuild' './internal/cgen TestWindowsRuntimeWarnings' './internal/cgen TestPrograms' './internal/x TestWindowsY'; do
 		read -r p n <<< "$t"
 		echo "$n=$(toolset "$p" "$n")"
 	done
-	for t in TestAndroidExamples TestAndroidExamples/greet TestIOSExamples TestWindowsStdTests; do
+	for t in TestAndroidExamples TestAndroidExamples/greet TestAndroidLibrary TestIOSExamples TestWindowsStdTests; do
 		device_test ./cmd/deox "$t" && echo "$t=device"
 	done
 	device_test ./internal/cgen TestAndroidExamples && echo cgen=device) | paste -sd' ')
-# matches_run splits a pattern at every "|": none of the four lists
+# matches_run splits a pattern at every "|": none of the five lists
 # may group an alternation, which it would misread.
 # shellcheck disable=SC2154 # set by the eval of test.sh's lines
-for v in $(eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"; printf '%s\n' "$driver_cross" "$cgen_cross" "$driver_android" "$driver_ios"); do
+for v in $(eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"; printf '%s\n' "$driver_cross" "$cgen_cross" "$driver_android" "$driver_android_device" "$driver_ios"); do
 	case "$v" in *'('*) echo "FAIL: test.sh's list '$v' groups an alternation, which ci-quick.sh's matches_run splits at every |" >&2; status=1 ;; esac
 done
-want='TestWindowsStdTests=windows TestWindowsExamples/grid=windows TestCrossObjects/windows_amd64=windows TestCrossObjects=driver TestCrossObjects/linux_arm64=driver TestBuild=driver TestWindowsRuntimeWarnings=windows TestPrograms=cgen TestWindowsY=fast TestAndroidExamples=device TestAndroidExamples/greet=device TestIOSExamples=device'
+want='TestWindowsStdTests=windows TestWindowsExamples/grid=windows TestCrossObjects/windows_amd64=windows TestCrossObjects=driver TestCrossObjects/linux_arm64=driver TestBuild=driver TestWindowsRuntimeWarnings=windows TestPrograms=cgen TestWindowsY=fast TestAndroidExamples=device TestAndroidExamples/greet=device TestAndroidLibrary=device TestIOSExamples=device'
 [ "$got" = "$want" ] || { echo "FAIL: toolset and device_test by test:" >&2; echo "  got:  $got" >&2; echo "  want: $want" >&2; status=1; }
 # shellcheck disable=SC2034,SC2154,SC2317 # read by, set by or called from what is eval'd from ci-quick.sh and test.sh
-got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
+got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"
 	eval "$(sed -n '/^matches_run()/,/^}/p; /^device_test()/,/^}/p; /^edited()/,/^}/p; /^edited_all()/,/^}/p; /^device_edited()/,/^}/p' scripts/ci-quick.sh)"
 	edited_kinds() { printf '%s own\n' TestAndroidExamples TestBuild TestIOSExamples; }
 	left_test() { return 1; }
@@ -606,7 +609,7 @@ grep -qF 'TestBuild' <<< "$(grep '^::warning' <<< "$got")" && { echo "FAIL: devi
 # nowhere on the pull request.
 # shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from ci-quick.sh
 left_rows() { (eval "$(sed -n '/^matches_run()/,/^}/p; /^device_test()/,/^}/p; /^edited()/,/^}/p; /^left_test()/,/^}/p; /^left_edited()/,/^}/p' scripts/ci-quick.sh)"
-	eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
+	eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"
 	edited_budget=28 arm64=$1 GITHUB_STEP_SUMMARY=
 	edited_kinds() { printf '%s\n' 'TestOwnBig own' 'TestOwnSmall own' 'TestReachedBig reached' 'TestReachedSmall reached' 'TestReachedHuge reached'; }
 	cd "$tmp/left" || exit 1
@@ -631,7 +634,7 @@ grep -qE '::warning.*(TestOwnBig|TestOwnSmall|TestReachedSmall)' <<< "$got" && {
 # its own change changed driver_weights or added the test it names.
 printf -- '--- PASS: TestSlow (70.00s)\n--- PASS: TestFast (20.00s)\n--- PASS: TestNew (31.00s)\n--- PASS: TestOK (25.00s)\n--- PASS: TestNear (43.00s)\n--- PASS: TestP1 (40.00s)\n--- PASS: TestP2 (40.00s)\n--- PASS: TestP3 (40.00s)\n--- PASS: TestP4 (40.00s)\n--- PASS: TestP5 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 # shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from test.sh
-sw() { (eval "$(sed -n '/^stale_weights() {/,/^}/p; /^weights_own() {/,/^}/p' scripts/test.sh)"
+sw() { (eval "$(sed -n '/^test_times() {/,/^}/p; /^stale_weights() {/,/^}/p; /^weights_own() {/,/^}/p' scripts/test.sh)"
 	weights_diff() { printf '%s' "${diff:-}"; }
 	GITHUB_EVENT_NAME=$1 diff=$2 stale_weights "$tmp/weights.log" "$3" > "$tmp/sw.out" 2>&1; echo "rc=$?"; cat "$tmp/sw.out"); }
 w='TestSlow=30 TestFast=263 TestOK=24 TestNear=21 TestP1=40 TestP2=40 TestP3=40 TestP4=40 TestP5=40'
@@ -678,6 +681,80 @@ got=$(sw merge_group '+func TestNew(t *testing.T) {' "$w")
 { grep -qx 'rc=1' <<< "$got" && grep -q '^::error title=' <<< "$got"; } || { echo "FAIL: stale_weights off main, the change adding TestNew, does not fail: $got" >&2; status=1; }
 got=$(sw merge_group "+driver_weights='TestSlow=30'" "$w")
 grep -qx 'rc=1' <<< "$got" || { echo "FAIL: stale_weights off main, the change editing driver_weights, does not fail: $got" >&2; status=1; }
+# A test whose subtests run in parallel reads about 0 s on its own line
+# (TestCheckTrees, 0.04 s, #2389): it counts its leaf subtests' sum over
+# the tests run at once, 160 s over 4 here, so at its weight of 40 it
+# passes, and weighted 100 it fails as 40 s against it. A test with
+# serial subtests keeps its own time (TestSerial, 50 s, its subtests'
+# sum of 48 over 4 being less), and a parent's own subtest that has
+# subtests is not counted beside them.
+printf -- '=== RUN   TestTrees\n--- PASS: TestTrees (0.04s)\n    --- PASS: TestTrees/a (40.00s)\n    --- PASS: TestTrees/b (40.00s)\n    --- PASS: TestTrees/c (40.00s)\n    --- PASS: TestTrees/d (20.00s)\n        --- PASS: TestTrees/d/x (20.00s)\n        --- PASS: TestTrees/d/y (20.00s)\n--- PASS: TestSerial (50.00s)\n    --- PASS: TestSerial/a (48.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(WEIGHTS_PARALLEL=4 sw push '' 'TestTrees=40 TestSerial=50 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -qx 'rc=0' <<< "$got" || { echo "FAIL: stale_weights fails a parallel parent at its subtests' share (160 s over 4, weighted 40): $got" >&2; status=1; }
+got=$(WEIGHTS_PARALLEL=4 sw push '' 'TestTrees=100 TestSerial=50 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -q 'TestTrees took 40 s, weighted 100' <<< "$got" || { echo "FAIL: stale_weights does not read a parallel parent as its subtests' share: $got" >&2; status=1; }
+got=$(WEIGHTS_PARALLEL=4 sw push '' 'TestTrees=40 TestSerial=200 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -q 'TestSerial took 50 s, weighted 200' <<< "$got" || { echo "FAIL: stale_weights does not keep a serial parent's own time: $got" >&2; status=1; }
+# A top-level parallel test (=== PAUSE) fails at three times off, not
+# two (TestHostTargetIsIdentical, 35 s against 80 beside other parallel
+# tests, #2389), and does not set the pace: at 35 s against 80 it
+# passes, at 25 s against 80 it fails, and a serial test at 35 against
+# 80 still fails. Three parallel tests at a third of their weight leave
+# the serial tests' pace of 1 as it is.
+printf -- '=== RUN   TestHost\n=== PAUSE TestHost\n=== RUN   TestP1\n=== PAUSE TestP1\n=== RUN   TestP2\n=== PAUSE TestP2\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\n=== CONT  TestHost\n--- PASS: TestHost (35.00s)\n--- PASS: TestP1 (14.00s)\n--- PASS: TestP2 (14.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestHost=80 TestP1=40 TestP2=40 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -qx 'rc=0' <<< "$got" || { echo "FAIL: stale_weights fails a parallel test at 2.3 times off, or lets parallel tests set the pace: $got" >&2; status=1; }
+sed -i 's/TestHost (35.00s)/TestHost (25.00s)/' "$tmp/weights.log"
+got=$(sw push '' 'TestHost=80 TestP1=40 TestP2=40 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -q 'TestHost took 25 s, weighted 80 (80 s at this shard.s pace of 1.00, a parallel test, off by three times or more)' <<< "$got" || { echo "FAIL: stale_weights passes a parallel test at 3.2 times off: $got" >&2; status=1; }
+printf -- '--- PASS: TestHost (35.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestHost=80 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -q 'TestHost took 35 s, weighted 80 (80 s at this shard.s pace of 1.00)$' <<< "$got" || { echo "FAIL: stale_weights passes a serial test at 2.3 times off: $got" >&2; status=1; }
+
+# scripts/ci-stale-base.sh: a run whose merge is on main's tip passes; one
+# behind it passes with a warning when no file is in common, and fails
+# naming the files and what to do when one is; one it cannot compare
+# exits 2. git ls-remote and gh's compare are stand-ins.
+mkdir -p "$tmp/stale"
+# shellcheck disable=SC2016 # the stand-ins' own code, expanded when they run
+printf '#!/bin/sh\nif [ "$1" = ls-remote ]; then printf "%%s\\trefs/heads/main\\n" "$STALE_TIP"; exit 0; fi\nexec "$REAL_GIT" "$@"\n' > "$tmp/stale/git"
+# shellcheck disable=SC2016 # the same
+printf '#!/bin/sh\n[ -n "$STALE_CMP" ] || exit 1\nprintf "%%b" "$STALE_CMP"\n' > "$tmp/stale/gh"
+chmod +x "$tmp/stale/git" "$tmp/stale/gh"
+real_git=$(command -v git)
+stale() { printf '%s\n' a.go SPEC.md | REAL_GIT=$real_git PATH="$tmp/stale:$PATH" STALE_TIP=$1 STALE_CMP=$2 GITHUB_ACTIONS='' bash scripts/ci-stale-base.sh "$3" 7; echo "rc=$?"; }
+got=$(stale aaa '' aaa)
+{ grep -qx 'rc=0' <<< "$got" && grep -q "tested merged into main's tip aaa" <<< "$got"; } || { echo "FAIL: ci-stale-base on main's tip: $got" >&2; status=1; }
+got=$(stale ccc 'ahead 2 2\nb.go\nREADME.md\n' bbb)
+{ grep -qx 'rc=0' <<< "$got" && grep -q '2 commits behind main.s tip ccc; files both sides touched: none' <<< "$got"; } || { echo "FAIL: ci-stale-base behind, no file in common: $got" >&2; status=1; }
+got=$(stale ccc 'ahead 1 2\nSPEC.md\nb.go\n' bbb)
+{ grep -qx 'rc=1' <<< "$got" && grep -q '1 commit behind main.s tip ccc; files both sides touched: SPEC.md' <<< "$got" && grep -q 'Merge origin/main into the pull request and push' <<< "$got"; } ||
+	{ echo "FAIL: ci-stale-base behind, a file in common: $got" >&2; status=1; }
+got=$(stale ccc '' bbb)
+grep -qx 'rc=2' <<< "$got" || { echo "FAIL: ci-stale-base with no compare: $got" >&2; status=1; }
+
+# A change to internal/checker's code, not internal/cgen's, adds
+# internal/cgen to the unit shares with its slow tests of reader_bound
+# seconds or less: #2363's files take TestAesKernelsNoSelect (6 s) and
+# TestWideKernelsRegisters (12 s) and leave TestPrograms to main. A
+# checker test alone, or a change to internal/cgen too, adds nothing.
+# A slow list of its own, not the tree's or main's (ci-slow-list.sh puts
+# main's in place in CI, and a test's row may come and go there).
+mkdir -p "$tmp/readers/scripts"
+printf '%s\n' 'internal/cgen TestPrograms 975 pr' 'internal/cgen TestAesKernelsNoSelect 6' 'internal/cgen TestWideKernelsRegisters 12' > "$tmp/readers/scripts/ci-slow-tests.txt"
+# shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from ci-quick.sh
+readers() { (changed=$(printf '%s\n' "$@"); eval "$(sed -n '/^reader_bound=/p; /^checker_readers() {/,/^}/p; /^checker_readers_pkgs() {/,/^}/p; /^skips() {/,/^}/p' scripts/ci-quick.sh)"
+	cd "$tmp/readers" || exit 1
+	echo "pkgs=$(checker_readers_pkgs | paste -sd' ')"
+	echo "skips=$(skips ./internal/cgen '')"); }
+got=$(readers internal/checker/module.go internal/checker/target_test.go SPEC.md)
+grep -qx 'pkgs=./internal/cgen' <<< "$got" || { echo "FAIL: a checker change does not add internal/cgen: $got" >&2; status=1; }
+grep -qx 'skips=TestPrograms' <<< "$got" || { echo "FAIL: a checker change's internal/cgen skips: $got" >&2; status=1; }
+got=$(readers internal/checker/target_test.go)
+grep -qx 'pkgs=' <<< "$got" || { echo "FAIL: a checker test alone adds internal/cgen: $got" >&2; status=1; }
+got=$(readers internal/checker/module.go internal/cgen/body.go)
+{ grep -qx 'pkgs=' <<< "$got" && grep -qx 'skips=TestPrograms|TestAesKernelsNoSelect|TestWideKernelsRegisters' <<< "$got"; } ||
+	{ echo "FAIL: a checker and cgen change goes through readers too: $got" >&2; status=1; }
 
 # The grammar's rows (editors-any): editors/ runs ./editors whole; a
 # changed .dx under each of the grammar's corpus directories, and an err
@@ -765,6 +842,28 @@ bash32_lint 2> "$tmp/bash32.out" || { cat "$tmp/bash32.out" >&2; fail "bash32_li
 want=$(grep -oE '"internal/testrun \^\([^)]*\)' scripts/ci-macos-frames.sh | sed -E 's/.*\^\(//; s/\)$//' | tr '|' '\n' | sort)
 got=$(grep -E 'ci-test\.sh \./internal/testrun .*-skip ' .github/workflows/apple.yml | sed -E "s/.*-skip '\^\(//; s/\)\\$'.*//" | tr '|' '\n' | grep -vxE 'TestCtMsan|TestStdPackagesEffects' | sort)
 { [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "FAIL: apple.yml's internal/testrun step skips '$(paste -sd' ' <<< "$got")', not ci-macos-frames.sh's frame tests '$(paste -sd' ' <<< "$want")'" >&2; status=1; }
+
+# apple.yml's report on a push to main: red from macOS and frames by
+# name, never from iOS, which reports without failing the run
+# (scripts/ci-main-report.py's apple_result). One row a line: the
+# macos, macos-frames and ios results in needs, and the verdict.
+apple_result() {
+	NEEDS="{\"macos\": {\"result\": \"$1\"}, \"macos-frames\": {\"result\": \"$2\"}, \"ios\": {\"result\": \"$3\"}}" python3 scripts/ci-main-report.py --apple-result
+}
+while read -r macos frames ios want; do
+	got=$(apple_result "$macos" "$frames" "$ios")
+	[ "$got" = "$want" ] || { echo "FAIL: apple.yml's verdict for macos $macos, frames $frames, ios $ios is '$got', not $want" >&2; status=1; }
+done << 'ROWS'
+success success failure success
+success success success success
+failure success success failure
+success failure failure failure
+cancelled success failure cancelled
+failure cancelled success failure
+skipped success success cancelled
+ROWS
+# shellcheck disable=SC2016 # the text grepped for is a workflow's, not the shell's
+grep -qF 'NEEDS: ${{ toJSON(needs) }}' .github/workflows/apple.yml || { echo "FAIL: apple.yml's report does not pass toJSON(needs) as NEEDS" >&2; status=1; }
 
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"

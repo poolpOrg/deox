@@ -179,9 +179,10 @@ jobs:
       runtime: ${{ steps.jobs.outputs.runtime }}
       # A pull request's main-only jobs by path (scripts/ci-changes.sh):
       # testrun_device runs the Android job and quick-arm64's batch
-      # tests, tsan_pr runs tsan-tasks.
+      # tests, tsan_pr runs tsan-tasks, android_tests runs the Android job.
       testrun_device: ${{ steps.jobs.outputs.testrun_device }}
       tsan_pr: ${{ steps.jobs.outputs.tsan_pr }}
+      android_tests: ${{ steps.jobs.outputs.android_tests }}
       # A std change to what a target builds (a .dx file added or
       # removed, an @build line): cross_check runs cross-targets' check
       # leg, and wasi_pkgs names the packages the wasi part tests on
@@ -218,6 +219,22 @@ jobs:
           # The merge commit and its parents: a pull request's change is
           # the merge commit's difference from its first parent.
           fetch-depth: 2
+      # The merge this run tests against main's tip (scripts/ci-stale-base.sh):
+      # GitHub makes refs/pull/N/merge at a push and keeps it when main
+      # moves, so a ready mark's run tests an older main (30 of 54 ready
+      # runs on 30 December). A line always; a failure, with what to do,
+      # only when main's missed merges touched a file the pull request
+      # changes. Exit 2 (it could not tell) passes.
+      - name: The run's base and main's tip
+        if: steps.ready.outputs.ready == 'true' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          rc=0
+          git diff --name-only HEAD^1 HEAD | scripts/ci-stale-base.sh "$(git rev-parse HEAD^1)" "$PR" || rc=$?
+          [ "$rc" -ne 1 ]
       - id: jobs
         if: steps.ready.outputs.ready == 'true'
         env:
@@ -1950,6 +1967,15 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     uses: ./.github/workflows/apple.yml
+    # The most apple.yml's jobs may have: GitHub checks a called
+    # workflow's every job against it, run or not, and apple.yml's report
+    # (main's push runs only, never a call) posts. apple.yml's other
+    # jobs keep its own contents: read.
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
     with:
       jobs: macos
 
@@ -2189,10 +2215,11 @@ jobs:
 
   android:
     name: Android (builds, and the tests in an emulator)
-    if: ${{ needs.changes.outputs.ready == 'true' && (needs.changes.outputs.android != 'false' && needs.changes.outputs.full == 'true' || needs.changes.outputs.testrun_device == 'true') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (needs.changes.outputs.android != 'false' && needs.changes.outputs.full == 'true' || needs.changes.outputs.testrun_device == 'true' || needs.changes.outputs.android_tests == 'true') }}
     needs: changes
     # On a pull request too when it changes the test runner's batches
-    # or device runs (scripts/ci-changes.sh, testrun_device), which the
+    # or device runs (scripts/ci-changes.sh, testrun_device), or cmd/deox's
+    # Android tests and the library test's fixtures (android_tests), which the
     # emulator's tests run through: #2239 passed its pull request and
     # main's emulator failed std/os/pty (768d3dcb8). About 11 minutes
     # (671 s on 30 December), for those few pull requests.
@@ -2281,6 +2308,15 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     uses: ./.github/workflows/apple.yml
+    # The most apple.yml's jobs may have: GitHub checks a called
+    # workflow's every job against it, run or not, and apple.yml's report
+    # (main's push runs only, never a call) posts. apple.yml's other
+    # jobs keep its own contents: read.
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
     with:
       jobs: ios
 

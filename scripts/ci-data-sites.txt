@@ -16,6 +16,7 @@
 # so a new test that reads the tree is classified when it is written.
 left cmd/deox/android_test.go TestAndroidExamples
 left cmd/deox/android_test.go TestAndroidWithoutNDK
+library cmd/deox/androidlib_test.go TestAndroidLibrary
 library cmd/deox/audit_test.go TestAudit
 library cmd/deox/audit_test.go TestAuditGrants
 library cmd/deox/audit_test.go TestAuditJS
@@ -61,6 +62,7 @@ left cmd/deox/ios_test.go TestIOSExamples
 library cmd/deox/layout32_test.go TestLayout32
 library cmd/deox/layout32_test.go TestLayout386
 library cmd/deox/libinit_test.go TestLibInitCallsBack
+library cmd/deox/librarysignals_test.go sigHost
 library cmd/deox/llvmsan_test.go TestLLVMBackendIsSanitized
 library cmd/deox/main_test.go buildProgram
 library cmd/deox/main_test.go TestStdPackageInPlace

@@ -325,6 +325,17 @@ job_runs() {
 		[[ $path == internal/cgen/runtime/deox.c ]]
 		return
 		;;
+	android_tests)
+		# cmd/deox's Android tests, which only the android job's emulator
+		# runs (TestAndroidLibrary, TestAndroidExamples), and the library
+		# test's fixtures and hosts: an edit runs the Android job on a pull
+		# request, as testrun_device does for the runner's device files
+		# (#2355). Not carchive_test.go, whose greetHostOutput it shares:
+		# edited often for TestCArchive, whose rows run on the host.
+		[[ $path =~ ^cmd/deox/android[^/]*_test\.go$ ]] && return 0
+		[[ $path == cmd/deox/testdata/cshared/* || $path == cmd/deox/testdata/carchive/greet/* || $path == cmd/deox/testdata/carchive/host.c || $path == cmd/deox/testdata/carchive/sighost.c ]]
+		return
+		;;
 	wasi)
 		# The task runtime on wasi: its C (tasks, parking, the wasi host,
 		# deox.c; #1855), the wasm builder whose Asyncify pass parks a
@@ -385,7 +396,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi testrun_device tsan_pr cross_check'
+heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi testrun_device tsan_pr cross_check android_tests'
 
 frontend=0
 jobs=0

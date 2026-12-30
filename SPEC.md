@@ -439,7 +439,11 @@ release-mode wrapping overflow.)
 
 Low-level code that needs raw pointers, manual allocation, unchecked indexing,
 or foreign calls lives in `unsafe` regions. Inside them the language is
-roughly C with better types. Outside them raw pointers do not exist.
+roughly C with better types. Outside them a raw pointer is a value and
+nothing more: `cstring.ptr()`, `ffi.string_data` and `ffi.c_strdup`
+make one, and it may be kept, passed on, returned and compared with
+another pointer, but is compared with `nil`, read through, converted or
+handed to C only inside one (§11.19).
 
 Every unsafe region is syntactically marked so that a codebase can be audited
 by grepping for them. Calling a foreign function is unsafe by definition.
@@ -3581,8 +3585,23 @@ through the frame pointers, inside the task's stack and never past it:
 a debug build, every build on arm64 and macOS, and a release build for
 x86-64 with musl or on a BSD, or for riscv64, which the driver compiles
 with frame pointers because no unwinder is sure to be there. RISC-V's
-frame pointer is the caller's stack pointer, with the record below it. Elsewhere than Linux
-the names come from the dynamic linker and there are no lines.
+frame pointer is the caller's stack pointer, with the record below it.
+Linux, Android among them, reads the ELF executable's own tables;
+macOS takes the names from the dynamic linker and the lines from the
+`.dSYM` bundle that `deox build -g` has `dsymutil` write beside the
+executable, and Windows reads the executable's DWARF line table. On
+iOS and the BSDs the names come from the dynamic linker and there are
+no lines, and wasi and `none` print the message with no trace
+(docs/freestanding.md). What is tested: on Linux x86-64,
+`TestPanicTrace` and its kin hold the trace's text, file and line
+included; for the other Linux architectures, 386 among them,
+`TestCrossBuildRuns` holds a release build's names under qemu; on
+macOS the `macos` job runs `TestPanicTrace`, `TestPanicTraceLLVM`,
+`TestPanicTraceInline` and `TestClosureTraceOnce`, which hold Darwin's
+trace to Linux's text, file and line included. Windows's `-g` trace,
+file and line, is checked by the `windows` job, which runs on the
+`platforms` branch, or everywhere once `CI_PLATFORMS` is on; Android's
+and iOS's are not tested.
 
 ### 7.7 Scope exit
 
@@ -5226,11 +5245,11 @@ durations, dates and zones without the clock; `password.hash_with_salt` and
 computes its lanes in turn. `deox build -target none/ARCH -o prog.o`
 writes one relocatable object that defines `dx_start`, which the host
 calls, and leaves undefined only the hooks the host defines
-(docs/freestanding.md has them, and what a freestanding build cannot do
-yet: format a float). The platform is the **target** of the build, not
-the machine the compiler runs on: the two differ under `-target` (§10),
-and every tool that reads a package for a target selects its files the
-same way.
+(docs/freestanding.md has them, and the part of `math` a freestanding
+build leaves to the host: sin, exp, log, pow and the rest). The
+platform is the **target** of the build, not the machine the compiler
+runs on: the two differ under `-target` (§10), and every tool that
+reads a package for a target selects its files the same way.
 
 The build condition is `@build(...)` at the top of the file, above the
 first declaration: comparisons of `os` and `arch` with a string by `==`
@@ -5561,17 +5580,39 @@ kept past the statement a temporary owner is dropped at; returned when
 the owner is a local of the function or of the closure returning it;
 or assigned to a variable declared outside the block the owner is
 dropped at the end of, a mut parameter and a variable a closure
-changes among them, or to a field of one. Each is seen through a
+changes among them, or to a field of one; a match arm's, an `if let`'s
+or a `for` loop's binding over a local is a part of it; and a pointer
+handed to a method of a value declared before its owner whose drop
+runs code, a task's group or scope or a type with a `drop`, is
+refused, as the drop would read it after the owner is gone. An owner
+returned beside its pointer, `(c, c.ptr())`, is refused as well,
+though it goes back whole: a caller may drop it and keep the pointer.
+Each is seen through a
 literal's fields and elements and a variant's payload, `Some` and
-`Ok` among them, at any depth. What a call gives back is not followed,
-since a signature does not say where its pointer points, and so these
-are the program's to get right: a pointer a function or a method
-returns into its argument or receiver (a wrapper's `p()` of a local,
-C's `strchr` of `c.ptr()`), a pointer a closure returns into what it
-captured, its own copy, kept past the closure (`let p = mk()()`), one
-handed to a method or a C function that keeps it (a list's `push`,
-C's `BIO_new_mem_buf`), and one made through `ffi.address`, inside
-`unsafe`; `ffi.c_strdup(s)` is the copy C keeps, in
+`Ok` among them, at any depth, and through calls (#2333): each
+function's and closure's body is summarized, to a fixed point, by which
+of its parameters, its receiver among them, a raw-pointer result can
+carry, so `id(c.ptr())` and a method's `h.p()` into a local are
+refused and a wrapper whose pointer comes from C is not; a pointer
+passed beside a `mut` argument or receiver is stored there, as a list's
+`push` stores it. A summary says whether the result carries an
+operand through, the pointer it holds, or into, its own buffer, so a
+C object's handle passed to a constructor is no owner of what the
+result holds. A call with no body to read, through a function value or
+an interface's method, carries every argument and the receiver where
+its result can hold a raw pointer; a builtin method, a list's `first`, a
+map's `get`, `copy`, carries what its receiver holds, never a pointer
+into it; `ffi.as_ptr` and `ffi.as_void` carry what they are given. These are the program's to get right: a C
+function's result (C's `strchr` of `c.ptr()`), a pointer a closure
+returns into what it captured, its own copy, kept past the closure
+(`let p = mk()()`), one a callee stores into a `mut` parameter or
+receiver from another of its operands (`stash(&l, c)` pushing
+`c.ptr()` into `l`, #2357), one into a `while let`'s or a match's
+binding of a value a call gives, `cs.pop()` or `mk(s)`, kept in a
+variable declared outside, one handed with a task's group to a callee
+that starts the task (`reader(g, c.ptr())`), one made through `ffi.address`, inside
+`unsafe`, and one a C function keeps (`BIO_new_mem_buf`);
+`ffi.c_strdup(s)` is the copy C keeps, in
 the C library's memory for C to free, and is not in a build for
 `none`, which has no C library; `link` directives become `-l` flags, collected from the
 packages a program imports and from no others.
@@ -6472,12 +6513,15 @@ docs/mobile.md's later steps.
   with its stack. `runtime.dump_tasks()` does the same from inside.
   `DEOX_TASKDUMP` names another signal (`USR1`, `USR2`, a number) or
   `0` for none; a program that subscribes to the signal itself with
-  `os.notify` takes it over. The workers are stopped for the instant
-  the stacks are copied. Without frame pointers a parked task's stack
-  is read for return addresses instead, which finds every live frame
-  and now and then one that has already returned; the dump says when
-  it did so. A call in tail position is made a jump only as an
-  optimisation, which no program may rely on: a release build on the
+  `os.notify` takes it over. A library (§9) arms the dump only when
+  `DEOX_TASKDUMP` names a signal: its signals are its host's, and
+  SIGQUIT is Android's thread dump and a JVM's (#2375). The workers
+  are stopped for the instant the stacks are copied. Without frame
+  pointers a parked task's stack is read for return addresses
+  instead, which finds every live frame and now and then one that has
+  already returned; the dump says when it did so. A call in tail
+  position is made a jump only as an optimisation, which no program
+  may rely on: a release build on the
   C backend makes one of a function's call to itself or to a function
   that calls it back, and the fast and `-g` builds make none; nor does
   the LLVM backend's, of a function that parks, so a loop written as
@@ -6624,11 +6668,11 @@ docs/mobile.md's later steps.
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
   | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
   | `none/arm`, `none/riscv32` | from `linux/amd64` (clang, lld, and the bare-metal gcc's libgcc for the host to link) | objects linked with a host of system calls and libgcc and run under qemu's user-mode emulation in CI by `TestFreestanding` (docs/targets.md, step 7) |
-  | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
+  | `darwin/arm64` | natively | run in CI for every push to `main` that changes code, and for a pull request only once `CI_PLATFORMS` is on, failing its workflow when it fails: build, check, the tests of the standard packages, the driver's library-mode tests, the examples' selftests (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
-  | `android/arm64`, `android/amd64` | from `linux/amd64` (the NDK's clang) | every example and a shared library built for both, and the tests of every standard package and the examples' selftests run in an x86-64 emulator, in CI; reports without failing the workflow (docs/mobile.md) |
-  | `ios/arm64`, `iossimulator/arm64` | on macOS (Xcode's clang, through `xcrun`) | every example and a static and a shared library built for both, and the tests of every standard package and the examples' selftests run in an iPhone simulator, in CI; reports without failing the workflow (docs/mobile.md) |
+  | `android/arm64`, `android/amd64` | from `linux/amd64` (the NDK's clang) | every example and a shared library built for both, and the tests of the standard packages but those `scripts/test.sh`'s `android_emulator_skip` names, and the examples' selftests, run in an x86-64 emulator, in CI; fails the workflow when it fails (docs/mobile.md) |
+  | `ios/arm64`, `iossimulator/arm64` | on macOS (Xcode's clang, through `xcrun`) | every example and a static and a shared library built for both, and the tests of the standard packages but those `scripts/test.sh`'s `ios_simulator_skip` names, and the examples' selftests, run in an iPhone simulator, in CI for every push to `main` that changes code; reports without failing the workflow (docs/mobile.md) |
   | `darwin/amd64` | not yet | type-checks, and its units compile to objects on a Mac; nothing is linked or run |
   | `linux-musl/arm64`, `linux-musl/riscv64` | from `linux/amd64` (zig cc, with the musl it carries) | cross-built and run under qemu by `TestCrossBuildRuns` where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI |
   | `freebsd/arm64`, `freebsd/riscv64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`); `TestCrossObjects` compiles their objects where clang has the system's headers (`-sysroot`), which CI does not |
@@ -6666,7 +6710,8 @@ docs/mobile.md's later steps.
   ends that wait and lets the late answer be dropped, which a call
   made on the task's own thread could not offer. Stacks are as designed: slabs without guard pages, overflow caught
   by the prologue check every generated function starts with, 64 KiB
-  below the limit kept for the runtime's own frames. The check reads no
+  below the limit kept for the runtime's own frames, for frames under
+  the margin and some above it (see #2358). The check reads no
   thread-local: stacks are a power of two in size and aligned to the
   default size, so the base of a default stack is the stack pointer
   masked, which stays right after a task

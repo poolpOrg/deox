@@ -1,3 +1,5 @@
+@build(os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
+
 // A multilayer perceptron trained by std/tensor/grad on the processor
 // and on a GPU (docs/tensors.md, step 12): the same tape, the same
 // rules and the same weights, over tensor.Tensor[f32] with grad.host

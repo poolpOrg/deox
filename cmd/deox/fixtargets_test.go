@@ -195,7 +195,9 @@ func TestFixTargetPackageBuilt(t *testing.T) {
 // nothing from test files there, of a package of its own and of std's
 // (std/archive's tests import os, and were 254 of the 699 lines none
 // left from packages it builds), and examples/mobile/greet, which
-// imports task, is not built for none, by its own condition.
+// imports task, is not built for none, by its own condition; nor for
+// wasi/wasm32, where its exports are JavaScript's and total parks,
+// which #2363's condition missed (#2344).
 func TestFixNoneTakesNoTests(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	writeFiles(t, dir, map[string]string{
@@ -214,6 +216,9 @@ func TestFixNoneTakesNoTests(t *testing.T) {
 	}
 	if out, errs, code := cli(t, cache, root, "", "check", "-target", "none/arm", "./examples/mobile/greet"); code == 0 || !strings.Contains(errs, "no .dx files in ./examples/mobile/greet for none/arm") {
 		t.Errorf("deox check -target none/arm ./examples/mobile/greet: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, root, "", "check", "-target", "wasi/wasm32", "./examples/mobile/greet"); code == 0 || !strings.Contains(errs, "no .dx files in ./examples/mobile/greet for wasi/wasm32") {
+		t.Errorf("deox check -target wasi/wasm32 ./examples/mobile/greet: exit %d\n%s%s", code, out, errs)
 	}
 }
 
@@ -338,7 +343,7 @@ func TestCleanTreeLeft(t *testing.T) {
 			t.Errorf("taken: %s", l)
 		}
 	}
-	if !strings.Contains(taken[0], "1 error generated.") {
+	if len(taken) > 0 && !strings.Contains(taken[0], "1 error generated.") {
 		t.Errorf("the import's message is not read as one entry: %q", taken[0])
 	}
 	want := []string{"deox fix: examples/other.dx:3:5:", "deox fix: examples/net.dx:1:1:", "deox fix: examples/net.dx:4:9:"}
