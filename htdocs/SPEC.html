@@ -5172,14 +5172,34 @@ a field assert that layout in bytes: the checker computes the layout
 C gives the struct, the same computation the LLVM backend lays out
 its IR by and the C unit checks with <code>_Static_assert</code>, and refuses an
 assertion that disagrees with the real figures (docs/layout.md).</li>
-<li><code>@export("name")</code> gives a top-level function with C's representation
+<li>
+<p><code>@export("name")</code> gives a top-level function with C's representation
 throughout, or a package-level value of one, a C symbol of that name,
 which C calls or reads; <code>@section("name")</code> puts a function or a
 package-level value in that section of the object, and <code>@align(n)</code> a
 value at a multiple of n. The name is an ELF section's, as
 <code>.text.boot</code>: a Mach-O object names a section by its segment too, so
 <code>@section</code> is an error when the target is darwin (or iOS). A value placed or exported is in the object
-with its value, which is a constant.</li>
+with its value, which is a constant.
+An export's name is the program's C symbol for every object linked
+with it, so it must not be one C already gives a meaning:</p>
+<ul>
+<li><strong>Refused at check:</strong> the runtime's own names (those starting
+with <code>dx</code>, <code>main</code>, and its allocator <code>malloc</code>, <code>calloc</code>,
+<code>realloc</code> and <code>free</code>, which its headers define as macros), and the
+name of an <code>extern "c"</code> function any package of the program
+declares, std's included, whether or not anything calls it, since
+the export would take over the program's own calls of it (#2277).</li>
+<li><strong>Refused at the build, in deox's words:</strong> a name the C library's
+headers declare, which the generated C includes, a function's
+(<code>read</code>, <code>write</code>, <code>printf</code>) or a value's (<code>stdout</code>, <code>errno</code>), where
+the C compiler refuses the export's C face.</li>
+<li><strong>Not detected:</strong> a name the C library defines and nothing in the
+program declares (<code>inet_pton</code>). Such an export takes the C
+library's function for the whole program, the host's calls
+included, and nothing warns; it is the program's to avoid.</li>
+</ul>
+</li>
 <li>Foreign calls run on the OS thread's system stack, not the task's (§6.1).
 A callback from C into deox runs on that system stack with a
 borrowed task context, as Go does; the mechanics belong to the runtime
