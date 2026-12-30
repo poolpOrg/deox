@@ -35,7 +35,11 @@ const libInitWaited = "panic: the library's initialisers wait for a task that ca
 // in the join (a), and the initialisers' task parked before the task
 // records itself (b, whose C hook waits first). Each panics, where it
 // hung with no message, and each runs plain and under ThreadSanitizer,
-// which must report nothing of the check's own.
+// which must report nothing of the check's own. testdata/carchive/
+// pinitwaitmany has 65 tasks wait for the start, 64 in a group the
+// initialiser does not join and the last in one it joins: the record
+// of them grows, so the last is seen too, where a list of 64 left it
+// out and the join waited for good (the leader's review).
 func TestLibInitCallsBack(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -44,7 +48,7 @@ func TestLibInitCallsBack(t *testing.T) {
 	std, _ := filepath.Abs("../../std")
 	type variant struct{ name, san string }
 	var variants []variant
-	for _, name := range []string{"pinit", "pinitbg", "pinitwaita", "pinitwaitb"} {
+	for _, name := range []string{"pinit", "pinitbg", "pinitwaita", "pinitwaitb", "pinitwaitmany"} {
 		variants = append(variants, variant{name, ""})
 	}
 	for _, name := range []string{"pinitwaita", "pinitwaitb"} {
@@ -100,7 +104,12 @@ func TestLibInitCallsBack(t *testing.T) {
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 					defer cancel()
-					out, err := exec.CommandContext(ctx, bin).CombinedOutput()
+					run := exec.CommandContext(ctx, bin)
+					if name == "pinitwaitmany" {
+						// Each task waiting for the start holds its worker.
+						run.Env = append(os.Environ(), "DEOX_WORKERS=80")
+					}
+					out, err := run.CombinedOutput()
 					if name == "pinitbg" {
 						if ctx.Err() != nil || err != nil || !strings.Contains(string(out), "hook: seven 7") || !strings.Contains(string(out), "bg task: hook gave 7") {
 							t.Errorf("the host: %v, want the background task's call back to wait for the start and run:\n%s", err, out)

@@ -1,0 +1,38 @@
+// A library whose initialiser has 65 tasks call it back through C
+// while it starts (#2293, the leader's review): 64 in a group it does
+// not join, then one in a group it joins. The 65th is recorded as the
+// others are, so the join panics, where a list of 64 left it out and
+// the join waited for good. The host runs with more workers than
+// tasks, since each task waiting for the start holds its worker.
+import "ffi"
+import "task"
+import "time"
+
+extern "c" fn host_hook() -> ffi.c_int
+
+fn call_back() {
+    let mut v: ffi.c_int = 0
+    unsafe { v = host_hook() }
+    println(f"task: hook gave {v}")
+}
+
+fn mk() -> task.Group {
+    let many = task.group()
+    for i in 0..64 {
+        many.start(fn() { call_back() })
+    }
+    time.sleep(time.milliseconds(300))
+    let last = task.group()
+    last.start(fn() { call_back() })
+    time.sleep(time.milliseconds(300))
+    last.wait()
+    return many
+}
+
+let pool = mk()
+
+@export("pinitwaitmany_get")
+fn get() -> int => 1
+
+@export("pinitwaitmany_seven")
+fn seven() -> int => 7
