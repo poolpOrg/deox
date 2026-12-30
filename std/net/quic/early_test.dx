@@ -182,19 +182,22 @@ fn read_now(m: mut Machine, id: u64) -> string {
     // The server's view of the age 9 s, 10 s and 12 s past the
     // client's, and the client's 20 s past the server's; then the
     // server's clock stepped back to before the ticket was issued. The
-    // server's clock is server_at, fixed. The client's age is 0 s, or
-    // 1 s when the wall clock's second turned over since at was read,
-    // which no test can hold (early_client): each row keeps a margin a
-    // one-second step cannot cross. The window is 10 s either way, its
-    // edge taken: 9 and 10 s are 8 to 10 s off, inside; 12 s is 11 or
-    // 12 s off, outside. 11 s was 10 or 11 s off, inside or out by the
-    // wall clock, and failed on main when it turned over (#2284).
-    for (server_at, client_back, taken, resumed) in [
-        (at + 9, 0, true, true),
-        (at + 10, 0, true, true),
-        (at + 12, 0, false, true),
-        (at, 20, false, true),
-        (at - 5, 0, false, false),
+    // ticket is stamped at at (early_client). The client's offer reads
+    // the wall clock, which no test can hold, and a run takes its time:
+    // each row reads the clock just before its pair is made (now) and
+    // sets the server's clock ahead of it, so that the client's age is
+    // now - at or one more, whatever the run's own time was (values'
+    // review). The window is 10 s either way, its edge taken: 9 and 10
+    // s ahead are 8 to 10 s off, inside; 12 s ahead is 11 or 12 s off,
+    // outside. 11 s ahead was 10 or 11 s off, inside or out by the wall
+    // clock, and failed on main when it turned over (#2284); the exact
+    // edge comes back with #2292.
+    for (ahead, client_back, stepped, taken, resumed) in [
+        (9, 0, false, true, true),
+        (10, 0, false, true, true),
+        (12, 0, false, false, true),
+        (0, 20, false, false, true),
+        (0, 0, true, false, false),
     ] {
         let store = tickets()
         let r = replay(max_early_tickets)
@@ -204,9 +207,11 @@ fn read_now(m: mut Machine, id: u64) -> string {
             h.received -= client_back
             store.keep("www.example.test", h)
         }
+        let now = time.unix()
+        let server_at = if stepped { at - 5 } else { now + ahead }
         let mut q = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(key_e()), true, r, limits(), server_at))
         q.run_until(both_established, 1000)
-        let row = f"{server_at - at}/{client_back}"
+        let row = f"{ahead}/{client_back}/{stepped}"
         assert(both_established(q), f"{row}: completes")
         assert(q.s.hs.early_accepted == taken && q.s.hs.resumed == resumed, f"{row}: taken {q.s.hs.early_accepted}, resumed {q.s.hs.resumed}: {q.s.hs.early_declined}")
     }
