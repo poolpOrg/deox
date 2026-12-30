@@ -2677,6 +2677,20 @@ copying, which is what a tracing collector would be needed for.
   the larger ones, and a larger one pays that call, a few nanoseconds,
   for each function entered while the stack pointer is in a quarter of
   its depth beyond the first 192 KiB.
+- **Under WASI the engine's own call stack may run out first.** The
+  check guards the stack in linear memory, but a WebAssembly engine
+  keeps each call's frame on a call stack of its own as well, whose
+  size is the engine's setting and which a program cannot read (512
+  KiB under wasmtime). A recursion keeps much of each frame in
+  WebAssembly's locals, which take no linear stack, so the engine's
+  stack can run out while the check sees room, and under wasmtime's
+  default it does, on both backends. The run then ends in the
+  engine's trap ("call stack exhausted" under wasmtime), with the
+  engine's message and no cleanup, as a native program that dies of a
+  signal runs none. A larger engine stack goes deeper
+  (`wasmtime run -W max-wasm-stack=N`). In a page, the host turns the
+  engine's error into "panic: stack overflow", saying that no cleanup
+  ran (docs/chapters/web.md, #1431).
 - **A leaf goes unchecked.** A function that passes its check is
   entered with at least the margin below it, 64 KiB, in which its own
   frame and the runtime's C functions run. A small function that calls
