@@ -815,7 +815,8 @@ pub fn set(n: int) {
 // std package that std's own tests import is one the batch sets back
 // before each test, so that no std package's tests lose their batch to
 // it, on a device where the batch is the default: std/log's level and
-// stamps, internal/frames' buffer (#2263). The list the run finds is
+// stamps, internal/frames' buffer (#2263) and where its helper's calls
+// began (#2395). The list the run finds is
 // what the test names; a new binding that cannot be set back fails here,
 // and is set back by the batch, or its importers' tests keep a process
 // each, by choice and with its reason in batchRefusal.
@@ -850,7 +851,7 @@ func TestStdBatchState(t *testing.T) {
 		got = append(got, k)
 	}
 	sort.Strings(got)
-	const want = "internal/frames.snap log.stamps log.threshold"
+	const want = "internal/frames.calls_from internal/frames.calls_reach internal/frames.snap log.stamps log.threshold"
 	if strings.Join(got, " ") != want {
 		t.Errorf("std's bindings set back before each test: %q, want %q", strings.Join(got, " "), want)
 	}

@@ -23,6 +23,7 @@ import "strings"
 
 @noinline
 fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
     let p = Params{ memory_kib: 7168, time: 5, parallelism: 1, salt_size: 16, hash_size: 32 }
     return hash_with_salt(key, p, msg[..16]) or panic("hash")
 }

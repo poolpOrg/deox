@@ -45,4 +45,7 @@ import "strings"
 
 // A MAC, from a function that holds no secret.
 @noinline
-fn call(key: string, msg: string) -> string => sum(key, msg) or panic("mac")
+fn call(key: string, msg: string) -> string {
+    frames.calls()
+    return sum(key, msg) or panic("mac")
+}

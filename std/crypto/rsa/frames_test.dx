@@ -35,6 +35,7 @@ import "crypto/pkey"
 
 @noinline
 fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
     let sk = private_from_der(key) or panic("key")
     return sk.sign_pkcs1("sha256", msg) or panic("sign")
 }

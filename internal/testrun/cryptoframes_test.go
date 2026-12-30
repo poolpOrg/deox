@@ -89,7 +89,7 @@ func TestCryptoFrames(t *testing.T) {
 	}
 	t.Setenv("CC", hostCC())
 	t.Setenv("DEOX_TCC", "")
-	row := regexp.MustCompile(`(?m)^\s*FRAMES (.+?): (.*) deepest (\d+)$`)
+	row := regexp.MustCompile(`(?m)^\s*FRAMES (.+?): (.*) reach (-?\d+) deepest (\d+)$`)
 	count := regexp.MustCompile(`([a-z]+) (\d+)`)
 	control := regexp.MustCompile(`(?m)^\s*CONTROL deep (true|false) blind (-?\d+)$`)
 	for _, p := range cryptoFrames {
@@ -123,6 +123,17 @@ func TestCryptoFrames(t *testing.T) {
 							t.Errorf("no CONTROL line:\n%s", out.String())
 						}
 						for _, r := range rows {
+							// The read must cover where the helper's own
+							// calls began (frames.reach), or the row is
+							// an absence of nothing: AES-GCM's was blind
+							// under LLVM (#2395). A row read from a task
+							// stack has no helper on it.
+							reach, _ := strconv.Atoi(r[3])
+							if reach < 0 || reach > 32768 {
+								if !strings.Contains(r[1], "task stack") || reach >= 0 {
+									t.Errorf("the read does not cover the call's own calls (#2395): %s: reach %s", r[1], r[3])
+								}
+							}
 							left, required := 0, 0
 							for _, c := range count.FindAllStringSubmatch(r[2], -1) {
 								n, _ := strconv.Atoi(c[2])
@@ -138,10 +149,10 @@ func TestCryptoFrames(t *testing.T) {
 							if left > 0 {
 								mark = "LEFT"
 								if p.held && required > 0 {
-									t.Errorf("left below the call: %s: %s deepest %s", r[1], r[2], r[3])
+									t.Errorf("left below the call: %s: %s reach %s deepest %s", r[1], r[2], r[3], r[4])
 								}
 							}
-							t.Logf("%s %s: %s deepest %s", mark, r[1], r[2], r[3])
+							t.Logf("%s %s: %s reach %s deepest %s", mark, r[1], r[2], r[3], r[4])
 						}
 					})
 				}

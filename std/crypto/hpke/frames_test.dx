@@ -23,6 +23,7 @@ import "strings"
 
 @noinline
 fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
     let s = Suite{ kem: Kem.X25519, kdf: Kdf.Sha256, aead: Aead.Aes128Gcm }
     let (sk, pk) = derive_key_pair(s.kem, key) or panic("key")
     let (enc, sender_ctx) = sender_with(s, pk, "", base(), msg[..32]) or panic("sender")

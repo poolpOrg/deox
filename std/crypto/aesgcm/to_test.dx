@@ -221,6 +221,12 @@ fn clean(s: string, at: int, n: int) -> bool {
             frames.clear()
             assert(!forged_open(c, nonce, flip(sealed, 8 * n + 3)), f"{n}: the forgery is refused")
             frames.take(at)
+            // The read must cover where the open's calls began, or
+            // every check below is an absence of nothing: AES-GCM's
+            // helper once inlined clear_below's array and ran the
+            // kernels below the read (#2395).
+            let reach = frames.reach()
+            assert(reach >= 0 && reach <= 32768, f"{n}: the open's calls began {reach} bytes below the frame, outside the 64 KiB read")
             let left = frames.taken()
             let mut v = 0
             while v + 64 <= n {
@@ -250,6 +256,7 @@ fn tail_here() -> bool {
 // the way back.
 @noinline
 fn seal_from(c: ref Cipher, nonce: string, pt: string) -> string {
+    frames.calls()
     let s = c.seal(nonce, pt, "aad") or panic("seal")
     return s
 }
@@ -258,6 +265,7 @@ fn seal_from(c: ref Cipher, nonce: string, pt: string) -> string {
 // holds no secret: whether it was taken.
 @noinline
 fn forged_open(c: ref Cipher, nonce: string, forged: string) -> bool {
+    frames.calls()
     let mut out = "h"
     return done(c.open_to(&out, nonce, forged, "aad"))
 }
@@ -274,7 +282,11 @@ fn tail_runs(c: Cipher) -> bool {
     return false
 }
 
-// Zeroes the 64 KiB of stack below the caller's frame.
+// Zeroes the 64 KiB of stack below the caller's frame. Kept out of
+// line: the LLVM backend inlined it into the frames test's helper,
+// whose frame grew by its 64 KiB array, and the seal and the open ran
+// below the 64 KiB the scan reads, every row clean (#2395).
+@noinline
 fn clear_below() {
     let mut z = [65536]u8{}
     z[0] = 1

@@ -23,6 +23,7 @@ import "strings"
 
 @noinline
 fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
     let sk = keygen_internal(Set.Shake128f, key[..16], key[16..32], key[32..]) or panic("key")
     return sk.sign_deterministic(msg, "") or panic("sign")
 }
