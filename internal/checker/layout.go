@@ -433,54 +433,69 @@ func (c *Checker) checkValuePlacement(vd *valueDecl) {
 	}
 }
 
-// checkPlacedConstant refuses a value @export or @section places in the
-// object whose initialiser is not a constant: the object holds the
-// value before any code runs, so the backends lay it out as data
-// (cgen's constGlobal), and refused it there alone, after deox check had
-// accepted it (#2271). The words are the build's. For a value of a
-// number, a bool or a rune, a named one's included (ffi.c_int), and an
-// array or a @c struct of them; a raw pointer is the build's to judge.
-func (c *Checker) checkPlacedConstant(p *pkg, vd *valueDecl) {
-	d, v := vd.decl, vd.obj
-	if d.Value == nil || v.Type == nil || hasAttr(d.Attrs, "embed") || (!hasAttr(d.Attrs, "export") && !hasAttr(d.Attrs, "section")) {
-		return
-	}
-	if !placedJudged(v.Type) || c.placedConst(p, d.Value, map[*types.Var]bool{}) {
-		return
-	}
-	c.chapterf(chapterLayout, d.Value.Pos(), "%s is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant: write a literal, and set the rest from code", d.Name)
+// placedDecl says whether a package-level value is one @export or
+// @section places in the object, as its initialiser's value.
+func placedDecl(vd *ast.ValueDecl) bool {
+	return (hasAttr(vd.Attrs, "export") || hasAttr(vd.Attrs, "section")) && !hasAttr(vd.Attrs, "embed")
 }
 
-// placedJudged says whether the checker judges a placed value of type t
-// constant or not: a number of at most 64 bits, a bool or a rune, a
-// named one, or an array or a struct of them.
-func placedJudged(t types.Type) bool {
+// checkPlacedConstant refuses a value @export or @section places in the
+// object when the evaluator could not compute its initialiser (err): the
+// object holds the value before any code runs, so the backends lay it
+// out as data, from the evaluator's value (Info.Values) or their own
+// reading of a constant, and refused it there alone, after deox check
+// had accepted it (#2271). The words are the build's. A trap is refused
+// whatever the form, as neither backend holds what traps; another
+// failure, a form the evaluator does not hold (a function, an enum
+// variant), is refused only where the backends' own reading
+// (placedConst) does not take it either.
+func (c *Checker) checkPlacedConstant(vd *ast.ValueDecl, v *types.Var, err *EvalError) {
+	if v.Type == nil {
+		return
+	}
+	trapped := err != nil && err.Kind == EvalTrap
+	if placedHeld(v.Type, true) && !trapped && c.placedConst(vd.Value, map[*types.Var]bool{}) {
+		return
+	}
+	why := ""
+	if trapped {
+		why = "; its evaluation traps: " + err.Msg
+	}
+	c.chapterf(chapterLayout, vd.Value.Pos(), "%s is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant: write a literal, and set the rest from code%s", vd.Name, why)
+}
+
+// placedHeld says whether the backends hold a placed value of type t as
+// data at all: a number, a bool or a rune, named or not, or an array or
+// a struct of them, whose elements and fields may also be C functions.
+// An enum or a raw pointer they never hold, nor a C function on its own
+// (top): such a value is refused whatever its initialiser, as the build
+// refuses it.
+func placedHeld(t types.Type, top bool) bool {
 	switch u := types.Underlying(t).(type) {
 	case *types.Basic:
-		if u.Kind == types.String {
-			return false
-		}
-		// The backends hold no constant wider than 64 bits as data.
-		return u.Kind != types.I128 && u.Kind != types.U128
+		return u.Kind != types.String
 	case *types.Array:
-		return placedJudged(u.Elem)
+		return placedHeld(u.Elem, false)
 	case *types.Struct:
 		for _, f := range u.Fields {
-			if !placedJudged(f.Type) {
+			if !placedHeld(f.Type, false) {
 				return false
 			}
 		}
 		return true
+	case *types.Signature:
+		return !top
 	}
 	return false
 }
 
-// placedConst says whether e is a constant the backends hold as data:
-// a literal, a constant the checker folded or computed (Consts, Values,
-// Literals), a unary or binary operation, a conversion or a reference
-// to a package-level let of one, an array or struct literal of them, a
-// function or an enum variant.
-func (c *Checker) placedConst(p *pkg, e ast.Expr, seen map[*types.Var]bool) bool {
+// placedConst says whether e is a form the backends hold as data
+// without the evaluator: a literal, a constant the checker folded
+// (Consts) or converted (Literals), a unary operation, a binary one as
+// the backends fold it (integer arithmetic, bitwise, shifts), a
+// conversion or a reference to a package-level let of one, an array or
+// struct literal of them, a function or an enum variant.
+func (c *Checker) placedConst(e ast.Expr, seen map[*types.Var]bool) bool {
 	e = unparenExpr(e)
 	if c.info.Consts[e] != nil || c.info.Values[e] != nil {
 		return true
@@ -492,15 +507,29 @@ func (c *Checker) placedConst(p *pkg, e ast.Expr, seen map[*types.Var]bool) bool
 	case *ast.BasicLit:
 		return true
 	case *ast.UnaryExpr:
-		return c.placedConst(p, x.X, seen)
+		return c.placedConst(x.X, seen)
 	case *ast.BinaryExpr:
-		return c.placedConst(p, x.X, seen) && c.placedConst(p, x.Y, seen)
+		// As the backends' constBinary folds: integer arithmetic, the
+		// bitwise operators and the shifts, on at most 64 bits. A
+		// comparison, a float operation or a wider integer is data only
+		// when the checker folded it (Consts, above) or the evaluator
+		// computed it (#2282, gpu's review).
+		b, ok := types.Underlying(c.info.Types[x]).(*types.Basic)
+		if !ok || !b.IsInteger() || b.Kind == types.I128 || b.Kind == types.U128 {
+			return false
+		}
+		switch x.Op {
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.SHL, token.SHR:
+		default:
+			return false
+		}
+		return c.placedConst(x.X, seen) && c.placedConst(x.Y, seen)
 	case *ast.Ident:
 		if c.info.Variants[x] != nil || c.info.FuncRefs[x] != nil {
 			return true
 		}
 		if v, ok := c.info.Uses[x].(*types.Var); ok {
-			return c.constLet(p, v, seen)
+			return c.constLet(v, seen)
 		}
 	case *ast.SelectorExpr:
 		if c.info.Variants[x] != nil || c.info.FuncRefs[x] != nil {
@@ -512,17 +541,18 @@ func (c *Checker) placedConst(p *pkg, e ast.Expr, seen map[*types.Var]bool) bool
 				return true
 			case SelPkgMember:
 				if v, ok := sel.Obj.(*types.Var); ok {
-					return c.constLet(p, v, seen)
+					return c.constLet(v, seen)
 				}
 			}
 		}
 	case *ast.CallExpr:
-		if ci := c.info.Calls[x]; ci != nil && ci.Kind == CallConversion && len(ci.Args) == 1 {
-			return c.placedConst(p, ci.Args[0], seen)
+		ci := c.info.Calls[x]
+		if ci != nil && ci.Kind == CallConversion && len(ci.Args) == 1 {
+			return c.placedConst(ci.Args[0], seen)
 		}
-		if ci := c.info.Calls[x]; ci != nil && ci.Kind == CallVariant {
+		if ci != nil && ci.Kind == CallVariant {
 			for _, a := range ci.Args {
-				if !c.placedConst(p, a, seen) {
+				if !c.placedConst(a, seen) {
 					return false
 				}
 			}
@@ -530,7 +560,7 @@ func (c *Checker) placedConst(p *pkg, e ast.Expr, seen map[*types.Var]bool) bool
 		}
 	case *ast.ArrayLit:
 		for _, el := range x.Elems {
-			if !c.placedConst(p, el, seen) {
+			if !c.placedConst(el, seen) {
 				return false
 			}
 		}
@@ -540,7 +570,7 @@ func (c *Checker) placedConst(p *pkg, e ast.Expr, seen map[*types.Var]bool) bool
 			return false
 		}
 		for _, f := range x.Fields {
-			if !c.placedConst(p, f.Value, seen) {
+			if !c.placedConst(f.Value, seen) {
 				return false
 			}
 		}
@@ -551,26 +581,17 @@ func (c *Checker) placedConst(p *pkg, e ast.Expr, seen map[*types.Var]bool) bool
 
 // constLet says whether v is a package-level let, not a let mut, whose
 // initialiser is a constant (placedConst).
-func (c *Checker) constLet(p *pkg, v *types.Var, seen map[*types.Var]bool) bool {
-	if v.Mutable || seen[v] {
+func (c *Checker) constLet(v *types.Var, seen map[*types.Var]bool) bool {
+	if v.Mutable || seen[v] || v.Pkg == nil {
 		return false
 	}
 	seen[v] = true
-	var init ast.Expr
-	mutable := false
-	for _, vd := range p.values {
-		if vd.obj == v {
-			init, mutable = vd.decl.Value, vd.decl.Mutable
+	for _, d := range c.info.Decls[v.Pkg] {
+		if vd, ok := d.Decl.(*ast.ValueDecl); ok && d.Var == v {
+			return vd.Value != nil && !vd.Mutable && c.placedConst(vd.Value, seen)
 		}
 	}
-	if init == nil && v.Pkg != nil {
-		for _, d := range c.info.Decls[v.Pkg] {
-			if vd, ok := d.Decl.(*ast.ValueDecl); ok && d.Var == v {
-				init, mutable = vd.Value, vd.Mutable
-			}
-		}
-	}
-	return init != nil && !mutable && c.placedConst(p, init, seen)
+	return false
 }
 
 // checkPackedAddr refuses &x.f where f is a field of a @packed struct
