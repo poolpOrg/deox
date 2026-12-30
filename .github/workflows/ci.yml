@@ -1967,6 +1967,15 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     uses: ./.github/workflows/apple.yml
+    # The most apple.yml's jobs may have: GitHub checks a called
+    # workflow's every job against it, run or not, and apple.yml's report
+    # (main's push runs only, never a call) posts. apple.yml's other
+    # jobs keep its own contents: read.
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
     with:
       jobs: macos
 
@@ -2299,6 +2308,15 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     uses: ./.github/workflows/apple.yml
+    # The most apple.yml's jobs may have: GitHub checks a called
+    # workflow's every job against it, run or not, and apple.yml's report
+    # (main's push runs only, never a call) posts. apple.yml's other
+    # jobs keep its own contents: read.
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
     with:
       jobs: ios
 

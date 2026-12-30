@@ -1233,9 +1233,9 @@ lint() {
 	# ci-quick.sh's own test of its edited tests' skips and wrapper
 	# (ci-quick-test.sh), when it, its test, ci.yml (job_wrap's
 	# wrapper), internal/testrun's needsLibrary (link_tools' other
-	# list), or apple.yml and ci-macos-frames.sh (the frame tests'
-	# two lists) changes.
-	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/(ci|apple)\.yml|scripts/ci-macos-frames\.sh|internal/testrun/testrun_test\.go' <<< "$changed"; then
+	# list), apple.yml and ci-macos-frames.sh (the frame tests' two
+	# lists), or ci-main-report.py (apple.yml's verdict) changes.
+	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/(ci|apple)\.yml|scripts/ci-macos-frames\.sh|scripts/ci-main-report\.py|internal/testrun/testrun_test\.go' <<< "$changed"; then
 		run scripts/ci-quick-test.sh
 	fi
 	if grep -qE '^(cmd/deox/[^/]+_test\.go|scripts/test\.sh)$' <<< "$changed"; then

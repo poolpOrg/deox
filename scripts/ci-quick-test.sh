@@ -814,5 +814,27 @@ want=$(grep -oE '"internal/testrun \^\([^)]*\)' scripts/ci-macos-frames.sh | sed
 got=$(grep -E 'ci-test\.sh \./internal/testrun .*-skip ' .github/workflows/apple.yml | sed -E "s/.*-skip '\^\(//; s/\)\\$'.*//" | tr '|' '\n' | grep -vxE 'TestCtMsan|TestStdPackagesEffects' | sort)
 { [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "FAIL: apple.yml's internal/testrun step skips '$(paste -sd' ' <<< "$got")', not ci-macos-frames.sh's frame tests '$(paste -sd' ' <<< "$want")'" >&2; status=1; }
 
+# apple.yml's report on a push to main: red from macOS and frames by
+# name, never from iOS, which reports without failing the run
+# (scripts/ci-main-report.py's apple_result). One row a line: the
+# macos, macos-frames and ios results in needs, and the verdict.
+apple_result() {
+	NEEDS="{\"macos\": {\"result\": \"$1\"}, \"macos-frames\": {\"result\": \"$2\"}, \"ios\": {\"result\": \"$3\"}}" python3 scripts/ci-main-report.py --apple-result
+}
+while read -r macos frames ios want; do
+	got=$(apple_result "$macos" "$frames" "$ios")
+	[ "$got" = "$want" ] || { echo "FAIL: apple.yml's verdict for macos $macos, frames $frames, ios $ios is '$got', not $want" >&2; status=1; }
+done << 'ROWS'
+success success failure success
+success success success success
+failure success success failure
+success failure failure failure
+cancelled success failure cancelled
+failure cancelled success failure
+skipped success success cancelled
+ROWS
+# shellcheck disable=SC2016 # the text grepped for is a workflow's, not the shell's
+grep -qF 'NEEDS: ${{ toJSON(needs) }}' .github/workflows/apple.yml || { echo "FAIL: apple.yml's report does not pass toJSON(needs) as NEEDS" >&2; status=1; }
+
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"
