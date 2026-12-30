@@ -982,16 +982,19 @@ jobs:
           # component tests theirs under ui/, for the safari job, which
           # has no WebAssembly toolchain.
           DEOX_WEB_SITE_OUT: ${{ runner.temp }}/web-site
-      # The shard's tests against driver_weights (test.sh's
-      # stale_weights): a step of its own, red when a test of 30 s or more
-      # is off its weight by twice or has none, after the tests passed.
+      # The shard against its timeout and its tests against
+      # driver_weights (test.sh's stale_weights), a step of its own: red
+      # when the shard's go test took three quarters of its timeout or
+      # more; a warning for each test off its weight, which main's report
+      # turns into the issue "the driver's shard weights need a refresh"
+      # when the same test drifts on two runs in a row.
       - name: The shard weights against this shard's times
         if: ${{ !cancelled() }}
         run: scripts/test.sh driver-weights "test-driver-${{ matrix.shard }}.log"
         env:
           # A change not yet on main (a merge group, a pull request) is
-          # held to its own part of the drift alone (test.sh's
-          # weights_own); a push to main fails on any.
+          # red on a shard's time only when it is the cause (test.sh's
+          # weights_own); a push to main is red on any.
           WEIGHTS_BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || '' }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
