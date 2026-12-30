@@ -347,13 +347,6 @@ func simctlOnce() simctlFound {
 	return r
 }
 
-// forgetSimctl makes the next simctlOnce look again, for a test.
-func forgetSimctl() {
-	simctlMu.Lock()
-	simctlDone = false
-	simctlMu.Unlock()
-}
-
 func (s *simulator) setup(bin, dir string) error {
 	found := simctlOnce()
 	if found.err != nil {

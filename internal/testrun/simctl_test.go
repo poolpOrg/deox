@@ -14,13 +14,14 @@ const simctlUDID = "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
 
 // simctlProbe is TestSimctlOnce's child, in a process of its own: two
 // packages' simulators are set up, as two packages of one deox test run
-// are, and their batch commands printed.
+// are, and their batch commands printed, or their refusals: a refusal
+// is found once too, and the second package is told it again.
 func simctlProbe(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		s := &simulator{}
 		if err := s.setup("/bin/true", t.TempDir()); err != nil {
 			os.Stdout.WriteString("refused: " + err.Error() + "\n")
-			return
+			continue
 		}
 		argv, _, _ := s.batch()
 		os.Stdout.WriteString("argv: " + strings.Join(argv[:3], " ") + "\n")
@@ -107,8 +108,8 @@ func TestSimctlOnce(t *testing.T) {
 				t.Errorf("two packages launched xcrun %d times and simctl list %d, want %d and %d:\n%s", xcruns, lists, c.want.xcrun, c.want.lists, calls)
 			}
 			if c.setupRefusing != "" {
-				if n := strings.Count(string(out), "refused: "); n != 1 || !strings.Contains(string(out), c.setupRefusing) {
-					t.Errorf("setup should refuse once, saying %q:\n%s", c.setupRefusing, out)
+				if n := strings.Count(string(out), "refused: "); n != 2 || !strings.Contains(string(out), c.setupRefusing) {
+					t.Errorf("both packages' setups should refuse, saying %q, from the one look:\n%s", c.setupRefusing, out)
 				}
 				return
 			}
