@@ -22,6 +22,7 @@ library cmd/deox/audit_test.go TestAuditJS
 library cmd/deox/audit_test.go TestAuditWeb
 library cmd/deox/browser_test.go TestWebBrowser
 library cmd/deox/carchive_test.go greetHost
+library cmd/deox/carchive_test.go TestCArchiveCTypes
 library cmd/deox/carchive_test.go TestCArchiveMainThread
 library cmd/deox/carchive_test.go TestCArchiveRefused
 library cmd/deox/checkstd_test.go TestCheckStdTree
@@ -40,6 +41,7 @@ library cmd/deox/dbgniche_test.go TestGDBNiche
 library cmd/deox/deadlockdump_test.go TestDeadlockDumpASan
 library cmd/deox/debugger_test.go typesProgram
 library cmd/deox/debugger_test.go typesProgramLLVM
+library cmd/deox/deepcollect_test.go TestDeepCollectWasi
 library cmd/deox/droppanic_test.go TestDropPanicOnce
 library cmd/deox/errno_test.go buildFile
 library cmd/deox/fast_test.go TestFastTCC
@@ -54,6 +56,7 @@ library cmd/deox/harden_test.go TestLandingPads
 left cmd/deox/ios_test.go TestIOSExamples
 library cmd/deox/layout32_test.go TestLayout32
 library cmd/deox/layout32_test.go TestLayout386
+library cmd/deox/libinit_test.go TestLibInitCallsBack
 library cmd/deox/llvmsan_test.go TestLLVMBackendIsSanitized
 library cmd/deox/main_test.go buildProgram
 library cmd/deox/main_test.go TestStdPackageInPlace
@@ -164,6 +167,7 @@ library internal/cgen/dropinplace_test.go TestCollectedCycleWiped
 library internal/cgen/dropinplace_test.go TestDropWipesInPlace
 library internal/cgen/droppanicqueue_test.go TestDropQueuePanics
 library internal/cgen/droppanicqueue_test.go TestDropTestOnlyWhereNests
+data internal/cgen/emitstable_test.go TestEmitStable
 library internal/cgen/evalorder_test.go orderBuilds
 library internal/cgen/files_test.go filesTools
 library internal/cgen/floatstructs_test.go TestFloatStructs
@@ -218,6 +222,7 @@ data internal/cgen/ownbuiltins_test.go TestOwnBuiltinsClassified
 library internal/cgen/padasm_test.go TestPadAsmAssembles
 library internal/cgen/padmigrate_test.go TestPadMigration
 library internal/cgen/placement_test.go TestLayoutCode
+library internal/cgen/pty_test.go TestOpenTakesNoTerminal
 library internal/cgen/pty_test.go TestPtyProgram
 library internal/cgen/pubkey_test.go TestLibcryptoLinkedOnlyWhenImported
 library internal/cgen/quantum_test.go TestQuantumInvalidInputs

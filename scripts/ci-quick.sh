@@ -76,6 +76,41 @@ fi
 changed=$(grep -v '^$' <<< "$changed" || true)
 status=0
 
+# reasons: why this run fails, a line each, which its end says again
+# as its last lines, and on GitHub as an error annotation each
+# (say_reasons): a reason said once, mid-log, scrolls away under what
+# runs after it (#2252's unit 2/8 ended "exit code 1" 80 lines below
+# its only line of why). A file, not a variable: the edited part's loop
+# is a pipeline's subshell, whose variables its end does not see.
+reasons=$(mktemp) || exit 2
+trap 'rm -f -- "$reasons"' EXIT
+
+# fail_run REASON: REASON on standard error, kept for the end, and the
+# run fails.
+fail_run() {
+	echo "$*" >&2
+	echo "$*" >> "$reasons"
+	status=1
+}
+
+# say_reasons: when the run fails, its reasons again, as its last
+# lines; on GitHub (GITHUB_ACTIONS) an ::error:: annotation each, on
+# standard error, since the edited and heavy-any parts' standard output
+# is ci.yml's $GITHUB_OUTPUT. A failure with no reason kept is a site
+# that sets status and does not say why: said as that.
+say_reasons() {
+	[ "$status" -ne 0 ] || return 0
+	echo >&2
+	if [ ! -s "$reasons" ]; then
+		echo "the run failed, and no step kept why: a site that fails it does not go through fail_run (scripts/ci-quick.sh)" >> "$reasons"
+	fi
+	echo "scripts/ci-quick.sh $part failed:" >&2
+	sed 's/^/  /' "$reasons" >&2
+	if [ -n "${GITHUB_ACTIONS:-}" ]; then
+		sed 's/%/%25/g; s/^/::error::/' "$reasons" >&2
+	fi
+}
+
 # data_reads: the tests that read a file of the repository as data, a
 # file outside their package's directory, a line each: PATTERN PACKAGE
 # TESTS, PATTERN an extended regular expression over the changed path
@@ -119,6 +154,7 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 ^std/.+\.js$ ./cmd/deox TestJSImportForms
 ^examples/wordcount\.dx$ ./internal/cgen TestWordcount
 ^examples/[^/]+\.dx$ ./internal/parser TestExamples
+^examples/[^/]+\.dx$ ./internal/cgen TestEmitStable
 ^examples/ ./internal/checker TestOK
 ^README\.md$ ./cmd/deox TestCommandListInSync
 ^SPEC\.md$ ./internal/tutorial TestSpecFragments|TestReferenceClosedSets|TestReferencePointers
@@ -647,7 +683,7 @@ skips() {
 
 run() {
 	echo "+ $*" >&2
-	"$@" || status=1
+	"$@" || fail_run "$* exited $?"
 }
 
 # What a test the change edits may skip for here: what the full tier's
@@ -715,6 +751,31 @@ ere_quote() {
 	sed 's/[][\.*^$+?(){}|]/\\&/g'
 }
 
+# test_failure RC ALLOW LOG SKIPPED: what failed a go test run whose
+# ci-test.sh exited RC, from its -v LOG: the tests that failed (their
+# top-level names), go test's timeout and the tests it was running, a
+# package that did not build, and the skips ALLOW does not take, as
+# ci-test.sh refuses them; RC alone when the log shows none of these.
+test_failure() {
+	local rc=$1 allow=$2 log=$3 skipped=$4 why=() names
+	names=$(awk '/^--- FAIL: / { print $3 }' "$log" | sort -u | paste -sd' ')
+	[ -z "$names" ] || why+=("failed: $names")
+	if grep -q '^panic: test timed out after' "$log"; then
+		names=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
+		why+=("$(grep -m1 -o 'timed out after [0-9a-z.]*' "$log")${names:+ in $names}")
+	fi
+	names=$(grep -oE '^FAIL[[:space:]]+[^[:space:]]+ \[(build|setup) failed\]' "$log" | awk '{ print $2 }' | paste -sd' ')
+	[ -z "$names" ] || why+=("did not build: $names")
+	if [ -n "$skipped" ]; then
+		names=$(grep -Ev -- "${allow:-^\$}" <<< "$skipped" | sed 's/: .*//' | sort -u | paste -sd' ' || true)
+		[ -z "$names" ] || why+=("skips not allowed here: $names")
+	fi
+	[ "${#why[@]}" -gt 0 ] || why=("exit $rc, with no failed test, timeout, build failure or skip in its log")
+	local out='' w
+	for w in "${why[@]}"; do out+=${out:+; }$w; done
+	echo "$out"
+}
+
 # go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
 # which fails on a skip ALLOW does not match, and every skip listed in
 # the job's summary under KIND: a skipped test does not pass unseen.
@@ -727,8 +788,7 @@ go_test() {
 	shift 2
 	read -ra wrap <<< "${go_test_wrap:-}"
 	if [ "${#wrap[@]}" -gt 0 ] && ! command -v "${wrap[0]}" > /dev/null; then
-		echo "$1's job runs its tests under ${wrap[*]}, which is not installed here: its tests are not run as that job runs them" >&2
-		status=1
+		fail_run "$1's job runs its tests under ${wrap[*]}, which is not installed here: its tests are not run as that job runs them"
 		last_skipped=
 		return
 	fi
@@ -736,12 +796,14 @@ go_test() {
 	echo "+ ${wrap[*]}${wrap[*]:+ }go test -v $*" >&2
 	# Its output to standard error: the edited part's standard output
 	# is for ci.yml ($GITHUB_OUTPUT).
-	ALLOW_SKIPS=$allow CI_TEST_LOG=$log "${wrap[@]}" "$ci_test" "$@" < /dev/null >&2 || status=1
+	local rc=0
+	ALLOW_SKIPS=$allow CI_TEST_LOG=$log "${wrap[@]}" "$ci_test" "$@" < /dev/null >&2 || rc=$?
 	skipped=$(awk '
 		/^=== (RUN|NAME|CONT) / { cur = $3; next }
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
 		/^[ \t]*--- SKIP: / { print $3 ": " why[$3] }
 	' "$log")
+	[ "$rc" -eq 0 ] || fail_run "$kind: go test $1: $(test_failure "$rc" "$allow" "$log" "$skipped")"
 	# An edited test that ran out of the step's time (go test's own
 	# -timeout panic): say which, and that its whole run is main's. It
 	# stays a failure: the edited tests run whole, and one that did not
@@ -750,8 +812,7 @@ go_test() {
 	if [[ $kind == edited* ]] && grep -q '^panic: test timed out after' "$log"; then
 		local late
 		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
-		echo "the edited tests ran out of this step's time ($(grep -m1 -o 'timed out after [0-9a-z.]*' "$log" | sed 's/timed out after //')): ${late:-one of them} did not finish. A pull request's quick tier runs an edited test whole; one this long is main's to run (scripts/ci-slow-tests.txt), so leave its file's change to main's run, or split the change so that it edits only what reaches the test" >&2
-		status=1
+		fail_run "the edited tests ran out of this step's time ($(grep -m1 -o 'timed out after [0-9a-z.]*' "$log" | sed 's/timed out after //')): ${late:-one of them} did not finish. A pull request's quick tier runs an edited test whole; one this long is main's to run (scripts/ci-slow-tests.txt), so leave its file's change to main's run, or split the change so that it edits only what reaches the test"
 	fi
 	# Each of go_test_expect must have run, and passed or skipped for a
 	# reason ALLOW takes (TestListsAreCurrent on a pull request): a -run
@@ -763,8 +824,7 @@ go_test() {
 		q=$(ere_quote <<< "$t")
 		grep -qE -- "^ *--- PASS: $q " "$log" && continue
 		grep -qE -- "^ *--- SKIP: $q " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$q: " <<< "$skipped")" && continue
-		echo "$t did not pass here: it failed, skipped, or did not run" >&2
-		status=1
+		fail_run "$kind: $t did not pass here: it failed, skipped, or did not run"
 	done
 	# The log, for arm64_fixtures to read each subtest's line in.
 	last_log=
@@ -1066,7 +1126,7 @@ lint() {
 		echo "+ gofmt -l (the changed Go files)" >&2
 		# shellcheck disable=SC2086 # one word a file
 		bad=$(gofmt -l $go)
-		[ -z "$bad" ] || { echo "not gofmt'd: $bad" >&2; status=1; }
+		[ -z "$bad" ] || fail_run "not gofmt'd: $bad"
 		run go vet ./...
 	fi
 	sh=$(grep -E '\.sh$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
@@ -1080,9 +1140,9 @@ lint() {
 			echo "+ deox fmt -l (the changed .dx files)" >&2
 			# shellcheck disable=SC2086 # one word a file
 			bad=$("$deox_bin" fmt -l $dx)
-			[ -z "$bad" ] || { echo "not deox fmt'd: $bad" >&2; status=1; }
+			[ -z "$bad" ] || fail_run "not deox fmt'd: $bad"
 		else
-			status=1
+			fail_run "go build ./cmd/deox failed (above): the changed .dx files' deox fmt -l did not run"
 		fi
 	fi
 }
@@ -1309,9 +1369,8 @@ arm64_fixtures() {
 			-run "^$test\$/^($(ere_quote <<< "$files" | paste -sd'|'))\$"
 		while read -r f; do
 			grep -qE -- "^ *--- PASS: $test/$(ere_quote <<< "$f") " "${last_log:-/dev/null}" || {
-				echo "$test/$f did not pass on arm64: it failed, skipped, or did not run" >&2
 				echo failed > "$edited_state/failed"
-				status=1
+				fail_run "$test/$f did not pass on arm64: it failed, skipped, or did not run"
 			}
 		done <<< "$files"
 	done
@@ -1394,7 +1453,7 @@ heavy_part() {
 }
 
 unit() {
-	local p mine theirs s std k=1 n=1 fresh=0
+	local p mine theirs s std line k=1 n=1 fresh=0
 	# The edited part's state, if it was made for this commit, range and
 	# share: then only the tests it kept run again here.
 	if [ -f "$edited_state/key" ] && [ "$(cat "$edited_state/key")" = "$(state_key)" ]; then
@@ -1438,8 +1497,13 @@ unit() {
 	# a package the unit shares do not test.
 	testdata_runs
 	if [ "$fresh" = 1 ] && [ -f "$edited_state/failed" ]; then
-		echo "an edited test failed in the edited part's run (above, in its step)" >&2
-		status=1
+		if [ -s "$edited_state/reasons" ]; then
+			while IFS= read -r line; do
+				fail_run "in the edited part's run (its step, above): $line"
+			done < "$edited_state/reasons"
+		else
+			fail_run "an edited test failed in the edited part's run (above, in its step)"
+		fi
 	fi
 	# This share's std packages (none on arm64), after ci.yml installed
 	# the apt list one of them links a library from (link_needs, in
@@ -1451,7 +1515,7 @@ unit() {
 				run "$deox_bin" test "$p"
 			done
 		else
-			status=1
+			fail_run "go build ./cmd/deox failed (above): this share's std packages ($std) did not run"
 		fi
 	fi
 }
@@ -1598,13 +1662,12 @@ editors_part() {
 	fi
 	command -v tree-sitter > /dev/null 2>&1 || return 0
 	lib="$(git rev-parse --absolute-git-dir)/tree-sitter/quick"
-	mkdir -p -- "$lib" || { status=1; return; }
-	list=$(mktemp) || { status=1; return; }
+	mkdir -p -- "$lib" || { fail_run "mkdir $lib failed"; return; }
+	list=$(mktemp) || { fail_run "mktemp failed"; return; }
 	while IFS= read -r f; do echo "$PWD/$f"; done <<< "$files" > "$list"
 	echo "+ tree-sitter parse --quiet --stat, $(wc -l <<< "$files") changed .dx of the grammar's corpus" >&2
 	if ! out=$(cd editors/tree-sitter-deox && TREE_SITTER_LIBDIR=$lib tree-sitter parse --quiet --stat --paths "$list" 2>&1); then
-		echo "the grammar (editors/tree-sitter-deox) does not parse a changed .dx: fix the grammar, or write the program another way" >&2
-		status=1
+		fail_run "the grammar (editors/tree-sitter-deox) does not parse a changed .dx: fix the grammar, or write the program another way"
 	fi
 	# Less the lines about a configuration file it does not need, as
 	# editors_test.go's run drops them.
@@ -1633,7 +1696,7 @@ heavy) heavy_part ;;
 heavy-any) heavy_any ;;
 editors-any) editors_any ;;
 editors) editors_part ;;
-edited) edited_first ;;
+edited) edited_first; cp -- "$reasons" "$edited_state/reasons" 2> /dev/null ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
 all) lint; unit; fixtures TestOK; fixtures TestErrors; editors_part ;;
@@ -1642,4 +1705,5 @@ all) lint; unit; fixtures TestOK; fixtures TestErrors; editors_part ;;
 	exit 2
 	;;
 esac
+say_reasons
 exit "$status"

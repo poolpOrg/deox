@@ -162,6 +162,9 @@ func (c *Checker) closureCopyTraps(body *ast.Block) {
 				if c.info.Uses[id] != types.Object(v) || assigned[id] || inOther(id.At.Offset, v) {
 					continue
 				}
+				if c.cfg.Synthetic != nil && c.cfg.Synthetic(id.At) {
+					continue // the REPL's carry or show of it (#2253)
+				}
 				if id.At.Offset >= l.from && id.At.Offset <= l.to {
 					continue // the closure's own copy
 				}

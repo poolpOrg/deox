@@ -1,0 +1,4 @@
+import "ffi"
+let big: int = 300
+@export("v") let v: u8 = big as u8
+fn main() { println("ok") }

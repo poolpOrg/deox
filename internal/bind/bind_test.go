@@ -1,6 +1,12 @@
 package bind
 
-import "testing"
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+)
 
 // TestParseType reads clang's spellings of C types back.
 func TestParseType(t *testing.T) {
@@ -58,6 +64,88 @@ func TestVectorType(t *testing.T) {
 	} {
 		if _, _, ok := vectorType(in); ok {
 			t.Errorf("%q is read as a vector", in)
+		}
+	}
+}
+
+// TestRecordedBuiltins binds a fragment of what clang 23.1.5 writes for
+// glibc 2.44's string.h, stdio.h and wchar.h (testdata/
+// clang23_builtins.json, recorded): the implicit declaration clang makes
+// of each builtin, then the header's own, whose type spells size_t as
+// clang's predefined __size_t and whose format parameter's type carries
+// _Nonnull. Each function binds, with ffi.c_size_t for __size_t (#2276);
+// no clang is run.
+func TestRecordedBuiltins(t *testing.T) {
+	data, err := os.ReadFile("testdata/clang23_builtins.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := decodeOrdered(json.NewDecoder(bytes.NewReader(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, ok := v.(*node)
+	if !ok {
+		t.Fatal("no translation unit in the fragment")
+	}
+	b := &binder{opts: Options{All: true}, header: "/recorded.h", records: map[string]*record{}, enums: map[string]*enum{},
+		typedefs: map[string]*typedef{}, want: map[string]bool{}}
+	b.collect(root)
+	got := map[string]string{}
+	for _, f := range b.funcs {
+		s, err := b.function(f)
+		if err != nil {
+			t.Errorf("%s is not bound: %v", f.name, err)
+			continue
+		}
+		got[f.name] = s
+	}
+	for name, want := range map[string]string{
+		"strlen":   "fn strlen(__s: *ffi.c_char) -> ffi.c_size_t",
+		"wcslen":   "fn wcslen(__s: *ffi.c_int) -> ffi.c_size_t",
+		"fread":    "fn fread(__ptr: *mut ffi.c_void, __size: ffi.c_size_t, __n: ffi.c_size_t, __stream: *mut _IO_FILE) -> ffi.c_size_t",
+		"printf":   "fn printf(__format: *ffi.c_char, ...) -> ffi.c_int",
+		"snprintf": "fn snprintf(__s: *mut ffi.c_char, __maxlen: ffi.c_size_t, __format: *ffi.c_char, ...) -> ffi.c_int",
+	} {
+		if !strings.HasSuffix(got[name], want) {
+			t.Errorf("%s: %q, want it to end %q", name, got[name], want)
+		}
+	}
+	for _, s := range b.skipped {
+		t.Errorf("left out: %s", s)
+	}
+}
+
+// TestPredefinedSpellings: clang's predefined sugar types and the
+// nullability qualifiers, which say nothing of a type's layout (#2276).
+func TestPredefinedSpellings(t *testing.T) {
+	for in, want := range map[string]string{
+		"const char *restrict _Nonnull _Nonnull": "char *",
+		"char *_Nullable":                        "char *",
+		"int *_Null_unspecified":                 "int *",
+		"void *_Nullable_result":                 "void *",
+		"__size_t (const char *)":                "__size_t (char *)",
+	} {
+		got, err := parseType(in)
+		if err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		if got.String() != want {
+			t.Errorf("%q: got %s, want %s", in, got, want)
+		}
+	}
+	b := &binder{typedefs: map[string]*typedef{}}
+	for name, want := range map[string]string{"__size_t": "ffi.c_size_t", "__signed_size_t": "ffi.c_ssize_t", "__ptrdiff_t": "int"} {
+		got, err := b.typ(&cType{kind: cTypedef, name: name}, true)
+		if err != nil || got != want {
+			t.Errorf("%s: %q, %v; want %s", name, got, err, want)
+		}
+	}
+	for name, signed := range map[string]bool{"__size_t": false, "__signed_size_t": true, "__ptrdiff_t": true} {
+		_, s, err := b.bitSign(&cType{kind: cTypedef, name: name})
+		if err != nil || s != signed {
+			t.Errorf("a bit-field of %s: signed %v, %v; want %v", name, s, err, signed)
 		}
 	}
 }

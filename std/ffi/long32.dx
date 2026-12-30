@@ -1,0 +1,10 @@
+@build(os == "windows" || arch == "wasm32" || arch == "arm" || arch == "riscv32" || arch == "386")
+
+// C's long where it is 32 bits: on Windows, whatever the pointer's
+// width (LLP64), and on every 32-bit target (ILP32): wasm32, armv7
+// Linux and Cortex-M, rv32 and i686 Linux.
+
+/// C's `long`: 32 bits here.
+pub type c_long = i32
+/// C's `unsigned long`: 32 bits here.
+pub type c_ulong = u32

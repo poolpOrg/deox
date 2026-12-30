@@ -106,6 +106,160 @@ func greetHost(t testing.TB, backend string) (bin, header string) {
 	return bin, string(hdr)
 }
 
+// TestCArchiveCTypes builds testdata/carchive/ctypes as a static
+// library under both backends: each of ffi's number types exported with
+// a literal is a constant in the object, in the header under its C name,
+// and a C host reads them; a c_int let mut is read and written from both
+// sides (#2271).
+func TestCArchiveCTypes(t *testing.T) {
+	t.Parallel()
+	const want = "char=3 uchar=250 short=-300 ushort=60000 int=-7 uint=4000000000\n" +
+		"long=-9 ulong=9 longlong=-11 ulonglong=18000000000000000000 size=4 ssize=-4 time=1700000000\n" +
+		"float=1.50 double=2.25\n" +
+		"counter 1 12 12\n"
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
+			if backend == "llvm" {
+				if _, err := exec.LookPath("clang"); err != nil {
+					t.Skip("no clang for the LLVM backend")
+				}
+			}
+			cache := sharedCache(t)
+			std, _ := filepath.Abs("../../std")
+			host, _ := filepath.Abs("testdata/carchive/ctypes_host.c")
+			pkg, _ := filepath.Abs("testdata/carchive/ctypes")
+			dir := t.TempDir()
+			lib := filepath.Join(dir, "libctypes.a")
+			cmd := exec.Command(driver(t), "build", "-buildmode=c-archive", "-backend="+backend, "-o", lib, pkg)
+			cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("deox build: %v\n%s", err, out)
+			}
+			hdr, err := os.ReadFile(filepath.Join(dir, "libctypes.h"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, decl := range []string{
+				"extern const char ct_char;", "extern const unsigned char ct_uchar;",
+				"extern const short ct_short;", "extern const unsigned short ct_ushort;",
+				"extern const int ct_int;", "extern const unsigned int ct_uint;",
+				"extern const long ct_long;", "extern const unsigned long ct_ulong;",
+				"extern const long long ct_longlong;", "extern const unsigned long long ct_ulonglong;",
+				"extern const size_t ct_size;", "extern const ptrdiff_t ct_ssize;",
+				"extern const float ct_float;", "extern const double ct_double;",
+				"extern int counter;",
+			} {
+				if !strings.Contains(string(hdr), decl+"\n") {
+					t.Errorf("the header lacks %q:\n%s", decl, hdr)
+				}
+			}
+			bin := filepath.Join(dir, "host")
+			cc := exec.Command("cc", "-Wall", "-Werror", "-pedantic", "-std=c11", "-I", dir, "-o", bin, host, lib, "-lm", "-lpthread")
+			if out, err := cc.CombinedOutput(); err != nil {
+				t.Fatalf("linking the host: %v\n%s", err, out)
+			}
+			if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != want {
+				t.Errorf("the host: %v\n%s\nwant\n%s", err, out, want)
+			}
+		})
+	}
+}
+
+// TestPlacedConstantAgrees: deox check and deox build refuse a value
+// @export places that is not a constant with the same words, the
+// checker's, where the build alone did before; and both accept one of
+// ffi's types with a literal (#2271).
+func TestPlacedConstantAgrees(t *testing.T) {
+	t.Parallel()
+	cache := sharedCache(t)
+	dir := t.TempDir()
+	const msg = "computed is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant: write a literal, and set the rest from code"
+	for _, tc := range []struct {
+		name, src string
+		refused   bool
+	}{
+		{"literal", "import \"ffi\"\n\n@export(\"counter\")\nlet counter: ffi.c_int = 0\n\nfn main() {\n    println(\"ran\")\n}\n", false},
+		{"call", "import \"os\"\n\nfn n() -> i32 {\n    return os.args().len() as i32\n}\n\n@export(\"computed\")\nlet computed: i32 = n()\n\nfn main() {\n    println(f\"{computed}\")\n}\n", true},
+	} {
+		src := filepath.Join(dir, tc.name+".dx")
+		if err := os.WriteFile(src, []byte(tc.src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, cmd := range [][]string{{"check", src}, {"build", "-o", filepath.Join(dir, tc.name), src}, {"build", "-backend=llvm", "-o", filepath.Join(dir, tc.name+"-ll"), src}} {
+			out, err := deox(t, cache, nil, cmd...)
+			if tc.refused && (err == nil || strings.Count(out, msg) != 1) {
+				t.Errorf("%s: deox %s: %v, want the refusal once:\n%s", tc.name, cmd[0], err, out)
+			}
+			if !tc.refused && err != nil {
+				t.Errorf("%s: deox %s: %v\n%s", tc.name, strings.Join(cmd, " "), err, out)
+			}
+		}
+	}
+}
+
+// TestPlacedConstantTable: for each program of testdata/placed, one
+// value @export places with one form of initialiser (syntax's probe of
+// #2282), deox check, deox build and deox build -backend=llvm come to
+// the same end: each builds, or each refuses it as not a constant, or
+// each fails the check. A form the check accepts and the build refuses,
+// or the reverse, fails here (#2271).
+func TestPlacedConstantTable(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang for the LLVM backend")
+	}
+	cache := sharedCache(t)
+	srcs, _ := filepath.Glob("testdata/placed/*.dx")
+	if len(srcs) < 30 {
+		t.Fatalf("%d programs in testdata/placed", len(srcs))
+	}
+	mustBuild := map[string]bool{
+		"arr0": true, "arrref": true, "fneg": true, "i128": true, "ifexpr": true, "ifconst": true, "matchx": true,
+		"maxsel": true, "rune": true, "shift": true,
+		"named": true, "namedref": true, "ch": true, "shortneg": true, "arrlit": true, "structlit": true,
+	}
+	const constant = "is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant"
+	end := func(out string, err error) string {
+		switch {
+		case err == nil:
+			return "builds"
+		case strings.Contains(out, constant):
+			return "not a constant"
+		}
+		return "fails the check"
+	}
+	for _, src := range srcs {
+		src, _ := filepath.Abs(src)
+		name := strings.TrimSuffix(filepath.Base(src), ".dx")
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			out, err := deox(t, cache, nil, "check", src)
+			check := end(out, err)
+			// What built on main (at ff00b94dc) builds still, and what
+			// this change makes constant (ffi's types, named number
+			// types, their arrays and @c structs).
+			if mustBuild[name] && check != "builds" {
+				t.Errorf("deox check: %s, want it to build:\n%s", check, out)
+			}
+			for _, b := range []string{"c", "llvm"} {
+				bout, berr := deox(t, cache, nil, "build", "-backend="+b, "-o", filepath.Join(dir, b), src)
+				got := end(bout, berr)
+				if check == "fails the check" {
+					if got != "fails the check" && got != "not a constant" || berr == nil {
+						t.Errorf("deox check fails it and deox build -backend=%s %s:\n%s", b, got, bout)
+					}
+					continue
+				}
+				if got != check {
+					t.Errorf("deox check: %s; deox build -backend=%s: %s:\n%s%s", check, b, got, out, bout)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkCArchiveCall reports what a call from a thread of the
 // host's costs when it runs on that thread (an export that never
 // parks) and when it is handed to the library's scheduler (one that

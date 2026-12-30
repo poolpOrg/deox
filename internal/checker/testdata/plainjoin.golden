@@ -1,0 +1,144 @@
+if first bare copied	refused d was moved at line 24 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if first bare twice	refused d was moved at line 24 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if first bare called	ok
+if first option copied	refused d was moved at line 24 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if first option twice	refused d was moved at line 24 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if first option called	ok
+if first tuple copied	refused d was moved at line 24 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if first tuple twice	refused d was moved at line 24 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if first tuple called	ok
+if first struct copied	refused d was moved at line 24 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+if first struct twice	refused d was moved at line 24 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+if first struct called	ok
+if second bare copied	ok
+if second bare twice	ok
+if second bare called	ok
+if second option copied	ok
+if second option twice	ok
+if second option called	ok
+if second tuple copied	ok
+if second tuple twice	ok
+if second tuple called	ok
+if second struct copied	ok
+if second struct twice	ok
+if second struct called	ok
+if both bare copied	refused d was moved at line 24 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if both bare twice	refused d was moved at line 24 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if both bare called	ok
+if both option copied	refused d was moved at line 24 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if both option twice	refused d was moved at line 24 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if both option called	ok
+if both tuple copied	refused d was moved at line 24 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if both tuple twice	refused d was moved at line 24 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use
+if both tuple called	ok
+if both struct copied	refused d was moved at line 24 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+if both struct twice	refused d was moved at line 24 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 24 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+if both struct called	ok
+if neither bare copied	ok
+if neither bare twice	ok
+if neither bare called	ok
+if neither option copied	ok
+if neither option twice	ok
+if neither option called	ok
+if neither tuple copied	ok
+if neither tuple twice	ok
+if neither tuple called	ok
+if neither struct copied	ok
+if neither struct twice	ok
+if neither struct called	ok
+match first bare copied	refused d was moved at line 27 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match first bare twice	refused d was moved at line 27 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match first bare called	ok
+match first option copied	refused d was moved at line 27 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match first option twice	refused d was moved at line 27 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match first option called	ok
+match first tuple copied	refused d was moved at line 27 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match first tuple twice	refused d was moved at line 27 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match first tuple called	ok
+match first struct copied	refused d was moved at line 27 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+match first struct twice	refused d was moved at line 27 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+match first struct called	ok
+match second bare copied	ok
+match second bare twice	ok
+match second bare called	ok
+match second option copied	ok
+match second option twice	ok
+match second option called	ok
+match second tuple copied	ok
+match second tuple twice	ok
+match second tuple called	ok
+match second struct copied	ok
+match second struct twice	ok
+match second struct called	ok
+match both bare copied	refused d was moved at line 27 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match both bare twice	refused d was moved at line 27 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match both bare called	ok
+match both option copied	refused d was moved at line 27 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match both option twice	refused d was moved at line 27 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match both option called	ok
+match both tuple copied	refused d was moved at line 27 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match both tuple twice	refused d was moved at line 27 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use
+match both tuple called	ok
+match both struct copied	refused d was moved at line 27 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+match both struct twice	refused d was moved at line 27 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 27 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+match both struct called	ok
+match neither bare copied	ok
+match neither bare twice	ok
+match neither bare called	ok
+match neither option copied	ok
+match neither option twice	ok
+match neither option called	ok
+match neither tuple copied	ok
+match neither tuple twice	ok
+match neither tuple called	ok
+match neither struct copied	ok
+match neither struct twice	ok
+match neither struct called	ok
+seq first bare copied	ok
+seq first bare twice	ok
+seq first bare called	ok
+seq first option copied	refused d was moved at line 26 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq first option twice	refused d was moved at line 26 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq first option called	ok
+seq first tuple copied	ok
+seq first tuple twice	ok
+seq first tuple called	ok
+seq first struct copied	refused d was moved at line 26 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+seq first struct twice	refused d was moved at line 26 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+seq first struct called	ok
+seq second bare copied	refused d was moved at line 26 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq second bare twice	refused d was moved at line 26 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq second bare called	ok
+seq second option copied	ok
+seq second option twice	ok
+seq second option called	ok
+seq second tuple copied	refused d was moved at line 26 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq second tuple twice	refused d was moved at line 26 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq second tuple called	ok
+seq second struct copied	ok
+seq second struct twice	ok
+seq second struct called	ok
+seq both bare copied	refused d was moved at line 26 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq both bare twice	refused d was moved at line 26 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq both bare called	ok
+seq both option copied	refused d was moved at line 26 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq both option twice	refused d was moved at line 26 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq both option called	ok
+seq both tuple copied	refused d was moved at line 26 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq both tuple twice	refused d was moved at line 26 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use
+seq both tuple called	ok
+seq both struct copied	refused d was moved at line 26 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+seq both struct twice	refused d was moved at line 26 and cannot be used again; Box[fn() -> int] cannot be copied, so d can be used once: borrow it at line 26 instead, or restructure so that the move is its last use, or take it apart with let Box{ ... } = d and move the fields
+seq both struct called	ok
+seq neither bare copied	ok
+seq neither bare twice	ok
+seq neither bare called	ok
+seq neither option copied	ok
+seq neither option twice	ok
+seq neither option called	ok
+seq neither tuple copied	ok
+seq neither tuple twice	ok
+seq neither tuple called	ok
+seq neither struct copied	ok
+seq neither struct twice	ok
+seq neither struct called	ok

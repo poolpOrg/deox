@@ -214,8 +214,10 @@ beside it. Measured on main at a2af88179, `app.wasm` with `gzip -9`:
 | examples/todo | c | 137,387 | 82,288 (-40%) |
 | examples/todo | llvm | 133,047 | 73,007 (-45%) |
 
-A recursion too deep on a task ends as it does with Asyncify: on the
-LLVM backend the prologue's check panics with "stack overflow"; on the
+A recursion too deep on a task ends as it does with Asyncify: in a
+page, under node's stack, on the LLVM backend the prologue's check
+panics with "stack overflow" (under wasmtime's smaller default both
+backends reach the engine's limit first, SPEC §6.1); on the
 C backend, whose recursion there keeps its frames in WebAssembly's
 locals, the engine's own stack runs out first, and the host ends the
 page as the same panic, with no cleanup (#1431, docs/chapters/web.md),

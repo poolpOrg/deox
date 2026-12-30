@@ -179,6 +179,41 @@ func TestBatchRunner(t *testing.T) {
 	}
 }
 
+// TestBatchLineAfterExit: a line read after the process has ended does
+// not time the launch out again. The process's end and a line it wrote
+// may be ready at once, and the runner may see the end first: an end
+// line then armed the timeout anew, after the grace read had begun, and
+// a test whose child held the pipe read as timed out when the timeout
+// came first (main's arm64 job on e3ee9e758, childexit_t). Here the
+// lines come after the end, from a child that holds the pipe, with the
+// timeout shorter than batchGrace: the test passes, the pipe read for
+// batchGrace and no longer.
+func TestBatchLineAfterExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in binary is a shell script")
+	}
+	defer func(g time.Duration) { batchGrace = g }(batchGrace)
+	batchGrace = 3 * time.Second
+	bin := filepath.Join(t.TempDir(), "test")
+	script := "#!/bin/sh\n" +
+		"[ \"$1\" = --run-batch ] || exit 2\n" +
+		"k=$2\n" +
+		"( sleep 0.3; printf '\\036deox-test %s start late_a\\n\\036deox-test %s end late_a 0 1000000\\n' \"$k\" \"$k\" >&2; exec sleep 30 ) &\n" +
+		"exit 0\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	got := runBatch([]string{bin}, t.TempDir(), nil, []string{"late_a"}, time.Second)
+	took := time.Since(start)
+	if len(got) != 1 || got[0].name != "late_a" || got[0].failed || got[0].timedOut {
+		t.Errorf("lines after the process's end: %+v, want late_a passed", got)
+	}
+	if took > 6*time.Second {
+		t.Errorf("the launch took %s: the pipe was read past batchGrace", took)
+	}
+}
+
 // batchFixture writes a package of files into a new directory.
 func batchFixture(t *testing.T, files map[string]string) string {
 	t.Helper()

@@ -216,6 +216,19 @@ func (c *Checker) evalGlobals() {
 			if ok && dv == nil && vd.Const {
 				dv = d.Blank
 			}
+			if ok && dv != nil && vd.Value != nil && placedDecl(vd) {
+				// A value @export or @section places: evaluated whatever
+				// its initialiser, a let mut's included, and refused when
+				// it is no constant, as the build would (#2271).
+				v, err := ev.globalAs(dv, true)
+				if v != nil && dv.Type != nil && placedHeld(dv.Type, true) {
+					c.info.Values[vd.Value] = v
+				} else {
+					c.file = d.File
+					c.checkPlacedConstant(vd, dv, err)
+				}
+				continue
+			}
 			if !ok || dv == nil || vd.Value == nil || vd.Mutable || dv.Mutable || !vd.Const && !callsFunc(c.info, vd.Value) {
 				continue
 			}
@@ -314,6 +327,14 @@ func anyCalls(info *Info, es []ast.Expr) bool {
 // another evaluation is computed with a budget of its own, so that its
 // result does not depend on who asked first.
 func (ev *evaluator) global(v *types.Var) (*Value, *EvalError) {
+	return ev.globalAs(v, false)
+}
+
+// globalAs is global, and with own the value of v's own initialiser
+// though v is a let mut: what a value @export or @section places in the
+// object holds before any code runs (#2271). Another let mut it reads
+// is no constant still.
+func (ev *evaluator) globalAs(v *types.Var, own bool) (*Value, *EvalError) {
 	if g := ev.globals[v]; g != nil {
 		if g.busy {
 			return nil, &EvalError{Pos: v.Pos(), Msg: fmt.Sprintf("%s reads itself", v.Name())}
@@ -321,7 +342,7 @@ func (ev *evaluator) global(v *types.Var) (*Value, *EvalError) {
 		return g.val, g.err
 	}
 	vd := ev.decls[v]
-	if vd == nil || vd.Value == nil || vd.Mutable || v.Mutable || v.Type == nil {
+	if vd == nil || vd.Value == nil || (vd.Mutable || v.Mutable) && !own || v.Type == nil {
 		return nil, &EvalError{Pos: v.Pos(), Msg: fmt.Sprintf("%s is not a constant", v.Name())}
 	}
 	g := &evalGlobal{busy: true}

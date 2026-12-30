@@ -235,6 +235,13 @@ type Signature struct {
 	// shareable and copyable; the flag never appears in written types
 	// and does not take part in identity.
 	Plain bool
+	// Shares marks the type of a closure whose environment may cross a
+	// task boundary: every capture is shareable, and the closure
+	// changes none of them, so tasks that call it at once only read
+	// them (SPEC §6.3, #2222). Known at the literal and kept by a let of
+	// it, as Plain is; never in written types, not in identity. A Plain
+	// value needs no environment and is shareable without it.
+	Shares bool
 }
 
 // EffectsString spells the effects of a C function pointer type as
@@ -265,6 +272,91 @@ func EffectsString(e uint8) string {
 func (s *Signature) AsPlain() *Signature {
 	c := *s
 	c.Plain = true
+	return &c
+}
+
+// FnFlagsCover reports whether a value of type have may stand where
+// want is wanted as far as the flags of its function types go: at each
+// function type in want, a Plain one asks a value with no environment
+// (Plain, or a C function pointer) and a Shares one a value whose
+// environment may cross (Plain or Shares). Identical ignores the
+// flags; a join of two branches takes the type that covers the other,
+// so that a closure with an environment is never given a type that
+// says it has none (#2222, and the Plain join main's review found).
+// want and have are Identical but for the flags.
+func FnFlagsCover(want, have Type) bool {
+	switch w := want.(type) {
+	case *Signature:
+		h, ok := have.(*Signature)
+		if !ok {
+			return true
+		}
+		hPlain := h.Plain || h.Extern != ""
+		switch {
+		case w.Plain && !hPlain:
+			return false
+		case w.Shares && !hPlain && !h.Shares:
+			return false
+		}
+		if w.Result != nil && h.Result != nil {
+			return FnFlagsCover(w.Result, h.Result)
+		}
+		return true
+	case *Tuple:
+		h, ok := have.(*Tuple)
+		if !ok || len(h.Elems) != len(w.Elems) {
+			return true
+		}
+		for i := range w.Elems {
+			if !FnFlagsCover(w.Elems[i], h.Elems[i]) {
+				return false
+			}
+		}
+		return true
+	case *Array:
+		if h, ok := have.(*Array); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Ref:
+		if h, ok := have.(*Ref); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Chan:
+		if h, ok := have.(*Chan); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Named:
+		h, ok := have.(*Named)
+		if !ok || len(h.Args) != len(w.Args) {
+			return true
+		}
+		for i := range w.Args {
+			if !FnFlagsCover(w.Args[i], h.Args[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return true
+}
+
+// NoShares is t with a Shares signature's mark taken off, when t is
+// one: the type a collection literal's elements take from the first
+// when none is written, which a later element that may not cross
+// tasks must fit as well (#2222, main's review of #2247).
+func NoShares(t Type) Type {
+	if s, ok := t.(*Signature); ok && s.Shares {
+		c := *s
+		c.Shares = false
+		return &c
+	}
+	return t
+}
+
+// AsShares is the signature marked Shares.
+func (s *Signature) AsShares() *Signature {
+	c := *s
+	c.Shares = true
 	return &c
 }
 
@@ -578,7 +670,12 @@ func (n *Named) Instantiate(args []Type) *Named {
 	if len(args) == 0 {
 		return o
 	}
-	key := keyList(args, true)
+	// Plain and Shares are not part of a type's key, nor of Identical;
+	// an instance's arguments keep them all the same, so that Box[F] of
+	// a closure with captures is not the instance of one without, nor
+	// of one that may cross, whose F a join, a copy, an assignment and
+	// a bound read (#2249, #2222).
+	key := keyList(args, true) + fnMarkKey(args)
 	if o.instances == nil {
 		o.instances = map[string]*Named{}
 	}
@@ -795,6 +892,56 @@ func keyList(ts []Type, units bool) string {
 		parts[i] = keyString(t, units)
 	}
 	return strings.Join(parts, ",")
+}
+
+// fnMarkKey tells apart, for an instance's key, arguments that differ
+// only in the Plain or Shares marks of the function types they hold: a
+// mark for each function type, in order, and "" when none is marked
+// (#2249, #2222).
+func fnMarkKey(args []Type) string {
+	var sb strings.Builder
+	var walk func(t Type, seen map[*Named]bool)
+	walk = func(t Type, seen map[*Named]bool) {
+		switch x := t.(type) {
+		case *Signature:
+			switch {
+			case x.Plain:
+				sb.WriteByte('P')
+			case x.Shares:
+				sb.WriteByte('S')
+			default:
+				sb.WriteByte('-')
+			}
+			if x.Result != nil {
+				walk(x.Result, seen)
+			}
+		case *Tuple:
+			for _, e := range x.Elems {
+				walk(e, seen)
+			}
+		case *Array:
+			walk(x.Elem, seen)
+		case *Ref:
+			walk(x.Elem, seen)
+		case *Chan:
+			walk(x.Elem, seen)
+		case *Named:
+			if seen[x] {
+				return
+			}
+			seen[x] = true
+			for _, a := range x.Args {
+				walk(a, seen)
+			}
+		}
+	}
+	for _, a := range args {
+		walk(a, map[*Named]bool{})
+	}
+	if !strings.ContainsAny(sb.String(), "PS") {
+		return ""
+	}
+	return "|" + sb.String()
 }
 
 // keyString is KeyString, and with units set it tells types apart by
@@ -1094,7 +1241,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Ptr:
 		return &Ptr{Mut: x.Mut, Arena: x.Arena, Elem: Subst(x.Elem, m)}
 	case *Signature:
-		s := &Signature{Extern: x.Extern, Effects: x.Effects, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, ResultMut: x.ResultMut, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
+		s := &Signature{Extern: x.Extern, Effects: x.Effects, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, ResultMut: x.ResultMut, From: x.From, Variadic: x.Variadic, Plain: x.Plain, Shares: x.Shares}
 		if x.Recv != nil {
 			s.Recv = &Param{Name: x.Recv.Name, Mode: x.Recv.Mode, Type: Subst(x.Recv.Type, m)}
 		}
@@ -1566,7 +1713,7 @@ func isShareable(t Type, seen map[*Named]bool) bool {
 	case *Ptr:
 		return false
 	case *Signature:
-		return x.Plain
+		return x.Plain || x.Shares
 	case *Slice:
 		return false // a borrow never crosses
 	case *Array:

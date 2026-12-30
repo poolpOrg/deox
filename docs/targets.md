@@ -440,7 +440,13 @@ Each step stands alone, with its own test:
    are wasm32's: the checker takes them for wasi/wasm32 and refuses
    them for linux/amd64 with the 64-bit figures, and clang, compiling
    for wasm32 the C the backend writes, agrees with each through a
-   `_Static_assert`.
+   `_Static_assert`. Steps 7 to 9 left ffi's C types the 64-bit
+   systems' on their targets, `c_long` and `c_size_t` 64 bits where
+   C's are 32: since #2278 the 32-bit types are size32.dx's and
+   long32.dx's, by architecture, for every 32-bit target, `c_char`
+   takes the target's sign (char_unsigned.dx), and
+   `TestFfiTypesMatchC` holds every one of ffi's C types to clang's
+   predefined macros on every target the tree names.
 7. **`none/arm` and `none/riscv32`,** freestanding: Cortex-M4
    (`thumbv7em`, hard float) and `rv32imac`, no tasks, the 64-bit
    division helpers where the C compiler's library does not carry them.

@@ -1278,35 +1278,140 @@ void dx_cbox_zero(dx_hdr *h) {
 #endif
 }
 
+#ifdef DX_CELL_TLS
+#define DX_COLLECT_TLS DX_CELL_TLS
+#else
+#define DX_COLLECT_TLS
+#endif
+
+/* A collection's walks (dx_mark_gray, dx_scan, dx_scan_black,
+ * dx_collect_white, dx_keep) recurse one level for each box they reach
+ * through a field or a closure's environment, and a chain as long as the
+ * program likes is that deep (#2264): a task's small stack, or wasm's
+ * engine stack, which the program cannot see, ran out while a threshold
+ * collection walked one. Where the stack is low (DX_DROP_LOW), or past
+ * DX_DROP_DEPTH levels on WebAssembly, as a drop does, a walk's next
+ * step waits on the thread's list instead, and the step that found the
+ * stack low runs them, iteratively, before it returns: each job's own
+ * deferred steps are reversed onto the list, so the walk goes on in the
+ * order the recursion would have taken. A step that finds its box done
+ * meanwhile does nothing (each walk's own test, at its start). The list
+ * starts on the frame that drains it, and grows on the heap; a growth
+ * that fails runs the step there, recursing as before. Nothing of a
+ * walk parks, panics or runs a program's code, so the list is the
+ * collecting thread's (DX_COLLECT_TLS), as the white list is. */
+typedef void (*dx_walk_fn)(dx_hdr *h, void *ctx);
+#ifdef DX_DROP_LOW
+typedef struct {
+	dx_walk_fn fn;
+	dx_hdr *h;
+	void *ctx;
+} dx_walk_job;
+#define DX_WALK_INLINE 16
+static DX_COLLECT_TLS dx_walk_job *dx_walk_jobs;
+static DX_COLLECT_TLS dx_size dx_walk_n, dx_walk_cap;
+static DX_COLLECT_TLS bool dx_walk_draining;
+#ifdef __wasm__
+static DX_COLLECT_TLS int dx_walk_depth;
+#define DX_WALK_DEEP() (dx_walk_depth >= DX_DROP_DEPTH)
+#else
+#define DX_WALK_DEEP() (DX_DROP_NEAR() && DX_DROP_LOW())
+#endif
+
+static bool dx_walk_defer(dx_walk_fn fn, dx_hdr *h, void *ctx) {
+	if (dx_walk_n == dx_walk_cap) {
+		dx_size cap = dx_walk_cap * 2;
+		dx_walk_job *j = malloc(cap * sizeof *j);
+		if (j == NULL) return false;
+		__builtin_memcpy(j, dx_walk_jobs, dx_walk_n * sizeof *j);
+		if (dx_walk_cap != DX_WALK_INLINE) free(dx_walk_jobs);
+		dx_walk_jobs = j;
+		dx_walk_cap = cap;
+	}
+	dx_walk_jobs[dx_walk_n++] = (dx_walk_job){ fn, h, ctx };
+	return true;
+}
+
+__attribute__((noinline)) static void dx_walk_low(dx_walk_fn fn, dx_hdr *h, void *ctx) {
+	if (dx_walk_draining) {
+		if (!dx_walk_defer(fn, h, ctx)) fn(h, ctx);
+		return;
+	}
+	dx_walk_job local[DX_WALK_INLINE];
+	dx_walk_jobs = local;
+	dx_walk_cap = DX_WALK_INLINE;
+	dx_walk_n = 0;
+	dx_walk_draining = true;
+	dx_walk_defer(fn, h, ctx);
+	while (dx_walk_n > 0) {
+		dx_walk_job j = dx_walk_jobs[--dx_walk_n];
+		dx_size top = dx_walk_n;
+		j.fn(j.h, j.ctx);
+		for (dx_size i = top, k = dx_walk_n; i + 1 < k; i++, k--) {
+			dx_walk_job t = dx_walk_jobs[i];
+			dx_walk_jobs[i] = dx_walk_jobs[k - 1];
+			dx_walk_jobs[k - 1] = t;
+		}
+	}
+	if (dx_walk_cap != DX_WALK_INLINE) free(dx_walk_jobs);
+	dx_walk_jobs = NULL;
+	dx_walk_cap = 0;
+	dx_walk_draining = false;
+}
+#endif
+
+/* A walk's next step: now, or on the list where the stack is low. */
+static inline void dx_walk(dx_walk_fn fn, dx_hdr *h, void *ctx) {
+#ifdef DX_DROP_LOW
+	if (__builtin_expect(DX_WALK_DEEP(), 0)) {
+		dx_walk_low(fn, h, ctx);
+		return;
+	}
+#ifdef __wasm__
+	dx_walk_depth++;
+	fn(h, ctx);
+	dx_walk_depth--;
+	return;
+#endif
+#endif
+	fn(h, ctx);
+}
+
 /* Trial deletion (Bacon and Rajan, 2001), synchronous, over the current
  * task's roots. Children are the candidate boxes directly reachable from
  * a value; non-candidate references are ordinary resources of the value. */
 
-static void dx_mark_gray(dx_hdr *h);
+static void dx_mark_gray(dx_hdr *h, void *ctx);
 static void dx_mark_gray_child(dx_hdr *c, void *ctx) {
 	DX_UNUSED(ctx);
 	c->count--;
-	dx_mark_gray(c);
+	dx_walk(dx_mark_gray, c, NULL);
 }
-static void dx_mark_gray(dx_hdr *h) {
+static void dx_mark_gray(dx_hdr *h, void *ctx) {
+	DX_UNUSED(ctx);
 	if (h->flags & DX_GRAY) return;
 	h->flags = (h->flags & ~DX_WHITE) | DX_GRAY;
 	dx_desc(h)->trace(h, dx_mark_gray_child, NULL);
 }
 
-static void dx_scan(dx_hdr *h, dx_roots *t);
-static void dx_scan_black(dx_hdr *h);
+static void dx_scan(dx_hdr *h, void *ctx);
+static void dx_scan_black(dx_hdr *h, void *ctx);
 static void dx_scan_black_child(dx_hdr *c, void *ctx) {
 	DX_UNUSED(ctx);
 	c->count++;
-	if (c->flags & (DX_GRAY | DX_WHITE)) dx_scan_black(c);
+	if (c->flags & (DX_GRAY | DX_WHITE)) dx_walk(dx_scan_black, c, NULL);
 }
-static void dx_scan_black(dx_hdr *h) {
+/* Each caller hands it a gray or white box; a step that waited tests
+ * again, since another path may have blackened it meanwhile, and its
+ * children are counted once. */
+static void dx_scan_black(dx_hdr *h, void *ctx) {
+	DX_UNUSED(ctx);
+	if (!(h->flags & (DX_GRAY | DX_WHITE))) return;
 	h->flags &= ~(DX_GRAY | DX_WHITE);
 	dx_desc(h)->trace(h, dx_scan_black_child, NULL);
 }
 static void dx_scan_child(dx_hdr *c, void *ctx) {
-	dx_scan(c, ctx);
+	dx_walk(dx_scan, c, ctx);
 }
 
 /* The lists a collection works with, its members (dx_collect_white) and
@@ -1319,11 +1424,6 @@ static void dx_scan_child(dx_hdr *c, void *ctx) {
  * before the first drop runs, and the held list is emptied before it.
  * A freestanding build masks interrupts for a collection
  * (DX_COLLECT_ENTER), and a page runs one thread: one of each there. */
-#ifdef DX_CELL_TLS
-#define DX_COLLECT_TLS DX_CELL_TLS
-#else
-#define DX_COLLECT_TLS
-#endif
 static DX_COLLECT_TLS dx_hdr **dx_held;
 static DX_COLLECT_TLS dx_size dx_nheld, dx_cheld;
 static DX_COLLECT_TLS dx_hdr **dx_white;
@@ -1339,10 +1439,10 @@ static DX_COLLECT_TLS dx_size dx_last_members;
 
 dx_size dx_collect_members(void) { return dx_last_members; }
 
-static void dx_scan(dx_hdr *h, dx_roots *t) {
+static void dx_scan(dx_hdr *h, void *t) {
 	if (!(h->flags & DX_GRAY)) return;
 	if (h->count > 0) {
-		dx_scan_black(h);
+		dx_scan_black(h, NULL);
 		return;
 	}
 	if (h->xl != 0) {
@@ -1367,14 +1467,14 @@ static void dx_scan(dx_hdr *h, dx_roots *t) {
 			dx_hdr **grown = realloc(dx_held, sizeof(dx_hdr *) * cap);
 			if (grown == NULL) {
 				dx_collect_oom = true;
-				dx_scan_black(h);
+				dx_scan_black(h, NULL);
 				return;
 			}
 			dx_held = grown;
 			dx_cheld = cap;
 		}
 		dx_held[dx_nheld++] = h;
-		dx_scan_black(h);
+		dx_scan_black(h, NULL);
 		return;
 	}
 	h->flags = (h->flags & ~DX_GRAY) | DX_WHITE;
@@ -1384,11 +1484,11 @@ static void dx_scan(dx_hdr *h, dx_roots *t) {
 /* White nodes are gathered first and freed afterwards, so that no trace
  * ever walks into memory a previous root already released (dx_white,
  * the collecting thread's own, #2017). */
-static void dx_collect_white(dx_hdr *h, dx_roots *t);
+static void dx_collect_white(dx_hdr *h, void *t);
 static void dx_collect_white_child(dx_hdr *c, void *ctx) {
-	dx_collect_white(c, ctx);
+	dx_walk(dx_collect_white, c, ctx);
 }
-static void dx_collect_white(dx_hdr *h, dx_roots *t) {
+static void dx_collect_white(dx_hdr *h, void *t) {
 	if (!(h->flags & DX_WHITE) || (h->flags & DX_BUFFERED)) return;
 	if (dx_nwhite == dx_cwhite) {
 		/* Out of memory: left white and unlisted, for
@@ -1423,7 +1523,7 @@ __attribute__((noreturn)) static void dx_collect_abandon(dx_roots *t) {
 	for (dx_size i = 0; i < t->nroots; i++) {
 		dx_hdr *r = t->roots[i];
 		r->flags |= DX_BUFFERED;
-		if (r->flags & (DX_GRAY | DX_WHITE)) dx_scan_black(r);
+		dx_scan_black(r, NULL);
 	}
 	free(dx_white);
 	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
@@ -1440,13 +1540,14 @@ static void dx_count_child(dx_hdr *c, void *ctx) {
 
 /* A member a destructor made reachable again: kept, with what it
  * reaches, and the counts its handles held restored. */
-static void dx_keep(dx_hdr *h);
+static void dx_keep(dx_hdr *h, void *ctx);
 static void dx_keep_child(dx_hdr *c, void *ctx) {
 	DX_UNUSED(ctx);
 	c->count++;
-	dx_keep(c);
+	dx_walk(dx_keep, c, NULL);
 }
-static void dx_keep(dx_hdr *h) {
+static void dx_keep(dx_hdr *h, void *ctx) {
+	DX_UNUSED(ctx);
 	if (!(h->flags & DX_MEMBER)) return;
 	h->flags &= ~DX_MEMBER;
 	dx_desc(h)->trace(h, dx_keep_child, NULL);
@@ -1499,7 +1600,7 @@ static inline __attribute__((always_inline)) void dx_collect_members_run(dx_coll
 	 * is then alive with what it reaches. Its drop has run: it is not
 	 * dropped again (DX_DROPPED). */
 	for (dx_size i = 0; i < n; i++) {
-		if (w[i]->count > 0) dx_keep(w[i]);
+		if (w[i]->count > 0) dx_keep(w[i], NULL);
 	}
 	/* Phase 3: what the rest own but one another; phase 4: free. */
 	for (dx_size i = r->next; i < n; i++) {
@@ -1604,7 +1705,7 @@ DX_COLLECT_FN {
 		}
 	}
 	dx_nheld = 0;
-	for (dx_size i = 0; i < t->nroots; i++) dx_mark_gray(t->roots[i]);
+	for (dx_size i = 0; i < t->nroots; i++) dx_mark_gray(t->roots[i], NULL);
 	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i], t);
 	if (dx_collect_oom) dx_collect_abandon(t);
 	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~(DX_BUFFERED | DX_OFFERED);

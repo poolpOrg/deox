@@ -1,0 +1,31 @@
+// The closure of bound.dx kept in a let first, then given at the
+// bound (#2222): the let keeps that its environment may cross.
+import "task"
+
+pub fn twice[F: fn() -> int + shareable](f: F) -> int {
+    let mut a = 0
+    let mut b = 0
+    with s = task.scope() {
+        s.start(fn() {
+            for i in 0..20000 { a += f() }
+            return Ok
+        })
+        s.start(fn() {
+            for i in 0..20000 { b += f() }
+            return Ok
+        })
+        s.wait() or panic("a task failed")
+    }
+    return a + b
+}
+
+fn main() {
+    let k = "a string long enough to live on the heap, not inline"
+    let xs = [k, k, k]
+    let f = fn() -> int {
+        let c = k
+        let l = xs
+        return c.len() + l.len()
+    }
+    println(f"{twice(f)}")
+}

@@ -1893,9 +1893,10 @@ operators, conversions and constants in full.
 - C's own integer types (`c_int`, `c_long`, `c_char`, `c_ssize_t`, ...) exist
   only under C names in the FFI package, so a foreign signature reads like
   its header. `c_size_t`, `c_ssize_t`, `c_ptrdiff_t`, `c_intptr_t` and
-  `c_uintptr_t` are the pointer's width: `u64` and `i64` on a 64-bit
-  target, `u32` and `i32` on wasm32, as `c_long` is 32 bits on Windows
-  and wasm32. A binding is written against them, and an `int` passed to
+  `c_uintptr_t` are the pointer's width: `int` on a 64-bit target,
+  `u32` and `i32` on a 32-bit one (wasm32, armv7 and i686 Linux,
+  Cortex-M, rv32), as `c_long` is 32 bits on Windows and on every
+  32-bit target, and `c_char` has the target's sign. A binding is written against them, and an `int` passed to
   C is converted with `as`, which traps where it does not fit. There is no signed-size type in safe code: a call that returns
   a count or fails returns a `Result`, not minus one.
 
@@ -2665,9 +2666,10 @@ copying, which is what a tracing collector would be needed for.
   thousand mappings, so a hundred thousand guarded stacks cannot exist.
   Without guard pages, stacks come from large slabs in a handful of
   mappings, and overflow is a clean panic with a message rather than a
-  segmentation fault, on a stack of any size. The check masks the stack
-  pointer with the default size and compares what is left with a margin
-  of 64 KiB, so it reads one global and no per-task state. A stack of
+  segmentation fault, on a stack of any size (under WASI, see below).
+  The check masks the stack pointer with the default size and compares
+  what is left with a margin of 64 KiB, so it reads one global and no
+  per-task state. A stack of
   the default size is aligned to its size, and the check is exact. A
   larger stack is a whole number of default-sized strides, and in it
   the same check also fires in the lowest 64 KiB of every stride; the
@@ -2677,6 +2679,22 @@ copying, which is what a tracing collector would be needed for.
   the larger ones, and a larger one pays that call, a few nanoseconds,
   for each function entered while the stack pointer is in a quarter of
   its depth beyond the first 192 KiB.
+- **Under WASI the engine's own call stack may run out first.** The
+  check guards the stack in linear memory, but a WebAssembly engine
+  keeps each call's frame on a call stack of its own as well, whose
+  size is the engine's setting and which a program cannot read (512
+  KiB under wasmtime). A recursion keeps much of each frame in
+  WebAssembly's locals, which take no linear stack, so the engine's
+  stack can run out while the check sees room, and under wasmtime's
+  default it does, on both backends. The run then ends in the
+  engine's trap ("call stack exhausted" under wasmtime), with the
+  engine's message and no cleanup, as a native program that dies of a
+  signal runs none. A larger engine stack goes deeper
+  (`wasmtime run -W max-wasm-stack=N`). In a page the recursion ends as
+  "panic: stack overflow" on both backends: on the LLVM backend the
+  check fires first there and the cleanups run; on the C backend the
+  host turns the engine's error into the same panic and says that no
+  cleanup ran (docs/chapters/web.md, #1431).
 - **A leaf goes unchecked.** A function that passes its check is
   entered with at least the margin below it, 64 KiB, in which its own
   frame and the runtime's C functions run. A small function that calls
@@ -3182,8 +3200,16 @@ everything it contains is, and the compiler refuses to send or capture
 anything else. This is Rust's `Send` inference without the trait
 vocabulary.
 
-A function value is shareable when its captures are, and a `List[T]`
-or a `Map[K, V]` when what it holds is: a list of `shared` handles or
+A function value is shareable when its captures are and it changes
+none of them: tasks that call it at once then only read what it holds
+(#2222). That is known where the closure is written, and kept by a `let`
+of it: a named function, a closure that captures nothing, and a closure
+whose captures are all shareable and which assigns or changes none of
+them, in place or in its own copy, are shareable there. A value of a
+written function type, a parameter `f: fn() -> int`, a field, or a
+channel's or a list's element, carries no captures the compiler can
+see, and is not shareable. A `List[T]`
+or a `Map[K, V]` is shareable when what it holds is: a list of `shared` handles or
 of interface values is not shareable, and neither is a `Set` or a struct
 that holds one (#1504). A single buffer
 cannot have two count flavours, so the runtime uses **biased reference
@@ -4311,7 +4337,10 @@ name); `runtime` (collect_cycles, live_boxes, with_stack and
 with_stack_get, which run a closure on a larger stack, §6.1,
 stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
-§10); `runtime/sim` (what a test sees of the simulator, §6.2:
+§10; under WASI collect_cycles and live_boxes alone: its one thread
+has no main thread to move to and no signal to profile by, and its
+recursion is bounded by the engine's call stack, §6.1, which neither
+with_stack nor stack_remaining can reach); `runtime/sim` (what a test sees of the simulator, §6.2:
 network, with the latency of its deliveries, its faults and its
 partitions, the task's host, the disk's faults, and buggify); `ffi`;
 `tls` (a binding to the system's OpenSSL: a Config, whose groups name
@@ -5476,8 +5505,12 @@ from its deox signature under a private name bound to the real
 symbol with an assembler label, so it can never clash with a header the
 runtime includes; `@c` structs are emitted with their fields in order,
 which is C's layout since every field type has C's representation; the
-`ffi` package holds C's types as distinct typedefs, with platform files
-for the ones whose width differs, C strings, and `string_data` and
+`ffi` package holds C's types as distinct typedefs, with platform files,
+by architecture and by system, for the ones whose width or sign
+differs (char is unsigned on Linux's arm64, arm and RISC-V, signed on
+x86 and on Apple's and Windows's arm64; long and the pointer-width
+types are 32 bits on every 32-bit target), held to each target's C
+compiler by `TestFfiTypesMatchC`, C strings, and `string_data` and
 `string_from` to pass a string's bytes to C and to take a buffer's
 back; `link` directives become `-l` flags, collected from the
 packages a program imports and from no others.
@@ -5688,8 +5721,13 @@ on sockets as any task does, unless the exported function is
 `@noblock`, written or inferred (§6.1): nothing it reaches
 parks, so it runs on the calling thread as a guest, as above, for the
 cost of a stack switch instead of a hand-off to a worker and back. A
-call from a task that is in a foreign call is a callback, as above. A
-panic in a library aborts the process, as in a program. A library
+call from a task that is in a foreign call is a callback, as above.
+While the library is starting, an export called from the
+initialisers' own task, through C that calls the library back,
+panics, since it would wait for the start that waits for it; any
+other caller, a task they started included, waits for the start to
+end. One the initialisers wait for still waits for good, with no
+message. A panic in a library aborts the process, as in a program. A library
 leaves the process's signals to its host: it does not ignore
 `SIGPIPE` as a program does, and a write to a closed pipe or socket on
 its threads, which block the signal (and on Darwin, where a socket's
@@ -5700,8 +5738,11 @@ fails with an error without the host's handler seeing it.
 the same header: it makes visible its exports and nothing of the
 runtime's, so that two libraries in one process each have their own,
 and a C function it declares and does not define is the host's, found
-when the library is loaded. The targets of phones are docs/mobile.md's
-later steps.
+when the library is loaded. Its runtime's threads never stop, so on
+ELF targets it is linked so that it stays loaded once opened, whatever
+`dlclose` says; on macOS unloading a deox dylib is not supported yet,
+and crashes the host (#2272). The targets of phones are
+docs/mobile.md's later steps.
 
 ## 10. Compiler and toolchain
 
