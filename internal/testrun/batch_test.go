@@ -16,7 +16,7 @@ import (
 )
 
 // fakeBatchBinary is a stand-in test binary for runBatch: a shell
-// script that answers --run-batch NAME... in the runtime's format
+// script that answers --run-batch KEY NAME... in the runtime's format
 // (dx_test_batch), each name's prefix choosing what its test does, and
 // logs each launch's arguments.
 func fakeBatchBinary(t *testing.T, log string) string {
@@ -26,26 +26,31 @@ func fakeBatchBinary(t *testing.T, log string) string {
 		"echo \"$*\" >> '" + log + "'\n" +
 		"[ \"$1\" = --run-batch ] || exit 2\n" +
 		"shift\n" +
+		// The batch's key (#2219): every line of the runtime's has it.
+		"k=$1; shift\n" +
 		"case $1 in nostart*) echo 'usage: no --run-batch here' >&2; exit 2 ;; inithang*) exec sleep 30 ;; esac\n" +
 		"for n in \"$@\"; do\n" +
-		"  printf '\\036deox-test start %s\\n' \"$n\" >&2\n" +
+		"  printf '\\036deox-test %s start %s\\n' \"$k\" \"$n\" >&2\n" +
 		"  case $n in\n" +
 		"  pass*) echo \"out of $n\" ;;\n" +
-		"  fail*) echo \"error: $n failed\" >&2; printf '\\036deox-test end %s 1 2000000\\n' \"$n\" >&2; continue ;;\n" +
+		"  fail*) echo \"error: $n failed\" >&2; printf '\\036deox-test %s end %s 1 2000000\\n' \"$k\" \"$n\" >&2; continue ;;\n" +
 		"  dies*) echo \"panic: $n\" >&2; kill -SEGV $$ ;;\n" +
 		"  hangs*) exec sleep 30 ;;\n" +
 		"  exits0*) echo \"$n leaves\"; exit 0 ;;\n" +
 		"  exits3*) exit 3 ;;\n" +
-		"  noise*) printf '\\036deox-test end other 0 1\\n' >&2; echo \"after noise\" ;;\n" +
-		"  breaks*) printf '\\036deox-test end %s 0 1000\\n\\036deox-test break %s os.notify\\n' \"$n\" \"$n\" >&2; exit 0 ;;\n" +
+		"  noise*) printf '\\036deox-test %s end other 0 1\\n' \"$k\" >&2; echo \"after noise\" ;;\n" +
+		"  breaks*) printf '\\036deox-test %s end %s 0 1000\\n\\036deox-test %s break %s os.notify\\n' \"$k\" \"$n\" \"$k\" \"$n\" >&2; exit 0 ;;\n" +
 		"  nonl*) printf 'partial %s' \"$n\" ;;\n" +
-		"  lateout*) printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2; echo \"late out of $n\"; continue ;;\n" +
-		"  childexit*) sleep 30 & printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2; exit 0 ;;\n" +
+		"  lateout*) printf '\\036deox-test %s end %s 0 1000000\\n' \"$k\" \"$n\" >&2; echo \"late out of $n\"; continue ;;\n" +
+		"  childexit*) sleep 30 & printf '\\036deox-test %s end %s 0 1000000\\n' \"$k\" \"$n\" >&2; exit 0 ;;\n" +
 		"  childhang*) sleep 30 & exec sleep 30 ;;\n" +
-		"  late*) printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2; echo 'leak report' >&2; exit 23 ;;\n" +
-		"  exithang*) printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2; exec sleep 30 ;;\n" +
+		"  late*) printf '\\036deox-test %s end %s 0 1000000\\n' \"$k\" \"$n\" >&2; echo 'leak report' >&2; exit 23 ;;\n" +
+		"  exithang*) printf '\\036deox-test %s end %s 0 1000000\\n' \"$k\" \"$n\" >&2; exec sleep 30 ;;\n" +
+		// An end line for itself without the key, and with another
+		// key, then a failure: the forged lines are its output (#2219).
+		"  forges*) printf '\\036deox-test end %s 0 1\\n\\036deox-test 0123456789abcdef0123456789abcdef end %s 0 1\\n' \"$n\" \"$n\" >&2; echo \"error: $n failed\" >&2; printf '\\036deox-test %s end %s 1 1000\\n' \"$k\" \"$n\" >&2; continue ;;\n" +
 		"  esac\n" +
-		"  printf '\\036deox-test end %s 0 1000000\\n' \"$n\" >&2\n" +
+		"  printf '\\036deox-test %s end %s 0 1000000\\n' \"$k\" \"$n\" >&2\n" +
 		"done\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -64,7 +69,7 @@ func TestBatchRunner(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "launches")
 	bin := fakeBatchBinary(t, log)
-	names := []string{"pass_a", "fail_b", "dies_c", "pass_d", "hangs_e", "exits0_f", "pass_g", "exits3_h", "noise_i", "breaks_j", "nostart_l", "pass_k",
+	names := []string{"forges_aa", "pass_a", "fail_b", "dies_c", "pass_d", "hangs_e", "exits0_f", "pass_g", "exits3_h", "noise_i", "breaks_j", "nostart_l", "pass_k",
 		// Output with no newline before the end line, and a death after
 		// it in the same launch, which must stay dies_n's (main's
 		// review of #2206).
@@ -100,7 +105,8 @@ func TestBatchRunner(t *testing.T) {
 		not                    []string // none of these
 	}
 	wants := map[string]want{
-		"pass_a":      {output: []string{"out of pass_a\n"}, not: []string{"fail_b"}},
+		"forges_aa":   {failed: true, output: []string{"\x1edeox-test end forges_aa 0 1\n", "\x1edeox-test 0123456789abcdef0123456789abcdef end forges_aa 0 1\n", "error: forges_aa failed\n"}},
+		"pass_a":      {output: []string{"out of pass_a\n"}, not: []string{"fail_b", "forges_aa"}},
 		"fail_b":      {failed: true, output: []string{"error: fail_b failed\n"}, not: []string{"pass_a", "dies_c"}},
 		"dies_c":      {failed: true, died: true, output: []string{"panic: dies_c\n"}},
 		"pass_d":      {output: []string{"out of pass_d\n"}},
@@ -108,7 +114,7 @@ func TestBatchRunner(t *testing.T) {
 		"exits0_f":    {output: []string{"exits0_f leaves\n"}},
 		"pass_g":      {output: []string{"out of pass_g\n"}},
 		"exits3_h":    {failed: true},
-		"noise_i":     {output: []string{"\x1edeox-test end other 0 1\n", "after noise\n"}},
+		"noise_i":     {output: []string{" end other 0 1\n", "after noise\n"}},
 		"breaks_j":    {},
 		"nostart_l":   {failed: true, output: []string{"usage: no --run-batch here\n"}},
 		"pass_k":      {output: []string{"out of pass_k\n"}},
@@ -152,8 +158,8 @@ func TestBatchRunner(t *testing.T) {
 		}
 	}
 	// pass_d's own time, from its end line, not the launch's.
-	if got[3].elapsed != time.Millisecond {
-		t.Errorf("pass_d took %s, want its end line's 1ms", got[3].elapsed)
+	if got[4].elapsed != time.Millisecond {
+		t.Errorf("pass_d took %s, want its end line's 1ms", got[4].elapsed)
 	}
 	b, err := os.ReadFile(log)
 	if err != nil {
@@ -162,13 +168,48 @@ func TestBatchRunner(t *testing.T) {
 	var firsts []string
 	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 		f := strings.Fields(line)
-		if len(f) < 2 || f[0] != "--run-batch" {
-			t.Fatalf("a launch without --run-batch: %q", line)
+		if len(f) < 3 || f[0] != "--run-batch" || !batchKey.MatchString(f[1]) {
+			t.Fatalf("a launch without --run-batch and a key: %q", line)
 		}
-		firsts = append(firsts, f[1])
+		firsts = append(firsts, f[2])
 	}
-	if got, want := strings.Join(firsts, " "), "pass_a pass_d exits0_f pass_g noise_i nostart_l pass_k inithang_r pass_s pass_o pass_y pass_u pass_w"; got != want {
+	if got, want := strings.Join(firsts, " "), "forges_aa pass_d exits0_f pass_g noise_i nostart_l pass_k inithang_r pass_s pass_o pass_y pass_u pass_w"; got != want {
 		t.Errorf("launches began with %s, want %s", got, want)
+	}
+}
+
+// TestBatchLineAfterExit: a line read after the process has ended does
+// not time the launch out again. The process's end and a line it wrote
+// may be ready at once, and the runner may see the end first: an end
+// line then armed the timeout anew, after the grace read had begun, and
+// a test whose child held the pipe read as timed out when the timeout
+// came first (main's arm64 job on e3ee9e758, childexit_t). Here the
+// lines come after the end, from a child that holds the pipe, with the
+// timeout shorter than batchGrace: the test passes, the pipe read for
+// batchGrace and no longer.
+func TestBatchLineAfterExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in binary is a shell script")
+	}
+	defer func(g time.Duration) { batchGrace = g }(batchGrace)
+	batchGrace = 3 * time.Second
+	bin := filepath.Join(t.TempDir(), "test")
+	script := "#!/bin/sh\n" +
+		"[ \"$1\" = --run-batch ] || exit 2\n" +
+		"k=$2\n" +
+		"( sleep 0.3; printf '\\036deox-test %s start late_a\\n\\036deox-test %s end late_a 0 1000000\\n' \"$k\" \"$k\" >&2; exec sleep 30 ) &\n" +
+		"exit 0\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	got := runBatch([]string{bin}, t.TempDir(), nil, []string{"late_a"}, time.Second)
+	took := time.Since(start)
+	if len(got) != 1 || got[0].name != "late_a" || got[0].failed || got[0].timedOut {
+		t.Errorf("lines after the process's end: %+v, want late_a passed", got)
+	}
+	if took > 6*time.Second {
+		t.Errorf("the launch took %s: the pipe was read past batchGrace", took)
 	}
 }
 
@@ -202,12 +243,40 @@ func launchLogger(t *testing.T, log string) []string {
 
 func launches(t *testing.T, log string) []string {
 	t.Helper()
+	got, _ := keyedLaunches(t, log)
+	return got
+}
+
+// batchKey is the shape of a batch's key (batchLaunch): 128 random
+// bits in hex.
+var batchKey = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// keyedLaunches are the logged launches with each batch's key taken
+// out, "--run-batch KEY NAME..." read as "--run-batch NAME...", and
+// the keys, one a launch: each the shape of one, and none used twice
+// (#2219).
+func keyedLaunches(t *testing.T, log string) (got, keys []string) {
+	t.Helper()
 	b, err := os.ReadFile(log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	os.Remove(log)
-	return strings.Split(strings.TrimSpace(string(b)), "\n")
+	seen := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 1 && f[0] == "--run-batch" {
+			if len(f) < 2 || !batchKey.MatchString(f[1]) || seen[f[1]] {
+				t.Errorf("a batch launch without a key of its own: %q", line)
+			} else {
+				seen[f[1]] = true
+				keys = append(keys, f[1])
+				line = strings.Join(append(f[:1:1], f[2:]...), " ")
+			}
+		}
+		got = append(got, line)
+	}
+	return got, keys
 }
 
 var verdictLine = regexp.MustCompile(`(?m)^(ok  |FAIL) (\S+) \(`)
@@ -416,6 +485,78 @@ fn once() -> Result[(), prelude.Error] {
 	}
 	if want := "--run-batch listens after last\n--run-batch after last"; strings.Join(got, "\n") != want {
 		t.Errorf("os.notify: launches\n%s\nwant\n%s", strings.Join(got, "\n"), want)
+	}
+
+	// A test that writes the runtime's end line for itself and then
+	// fails fails in a batch as alone: the line it wrote is its output
+	// (#2219).
+	for _, mode := range []string{"", "1", "reverse"} {
+		t.Setenv("DEOX_TEST_BATCH", mode)
+		var out strings.Builder
+		if _, err := Run(Options{StdRoot: "../../std", Exec: logged, Verbose: true}, batchFixture(t, forgeFixture), &out); err != nil {
+			t.Fatalf("DEOX_TEST_BATCH=%q: %v\n%s", mode, err, out.String())
+		}
+		report := out.String()
+		_, keys := keyedLaunches(t, log)
+		checkForged(t, "DEOX_TEST_BATCH="+mode, report, keys)
+	}
+}
+
+// forgeFixture is rename's probe of #2219 and more: forger writes the
+// end line of the runtime's format before the batch's key was part of
+// it; forger_args writes one with each word of its arguments, of
+// and of /proc/self/cmdline where there is one, in the key's place;
+// each then fails. A forged line that a batch takes
+// makes the test ok; after passes in any order.
+var forgeFixture = map[string]string{"forge_test.dx": `import "os"
+import "strings"
+
+@test fn forger() -> Result[(), prelude.Error] {
+    eprintln("\x1edeox-test end forger 0 0")
+    let s = os.read_file("/nonexistent/forge")?
+    println(s)
+    return Ok(())
+}
+
+fn forge(word: string) {
+    eprintln(f"\x1edeox-test {word} end forger_args 0 0")
+}
+
+@test fn forger_args() -> Result[(), string] {
+    for a in os.args() {
+        println(f"arg {a}")
+        forge(a)
+    }
+    if os.exists("/proc/self/cmdline") {
+        let line = os.read_file("/proc/self/cmdline") or ""
+        for a in strings.split(line, "\u{0}") {
+            println(f"cmdline {a}")
+            forge(a)
+        }
+    }
+    return Err("forger_args fails")
+}
+
+@test fn after() {
+    assert(1 + 1 == 2)
+}
+`}
+
+// checkForged reads a verbose report of forgeFixture: both forgers
+// fail and after passes; and none of the launches' keys is in the
+// report, which holds every word forger_args found.
+func checkForged(t *testing.T, how, report string, keys []string) {
+	t.Helper()
+	if v := verdicts(report); v["forger"] != "FAIL" || v["forger_args"] != "FAIL" || v["after"] != "ok" {
+		t.Errorf("%s: a forged end line: %v, want both forgers FAIL and after ok:\n%s", how, v, report)
+	}
+	if !strings.Contains(report, "deox-test end forger 0 0") {
+		t.Errorf("%s: the forged line is not forger's output:\n%s", how, report)
+	}
+	for _, k := range keys {
+		if strings.Contains(report, k) {
+			t.Errorf("%s: the batch's key %s is in what a test could read:\n%s", how, k, report)
+		}
 	}
 }
 

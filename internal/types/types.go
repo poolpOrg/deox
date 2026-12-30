@@ -298,6 +298,9 @@ func FnFlagsCover(want, have Type) bool {
 		case w.Shares && !hPlain && !h.Shares:
 			return false
 		}
+		if w.Result != nil && h.Result != nil {
+			return FnFlagsCover(w.Result, h.Result)
+		}
 		return true
 	case *Tuple:
 		h, ok := have.(*Tuple)
@@ -667,7 +670,12 @@ func (n *Named) Instantiate(args []Type) *Named {
 	if len(args) == 0 {
 		return o
 	}
-	key := keyList(args, true)
+	// Plain and Shares are not part of a type's key, nor of Identical;
+	// an instance's arguments keep them all the same, so that Box[F] of
+	// a closure with captures is not the instance of one without, nor
+	// of one that may cross, whose F a join, a copy, an assignment and
+	// a bound read (#2249, #2222).
+	key := keyList(args, true) + fnMarkKey(args)
 	if o.instances == nil {
 		o.instances = map[string]*Named{}
 	}
@@ -884,6 +892,56 @@ func keyList(ts []Type, units bool) string {
 		parts[i] = keyString(t, units)
 	}
 	return strings.Join(parts, ",")
+}
+
+// fnMarkKey tells apart, for an instance's key, arguments that differ
+// only in the Plain or Shares marks of the function types they hold: a
+// mark for each function type, in order, and "" when none is marked
+// (#2249, #2222).
+func fnMarkKey(args []Type) string {
+	var sb strings.Builder
+	var walk func(t Type, seen map[*Named]bool)
+	walk = func(t Type, seen map[*Named]bool) {
+		switch x := t.(type) {
+		case *Signature:
+			switch {
+			case x.Plain:
+				sb.WriteByte('P')
+			case x.Shares:
+				sb.WriteByte('S')
+			default:
+				sb.WriteByte('-')
+			}
+			if x.Result != nil {
+				walk(x.Result, seen)
+			}
+		case *Tuple:
+			for _, e := range x.Elems {
+				walk(e, seen)
+			}
+		case *Array:
+			walk(x.Elem, seen)
+		case *Ref:
+			walk(x.Elem, seen)
+		case *Chan:
+			walk(x.Elem, seen)
+		case *Named:
+			if seen[x] {
+				return
+			}
+			seen[x] = true
+			for _, a := range x.Args {
+				walk(a, seen)
+			}
+		}
+	}
+	for _, a := range args {
+		walk(a, map[*Named]bool{})
+	}
+	if !strings.ContainsAny(sb.String(), "PS") {
+		return ""
+	}
+	return "|" + sb.String()
 }
 
 // keyString is KeyString, and with units set it tells types apart by

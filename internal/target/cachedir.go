@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -49,6 +51,15 @@ func CachePlace() string {
 	return d
 }
 
+// ModuleCachePlace is where the module cache's root is looked for,
+// checked or not: what `deox clean -modcache` checks with CleanRefusal
+// before it empties mod in it, as CachePlace is for the build cache
+// (#2221). It is CachePlace but on Windows.
+func ModuleCachePlace() string {
+	d, _ := cacheCandidate(false)
+	return d
+}
+
 // ModuleCacheRoot is where fetched modules live (checker.CacheRoot):
 // OwnCacheDir's rule, but ~/.cache/deox on Windows too, where modules
 // have always been, and the process's own directory when that rule
@@ -67,7 +78,11 @@ func cacheCandidate(local bool) (string, os.FileMode) {
 	if c := os.Getenv("DEOX_CACHE"); c != "" {
 		return c, 0o700
 	}
-	if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
+	// A relative XDG_CACHE_HOME or HOME is passed by, as the XDG
+	// specification says of its variables: each would be another cache in
+	// each directory a run starts from (#2221). A relative DEOX_CACHE is
+	// the user's own choice, named as it is and refused (cacheRelative).
+	if x := os.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(x) {
 		return filepath.Join(x, "deox"), 0o700
 	}
 	if local && runtime.GOOS == "windows" {
@@ -76,7 +91,7 @@ func cacheCandidate(local bool) (string, os.FileMode) {
 			return filepath.Join(dir, "deox"), 0o700
 		}
 	}
-	if home, err := os.UserHomeDir(); err == nil {
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
 		return filepath.Join(home, ".cache", "deox"), 0o700
 	}
 	// No place of the user's own: one in the temporary directory, by the
@@ -103,16 +118,18 @@ var cacheWarn io.Writer = os.Stderr
 // A directory that cannot be made is returned as it is: what uses it
 // fails then, as it always did.
 func checkedCache(dir string, perm os.FileMode) string {
-	if _, err := os.Lstat(dir); os.IsNotExist(err) {
-		if err := os.MkdirAll(dir, perm); err != nil {
-			return dir
-		}
-		// The mode it is made with is its own, not what the umask leaves
-		// of it (#2215): 0700.
-		os.Chmod(dir, perm)
-	}
-	why := cacheRefused(dir)
+	why := cacheRelative(dir)
 	if why == "" {
+		if _, err := os.Lstat(dir); os.IsNotExist(err) {
+			cacheWindow("absent", dir)
+			if err := makeCacheDir(dir, perm); err != nil {
+				return dir
+			}
+		}
+		why = cacheRefused(dir)
+	}
+	if why == "" {
+		AdoptCache(dir)
 		return dir
 	}
 	cacheMu.Lock()
@@ -123,6 +140,22 @@ func checkedCache(dir string, perm os.FileMode) string {
 		fmt.Fprintf(cacheWarn, "deox: not caching in %s: %s\n", dir, why)
 	}
 	return ""
+}
+
+// cacheWindow is called where another process could put something at
+// a cache root's name while deox makes it: a test plants a link there.
+var cacheWindow = func(stage, dir string) {}
+
+// cacheRelative says why a relative cache place is refused, "" for an
+// absolute one: it would be another cache in each directory a run
+// starts from, and the C compiler, which a build runs elsewhere, wrote
+// its objects under it from there (a -g build failed, #2221). Go
+// refuses a relative GOCACHE the same way.
+func cacheRelative(dir string) string {
+	if filepath.IsAbs(dir) {
+		return ""
+	}
+	return "it is not an absolute path; set DEOX_CACHE to one"
 }
 
 // forgetCacheWarnings forgets which refused directories were said,
@@ -141,11 +174,33 @@ func processCache() string {
 	defer cacheMu.Unlock()
 	if !processMade {
 		processMade = true
-		if d, err := os.MkdirTemp("", "deox-nocache-"); err == nil {
-			processDir = d
+		for _, base := range processBases() {
+			if d, err := os.MkdirTemp(base, "deox-nocache-"); err == nil {
+				processDir = d
+				break
+			}
 		}
 	}
 	return processDir
+}
+
+// processBases is where processCache tries to make the run's own
+// directory, each absolute: a refused or unusable place never stops a
+// build (#2221). The temporary directory, taken from the working
+// directory once when it is relative, then /tmp off Windows, then the
+// working directory itself.
+func processBases() []string {
+	var bases []string
+	if t, err := filepath.Abs(os.TempDir()); err == nil {
+		bases = append(bases, t)
+	}
+	if runtime.GOOS != "windows" {
+		bases = append(bases, "/tmp")
+	}
+	if wd, err := os.Getwd(); err == nil {
+		bases = append(bases, wd)
+	}
+	return bases
 }
 
 // RemoveProcessCache removes the directory processCache made, if it
@@ -215,4 +270,123 @@ func cleanRefusal(isLink, isDir bool, owner uint32, uid int) string {
 		return fmt.Sprintf("it is owned by uid %d, not this user (uid %d)", owner, uid)
 	}
 	return ""
+}
+
+// CacheTag is the file deox writes in a cache root it trusts, by the
+// Cache Directory Tagging Specification (https://bford.info/cachedir/):
+// deox clean empties a root only when it holds one, or could be given
+// one, and backup tools pass the directory by (#2221).
+const CacheTag = "CACHEDIR.TAG"
+
+const cacheTagSignature = "Signature: 8a477f597d28d172789f06886806bc55"
+
+// CacheEntries is every name deox makes in a cache root, the build
+// cache's and the module cache's, and its tests in the user's
+// (tree-sitter, the editors tests' parsers outside a git checkout): a
+// root with no tag that holds nothing else is a cache deox made before
+// it wrote tags, and is adopted. TestCacheEntriesNamed holds the
+// sources to it.
+var CacheEntries = []string{
+	"bin", "cc", "debug", "debugger", "fuzz", "mod", "obj", "repl",
+	"rt", "rt-test", "run", "script", "shim", "std", "tree-sitter",
+}
+
+// cacheTagged says whether dir holds the tag (CacheTag), signature
+// first.
+func cacheTagged(dir string) bool {
+	f, err := os.Open(filepath.Join(dir, CacheTag))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b := make([]byte, len(cacheTagSignature))
+	_, err = io.ReadFull(f, b)
+	return err == nil && string(b) == cacheTagSignature
+}
+
+// writeCacheTag writes the tag in dir; it never writes through a name
+// that is there, a link included.
+func writeCacheTag(dir string) error {
+	f, err := os.OpenFile(filepath.Join(dir, CacheTag), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(cacheTagSignature + "\n# This file is a cache directory tag created by deox.\n# For information about cache directory tags, see https://bford.info/cachedir/\n")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// cacheForeign is what dir holds that deox does not make (CacheEntries),
+// with an error when it cannot be read.
+func cacheForeign(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var foreign []string
+	for _, e := range entries {
+		// macOS's Finder leaves a .DS_Store in a directory it shows: not
+		// deox's, but no sign the root is anything but a cache.
+		if !slices.Contains(CacheEntries, e.Name()) && e.Name() != ".DS_Store" {
+			foreign = append(foreign, e.Name())
+		}
+	}
+	return foreign, nil
+}
+
+// AdoptCache tags dir when it is trusted (cacheRefused), has no tag, and
+// is empty or holds only what deox makes: a new root, or a cache from
+// before the tag. A tag never makes a root trusted; it only says deox
+// clean may empty it.
+func AdoptCache(dir string) {
+	if cacheTagged(dir) || cacheRefused(dir) != "" {
+		return
+	}
+	if foreign, err := cacheForeign(dir); err == nil && len(foreign) == 0 {
+		writeCacheTag(dir)
+	}
+}
+
+// CleanRefusal says why deox clean leaves dir, "" when it may empty it
+// or it is not there: it must be absolute (cacheRelative), the user's
+// own as cleanOwnRefusal says, and tagged, or hold only what deox makes
+// (cleanTagRefusal).
+func CleanRefusal(dir string) string {
+	if why := cacheRelative(dir); why != "" {
+		return why
+	}
+	if why := cleanOwnRefusal(dir); why != "" {
+		return why
+	}
+	return cleanTagRefusal(dir)
+}
+
+// cleanTagRefusal says why deox clean leaves dir for what it holds, ""
+// when it holds the tag, or nothing deox does not make: a project or a
+// home set as DEOX_CACHE holds other things, and its own bin or run is
+// not deox's to remove (#2221). What it cannot tell is a directory that
+// holds only a bin, a run or other names of deox's own: that is taken
+// for a cache.
+func cleanTagRefusal(dir string) string {
+	if _, err := os.Lstat(dir); err != nil || cacheTagged(dir) {
+		return ""
+	}
+	foreign, err := cacheForeign(dir)
+	if err != nil {
+		return fmt.Sprintf("its entries cannot be read: %v", err)
+	}
+	if len(foreign) == 0 {
+		return ""
+	}
+	const after = "; if it is deox's cache, remove those and deox takes it as its own again, else remove what deox made in it by hand"
+	if slices.Contains(foreign, CacheTag) {
+		// Another tool's tag, or one of deox's cut short.
+		return fmt.Sprintf("its %s is not one deox wrote%s", CacheTag, after)
+	}
+	if len(foreign) > 3 {
+		foreign = append(foreign[:3], "…")
+	}
+	return fmt.Sprintf("it has no %s and holds %s, which deox does not make%s", CacheTag, strings.Join(foreign, ", "), after)
 }

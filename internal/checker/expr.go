@@ -614,9 +614,10 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		}
 	}
 	if _, isSig := want.(*types.Signature); !isSig && want != nil && op.typ != nil && types.Identical(op.typ, want) && !types.FnFlagsCover(want, c.flagsOf(op)) {
-		// A closure inside the value, an Option's or a tuple's, where
-		// the wanted type says it has no environment or may cross.
-		c.errorf(pos, "this %s cannot be given in %s: a function value in it has captures where %s holds only one with none, or one that may cross tasks (SPEC §6.3)", op.typ, what, want)
+		// A closure with captures inside the value, an Option's or a
+		// tuple's, where the wanted type says it has none (#2249), or
+		// one that may not cross where it says it may (#2222).
+		c.errorf(pos, "this %s cannot be given in %s: a function value in it has captures, where %s holds only one with none, which is copied as it is (SPEC §2.9), or may not cross tasks where it holds one that may (SPEC §6.3)", op.typ, what, want)
 		return types.Typ[types.Invalid]
 	}
 	if op.mode != value {
@@ -982,8 +983,9 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 		}
 	}
 	if types.Identical(op.typ, want) {
-		// Not a closure with an environment where a type says it has
-		// none, or one that may cross where it may not (#2222).
+		// Not a closure with captures where a type says it has none
+		// (#2249), or one that may not cross tasks where it says it may
+		// (#2222): a join takes the type that covers the other.
 		return types.FnFlagsCover(want, c.flagsOf(op))
 	}
 	// A public value is taken as secret where a secret is wanted: going
@@ -1198,16 +1200,10 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 			return c.invalidOp(e.At)
 		}
 		if isHandle(t) {
-			kw := "ref"
-			if e.Shared {
-				kw = "shared"
-			} else if e.Mut {
-				kw = "ref mut"
-			}
-			c.errorf(e.At, "%s of a handle, %s, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself", kw, t)
+			c.errorf(e.At, "%s of a handle, %s, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself", refKeyword(e.Mut, e.Shared), t)
 			return c.invalidOp(e.At)
 		}
-		c.noteRefParam(t, e.At)
+		c.noteRefParam(t, refKeyword(e.Mut, e.Shared), e.At)
 		c.consume(x, "box with ref")
 		if x.borrowed && !types.IsTrivial(t) {
 			return c.invalidOp(e.At)
@@ -2285,6 +2281,9 @@ func (c *Checker) howToCompare(t types.Type, marker, method string) string {
 		// No method can be added to the prelude's types: say what can
 		// be asked of one whose payload has no ==.
 		return fmt.Sprintf("%s is compared through what it holds, which has no ==; ask which variant it is with a match, or with == None, is_none() and is_some() on an Option", t)
+	}
+	if why := c.noMethodCompare(t, marker, method); why != "" {
+		return why
 	}
 	return fmt.Sprintf("give %s %s method", t, method)
 }
@@ -4001,6 +4000,10 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 			return c.invalidOp(e.At)
 		}
 		if !c.hasDefault(t) {
+			if n, ok := t.(*types.Named); ok && c.hiddenFields(n) {
+				c.errorf(e.At, "%s has no default value, and its fields are not exported outside package %s; %s", t, n.Obj.Pkg.Name, c.makeAdvice(n, false))
+				return c.invalidOp(e.At)
+			}
 			c.errorf(e.At, "%s has no default value; construct it with its fields", t)
 			return c.invalidOp(e.At)
 		}
@@ -4916,6 +4919,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	// whose parameter types are all written, which say the call's type
 	// parameters wherever they stand (#2172).
 	writtenOnly := false
+	// fixedBy is how each type parameter was fixed by the arguments read
+	// so far, for a public value beside a secret (secretBeside).
+	fixedBy := map[*types.TypeParam]fixedHow{}
 	pass := func(closures bool) {
 		for i, p := range params {
 			lit, isClosure := bound[i].(*ast.FuncLit)
@@ -5026,6 +5032,10 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			}
 			if generic {
 				ok := false
+				prior := map[*types.TypeParam]bool{}
+				for _, tp := range sig.TypeParams {
+					_, prior[tp] = binds[tp]
+				}
 				if isOpen(ops[i]) {
 					ok = unifyOpen(pt, ops[i], binds)
 				} else if ptr, isPtr := pt.(*types.Ptr); isPtr && ops[i].rawPtr {
@@ -5047,6 +5057,15 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 						// does (#2169).
 						c.literalBinds(pt, ops[i], binds)
 					}
+				}
+				if !ok && secretBeside(p, ops[i], binds, fixedBy) {
+					// A public value beside a secret is taken as one,
+					// whatever the order (SPEC §4.6, #2229): the argument
+					// check below widens it, as for a function not generic.
+					ok = true
+				}
+				if ok {
+					noteFixed(p, ops[i], sig.TypeParams, prior, binds, fixedBy)
 				}
 				if !ok && bindUnitsOnly(pt, ops[i].typ, binds) {
 					// Another number: the argument check below says
@@ -5370,7 +5389,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		c.checkGPUAtomic(callee.fn, binds, e.At)
 	}
 	if callee.fn != nil {
-		c.recordInstance(callee.fn, c.instanceBinds(callee, binds), e.At)
+		noteClosures(c.recordInstance(callee.fn, c.instanceBinds(callee, binds), e.At), params, bound)
 	}
 	if gpuFast(callee.fn) {
 		c.checkGPUFast(callee.fn, binds, e.At)
@@ -6206,6 +6225,10 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 	if ok {
 		st, _ = n.Underlying().(*types.Struct)
 	}
+	if msg := c.collLitAdvice(tx.typ); msg != "" {
+		c.errorf(e.At, "%s", msg)
+		return c.invalidOp(e.At)
+	}
 	if st == nil {
 		c.errorf(e.At, "%s is not a struct", tx.typ)
 		return c.invalidOp(e.At)
@@ -6215,6 +6238,27 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 	}
 	if types.IsArenaType(n) && c.arenaLit != ast.Expr(e) {
 		c.chapterf(chapterArenas, e.At, "%s is an @arena struct, which an arena makes: write the literal in a.make(%s{ ... }), for an arena a", n, n)
+	}
+	if c.hiddenFields(n) {
+		// Each field it names would be refused, and each it leaves out
+		// is missing: one refusal says what can be written instead.
+		c.errorf(e.At, "%s", c.hiddenLit(n))
+		// The values are still read, each as its field's type where the
+		// field is known, so that an untyped one, [] for a List, adds
+		// no line of its own (values' review of #2241).
+		for _, fi := range e.Fields {
+			if fi.Value == nil {
+				continue
+			}
+			var want types.Type
+			for _, sf := range st.Fields {
+				if sf.Name == fi.Name && !containsParam(sf.Type) {
+					want = sf.Type
+				}
+			}
+			c.expr(fi.Value, want)
+		}
+		return c.invalidOp(e.At)
 	}
 	binds := map[*types.TypeParam]types.Type{}
 	open := len(n.TypeParams) > 0 && len(n.Args) == 0
@@ -6701,7 +6745,7 @@ func (c *Checker) chanExpr(e *ast.ChanExpr) *operand {
 	return &operand{mode: value, typ: &types.Chan{Elem: elem}, pos: e.At}
 }
 
-// flagsOf is op's type as its function flags go: a named function
+// flagsOf is op's type as its function marks go: a named function
 // written for a value has no environment, as funcValue will record.
 func (c *Checker) flagsOf(op *operand) types.Type {
 	if op.mode == funcref {
@@ -6837,8 +6881,13 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		c.noteCopyChanged(v) // and changes the outer closure's copy
 	}
 	c.info.Closures[e] = ci
-	// Captures.
-	for v, pos := range fs.captures {
+	// Captures, in the order the body first names them: a capture of a
+	// nested closure is added to the enclosing one's here, and the
+	// enclosing closure's environment is laid out in that order, so a
+	// map's order would change the emitted code from one build to the
+	// next (#2248).
+	for _, v := range fs.captureOrder {
+		pos := fs.captures[v]
 		if v.Depth < outer.depth && outer.depth > 0 {
 			c.fn = outer
 			c.capture(v, pos)

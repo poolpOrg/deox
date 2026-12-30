@@ -69,3 +69,60 @@ fn main() {
     let show = fn() { println(f"{total}") }
     show()
 }
+
+struct Counter {
+    n: int
+}
+
+// An onexit or onerror written above the closure runs when its block
+// ends, after the closure, and reads the variable where the change is
+// not seen (#2231): refused as the read after it is.
+fn deferred() {
+    let mut x = 0
+    onexit println(f"onexit x {x}")
+    let mut fs = [fn()][]
+    fs.push(fn() { x += 1 })  // ERROR "x is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 82 by the onexit there, which runs when its block ends, after the closure is made"
+    fs[0]()
+}
+
+fn deferred_err() -> int! {
+    let mut x = 0
+    let mut h = shared Counter{ n: 1 }
+    onerror println(f"onerror x {x} h {h.n}")
+    let mut fs = [fn()][]
+    fs.push(fn() {  // ERROR "x is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 91 by the onerror there" // ERROR "h is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 91 by the onerror there"
+        x += 1
+        h = shared Counter{ n: 9 }
+    })
+    fs[0]()
+    return Ok(1)
+}
+
+// The closure made in a block inside the onexit's.
+fn deferred_outer(on: bool) {
+    let mut x = 0
+    onexit println(f"onexit x {x}")
+    if on {
+        let mut f = fn() { x += 1 }  // ERROR "x is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 104 by the onexit there"
+        f()
+    }
+}
+
+// Not refused: the onexit's block ends before the closure is made; the
+// closure is passed where it is called and changes x itself; and the
+// change is through the handle, which every copy sees.
+fn deferred_ok(on: bool) {
+    let mut x = 0
+    if on {
+        onexit println(f"inner x {x}")
+    }
+    let mut f = fn() { x += 1 }
+    f()
+    let mut y = 0
+    onexit println(f"y {y}")
+    twice(fn() { y += 1 })
+    let h = shared Counter{ n: 1 }
+    onexit println(f"h {h.n}")
+    let mut g = fn() { h.n = 9 }
+    g()
+}

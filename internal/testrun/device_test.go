@@ -168,6 +168,7 @@ func TestDeviceBatch(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "launches")
 	logger := launchLogger(t, log)[0]
 	most := 0
+	var keys []string // the last run's batch keys
 	run := func(mode string, files map[string]string) (string, []string) {
 		t.Helper()
 		t.Setenv("DEOX_TEST_BATCH", mode)
@@ -183,10 +184,12 @@ func TestDeviceBatch(t *testing.T) {
 		dev := &hostDevice{logger: logger, most: most}
 		dev.setup(bin, dir)
 		var out strings.Builder
-		if _, err := runDeviceTests(Options{CC: cc}, dev, info, &out); err != nil {
+		if _, err := runDeviceTests(Options{CC: cc, Verbose: true}, dev, info, &out); err != nil {
 			t.Fatalf("DEOX_TEST_BATCH=%q: %v\n%s", mode, err, out.String())
 		}
-		return out.String(), launches(t, log)
+		got, k := keyedLaunches(t, log)
+		keys = k
+		return out.String(), got
 	}
 	plain := map[string]string{"plain_test.dx": `@test fn a_passes() {
     println("from a")
@@ -230,6 +233,17 @@ func TestDeviceBatch(t *testing.T) {
 	most = 20
 	if report, got := run("", plain); strings.Join(got, "\n") != "--list\n--run-batch a_passes b_panics\n--run-batch c_passes" || verdicts(report)["c_passes"] != "ok" {
 		t.Errorf("at most 20 bytes of names a launch: launches %q:\n%s", got, report)
+	}
+	most = 0
+
+	// A test that forges its end line fails on a device as alone, where
+	// the batch is the default (#2219); in runs that fit adb too.
+	for _, m := range []int{0, 40} {
+		most = m
+		for _, mode := range []string{"", "reverse", "0"} {
+			report, _ := run(mode, forgeFixture)
+			checkForged(t, fmt.Sprintf("on a device, DEOX_TEST_BATCH=%q, %d bytes of names", mode, m), report, keys)
+		}
 	}
 	most = 0
 
@@ -283,7 +297,7 @@ func TestBatchChunks(t *testing.T) {
 	argv, _, most := a.batch()
 	total := 0
 	for _, c := range chunkNames(names, most) {
-		line := strings.Join(append(append(append([]string{}, argv[2:]...), "--run-batch"), c...), " ")
+		line := strings.Join(append(append(append([]string{}, argv[2:]...), "--run-batch", strings.Repeat("k", 32)), c...), " ")
 		if len(line) > 4096 {
 			t.Errorf("an adb shell of %d bytes, over 4 KiB", len(line))
 		}
@@ -291,6 +305,116 @@ func TestBatchChunks(t *testing.T) {
 	}
 	if total != len(names) {
 		t.Errorf("%d names in the runs, want %d", total, len(names))
+	}
+	// The shell adb starts is replaced by the test binary: no process
+	// on the device but the binary's own holds the batch's key in its
+	// arguments (#2219). The binary then leads adbd's session, which
+	// costs nothing since its opens pass O_NOCTTY (#2244): a terminal a
+	// test opens is not taken as its controlling one (#2243).
+	if !strings.HasSuffix(argv[2], " exec "+a.remote+"/test") {
+		t.Errorf("adb's batch command does not exec the binary: %q", argv[2])
+	}
+}
+
+// adbLikeDevice runs the batch through adb's own command line
+// (adb.batch) on this machine, as adbd runs it: in a shell that leads a
+// session of its own (setsid), the package at REMOTE/pkg and the binary
+// at REMOTE/test, the batch's arguments after the line as adb joins
+// them.
+type adbLikeDevice struct {
+	bin, dir, remote string
+}
+
+func (d *adbLikeDevice) setup(bin, dir string) error {
+	d.bin, d.dir = bin, dir
+	if err := os.Symlink(dir, filepath.Join(d.remote, "pkg")); err != nil {
+		return err
+	}
+	return os.Symlink(bin, filepath.Join(d.remote, "test"))
+}
+
+func (d *adbLikeDevice) run(ctx context.Context, test string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, d.bin, args...)
+	cmd.Dir = d.dir
+	return cmd.CombinedOutput()
+}
+
+func (d *adbLikeDevice) cleanup() {}
+
+func (d *adbLikeDevice) batch() (argv, env []string, most int) {
+	a := &adb{adb: "adb", remote: d.remote}
+	line, _, most := a.batch()
+	return []string{"setsid", "-w", "sh", "-c", line[2] + ` "$@"`, "sh"}, nil, most
+}
+
+// TestBatchSessionLeader: a batch run as adb runs it, in a shell that
+// leads its session and execs the binary, passes a test that opens a
+// terminal and closes it. The binary leads the session, which the test
+// checks, and its open passes O_NOCTTY (#2244), so the terminal does not
+// become its controlling one, whose hangup at the close killed the
+// batch with the test (main's Android job after #2239, std/os/pty's
+// a_master_alone; #2243 took the exec out until #2244). Linux only:
+// elsewhere an open does not take a controlling terminal. That adbd's
+// shell runs the line so is the Android job's to show.
+func TestBatchSessionLeader(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("a controlling terminal taken by an open is Linux's")
+	}
+	cc, err := exec.LookPath(target.HostCC(target.OnPath))
+	if err != nil {
+		t.Skipf("no C compiler: %v", err)
+	}
+	if _, err := exec.LookPath("setsid"); err != nil {
+		t.Skipf("no setsid: %v", err)
+	}
+	t.Setenv("DEOX_TEST_BATCH", "")
+	dir := batchFixture(t, map[string]string{"tty_test.dx": `import "io"
+import "os"
+import "os/pty"
+import "os/term"
+import "strings"
+
+// The batch's binary leads its session, as an exec'd adb shell's
+// does: /proc/self/stat's first field is the pid, and after the
+// command's name in parentheses, which may hold spaces, the state, the
+// parent, the group, then the session's id.
+@test fn a_leads_its_session() -> Result[(), io.Error] {
+    let stat = os.read_file("/proc/self/stat")?
+    let k = strings.last_index(stat, ")") or 0
+    let f = strings.split(stat[k + 2..], " ")
+    assert(f.len() > 3 && strings.split(stat, " ")[0] == f[3], "the batch leads its session")
+    return Ok
+}
+
+@test fn a_opens_a_terminal() -> Result[(), io.Error] {
+    let m = pty.open()?
+    let tty = os.open(m.slave_name())?
+    assert(term.is_terminal(tty), "the slave is a terminal")
+    return Ok
+}
+
+@test fn b_after() {
+    assert(1 + 1 == 2)
+}
+`})
+	info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Test: true}, dir)
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	bin, err := buildForDevice(Options{CC: cc}, info, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := &adbLikeDevice{remote: t.TempDir()}
+	if err := dev.setup(bin, dir); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if _, err := runDeviceTests(Options{CC: cc}, dev, info, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if v := verdicts(out.String()); v["a_leads_its_session"] != "ok" || v["a_opens_a_terminal"] != "ok" || v["b_after"] != "ok" {
+		t.Errorf("a terminal opened and closed in a batch adb runs: %v\n%s", v, out.String())
 	}
 }
 

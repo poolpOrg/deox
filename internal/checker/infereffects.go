@@ -83,7 +83,11 @@ func (e *effectsPass) learnEffectBounds() {
 			}
 		}
 	}
-	if len(learned) == 0 && len(recv) == 0 {
+	closures := false
+	for _, ic := range c.instCalls {
+		closures = closures || len(ic.closures) > 0
+	}
+	if len(learned) == 0 && len(recv) == 0 && !closures {
 		return
 	}
 	asked := func(ic instCall, tp *types.TypeParam) []string {
@@ -97,6 +101,11 @@ func (e *effectsPass) learnEffectBounds() {
 	// its receiver type's T asks it as a where of its own.
 	for changed := true; changed; {
 		changed = false
+		for i := range c.instCalls {
+			if c.learnFromClosures(&c.instCalls[i], learned) {
+				changed = true
+			}
+		}
 		for _, ic := range c.instCalls {
 			for tp, b := range ic.binds {
 				btp, isParam := b.(*types.TypeParam)
@@ -302,4 +311,45 @@ func (c *Checker) learnedEffectAt(fd *funcDecl, tp *types.TypeParam, marker, fil
 	}
 	c.infer.origins[tp][marker] = &boundOrigin{file: file, pos: pos, via: via, viaFn: viaFn}
 	c.info.Asked[fd.obj] = append(c.info.Asked[fd.obj], AskedBound{Param: tp.Name, Marker: marker, File: file, Line: pos.Line})
+}
+
+// learnFromClosures asks, of a private function's own type parameter
+// that a closure passed for ic's bare T captures a value of, the effects
+// T is bounded by: the callee drops the closure, and its drop drops the
+// capture (#2228). It is what passing the value itself, nb(u), asks of
+// U, and the instance check reads the capture against it (fnDrop). It
+// says whether it learned one.
+func (c *Checker) learnFromClosures(ic *instCall, learned map[*types.TypeParam][]string) bool {
+	changed := false
+	for _, ce := range ic.closures {
+		cl := c.info.Closures[ce.lit]
+		if cl == nil || !cl.Escapes {
+			// One that does not outlive the call drops none of its
+			// captures (fnDrop).
+			continue
+		}
+		for _, eff := range []Effect{NoBlock, NoAlloc, NoPanic, Realtime} {
+			if markerEffects(ce.tp)&eff == 0 {
+				continue
+			}
+			m := markerNames[eff]
+			for _, v := range cl.Captures {
+				if cl.ByRef[v] {
+					continue
+				}
+				mentionsParam(v.Type, func(btp *types.TypeParam) bool {
+					op, owned := c.infer.owners[btp]
+					if !owned || op.fd.decl.Pub || types.HasMarker(btp, m) {
+						return false
+					}
+					btp.Bounds = append(btp.Bounds, c.markerType(m))
+					c.learnedEffectAt(op.fd, btp, m, ic.file, ic.at, ce.tp, ic.fn)
+					learned[btp] = append(learned[btp], m)
+					changed = true
+					return false
+				})
+			}
+		}
+	}
+	return changed
 }

@@ -749,6 +749,9 @@ keeps or a slot it takes a value out of once, and the tools show it
 if the variable outside had changed: a closure that outlives the call
 changes its copy of a variable, and the code outside reads that
 variable after the closure is made, not inside another closure (#1416).
+An `onexit` or `onerror` written above the closure, in a block the
+closure is made in, reads after it: it runs when that block ends
+(#2231).
 The message names the three ways out: pass the closure where it is
 called, to a borrowed `fn` parameter; keep the state in a `shared`
 value both read; or have the closure return what it computes. A
@@ -1327,6 +1330,13 @@ Once another argument says `T`, the literal is of the named type with
 that `T`, whatever the order of the arguments: for
 `first[T](p: PairOf[T], x: T)`, `first((7, 8), 0)` is `first[int]`,
 and `(7, 8)` a `PairOf[int]`.
+A public value beside a secret makes `T` the secret, whatever the
+order of the arguments: with `k` a `Secret[u8]` and `p` a `u8`,
+`pick(k, p)` and `pick(p, k)` for `pick[T](a: T, b: T)` are
+`pick[Secret[u8]]`, and `p` is widened as an argument is (§4.6). Only
+a parameter of the bare `T` taken by value widens: a `T` that a public
+value fixed through a `[]T`, a `mut T` or a `List[T]` stays public,
+and a secret beside it is refused (#2229).
 The type wanted of the result says `T` for a closure literal as for a
 tuple or an array literal, which takes the type wanted of it.
 Only a literal adapts: a value of the declared-over type is refused,
@@ -5290,9 +5300,11 @@ runs out first; an error the function returns fails it too. A pass is
 evidence about this machine, not a proof, and a busy machine fails what
 a quiet one passes, which is why the timing is asked for. With
 `-ctrerun`, a test that passes with a |t| of 3 or more is timed again
-for six times as long, the report says whether that t grew by the
-square root of the length as a real difference's would, and the test
-fails if the rerun's |t| exceeds 10 or the rerun gives no figure. It
+for six times as long, the report says for each class that reached 3
+whether its t grew by the square root of the length as a real
+difference's would, and the test fails if the rerun's |t| exceeds 10
+or the rerun gives no figure; `-cttime` and `-ctrerun` are refused
+without `-ct`. It
 is the check of time behind the rules of secrets (§4.6); the targets
 without the hosted runtime run no timing tests.
 
@@ -7229,6 +7241,7 @@ that opens the report (§7.6):
 | closing a closed channel | `close of closed channel` (not yet: see below) |
 | every task waiting and nothing able to wake one | `every task is waiting, and nothing can wake one: a deadlock` |
 | a change through one `shared` handle while a borrow through another lives (§2.3) | `exclusivity violation: ...` |
+| more borrows of one object through `shared` handles at once than its count holds (§11.21) | `too many borrows of one object at once: ...` |
 | a copy of an interface value whose box holds a resource (§3.1) | `copy of an interface value that holds a resource: ...` |
 | a `sync.WaitGroup` count below zero | `wait group count went negative` |
 | `lock`, `get` or `swap` of a `sync.Mutex` a function panicked holding, and `Once.run` through one (§6.3) | `poisoned mutex: a function panicked holding its lock: MSG`, MSG the first panic's, or `poisoned mutex: a function panicked holding its lock, and its message could not be kept` |
@@ -7387,6 +7400,16 @@ reports an error, never a crash or a hang, beyond what it accepts:
 | decimal exponent of a float literal | ±10000 |
 | frames printed by a panic | 64 |
 | frame of one function | any; a frame larger than the stack's guard margin is probed |
+| live borrows of one object through `shared` handles at once | 2,147,483,647 on a 64-bit target; 32,767 on a 32-bit one |
+
+The count of an object's live borrows (§2.9) is in its header. A
+64-bit target's header holds 32 bits of it, in room the header has
+anyway, and no program's stack reaches that count before it ends. A
+32-bit target's header has no room for more than 16 bits without
+growing every object, so it holds 32,767 borrows of one object at
+once, which a recursion that borrows at each level can reach. The
+next borrow panics with "too many borrows of one object at once", not
+as an exclusivity violation, since nothing was modified.
 
 The depth to which generic instantiations may nest is limited, and an
 implementation says what its limit is; going past it is an error at

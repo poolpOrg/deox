@@ -1,0 +1,15 @@
+// A place whose type says its function has no captures takes only a
+// value whose function has none (#2249): a closure with captures is
+// not copyable (SPEC §2.9), and given such a type it was copied as a
+// plain struct, its environment freed twice. Bare, in a tuple and in
+// an Option.
+
+fn main() {
+    let s = "a string long enough to live on the heap, not inline"
+    let mut f = fn() -> int { return 3 }
+    f = fn() -> int { return s.len() }  // ERROR "a closure with captures cannot be given in assignment to f: a function value that crosses tasks or is copied must be a named function or a closure without captures"
+    let mut t = (fn() -> int { return 3 }, 1)
+    let u = (fn() -> int { return s.len() }, 2)
+    t = u  // ERROR "this (fn() -> int, int) cannot be given in assignment to t: a function value in it has captures, where (fn() -> int, int) holds only one with none, which is copied as it is (SPEC §2.9)"
+    println(f"{f()} {t.1}")
+}

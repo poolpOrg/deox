@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/target"
 )
 
@@ -37,7 +36,9 @@ func envSettings() ([]envSetting, error) {
 	return []envSetting{
 		// Where the cache is, refused or not (target.CachePlace, #2215).
 		{"DEOX_CACHE", target.CachePlace()},
-		{"DEOX_MODCACHE", filepath.Join(checker.CacheRoot(), "mod")},
+		// The module cache's place too, refused or not, as deox clean
+		// -modcache checks it (#2221).
+		{"DEOX_MODCACHE", filepath.Join(target.ModuleCachePlace(), "mod")},
 		{"DEOX_STD", std},
 		{"DEOX_OS", t.OS},
 		{"DEOX_ARCH", t.Arch},
@@ -96,8 +97,11 @@ func shellQuote(s string) string {
 }
 
 // cleanCommand is `deox clean [-n] [-modcache]`. It removes only the
-// directories the driver itself makes in the cache, by name: the cache
-// directory is the user's to point anywhere.
+// directories the driver itself makes in the cache, by name, and only
+// from a root deox tagged (target.CacheTag), or one holding nothing but
+// those names, which it tags: the cache directory is the user's to
+// point anywhere, a project or a home included, and their own bin or
+// run is not deox's to remove (#2221).
 func cleanCommand(args []string, stdout, stderr io.Writer) int {
 	dry, mods := false, false
 	for _, a := range args {
@@ -115,7 +119,8 @@ func cleanCommand(args []string, stdout, stderr io.Writer) int {
 	// owns: one refused for its mode alone (made 0775 under a umask of
 	// 002) is emptied as any; a link, even the user's own, a file or
 	// another user's directory is named and left (#2215): emptying
-	// through a link would remove what it leads to.
+	// through a link would remove what it leads to. One holding anything
+	// deox does not make, untagged, is named and left too (#2221).
 	status := 0
 	cache := target.CachePlace()
 	var dirs []string
@@ -123,12 +128,30 @@ func cleanCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "deox clean: not emptying %s: %s\n", cache, why)
 		status = 1
 	} else {
+		if !dry {
+			target.AdoptCache(cache)
+		}
 		for _, d := range []string{"obj", "bin", "rt", "rt-test", "debug", "run", "script", "std", "cc", "shim"} {
 			dirs = append(dirs, filepath.Join(cache, d))
 		}
 	}
 	if mods {
-		dirs = append(dirs, filepath.Join(checker.CacheRoot(), "mod"))
+		// The module cache's root by the same rule, unchecked as it is
+		// named: checker.CacheRoot follows a link of the user's own, and
+		// would empty what it leads to (#2221). Where it is the build
+		// cache's root, a refusal has been said once already.
+		root := target.ModuleCachePlace()
+		if why := target.CleanRefusal(root); why != "" {
+			if root != cache {
+				fmt.Fprintf(stderr, "deox clean: not emptying %s: %s\n", root, why)
+			}
+			status = 1
+		} else {
+			if !dry && root != cache {
+				target.AdoptCache(root)
+			}
+			dirs = append(dirs, filepath.Join(root, "mod"))
+		}
 	}
 	for _, d := range dirs {
 		if _, err := os.Lstat(d); err != nil {

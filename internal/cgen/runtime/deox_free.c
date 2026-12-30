@@ -358,8 +358,16 @@ static void dx_note_panic(const char *msg, size_t len) {
 	dx_panic_unwinding_len = len;
 }
 
+/* Under WASI the message is said before the cleanups (deox_wasi.c). */
+#if defined(DX_WASI)
+#define DX_PANIC_SAY(msg, len) dx_host_panic_say(msg, len)
+#else
+#define DX_PANIC_SAY(msg, len) ((void)0)
+#endif
+
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
 	DX_PANIC_MASK();
+	DX_PANIC_SAY(dx_str_data(msg), msg.len);
 	dx_note_panic(dx_str_data(msg), msg.len);
 	dx_unwind(dx_str_data(msg), msg.len);
 	dx_panic_unwinding_len = 0;
@@ -368,6 +376,7 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	DX_PANIC_MASK();
+	DX_PANIC_SAY(msg, __builtin_strlen(msg));
 	dx_note_panic(msg, __builtin_strlen(msg));
 	dx_unwind(msg, __builtin_strlen(msg));
 	dx_panic_unwinding_len = 0;
@@ -378,6 +387,17 @@ __attribute__((noreturn)) void dx_stack_overflow(void) { dx_panic_cstr("stack ov
 
 __attribute__((noreturn)) void dx_xl_panic(void) {
 	dx_panic_cstr("exclusivity violation: the object is modified through a shared handle while a borrow through another handle is live");
+}
+
+/* A full count's text names the number the target's count holds (SPEC
+ * §11.21). */
+__attribute__((noreturn, cold)) void dx_xl_trap(unsigned x) {
+	if (x != DX_XL_EXCL - 1) dx_xl_panic();
+#if UINTPTR_MAX > 0xffffffffu
+	dx_panic_cstr("too many borrows of one object at once: its header counts 2147483647");
+#else
+	dx_panic_cstr("too many borrows of one object at once: a 32-bit target's header counts 32767");
+#endif
 }
 
 /* ------------------------------------------------------------------ */

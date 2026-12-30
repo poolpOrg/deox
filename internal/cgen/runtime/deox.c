@@ -783,6 +783,17 @@ __attribute__((noreturn)) void dx_xl_panic(void) {
 	dx_panic_cstr("exclusivity violation: the object is modified through a shared handle while a borrow through another handle is live");
 }
 
+/* A full count's text names the number the target's count holds (SPEC
+ * §11.21). */
+__attribute__((noreturn, cold)) void dx_xl_trap(unsigned x) {
+	if (x != DX_XL_EXCL - 1) dx_xl_panic();
+#if UINTPTR_MAX > 0xffffffffu
+	dx_panic_cstr("too many borrows of one object at once: its header counts 2147483647");
+#else
+	dx_panic_cstr("too many borrows of one object at once: a 32-bit target's header counts 32767");
+#endif
+}
+
 /* On Android a panic's message goes to logcat as well: an app's
  * standard error goes nowhere. The trace stays on standard error, which
  * a test run through adb shows. */
@@ -4663,6 +4674,25 @@ static void dx_bt_lines(const dx_bt_image *im, dx_bt_frame *fr, int n, bool sort
 #include <dlfcn.h>
 #endif
 
+/* Whether sym, a frame's function, is the C entry of prev, the frame
+ * below it, under the LLVM backend: one function to the reader, so one
+ * frame. A function called from C (main, the entry of a task) has an
+ * entry that only calls the definition, ll_ and the same name; a
+ * closure's entry is dxc_c<n> and its body dxc_fnll<n>, of the same
+ * number, which the link may fold into the entry (#2187), and then only
+ * the entry is a frame. A closure that calls itself again is a body
+ * above that entry, and stays (#2230, as the task dump since #2192). */
+static bool dx_bt_entry_of(const char *prev, const char *sym) {
+	if (sym == NULL || prev == NULL) return false;
+	if (strncmp(prev, "ll_", 3) == 0 && strcmp(prev + 3, sym) == 0) return true;
+	if (strncmp(prev, "dxc_fnll", 8) != 0 || strncmp(sym, "dxc_c", 5) != 0) return false;
+	const char *a = prev + 8, *b = sym + 5;
+	while (*a >= '0' && *a <= '9' && *a == *b) a++, b++;
+	/* The same number, at least a digit, each name ending there or at
+	 * a compiler's suffix (dx_bt_demangle). */
+	return a != prev + 8 && (*a == '\0' || *a == '.') && (*b == '\0' || *b == '.');
+}
+
 /* A run of the same frame, a recursion that overflowed the stack, is
  * written once and counted: the frame just written at [mark, b->len)
  * is taken back when it is the one before it, and the count is written
@@ -4744,11 +4774,9 @@ static void dx_backtrace(void) {
 		const char *prev = NULL;
 		for (int i = 0; i < n; i++) {
 			const char *sym = dx_bt_symbol(&im, fr[i].addr);
-			/* Under the LLVM backend a function called from C (main, the
-			 * entry of a task, a closure) has a C entry that only calls
-			 * the definition, ll_ and the same name: one function to the
-			 * reader, so one frame. */
-			bool entry = sym != NULL && prev != NULL && strncmp(prev, "ll_", 3) == 0 && strcmp(prev + 3, sym) == 0;
+			/* An IR function's C entry above its definition: one frame
+			 * (dx_bt_entry_of). */
+			bool entry = dx_bt_entry_of(prev, sym);
 			prev = sym;
 			if (entry) continue;
 			size_t mark = b.len;
@@ -4795,7 +4823,7 @@ static void dx_backtrace(void) {
 		size_t mark = b.len;
 		const char *sym = dladdr((char *)pcs[i] - 1, &info) != 0 ? info.dli_sname : NULL;
 		/* An IR function's C entry, as in the ELF loop above: one frame. */
-		bool entry = sym != NULL && prev != NULL && strncmp(prev, "ll_", 3) == 0 && strcmp(prev + 3, sym) == 0;
+		bool entry = dx_bt_entry_of(prev, sym);
 		prev = sym;
 		if (entry) continue;
 		dx_bt_puts(&b, "  at ");
@@ -5237,6 +5265,20 @@ int dx_select(dx_sel_case *cases, int n, bool has_default) {
 
 static char *dx_cstr(dx_string s); /* below, with the other file operations */
 
+/* Every open of a path the program gives passes O_NOCTTY: a process
+ * that leads its session with no controlling terminal would otherwise
+ * take the first terminal it opens as its controlling one, on Linux and
+ * Android, and die of the hangup when the terminal's other side closes
+ * (a test of std/os/pty, in a batch adb's shell had exec'd, #2244).
+ * Nothing of std's wants a terminal that way: pty.spawn's child opens
+ * its slave itself and asks for it with TIOCSCTTY. 0 where there is no
+ * such flag. */
+#ifdef O_NOCTTY
+#define DX_NOCTTY O_NOCTTY
+#else
+#define DX_NOCTTY 0
+#endif
+
 int dx_rt_open(dx_string path, int *fd_out) {
 #ifdef DX_SIM
 	int fe = dx_sim_disk_fault(DX_DISK_OPEN, -1);
@@ -5244,7 +5286,7 @@ int dx_rt_open(dx_string path, int *fd_out) {
 #endif
 	char *cpath = dx_cstr(path);
 	if (cpath == NULL) return EINVAL;
-	int fd = open(cpath, O_RDONLY | O_CLOEXEC);
+	int fd = open(cpath, O_RDONLY | O_CLOEXEC | DX_NOCTTY);
 	int e = errno;
 	free(cpath);
 	if (fd < 0) return e;
@@ -7755,7 +7797,31 @@ static _Atomic int dx_signals_heard;
  * started in, and, under $DEOX_TEST_TMPBASE, a TMPDIR of its own. A
  * test that made os.notify heard ends the batch after its end line,
  * with a break line: the deadlock check is off for good from then on,
- * and the runner starts the rest in another process. */
+ * and the runner starts the rest in another process.
+ *
+ * Each line carries the launch's key, the first argument after
+ * --run-batch, which the runner made at random for this launch: a line
+ * without it is a test's own output, whatever it says (#2219). The key
+ * is taken out before the package's initialisers run
+ * (dx_test_batch_key): its bytes in the argument area are cleared, which
+ * /proc/self/cmdline and macOS's KERN_PROCARGS2 read, and os.args lists
+ * the names alone. On Windows the process's command line
+ * (GetCommandLineW) keeps it, out of reach of std. */
+static char dx_batch_key[65];
+
+void dx_test_batch_key(void) {
+	if (dx_argc < 3 || strcmp(dx_argv[1], "--run-batch") != 0) return;
+	char *k = dx_argv[2];
+	size_t len = strlen(k);
+	if (len >= sizeof dx_batch_key) len = sizeof dx_batch_key - 1;
+	memcpy(dx_batch_key, k, len);
+	dx_batch_key[len] = 0;
+	memset(k, 0, strlen(k));
+	for (int i = 2; i + 1 < dx_argc; i++) dx_argv[i] = dx_argv[i + 1];
+	dx_argc--;
+	dx_argv[dx_argc] = NULL;
+}
+
 void dx_test_batch(int n, char **names, void (*run)(const char *)) {
 	/* The size dx_rt_cwd reads the directory with (os.cwd). */
 	char start_buf[4096];
@@ -7785,15 +7851,15 @@ void dx_test_batch(int n, char **names, void (*run)(const char *)) {
 		}
 #endif
 		dx_exit_code = 0;
-		fprintf(stderr, "\036deox-test start %s\n", names[i]);
+		fprintf(stderr, "\036deox-test %s start %s\n", dx_batch_key, names[i]);
 		fflush(stderr);
 		int64_t t0 = dx_now_ns();
 		run(names[i]);
 		int64_t dt = dx_now_ns() - t0;
 		fflush(stdout);
-		fprintf(stderr, "\036deox-test end %s %d %lld\n", names[i], dx_exit_code, (long long)dt);
+		fprintf(stderr, "\036deox-test %s end %s %d %lld\n", dx_batch_key, names[i], dx_exit_code, (long long)dt);
 		if (atomic_load(&dx_signals_heard) && i + 1 < n) {
-			fprintf(stderr, "\036deox-test break %s os.notify\n", names[i]);
+			fprintf(stderr, "\036deox-test %s break %s os.notify\n", dx_batch_key, names[i]);
 			fflush(stderr);
 			break;
 		}
@@ -8383,7 +8449,7 @@ static char *dx_cstr(dx_string s) {
 int dx_rt_append(dx_string path, int *fd_out) {
 	char *c = dx_cstr(path);
 	if (c == NULL) return EINVAL;
-	int fd = open(c, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+	int fd = open(c, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | DX_NOCTTY, 0644);
 	int e = errno;
 	free(c);
 	if (fd < 0) return e;
@@ -8724,7 +8790,7 @@ int dx_rt_open_with(dx_string path, bool rd, bool wr, bool append, bool create, 
 	 * only for reading: refused here, where the system would either
 	 * refuse or quietly truncate. */
 	if ((!rd && !wr) || ((create || create_new || trunc) && !wr)) return EINVAL;
-	int flags = O_CLOEXEC | (rd && wr ? O_RDWR : wr ? O_WRONLY : O_RDONLY);
+	int flags = O_CLOEXEC | DX_NOCTTY | (rd && wr ? O_RDWR : wr ? O_WRONLY : O_RDONLY);
 	if (append) flags |= O_APPEND;
 	if (create_new) flags |= O_CREAT | O_EXCL;
 	else if (create) flags |= O_CREAT;
@@ -10284,7 +10350,7 @@ int dx_rt_create(dx_string path, int *fd_out) {
 #endif
 	char *c = dx_cstr(path);
 	if (c == NULL) return EINVAL;
-	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | DX_NOCTTY, 0644);
 	int e = errno;
 	free(c);
 	if (fd < 0) return e;
@@ -11510,7 +11576,7 @@ done:
 }
 
 static int dx_prof_open(const char *path) {
-	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | DX_NOCTTY, 0644);
 	return fd;
 }
 

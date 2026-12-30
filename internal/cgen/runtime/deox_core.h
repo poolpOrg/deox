@@ -387,11 +387,31 @@ typedef int64_t dx_count;
 typedef int32_t dx_count;
 #endif
 
+/* The count of live borrows through shared handles (dx_xl_borrow): on
+ * a 64-bit target 32 bits, in what was the header's padding after
+ * flags, so that no program reaches it before its stack ends; a 32-bit
+ * target's header has no padding, and widening it would grow every
+ * box, so its count stays 16 bits, a limit SPEC §11.21 states (#2233).
+ * Its top bit is DX_XL_EXCL. */
+#if UINTPTR_MAX > 0xffffffffu
+typedef uint32_t dx_xl_count;
+#define DX_XL_EXCL 0x80000000u
+#else
+typedef uint16_t dx_xl_count;
+#define DX_XL_EXCL 0x8000u
+#endif
+
 typedef struct dx_hdr {
 	dx_count count;
 	uint16_t flags;
-	uint16_t xl; /* exclusivity: live borrows through shared handles, or DX_XL_EXCL */
+	dx_xl_count xl; /* exclusivity: live borrows through shared handles, or DX_XL_EXCL */
 } dx_hdr;
+/* The layout the LLVM backend writes by hand (llvm3.go, hdrSize and
+ * xlCount): two words, flags after the count, xl after flags at its
+ * own alignment; the same size on both widths as before xl grew. */
+_Static_assert(sizeof(dx_hdr) == 2 * sizeof(dx_count), "dx_hdr is two words");
+_Static_assert(offsetof(dx_hdr, flags) == sizeof(dx_count), "dx_hdr.flags follows the count");
+_Static_assert(offsetof(dx_hdr, xl) == sizeof(dx_count) + sizeof(dx_xl_count) && sizeof(dx_xl_count) == sizeof(dx_count) / 2, "dx_hdr.xl is half a word, after flags");
 
 static inline void dx_hdr_init(dx_hdr *h) { h->count = 1; h->flags = 0; h->xl = 0; }
 
@@ -402,10 +422,14 @@ static inline void dx_hdr_init(dx_hdr *h) { h->count = 1; h->flags = 0; h->xl = 
  * needs xl to be zero and, for the duration of a mut method call,
  * holds DX_XL_EXCL so that a borrow taken meanwhile traps. Objects a
  * a shared handle can reach never cross tasks, so none of this is atomic. */
-#define DX_XL_EXCL 0x8000u
 __attribute__((noreturn)) void dx_xl_panic(void);
+/* A borrow that finds the count at DX_XL_EXCL - 1 or above: held
+ * exclusively, a violation, or full, which is none, since nothing was
+ * modified. One test on the way that is taken; the trap tells the two
+ * apart. */
+__attribute__((noreturn, cold)) void dx_xl_trap(unsigned x);
 static inline void dx_xl_borrow(dx_hdr *h) {
-	if (__builtin_expect(h->xl & DX_XL_EXCL, 0) || h->xl == DX_XL_EXCL - 1) dx_xl_panic();
+	if (__builtin_expect(h->xl >= DX_XL_EXCL - 1, 0)) dx_xl_trap(h->xl);
 	h->xl++;
 }
 static inline void dx_xl_release(dx_hdr *h) { h->xl--; }

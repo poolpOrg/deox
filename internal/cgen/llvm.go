@@ -1558,7 +1558,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	// into the IR's module (cmd/deox, unitBitcode), where it would
 	// otherwise be inlined into its C caller, main's into dx_main_task,
 	// and a panic's trace would lose the function's name.
-	def := fmt.Sprintf("__attribute__((noinline)) %s { %s }\n", l.g.signatureC(inst), body)
+	def := fmt.Sprintf("%s { %s }\n", l.entrySignatureC(inst), body)
 	l.g.funcs.WriteString(def)
 	if l.leaves[inst.fn] && !scrub {
 		if l.thunks == nil {
@@ -5782,4 +5782,17 @@ func umaxLit(bits int) string {
 		return "4294967295"
 	}
 	return "18446744073709551615"
+}
+
+// entrySignatureC is the header of the C entry of an IR definition:
+// the function's C signature, noinline, without what inlineAttrC gives
+// @inline (DX_INLINE, DX_INLINE_KERNEL, inline). The IR definition
+// carries @inline's attribute itself (alwaysinline or inlinehint), and
+// the entry is out of line by design: written with both, gcc warned of
+// the pair into the build's output (#2234). @cold keeps its cold.
+func (l *llGen) entrySignatureC(inst *fnInst) string {
+	if strings.Contains(l.g.inlineAttrC(inst), "cold") {
+		return l.g.signatureCWith(inst, "__attribute__((cold, noinline)) ")
+	}
+	return l.g.signatureCWith(inst, "__attribute__((noinline)) ")
 }

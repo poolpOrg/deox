@@ -270,9 +270,20 @@ and the error names the value: "drops a Named, an interface value
 whose drop is not known here; borrow it or hand it on". The same holds
 for an aggregate that holds one, for the drop after a call that an
 interface or a `fn` type keeps and the function only lends, and for a
-type argument bound to a type parameter bounded by the effect. The way
-out is to borrow the value, to hand it on, or to bound the type
-parameter. A function that is not `pub` has that bound inferred from
+type argument bound to a type parameter bounded by the effect. A
+function value bound so is read where the instance is made, from the
+value passed for a parameter of the bare type parameter that the
+function keeps (#2228): one it only borrows is not dropped by it. A
+named function and a closure that captures nothing have no
+environment, and one that does not outlive the call points at the
+caller's variables; a closure that does outlive it frees the box that
+holds its captures, which only `@noblock` allows, and drops each of
+them. A capture whose type is a private function's own type parameter
+asks it the effect, as passing the value itself does: `nb(fn() => u)`
+in a private `outer[U]` asks `U: noblock`. A function given inside another type, `Some(f)` for
+an `Option[T]`, has an environment not known there, and is refused as
+the closure in a struct is. The way out is to borrow the value, to
+hand it on, or to bound the type parameter. A function that is not `pub` has that bound inferred from
 its own attribute (#608 step 14): a `@noalloc fn keep[T](x: T)` that
 drops `x` asks `T: noalloc`, a `@realtime` function that calls its `F`
 asks `F: ... + realtime`, and a call is checked against it as against

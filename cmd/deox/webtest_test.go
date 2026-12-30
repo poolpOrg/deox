@@ -36,7 +36,9 @@ func sameReport(s string) string {
 // instance of the module, so a panic fails its own test alone, and the
 // report is deox test's, times and backtraces aside (docs/course.md,
 // step 3). The packages are the tutorial's textkit/slug, whose tests
-// pass, and one with a failing test and one that panics after printing.
+// pass, and one with a failing test and one that panics after printing,
+// and one whose tests panic holding a value with a drop, one of them a
+// drop that panics too (#2254).
 func TestWebTests(t *testing.T) {
 	wasmReady(t)
 	if _, err := exec.LookPath("node"); err != nil {
@@ -49,6 +51,9 @@ func TestWebTests(t *testing.T) {
 	pkgs := map[string]string{
 		"slug":     filepath.Join(wd, "..", "..", "docs", "tutorial", "code", "12_modules", "textkit", "slug"),
 		"webtests": filepath.Join(wd, "testdata", "webtests"),
+		// A panic's message is the first line, before its drops' output,
+		// and a drop's panic comes after it, not in its place (#2254).
+		"webdrops": filepath.Join(wd, "testdata", "webdrops"),
 	}
 	cache := t.TempDir()
 	for name, pkg := range pkgs {
