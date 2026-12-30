@@ -34,7 +34,9 @@
 <nav class="crumbs"><a href="../../../index.html">deox</a> › examples › mobile › greet › <b>greet.dx</b></nav>
 <main>
 <p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=examples/mobile/greet/greet.dx">Run in the playground</a> <a class="btn" href="greet.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">// greet: the library under examples/mobile's two apps (docs/mobile.md,
+<pre class="code source" data-lang="dx">@build(os != "none")
+
+// greet: the library under examples/mobile's two apps (docs/mobile.md,
 // step 6), the iOS app's Greet.xcframework and the Android app's
 // libgreet.so. What the apps show is computed here; their interfaces
 // are Swift's and Kotlin's.
@@ -43,6 +45,8 @@
 // Kotlin calls the JNI ones of greet_jni.dx. A string crosses into the
 // library as a pointer and a length, and out of it into a buffer the
 // caller gives, its length the result.
+//
+// Not built for none, which has no tasks for total's parts.
 import "ffi"
 import "strings"
 import "task"

@@ -4882,7 +4882,10 @@ the architecture, or both. A file ending in <code>_openbsd</code> builds only th
 condition handles combinations the suffix cannot express. A file with a
 <code>_test</code> suffix belongs to the package's test build and nothing else,
 and what stands before <code>_test</code> selects it like any other file:
-<code>pipe_windows_test.dx</code> holds tests for Windows alone.</p>
+<code>pipe_windows_test.dx</code> holds tests for Windows alone. A target of the
+system <code>none</code> has no test build, since its tests cannot run there:
+no <code>_test.dx</code> file is read for it, and its packages are checked
+without them.</p>
 <p>The systems are <code>darwin</code>, <code>ios</code>, <code>iossimulator</code>, <code>linux</code>, <code>android</code>,
 <code>openbsd</code>, <code>freebsd</code>, <code>netbsd</code>, <code>windows</code>, <code>none</code> and <code>wasi</code>, the
 architectures <code>amd64</code>, <code>arm64</code>, <code>riscv64</code>, which pairs with <code>linux</code>,
