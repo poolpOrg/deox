@@ -1143,6 +1143,12 @@ struct dx_task {
 	 * there must still recognize its own task and never join itself.
 	 * This flag fits beside swapping without growing every task. */
 	bool cleaning_captures;
+#if defined(DX_LIB) && !defined(DX_SIM)
+	/* The wait group of the group or scope that counts this task while
+	 * it runs (dx_spawn_scoped), for a library's start: an initialiser
+	 * that joins it while the task waits for the start panics (#2293). */
+	struct dx_wg *counted_in;
+#endif
 	/* runtime.main_thread: how deep the task is in calls of it, while it
 	 * holds the program's first thread or waits for it (dx_host);
 	 * host_next, below, links the waiters. Beside the two flags, in
@@ -2753,6 +2759,9 @@ static void dx_task_closure_run(void *p) {
 	t->scope = NULL;
 	t->cleaning_captures = false;
 	dx_scope_drop(scope);
+#if defined(DX_LIB) && !defined(DX_SIM)
+	t->counted_in = NULL;
+#endif
 	dx_wg_add(s.running, -1);
 	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
 }
@@ -2781,6 +2790,9 @@ void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 	dx_scope_share(scope);
 	t->scope = dx_scope_copy(scope);
 	t->stop = scope->stop;
+#if defined(DX_LIB) && !defined(DX_SIM)
+	t->counted_in = running;
+#endif
 	dx_ready(t);
 #ifdef DX_SIM
 	dx_sim_yield_point();
@@ -3970,6 +3982,69 @@ static void dx_lib_inits_task(void *arg) {
 	atomic_store_explicit(&dx_lib_init_task, NULL, memory_order_release);
 }
 
+/* While the start runs, the tasks a call back into the library has
+ * made wait for it (dx_lib_enter), and the wait group the initialisers'
+ * task joins (dx_wg_wait), both under dx_lib_mu: an initialiser that
+ * joins a group whose task waits for the start would wait for good, in
+ * either order, the task first or the join first, so each side looks
+ * for the other and the program panics (#2293). A task of a task of
+ * the group, a channel the initialisers wait on and a thread of C's
+ * they join are not seen: those still wait for good (SPEC §9). */
+static pthread_mutex_t dx_lib_mu = PTHREAD_MUTEX_INITIALIZER;
+/* The record grows with the tasks waiting for the start. Where it
+ * cannot, out of memory, the start is noted as overflowed, and any
+ * later join of the initialisers' task panics saying so: a panic that
+ * may be false is better than a wait for good (the leader's review of
+ * #2312). */
+static dx_task **dx_lib_blocked;
+static int dx_lib_nblocked, dx_lib_cblocked;
+static bool dx_lib_overflowed;
+static struct dx_wg *dx_lib_init_wait;
+#define DX_LIB_WAITED "the library's initialisers wait for a task that called the library back through C, which waits for the start to end (SPEC §9)"
+#define DX_LIB_OVERFLOWED "the library's initialisers wait while more tasks wait for the start than the runtime had memory to note, and the wait may be on one of them (SPEC §9)"
+
+/* Under dx_lib_mu: t, waiting for the start, is noted. */
+static void dx_lib_note(dx_task *t) {
+	if (dx_lib_nblocked == dx_lib_cblocked) {
+		int c = dx_lib_cblocked == 0 ? 16 : dx_lib_cblocked * 2;
+		dx_task **p = realloc(dx_lib_blocked, (size_t)c * sizeof *p);
+		if (p == NULL) {
+			dx_lib_overflowed = true;
+			return;
+		}
+		dx_lib_blocked = p;
+		dx_lib_cblocked = c;
+	}
+	dx_lib_blocked[dx_lib_nblocked++] = t;
+}
+
+/* The initialisers' task joins w, whose lock it holds: it panics if a
+ * task w counts waits for the start, and is otherwise noted as joining
+ * w for a task that comes to wait while it does. */
+static void dx_lib_join(struct dx_wg *w) {
+	pthread_mutex_lock(&dx_lib_mu);
+	if (dx_lib_overflowed) {
+		pthread_mutex_unlock(&dx_lib_mu);
+		pthread_mutex_unlock(&w->mu);
+		dx_panic_cstr(DX_LIB_OVERFLOWED);
+	}
+	for (int i = 0; i < dx_lib_nblocked; i++) {
+		if (dx_lib_blocked[i]->counted_in == w) {
+			pthread_mutex_unlock(&dx_lib_mu);
+			pthread_mutex_unlock(&w->mu);
+			dx_panic_cstr(DX_LIB_WAITED);
+		}
+	}
+	dx_lib_init_wait = w;
+	pthread_mutex_unlock(&dx_lib_mu);
+}
+
+static void dx_lib_joined(void) {
+	pthread_mutex_lock(&dx_lib_mu);
+	dx_lib_init_wait = NULL;
+	pthread_mutex_unlock(&dx_lib_mu);
+}
+
 static void dx_lib_start(void) {
 	dx_init(0, NULL);
 	dx_stack_sizes();
@@ -3980,6 +4055,13 @@ static void dx_lib_start(void) {
 	dx_os_lib_threads(false);
 	free(workers);
 	dx_lib_handoff(dx_lib_inits_task, NULL);
+	pthread_mutex_lock(&dx_lib_mu);
+	free(dx_lib_blocked);
+	dx_lib_blocked = NULL;
+	dx_lib_nblocked = dx_lib_cblocked = 0;
+	dx_lib_overflowed = false;
+	dx_lib_init_wait = NULL;
+	pthread_mutex_unlock(&dx_lib_mu);
 }
 
 static pthread_once_t dx_lib_once = PTHREAD_ONCE_INIT;
@@ -3995,6 +4077,19 @@ static void dx_lib_enter(void) {
 		dx_worker *w = dx_worker_now();
 		if (w != NULL && w->current == init)
 			dx_panic_cstr("an export of this library was called while its initialisers run: they called C, which called the library back before its start was done (SPEC §9)");
+		if (w != NULL && w->current != NULL) {
+			/* Another task, waiting for the start below: a panic if the
+			 * initialisers already join its group, and noted for a join
+			 * that comes after (#2293). */
+			dx_task *t = w->current;
+			pthread_mutex_lock(&dx_lib_mu);
+			if (t->counted_in != NULL && t->counted_in == dx_lib_init_wait) {
+				pthread_mutex_unlock(&dx_lib_mu);
+				dx_panic_cstr(DX_LIB_WAITED);
+			}
+			dx_lib_note(t);
+			pthread_mutex_unlock(&dx_lib_mu);
+		}
 	}
 	pthread_once(&dx_lib_once, dx_lib_start);
 }
@@ -10088,9 +10183,17 @@ void dx_wg_wait(dx_wg *w) {
 	pthread_mutex_t *mu = &w->mu;
 	dx_task *self = dx_current();
 	dx_callback_no_wait(self, &mu, 1);
+#if defined(DX_LIB) && !defined(DX_SIM)
+	/* The initialisers' task, joining while the library starts (#2293). */
+	bool joining = atomic_load_explicit(&dx_lib_init_task, memory_order_acquire) == self;
+	if (__builtin_expect(joining, 0)) dx_lib_join(w);
+#endif
 	dx_waiter x = { self, NULL, NULL, 0, false, NULL };
 	dx_wq_push(&w->head, &w->tail, &x);
 	dx_park(DX_WAIT_WG, w, &mu, 1);
+#if defined(DX_LIB) && !defined(DX_SIM)
+	if (__builtin_expect(joining, 0)) dx_lib_joined();
+#endif
 }
 
 void dx_wg_free(dx_wg *w) {
