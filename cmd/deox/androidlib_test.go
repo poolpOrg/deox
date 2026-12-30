@@ -149,7 +149,10 @@ func TestAndroidLibrary(t *testing.T) {
 				for r := 1; r <= 3; r++ {
 					want += fmt.Sprintf("round %d: 7890, mapped yes\n", r)
 				}
-				if out, status := run("./unload ./libchurn.so"); status != "0" || out != want {
+				// The library's absolute path: unload.c looks for it as
+				// given in /proc/self/maps, where the kernel writes the
+				// mapping's own (asm's review).
+				if out, status := run("./unload " + at + "/libchurn.so"); status != "0" || out != want {
 					t.Errorf("the host: status %s\n%s\nwant\n%s", status, out, want)
 				}
 			})
