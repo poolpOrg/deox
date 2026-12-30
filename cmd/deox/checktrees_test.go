@@ -163,7 +163,7 @@ var (
 	checkTreePackage = regexp.MustCompile(`^(ok|FAIL) +(\S+)$`)
 	checkTreeSkip    = regexp.MustCompile(`^skip  (\S+) \(not built for (\S+)\)$`)
 	checkTreeCount   = regexp.MustCompile(`^(\d+) error\(s\)$`)
-	checkTreeSummary = regexp.MustCompile(`^(ok: \d+ packages for \S+|FAIL: \d+ of \d+ packages failed for \S+), \d+ not built$`)
+	checkTreeSummary = regexp.MustCompile(`^(?:ok: \d+ packages for (\S+)|FAIL: (\d+) of \d+ packages failed for (\S+)), \d+ not built$`)
 )
 
 // checkTreesLeft reads what deox check -target tg ./tree/... printed,
@@ -178,9 +178,12 @@ var (
 // targets; and treeSkips' packages for theirs. Refused: any other
 // error; a line of no form deox check prints; a FAIL with no error of
 // its own, or one whose count says more errors than were read; a skip
-// treeSkips does not pin; one it pins that did not come; and an exit
-// status the lines do not account for, code not 0 with no FAIL read
-// (a driver that died saying nothing) or 0 with one.
+// treeSkips does not pin; one it pins that did not come; and a run
+// the last line does not close: no summary line (a driver killed
+// partway, by a signal, the memory's limit or a timeout, which may
+// have said a FAIL first), an exit status that is not the summary's
+// (1 for "FAIL: N of M", 0 for "ok:"), or a FAIL summary whose N is
+// not the count of FAIL lines read.
 func checkTreesLeft(output, root, tree, tg string, code int, fails map[string]bool) (passed, refused []string) {
 	type entry struct{ file, msg, text string }
 	var entries []entry // the errors of the package being read
@@ -247,7 +250,9 @@ func checkTreesLeft(output, root, tree, tg string, code int, fails map[string]bo
 		entries, counted = nil, -1
 	}
 	skipped := map[string]bool{}
-	failed := false // a FAIL line was read
+	failed := 0      // the FAIL lines read
+	summary := false // the last line was read
+	sumFailed := -1  // its N, for a FAIL summary
 	for _, line := range strings.Split(strings.TrimRight(output, "\n"), "\n") {
 		if m := checkTreeLine.FindStringSubmatch(line); m != nil {
 			file := m[1]
@@ -266,7 +271,9 @@ func checkTreesLeft(output, root, tree, tg string, code int, fails map[string]bo
 			continue
 		}
 		if m := checkTreePackage.FindStringSubmatch(line); m != nil {
-			failed = failed || m[1] == "FAIL"
+			if m[1] == "FAIL" {
+				failed++
+			}
 			closePackage(m[1], strings.TrimPrefix(m[2], "./"))
 			continue
 		}
@@ -280,7 +287,14 @@ func checkTreesLeft(output, root, tree, tg string, code int, fails map[string]bo
 			}
 			continue
 		}
-		if line == "" || checkTreeSummary.MatchString(line) {
+		if line == "" {
+			continue
+		}
+		if m := checkTreeSummary.FindStringSubmatch(line); m != nil && (m[1] == tg || m[3] == tg) && !summary {
+			summary = true
+			if m[2] != "" {
+				sumFailed, _ = strconv.Atoi(m[2])
+			}
 			continue
 		}
 		refused = append(refused, "a line deox check does not print: "+line)
@@ -288,11 +302,17 @@ func checkTreesLeft(output, root, tree, tg string, code int, fails map[string]bo
 	if len(entries) > 0 {
 		closePackage("", "the last package")
 	}
-	if code != 0 && !failed {
-		refused = append(refused, fmt.Sprintf("exit %d, and no FAIL was read", code))
-	}
-	if code == 0 && failed {
-		refused = append(refused, "exit 0, and a FAIL was read")
+	switch {
+	case !summary:
+		refused = append(refused, fmt.Sprintf("exit %d with no summary line: the run was cut short", code))
+	case sumFailed >= 0 && code != 1:
+		refused = append(refused, fmt.Sprintf("exit %d after a FAIL summary", code))
+	case sumFailed < 0 && code != 0:
+		refused = append(refused, fmt.Sprintf("exit %d after an ok summary", code))
+	case sumFailed >= 0 && sumFailed != failed:
+		refused = append(refused, fmt.Sprintf("the summary says %d packages failed, and %d FAIL lines were read", sumFailed, failed))
+	case sumFailed < 0 && failed > 0:
+		refused = append(refused, fmt.Sprintf("an ok summary after %d FAIL lines", failed))
 	}
 	for _, s := range treeSkips {
 		if _, ok := treeSkipFor(s.pkg, tg); ok && strings.HasPrefix(s.pkg, tree+"/") && !skipped[s.pkg] {
@@ -390,24 +410,38 @@ func TestCheckTreesLeft(t *testing.T) {
 	}
 	// The docs' fails= programs, a file and a directory of them.
 	fails := map[string]bool{"docs/reference/code/mistakes/m1.dx": true, "docs/course/code/11_relay": true}
-	passed, refused = checkTreesLeft("/r/docs/reference/code/mistakes/m1.dx:3:5: cannot assign to x\n/r/docs/course/code/11_relay/relay.dx:4:1: undefined: y\n2 error(s)\nFAIL  docs/x\n", root, "docs", "linux/amd64", 1, fails)
+	passed, refused = checkTreesLeft("/r/docs/reference/code/mistakes/m1.dx:3:5: cannot assign to x\n/r/docs/course/code/11_relay/relay.dx:4:1: undefined: y\n2 error(s)\nFAIL  docs/x\nFAIL: 1 of 1 packages failed for linux/amd64, 0 not built\n", root, "docs", "linux/amd64", 1, fails)
 	if len(passed) != 2 || len(refused) != 0 {
 		t.Errorf("the docs' fails= programs: passed %q, refused %q", passed, refused)
 	}
 	// The host's own target reads its header as it is: an error there
 	// is refused, and a treeNotFor file is refused on another target.
-	if _, refused := checkTreesLeft("/usr/include/SDL3/SDL.h (as deox):1:1: bad\n1 error(s)\nFAIL  examples/grid\n", root, "examples", target.Host().String(), 1, nil); len(refused) != 1 {
+	if _, refused := checkTreesLeft("/usr/include/SDL3/SDL.h (as deox):1:1: bad\n1 error(s)\nFAIL  examples/grid\nFAIL: 1 of 1 packages failed for "+target.Host().String()+", 0 not built\n", root, "examples", target.Host().String(), 1, nil); len(refused) != 1 {
 		t.Errorf("the host's header read for the host: refused %q, want it alone", refused)
 	}
-	if _, refused := checkTreesLeft("/r/examples/chat.dx:1:1: bad\n1 error(s)\nFAIL  ./examples\n", root, "examples", "linux/arm", 1, nil); len(refused) != 2 {
+	if _, refused := checkTreesLeft("/r/examples/chat.dx:1:1: bad\n1 error(s)\nFAIL  ./examples\nFAIL: 1 of 1 packages failed for linux/arm, 0 not built\n", root, "examples", "linux/arm", 1, nil); len(refused) != 2 {
 		t.Errorf("examples/chat.dx on linux/arm: refused %q, want it and clap's pinned skip", refused)
 	}
-	// The exit status: a driver that died with nothing said, and one
-	// that said FAIL and exited 0.
-	if _, refused := checkTreesLeft("", root, "docs", "linux/amd64", 2, nil); strings.Join(refused, "\n") != "exit 2, and no FAIL was read" {
-		t.Errorf("exit 2 with nothing said: refused %q", refused)
-	}
-	if _, refused := checkTreesLeft("/r/docs/x/a.dx:1:1: bad\n1 error(s)\nFAIL  docs/x\n", root, "docs", "linux/amd64", 0, map[string]bool{"docs/x": true}); strings.Join(refused, "\n") != "exit 0, and a FAIL was read" {
-		t.Errorf("exit 0 after a FAIL: refused %q", refused)
+	// The last line closes the run (rename's and the leader's reviews):
+	// a driver killed after llamacpp's FAIL, which is passed over, and
+	// one that died saying nothing; an exit status that is not the
+	// summary's; a FAIL summary whose count is not the FAIL lines read;
+	// and a clean run.
+	llama := "/r/examples/llamacpp/main.dx:21:1: cannot import \"llama.h\": no header llama.h, beside the package or where clang looks\n1 error(s)\nFAIL  examples/llamacpp\n"
+	clap := "skip  examples/clap (not built for linux/arm)\n"
+	for _, c := range []struct {
+		name, output string
+		code         int
+		want         string
+	}{
+		{"a run killed after a FAIL", llama + clap, -1, "exit -1 with no summary line: the run was cut short"},
+		{"a run that said nothing", clap, 2, "exit 2 with no summary line: the run was cut short"},
+		{"exit 0 after a FAIL summary", llama + clap + "FAIL: 1 of 3 packages failed for linux/arm, 1 not built\n", 0, "exit 0 after a FAIL summary"},
+		{"a FAIL summary of more packages than FAILs", llama + clap + "FAIL: 2 of 3 packages failed for linux/arm, 1 not built\n", 1, "the summary says 2 packages failed, and 1 FAIL lines were read"},
+		{"a clean run", "ok    examples/todo\n" + clap + "ok: 1 packages for linux/arm, 1 not built\n", 0, ""},
+	} {
+		if _, refused := checkTreesLeft(c.output, root, "examples", "linux/arm", c.code, nil); strings.Join(refused, "\n") != c.want {
+			t.Errorf("%s: refused %q, want %q", c.name, refused, c.want)
+		}
 	}
 }
