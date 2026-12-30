@@ -7,13 +7,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/parser"
+	platform "github.com/poolpOrg/deox/internal/target"
 )
 
 // TestRepositorySources indexes real programs and library packages and
 // resolves every name in them. Each must check cleanly under the
 // server's own view of it, nearly every name must resolve, and every
 // definition must be a place in a file where that very name is written.
+// A file a build for this host does not take, by its name's system or
+// architecture or by its @build conditions (checker.FileBuiltFor), is
+// not part of its package here, and is passed over: std/ffi's long32.dx
+// and size32.dx are built for 32-bit targets alone (#2294).
 func TestRepositorySources(t *testing.T) {
 	std := stdRoot(t)
 	root := filepath.Dir(std)
@@ -31,6 +37,9 @@ func TestRepositorySources(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if !checker.FileBuiltFor(platform.Host(), path, src) {
+			continue // a file for another platform is not part of the package here
+		}
 		srv := New(Options{StdRoot: std})
 		doc := &document{uri: uriOf(path), path: path, text: src}
 		srv.docs[path] = doc
@@ -40,17 +49,11 @@ func TestRepositorySources(t *testing.T) {
 			continue // its @section names are ELF's, refused for darwin
 		}
 		if len(sn.errs) > 0 {
-			if strings.Contains(rel, "_") && !strings.HasSuffix(rel, "_test.dx") && sn.index(path).occs == nil {
-				continue // a file for another platform is not part of the package here
-			}
 			t.Errorf("%s does not check as the server sees it: %v", rel, sn.errs[0])
 			continue
 		}
 		fi := sn.index(path)
 		if len(fi.occs) == 0 {
-			if strings.Contains(filepath.Base(rel), "_") {
-				continue
-			}
 			if f, err := parser.ParseFile(path, src); err == nil && len(f.Decls) == 0 && len(f.Stmts) == 0 {
 				continue // only the package's doc comment (std/dom/dom.dx)
 			}
