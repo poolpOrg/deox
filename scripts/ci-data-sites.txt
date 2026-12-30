@@ -81,6 +81,7 @@ library cmd/deox/sim_test.go TestSimSqlite
 library cmd/deox/sim_test.go TestSimStdNet
 library cmd/deox/sim_test.go TestSimStdTime
 library cmd/deox/stack_test.go buildStack
+library cmd/deox/strdup_test.go TestCStrdupExport
 library cmd/deox/target_test.go crossBuildRuns
 library cmd/deox/target_test.go deox
 library cmd/deox/target_test.go TestBuildWithoutCC

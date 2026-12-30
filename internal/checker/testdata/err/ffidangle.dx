@@ -1,0 +1,110 @@
+// The two shapes of a pointer that outlives the buffer it points into,
+// which need no unsafe (#2269): cstring.ptr() and ffi.string_data of a
+// temporary kept past its statement, and of the function's own value
+// returned.
+import "ffi"
+
+struct Pair {
+    p: *ffi.c_char
+    n: int
+}
+
+struct Data {
+    d: *ffi.c_void
+}
+
+fn name() -> string => "a name"
+
+// Shape 1: a temporary is dropped at the end of its statement.
+fn kept(s: string) {
+    let p = ffi.to_cstring(s).ptr()                            // ERROR "this cstring is a temporary, dropped at the end of the statement, and its ptr() would outlive it: keep the cstring in a let and take ptr() where it is passed (SPEC §2.9)"
+    let d = ffi.string_data(name())                            // ERROR "this string is a temporary, dropped at the end of the statement, and the pointer ffi.string_data gives would outlive it: keep the string in a let and take string_data where it is passed (SPEC §2.9)"
+    let e = ffi.string_data(f"{s}!")                           // ERROR "this string is a temporary"
+    let g = ffi.string_data(s + "!")                           // ERROR "this string is a temporary"
+    let mut q = ffi.to_cstring("x").ptr()                      // ERROR "this cstring is a temporary"
+    q = ffi.to_cstring(s).ptr()                                // ERROR "this cstring is a temporary"
+    let pair = Pair{ p: ffi.to_cstring(s).ptr(), n: s.len() }  // ERROR "this cstring is a temporary"
+    let t = (ffi.string_data(name()), 1)                       // ERROR "this string is a temporary"
+    let a = [ffi.string_data(name())]                          // ERROR "this string is a temporary"
+    let b = if s == "" { ffi.to_cstring(s).ptr() } else { q }  // ERROR "this cstring is a temporary"
+    let m = match s.len() {
+        0 => ffi.string_data(name())  // ERROR "this string is a temporary"
+        _ => d
+    }
+    println(f"{p == q} {d == e} {g == m} {pair.n} {t.1} {a.len()} {b == q}")
+}
+
+fn returned_temporary(s: string) -> *ffi.c_char => ffi.to_cstring(s).ptr()  // ERROR "this cstring is a temporary"
+
+// Shape 2: the function's own value is dropped as it returns.
+fn local(s: string) -> *ffi.c_char {
+    let c = ffi.to_cstring(s)
+    return c.ptr()  // ERROR "c is a local of this function, dropped as it returns, so the pointer its ptr() gives would dangle: return the string itself, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)"
+}
+
+fn local_data(s: string) -> *ffi.c_void {
+    let t = f"{s}!"
+    return ffi.string_data(t)  // ERROR "t is a local of this function, dropped as it returns, so the pointer ffi.string_data gives would dangle"
+}
+
+fn aliased(s: string) -> *ffi.c_char {
+    let c = ffi.to_cstring(s)
+    let p = c.ptr()
+    let q = p
+    return q  // ERROR "c is a local of this function"
+}
+
+fn assigned(s: string) -> *ffi.c_char {
+    let c = ffi.to_cstring(s)
+    let mut p = ffi.to_cstring("").ptr()  // ERROR "this cstring is a temporary"
+    p = c.ptr()
+    return p  // ERROR "c is a local of this function"
+}
+
+fn arms(s: string, k: int) -> *ffi.c_char {
+    let c = ffi.to_cstring(s)
+    if k == 0 {
+        return if s == "" { c.ptr() } else { c.ptr() }  // ERROR "c is a local of this function"
+    }
+    return match k {
+        1 => c.ptr()  // ERROR "c is a local of this function"
+        _ => {
+            let p = c.ptr()
+            p  // ERROR "c is a local of this function"
+        }
+    }
+}
+
+fn in_struct(s: string) -> Pair {
+    let c = ffi.to_cstring(s)
+    return Pair{ p: c.ptr(), n: s.len() }  // ERROR "c is a local of this function"
+}
+
+fn in_data(s: string) -> Data {
+    let t = s + "!"
+    return Data{ d: ffi.string_data(t) }  // ERROR "t is a local of this function"
+}
+
+// An export, the issue's case: no unsafe at all, and C reads freed
+// memory.
+@export("plib_dangle")
+fn plib_dangle() -> *ffi.c_char {
+    let c = ffi.to_cstring("made in deox")
+    return c.ptr()  // ERROR "c is a local of this function"
+}
+
+// ffi.c_strdup's copy is never wiped, and C keeps it: a secret
+// reaches it only through declassify, as it reaches any string.
+fn secret_copy() -> *mut ffi.c_char {
+    let b: Secret[u8] = 7 as u8
+    let p = ffi.c_strdup(f"{b}")  // ERROR "b is a Secret[u8], and formatting it writes the secret out"
+    let q = ffi.c_strdup(f"{declassify(b)}")
+    return if p == q { p } else { q }
+}
+
+fn main() {
+    kept("x")
+    println(f"{secret_copy() == secret_copy()}")
+    println(f"{returned_temporary("a") == local("b")} {local_data("c") == local_data("d")}")
+    println(f"{aliased("e") == assigned("f")} {arms("g", 1) == in_struct("h").p} {in_data("i").d == local_data("j")} {plib_dangle() == local("k")}")
+}

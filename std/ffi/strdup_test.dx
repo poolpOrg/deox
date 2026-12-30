@@ -1,0 +1,18 @@
+@build(os != "none")
+
+extern "c" fn free(p: *c_void)
+
+@test fn c_strdup_is_c_owned() {
+    let p = c_strdup("made in deox")
+    let e = c_strdup("")
+    let z = c_strdup("ab\0cd")
+    unsafe {
+        assert(strlen(p) == 12 as c_size_t, "a NUL after the twelve bytes")
+        assert(from_cstring(p) == "made in deox", "the bytes are copied")
+        assert(strlen(e) == 0 as c_size_t, "an empty string is a lone NUL")
+        assert(string_from(as_void[c_char](z), 6) == "ab\0cd\0", "a NUL inside is copied, and one is after")
+        free(as_void[c_char](p))
+        free(as_void[c_char](e))
+        free(as_void[c_char](z))
+    }
+}
