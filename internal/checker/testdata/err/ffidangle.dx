@@ -93,6 +93,31 @@ fn plib_dangle() -> *ffi.c_char {
     return c.ptr()  // ERROR "c is a local of this function"
 }
 
+// syntax's review of #2304: a closure's own local, a variant's payload,
+// and a loop body's local kept in a variable outside the loop.
+fn closure_local() -> *ffi.c_char {
+    let mk = fn() -> *ffi.c_char {
+        let c = ffi.to_cstring("in closure")
+        return c.ptr()  // ERROR "c is a local of this closure, dropped as it returns, so the pointer its ptr() gives would dangle"
+    }
+    return mk()
+}
+
+fn in_some() -> Option[*ffi.c_char] {
+    let c = ffi.to_cstring("opt")
+    return Some(c.ptr())  // ERROR "c is a local of this function"
+}
+
+fn in_loop() {
+    let k = ffi.to_cstring("k")
+    let mut p = k.ptr()
+    for i in 0..3 {
+        let c = ffi.to_cstring(f"loop {i}")
+        p = c.ptr()  // ERROR "c is dropped at the end of the block it is declared in, and p, declared outside that block, would keep the pointer its ptr() gives past it: declare c where p is, so that it lives as long, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)"
+    }
+    discard p
+}
+
 // ffi.c_strdup's copy is never wiped, and C keeps it: a secret
 // reaches it only through declassify, as it reaches any string.
 fn secret_copy() -> *mut ffi.c_char {
@@ -104,6 +129,8 @@ fn secret_copy() -> *mut ffi.c_char {
 
 fn main() {
     kept("x")
+    in_loop()
+    println(f"{closure_local() == local("l")} {in_some().is_some()}")
     println(f"{secret_copy() == secret_copy()}")
     println(f"{returned_temporary("a") == local("b")} {local_data("c") == local_data("d")}")
     println(f"{aliased("e") == assigned("f")} {arms("g", 1) == in_struct("h").p} {in_data("i").d == local_data("j")} {plib_dangle() == local("k")}")

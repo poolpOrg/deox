@@ -1,0 +1,209 @@
+package checker
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+)
+
+// The family of a pointer kept past its owner (#2269, syntax's review
+// of #2304 and the leader's ask): where the pointer goes, by what wraps
+// it, by whose the buffer is. Every cell is refused, or is one of the
+// shapes SPEC §9 names as the program's to get right, with why the
+// checker cannot see it: here, a pointer into what a closure captured,
+// which lives as long as the closure.
+
+// danglingWraps are what may hold the pointer: W(x) is the value, and
+// T its type.
+var danglingWraps = []struct{ name, t, w string }{
+	{"bare", "*ffi.c_char", "%s"},
+	{"tuple", "(*ffi.c_char, int)", "(%s, 1)"},
+	{"struct literal", "W", "W{ p: %s }"},
+	{"Some", "Option[*ffi.c_char]", "Some(%s)"},
+	{"Ok", "Result[*ffi.c_char, string]", "Ok(%s)"},
+	{"user variant", "E", "E.Has(%s)"},
+	{"array literal", "[1]*ffi.c_char", "[%s]"},
+	{"nested two deep", "(Option[W], int)", "(Some(W{ p: %s }), 1)"},
+}
+
+var danglingSinks = []string{"return", "assignment to an outer variable", "field of an outliving value", "closure's result"}
+
+var danglingOwners = []string{"function local", "closure local", "inner-block local", "loop-body local", "temporary"}
+
+const danglingPrelude = `import "ffi"
+
+struct W {
+    p: *ffi.c_char
+}
+
+enum E {
+    Has(*ffi.c_char)
+    Not
+}
+
+fn run(f: fn()) => f()
+
+`
+
+// danglingProgram is the cell's program: a function mk whose body puts
+// the pointer of the owner's buffer, wrapped, where the sink says.
+func danglingProgram(sink, owner, t, wrap string) string {
+	w := func(x string) string { return fmt.Sprintf(wrap, x) }
+	let := "let c = ffi.to_cstring(s)"
+	v := w("c.ptr()")
+	if owner == "temporary" {
+		v = w("ffi.to_cstring(s).ptr()")
+	}
+	// in puts the owner's let and stmt where the owner says, inside the
+	// function's body.
+	in := func(stmt string) string {
+		switch owner {
+		case "function local":
+			return "    " + let + "\n    " + stmt + "\n"
+		case "inner-block local":
+			return "    if s != \"\" {\n        " + let + "\n        " + stmt + "\n    }\n"
+		case "loop-body local":
+			return "    for i in 0..2 {\n        " + let + "\n        " + stmt + "\n    }\n"
+		case "closure local":
+			// Passed to a borrowed parameter, the closure changes the
+			// variable itself, not a copy of it.
+			return "    run(fn() {\n        " + let + "\n        " + stmt + "\n    })\n"
+		}
+		return "    " + stmt + "\n"
+	}
+	keep := "    let k = ffi.to_cstring(\"kept\")\n"
+	switch sink {
+	case "return":
+		switch owner {
+		case "closure local":
+			return danglingPrelude + "fn mk(s: string) -> " + t + " {\n    let f = fn() -> " + t + " {\n        " + let + "\n        return " + v + "\n    }\n    return f()\n}\n"
+		case "function local", "temporary":
+			return danglingPrelude + "fn mk(s: string) -> " + t + " {\n" + in("return "+v) + "}\n"
+		}
+		return danglingPrelude + "fn mk(s: string) -> " + t + " {\n" + in("return "+v) + "    panic(\"none\")\n}\n"
+	case "assignment to an outer variable":
+		if owner == "function local" {
+			// The outer variable is the caller's: a mut parameter.
+			return danglingPrelude + "fn mk(s: string, out: mut " + t + ") {\n" + in("out = "+v) + "}\n"
+		}
+		return danglingPrelude + "fn mk(s: string) {\n" + keep + "    let mut out: " + t + " = " + w("k.ptr()") + "\n" + in("out = "+v) + "    discard out\n}\n"
+	case "field of an outliving value":
+		holder := "struct Hd {\n    v: " + t + "\n}\n\n"
+		if owner == "function local" {
+			return danglingPrelude + holder + "fn mk(s: string, h: mut Hd) {\n" + in("h.v = "+v) + "}\n"
+		}
+		return danglingPrelude + holder + "fn mk(s: string) {\n" + keep + "    let mut h = Hd{ v: " + w("k.ptr()") + " }\n" + in("h.v = "+v) + "    discard h\n}\n"
+	case "closure's result":
+		switch owner {
+		case "closure local":
+			return danglingPrelude + "fn mk(s: string) -> fn() -> " + t + " {\n    return fn() -> " + t + " {\n        " + let + "\n        return " + v + "\n    }\n}\n"
+		case "temporary":
+			return danglingPrelude + "fn mk(s: string) -> fn() -> " + t + " {\n    return fn() -> " + t + " => " + v + "\n}\n"
+		case "function local":
+			return danglingPrelude + "fn mk(s: string) -> fn() -> " + t + " {\n    " + let + "\n    return fn() -> " + t + " => " + v + "\n}\n"
+		case "inner-block local":
+			return danglingPrelude + "fn mk(s: string) -> fn() -> " + t + " {\n    if s != \"\" {\n        " + let + "\n        return fn() -> " + t + " => " + v + "\n    }\n    panic(\"none\")\n}\n"
+		case "loop-body local":
+			return danglingPrelude + "fn mk(s: string) -> fn() -> " + t + " {\n    for i in 0..2 {\n        " + let + "\n        return fn() -> " + t + " => " + v + "\n    }\n    panic(\"none\")\n}\n"
+		}
+	}
+	return ""
+}
+
+// danglingNotSeen says the cell is one SPEC §9 names: the closure's
+// result points into what the closure captured, its own copy, which
+// lives as long as the closure does; the checker does not follow how
+// long the caller keeps the closure.
+func danglingNotSeen(sink, owner string) bool {
+	return sink == "closure's result" && owner != "closure local" && owner != "temporary"
+}
+
+// TestDanglingFamily: each cell of the family is refused with one of
+// the messages of dangle.go, or is a shape SPEC §9 names, which is
+// accepted. DEOX_DANGLE_TABLE=1 prints the table.
+func TestDanglingFamily(t *testing.T) {
+	refusals := []string{"is a temporary, dropped at the end of the statement", "is a local of this function, dropped as it returns", "is a local of this closure, dropped as it returns", "is dropped at the end of the block it is declared in"}
+	var rows []string
+	for _, sink := range danglingSinks {
+		for _, wr := range danglingWraps {
+			for _, owner := range danglingOwners {
+				src := danglingProgram(sink, owner, wr.t, wr.w)
+				_, errs := Check(Config{StdRoot: stdRoot}, "dangle.dx", []byte(src))
+				var got []string
+				refused := false
+				for _, e := range errs {
+					got = append(got, e.Pos.String()+": "+e.Msg)
+					for _, r := range refusals {
+						if strings.Contains(e.Msg, r) {
+							refused = true
+						}
+					}
+				}
+				outcome := "accepted"
+				if refused {
+					outcome = "refused"
+				}
+				if len(errs) > 0 && !refused {
+					outcome = "other error"
+				}
+				rows = append(rows, fmt.Sprintf("%-32s %-16s %-18s %s", sink, wr.name, owner, outcome))
+				want := "refused"
+				if danglingNotSeen(sink, owner) {
+					want = "accepted"
+				}
+				if outcome != want {
+					t.Errorf("%s, %s, %s: %s, want %s\n%s\n%s", sink, wr.name, owner, outcome, want, strings.Join(got, "\n"), src)
+				}
+			}
+		}
+	}
+	if os.Getenv("DEOX_DANGLE_TABLE") != "" {
+		t.Logf("the table:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
+// TestDanglingNotSeen holds the shapes SPEC §9 names as the program's
+// to get right, beside the family's closure captures, to what the
+// checker does with them today: accepted. Each dangles when it runs
+// (syntax's method.dx under ASan, #2304). A row that turns refused is a
+// gap closed: move it into the family, and out of SPEC's list.
+func TestDanglingNotSeen(t *testing.T) {
+	for _, c := range []struct{ name, src string }{
+		{"a method that gives a pointer into its receiver, of a local", `import "ffi"
+
+struct W {
+    c: ffi.cstring
+}
+
+fn (w: W) p() -> *ffi.c_char => w.c.ptr()
+
+fn mk() -> *ffi.c_char {
+    let w = W{ c: ffi.to_cstring("via method") }
+    return w.p()
+}
+`},
+		{"a C function that gives back a pointer into its argument", `import "ffi"
+
+extern "c" fn strchr(s: *ffi.c_char, c: ffi.c_int) -> *ffi.c_char
+
+fn mk() -> *ffi.c_char {
+    let c = ffi.to_cstring("a:b")
+    unsafe {
+        return strchr(c.ptr(), 58 as ffi.c_int)
+    }
+}
+`},
+		{"a container's method that keeps the pointer", `import "ffi"
+
+fn mk(out: mut List[*ffi.c_char]) {
+    let c = ffi.to_cstring("pushed")
+    out.push(c.ptr())
+}
+`},
+	} {
+		if _, errs := Check(Config{StdRoot: stdRoot}, "notseen.dx", []byte(c.src)); len(errs) != 0 {
+			t.Errorf("%s: refused now, a gap closed: move it into TestDanglingFamily and out of SPEC §9's list\n%v", c.name, errs)
+		}
+	}
+}
