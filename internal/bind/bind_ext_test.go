@@ -366,3 +366,29 @@ func TestBindVectors(t *testing.T) {
 	}
 	checkBound(t, text)
 }
+
+// TestBindBuiltins binds testdata/builtins.h, functions clang knows as
+// builtins and parameters marked _Nonnull and _Nullable: with clang 21
+// and later each redeclaration's size_t is clang's __size_t, and each
+// is bound as the header declares it (#2276). With an older clang the
+// spellings do not arise, and the test passes the same.
+func TestBindBuiltins(t *testing.T) {
+	var out bytes.Buffer
+	if err := bind.Bind(bind.Options{Header: "testdata/builtins.h", Clang: clang(t)}, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"fn strlen(s: *ffi.c_char) -> ffi.c_size_t",
+		"fn strspn(s: *ffi.c_char, accept: *ffi.c_char) -> ffi.c_size_t",
+		"fn printf(format: *ffi.c_char, ...) -> ffi.c_int",
+		"fn snprintf(s: *mut ffi.c_char, n: ffi.c_size_t, format: *ffi.c_char, ...) -> ffi.c_int",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "is not bound") {
+		t.Errorf("something is left out:\n%s", text)
+	}
+}

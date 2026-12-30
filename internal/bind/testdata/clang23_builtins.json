@@ -1,0 +1,432 @@
+{
+ "id": "0x0",
+ "kind": "TranslationUnitDecl",
+ "inner": [
+  {
+   "id": "0x5592cb6f9628",
+   "kind": "FunctionDecl",
+   "isImplicit": true,
+   "name": "strlen",
+   "mangledName": "strlen",
+   "type": {
+    "qualType": "__size_t (const char *)"
+   },
+   "storageClass": "extern",
+   "inner": [
+    {
+     "id": "0x5592cb6f9730",
+     "kind": "ParmVarDecl",
+     "type": {
+      "qualType": "const char *"
+     }
+    },
+    {
+     "id": "0x5592cb6f96d0",
+     "kind": "BuiltinAttr",
+     "implicit": true
+    }
+   ]
+  },
+  {
+   "id": "0x5592cb6f97c8",
+   "kind": "FunctionDecl",
+   "previousDecl": "0x5592cb6f9628",
+   "name": "strlen",
+   "mangledName": "strlen",
+   "type": {
+    "qualType": "__size_t (const char *)"
+   },
+   "storageClass": "extern",
+   "inner": [
+    {
+     "id": "0x5592cb6f94b0",
+     "kind": "ParmVarDecl",
+     "name": "__s",
+     "type": {
+      "qualType": "const char *"
+     }
+    },
+    {
+     "id": "0x5592cb6f9948",
+     "kind": "BuiltinAttr",
+     "inherited": true,
+     "implicit": true
+    },
+    {
+     "id": "0x5592cb6f9908",
+     "kind": "NonNullAttr"
+    }
+   ]
+  },
+  {
+   "id": "0x5592cb713c78",
+   "kind": "RecordDecl",
+   "name": "_IO_FILE",
+   "tagUsed": "struct"
+  },
+  {
+   "id": "0x5592cb713e68",
+   "kind": "TypedefDecl",
+   "isReferenced": true,
+   "name": "FILE",
+   "type": {
+    "qualType": "struct _IO_FILE"
+   },
+   "inner": [
+    {
+     "id": "0x5592cb713e30",
+     "kind": "RecordType",
+     "type": {
+      "qualType": "struct _IO_FILE"
+     },
+     "decl": {
+      "id": "0x5592cb713db0",
+      "kind": "RecordDecl",
+      "name": "_IO_FILE"
+     }
+    }
+   ]
+  },
+  {
+   "id": "0x5592cb722f00",
+   "kind": "FunctionDecl",
+   "isImplicit": true,
+   "name": "printf",
+   "mangledName": "printf",
+   "type": {
+    "qualType": "int (const char *, ...)"
+   },
+   "storageClass": "extern",
+   "variadic": true,
+   "inner": [
+    {
+     "id": "0x5592cb723008",
+     "kind": "ParmVarDecl",
+     "type": {
+      "desugaredQualType": "const char *",
+      "qualType": "const char * _Nonnull"
+     }
+    },
+    {
+     "id": "0x5592cb722fa8",
+     "kind": "BuiltinAttr",
+     "implicit": true
+    },
+    {
+     "id": "0x5592cb723078",
+     "kind": "FormatAttr",
+     "implicit": true
+    }
+   ]
+  },
+  {
+   "id": "0x5592cb7230f0",
+   "kind": "FunctionDecl",
+   "previousDecl": "0x5592cb722f00",
+   "name": "printf",
+   "mangledName": "printf",
+   "type": {
+    "qualType": "int (const char *, ...)"
+   },
+   "storageClass": "extern",
+   "variadic": true,
+   "inner": [
+    {
+     "id": "0x5592cb722de0",
+     "kind": "ParmVarDecl",
+     "name": "__format",
+     "type": {
+      "desugaredQualType": "const char *restrict",
+      "qualType": "const char *restrict _Nonnull _Nonnull"
+     }
+    },
+    {
+     "id": "0x5592cb7231d0",
+     "kind": "BuiltinAttr",
+     "inherited": true,
+     "implicit": true
+    },
+    {
+     "id": "0x5592cb723200",
+     "kind": "FormatAttr",
+     "inherited": true
+    }
+   ]
+  },
+  {
+   "id": "0x5592cb725090",
+   "kind": "FunctionDecl",
+   "isImplicit": true,
+   "name": "snprintf",
+   "mangledName": "snprintf",
+   "type": {
+    "qualType": "int (char *restrict, __size_t, const char *restrict, ...)"
+   },
+   "storageClass": "extern",
+   "variadic": true,
+   "inner": [
+    {
+     "id": "0x5592cb725198",
+     "kind": "ParmVarDecl",
+     "type": {
+      "qualType": "char *restrict"
+     }
+    },
+    {
+     "id": "0x5592cb725200",
+     "kind": "ParmVarDecl",
+     "type": {
+      "desugaredQualType": "unsigned long",
+      "qualType": "__size_t"
+     }
+    },
+    {
+     "id": "0x5592cb725268",
+     "kind": "ParmVarDecl",
+     "type": {
+      "desugaredQualType": "const char *restrict",
+      "qualType": "const char *restrict _Nonnull"
+     }
+    },
+    {
+     "id": "0x5592cb725138",
+     "kind": "BuiltinAttr",
+     "implicit": true
+    },
+    {
+     "id": "0x5592cb7252e8",
+     "kind": "FormatAttr",
+     "implicit": true
+    }
+   ]
+  },
+  {
+   "id": "0x5592cb725348",
+   "kind": "FunctionDecl",
+   "previousDecl": "0x5592cb725090",
+   "name": "snprintf",
+   "mangledName": "snprintf",
+   "type": {
+    "qualType": "int (char *restrict, __size_t, const char *restrict, ...)"
+   },
+   "storageClass": "extern",
+   "variadic": true,
+   "inner": [
+    {
+     "id": "0x5592cb724da8",
+     "kind": "ParmVarDecl",
+     "name": "__s",
+     "type": {
+      "qualType": "char *restrict"
+     }
+    },
+    {
+     "id": "0x5592cb724e28",
+     "kind": "ParmVarDecl",
+     "name": "__maxlen",
+     "type": {
+      "desugaredQualType": "unsigned long",
+      "qualType": "size_t",
+      "typeAliasDeclId": "0x5592cb6e47b0"
+     }
+    },
+    {
+     "id": "0x5592cb724ea8",
+     "kind": "ParmVarDecl",
+     "name": "__format",
+     "type": {
+      "desugaredQualType": "const char *restrict",
+      "qualType": "const char *restrict _Nonnull _Nonnull"
+     }
+    },
+    {
+     "id": "0x5592cb725498",
+     "kind": "BuiltinAttr",
+     "inherited": true,
+     "implicit": true
+    },
+    {
+     "id": "0x5592cb725460",
+     "kind": "FormatAttr"
+    }
+   ]
+  },
+  {
+   "id": "0x5592cb73c530",
+   "kind": "FunctionDecl",
+   "isImplicit": true,
+   "name": "fread",
+   "mangledName": "fread",
+   "type": {
+    "qualType": "__size_t (void *, __size_t, __size_t, FILE *)"
+   },
+   "storageClass": "extern",
+   "inner": [
+    {
+     "id": "0x5592cb73c638",
+     "kind": "ParmVarDecl",
+     "type": {
+      "qualType": "void *"
+     }
+    },
+    {
+     "id": "0x5592cb73c6a0",
+     "kind": "ParmVarDecl",
+     "type": {
+      "desugaredQualType": "unsigned long",
+      "qualType": "__size_t"
+     }
+    },
+    {
+     "id": "0x5592cb73c708",
+     "kind": "ParmVarDecl",
+     "type": {
+      "desugaredQualType": "unsigned long",
+      "qualType": "__size_t"
+     }
+    },
+    {
+     "id": "0x5592cb73c770",
+     "kind": "ParmVarDecl",
+     "type": {
+      "qualType": "FILE *"
+     }
+    },
+    {
+     "id": "0x5592cb73c5d8",
+     "kind": "BuiltinAttr",
+     "implicit": true
+    }
+   ]
+  },
+  {
+   "id": "0x5592cb73c7f8",
+   "kind": "FunctionDecl",
+   "previousDecl": "0x5592cb73c530",
+   "name": "fread",
+   "mangledName": "fread",
+   "type": {
+    "qualType": "__size_t (void *, __size_t, __size_t, FILE *)"
+   },
+   "storageClass": "extern",
+   "inner": [
+    {
+     "id": "0x5592cb73c1e0",
+     "kind": "ParmVarDecl",
+     "name": "__ptr",
+     "type": {
+      "qualType": "void *restrict"
+     }
+    },
+    {
+     "id": "0x5592cb73c260",
+     "kind": "ParmVarDecl",
+     "name": "__size",
+     "type": {
+      "desugaredQualType": "unsigned long",
+      "qualType": "size_t",
+      "typeAliasDeclId": "0x5592cb6e47b0"
+     }
+    },
+    {
+     "id": "0x5592cb73c2e0",
+     "kind": "ParmVarDecl",
+     "name": "__n",
+     "type": {
+      "desugaredQualType": "unsigned long",
+      "qualType": "size_t",
+      "typeAliasDeclId": "0x5592cb6e47b0"
+     }
+    },
+    {
+     "id": "0x5592cb73c368",
+     "kind": "ParmVarDecl",
+     "name": "__stream",
+     "type": {
+      "qualType": "FILE *restrict"
+     }
+    },
+    {
+     "id": "0x5592cb73c938",
+     "kind": "BuiltinAttr",
+     "inherited": true,
+     "implicit": true
+    },
+    {
+     "id": "0x5592cb73c8c0",
+     "kind": "NonNullAttr"
+    }
+   ]
+  },
+  {
+   "id": "0x5592cb7434a8",
+   "kind": "TypedefDecl",
+   "isReferenced": true,
+   "name": "wchar_t",
+   "type": {
+    "qualType": "int"
+   },
+   "inner": [
+    {
+     "id": "0x5592cb664890",
+     "kind": "BuiltinType",
+     "type": {
+      "qualType": "int"
+     }
+    }
+   ]
+  },
+  {
+   "id": "0x5592cb7ab1f8",
+   "kind": "FunctionDecl",
+   "isImplicit": true,
+   "name": "wcslen",
+   "mangledName": "wcslen",
+   "type": {
+    "qualType": "__size_t (const int *)"
+   },
+   "storageClass": "extern",
+   "inner": [
+    {
+     "id": "0x5592cb7ab300",
+     "kind": "ParmVarDecl",
+     "type": {
+      "qualType": "const int *"
+     }
+    },
+    {
+     "id": "0x5592cb7ab2a0",
+     "kind": "BuiltinAttr",
+     "implicit": true
+    }
+   ]
+  },
+  {
+   "id": "0x5592cb7ab3c0",
+   "kind": "FunctionDecl",
+   "previousDecl": "0x5592cb7ab1f8",
+   "name": "wcslen",
+   "mangledName": "wcslen",
+   "type": {
+    "qualType": "__size_t (const int *)"
+   },
+   "storageClass": "extern",
+   "inner": [
+    {
+     "id": "0x5592cb7ab0a8",
+     "kind": "ParmVarDecl",
+     "name": "__s",
+     "type": {
+      "qualType": "const wchar_t *"
+     }
+    },
+    {
+     "id": "0x5592cb7ab4f0",
+     "kind": "BuiltinAttr",
+     "inherited": true,
+     "implicit": true
+    }
+   ]
+  }
+ ]
+}
