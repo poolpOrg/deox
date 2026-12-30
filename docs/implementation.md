@@ -232,7 +232,12 @@ a file whose first line is `#!/usr/bin/env deox` is a script), and `deox clean` 
 changes the errors spell out when there is one change to make (`let
 mut` for `var` and for a bare `mut`, `let mut` for a `let` that is
 assigned, `&` on a mut argument, an unused import removed), checking
-again until nothing is left to fix;
+again until nothing is left to fix; an error it has no fix for is
+said on stderr as `no fix for:` and its message, with status 1, where
+everything fixed, or nothing to fix, is status 0; with several
+targets, a "no fix for" line and status 1 come only for an error left
+on every target that checked the file, as a fix is made only where
+every target agrees; with one target, all are reported;
 `-n` lists and `-d` diffs; `deox fix -effects` writes on `pub` functions
 the checked effects the checker infers, and `deox check -why noalloc
 PATH NAME` prints the tree of what breaks one. `deox completion bash|zsh|fish` prints a

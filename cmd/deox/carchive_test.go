@@ -414,7 +414,9 @@ func TestCArchiveTwoInOneProgram(t *testing.T) {
 // names, so the C compiler refuses the exports' C faces; the build says
 // so in deox's words, naming the export and where it is written, and
 // not with the C compiler's own ("conflicting types for 'read'",
-// "conflicting type qualifiers for 'stdout'", #2277).
+// "conflicting type qualifiers for 'stdout'", #2277). hdrmacro and
+// hdrmacrovalue name a function NULL and a value SIZE_MAX, macros the
+// headers define, which the build says are macros (#2331).
 func TestExportHeaderName(t *testing.T) {
 	t.Parallel()
 	cache := sharedCache(t)
@@ -422,6 +424,8 @@ func TestExportHeaderName(t *testing.T) {
 	for _, tc := range []struct{ pkg, want string }{
 		{"hdrname", `hdrname.dx:6:1: @export("read") takes the name of C's read, which the C library's headers declare`},
 		{"hdrvalue", `hdrvalue.dx:5:1: @export("stdout") takes the name of C's stdout, which the C library's headers declare`},
+		{"hdrmacro", `hdrmacro.dx:6:1: @export("NULL") takes the name of a macro C's headers define, which rewrites its C face, so it cannot be compiled; choose another name (SPEC §9)`},
+		{"hdrmacrovalue", `hdrmacrovalue.dx:5:1: @export("SIZE_MAX") takes the name of a macro C's headers define, which rewrites its C face, so it cannot be compiled; choose another name (SPEC §9)`},
 	} {
 		pkg, _ := filepath.Abs("testdata/carchive/" + tc.pkg)
 		for _, backend := range []string{"c", "llvm"} {

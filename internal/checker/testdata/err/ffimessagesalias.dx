@@ -1,0 +1,11 @@
+// An import name longer than the builtin's is the one the message says
+// (#2331, gpu's review of #2338): a pointer builtin taken as a value
+// under import foreignfunctions "ffi".
+import foreignfunctions "ffi"
+
+type Reader = fn(*foreignfunctions.c_char) -> string
+
+fn main() {
+    let r: Reader = foreignfunctions.from_cstring  // ERROR "foreignfunctions.from_cstring cannot be a function value"
+    discard r
+}

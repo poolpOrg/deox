@@ -91,3 +91,21 @@ func TestCommandTargetStd(t *testing.T) {
 		}
 	}
 }
+
+// TestCommandTestFilesOnly: deox doc of a directory whose .dx files are
+// all tests says that is why there is nothing to document, where it
+// said "no .dx file is selected there" (#2331).
+func TestCommandTestFilesOnly(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "only")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "only_test.dx"), []byte("@test fn t() { }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errs, status := run(t, dir)
+	const want = "holds only test files (1, only_test.dx), which deox doc does not document"
+	if status == 0 || !strings.Contains(errs, want) {
+		t.Errorf("deox doc %s: status %d, want %q in:\n%s", dir, status, want, errs)
+	}
+}

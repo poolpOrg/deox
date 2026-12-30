@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/parser"
@@ -810,12 +811,74 @@ func (c *Checker) describeNonValue(op *operand, what string) {
 			c.errorf(op.pos, "%s.%s is a function; call it", op.static.Of, op.static.Name)
 			return
 		}
+		if c.checkPointerValue(op.fn, op.pos, c.opQualifier(op)) {
+			// One of ffi's pointer builtins, where a named fn type is
+			// wanted: refused as a value, as it is everywhere (#2331).
+			return
+		}
 		c.errorf(op.pos, "%s is a function; call it, or declare the parameter with a fn type to pass it", op.fn.Name())
 	case builtinfn:
 		c.errorf(op.pos, "%s is a method; call it", op.builtin)
 	case convfn:
 		c.errorf(op.pos, "%s.%s is a conversion; call it", op.typ, op.conv)
 	}
+}
+
+// opQualifier is the name op's reference is written with, X of X.name,
+// for ffi's messages (ffiQualifier): from the selector when op has it,
+// else from the source where op is, X. before the function's name.
+func (c *Checker) opQualifier(op *operand) string {
+	if op.sel != nil {
+		return ffiQualifier(op.sel)
+	}
+	src := c.srcs[c.file]
+	if op.fn == nil || src == nil || op.pos.Offset >= len(src) {
+		return "ffi"
+	}
+	name := op.fn.Name()
+	ident := func(b byte) bool {
+		return b == '_' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b >= 0x80
+	}
+	// The operand is at X of X.name, at the dot, or at name itself,
+	// with X before it.
+	at := op.pos.Offset
+	if src[at] == '.' {
+		at++
+	}
+	j := at
+	for j < len(src) && ident(src[j]) {
+		j++
+	}
+	if j > at && j < len(src) && src[j] == '.' && bytes.HasPrefix(src[j+1:], []byte(name)) {
+		return string(src[at:j])
+	}
+	if !bytes.HasPrefix(src[at:], []byte(name)) || at == 0 || src[at-1] != '.' {
+		return "ffi"
+	}
+	j = at - 1
+	for j > 0 && ident(src[j-1]) {
+		j--
+	}
+	if j == at-1 {
+		return "ffi"
+	}
+	return string(src[j : at-1])
+}
+
+// letNameFor is a name for a let of the function name in a message:
+// its first letter, past any leading underscores, which alone would bind
+// nothing (_hidden gives h), or f where there is none.
+func letNameFor(name string) string {
+	for _, r := range name {
+		if r == '_' {
+			continue
+		}
+		if unicode.IsLetter(r) {
+			return string(r)
+		}
+		break
+	}
+	return "f"
 }
 
 // funcValue turns a reference to a named function into a value of its
@@ -834,7 +897,7 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 		return false
 	}
 	c.lendRead(op.fn)
-	c.checkPointerValue(op.fn, op.pos)
+	c.checkPointerValue(op.fn, op.pos, c.opQualifier(op))
 	switch {
 	case op.fn.LiesLent:
 		c.errorf(op.pos, "%s lends its result, a part of %s, which no function value can: what holds the value would read it as its own; call %s where its result is used, or wrap the call in a closure that uses it", op.fn.Name(), op.fn.Sig.From, op.fn.Name())
@@ -846,7 +909,13 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 	case MemOp(op.fn) != "":
 		c.errorf(op.pos, "%s is compiled at each call, with the order written there, and is not a value: call it where it is needed", MemOp(op.fn))
 	case op.fn.Extern != "":
-		c.errorf(op.pos, "%s is a C function; declare the parameter with an extern \"c\" fn type to pass it", op.fn.Name())
+		// Where nothing gives a type, a let's or an inferred argument's:
+		// the value's type is to be written (#2331).
+		t := op.sig.String()
+		if !strings.HasPrefix(t, "extern") {
+			t = `extern "c" ` + t
+		}
+		c.errorf(op.pos, "%s is a C function: what takes it as a value says so in its type, as in let %s: %s = %s, or a parameter of that type", op.fn.Name(), letNameFor(op.fn.Name()), t, op.fn.Name())
 	case op.fn.LiesInferred:
 		// A function whose result lies by its body is, as a value, the
 		// closure that calls it and returns the result as its own (#608
@@ -5388,7 +5457,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	c.checkMmioAt(callee.fn, binds, e.At)
 	c.checkFromRaw(callee.fn, binds, e.At)
-	c.checkPointerBuiltin(callee.fn, e.At)
+	c.checkPointerBuiltin(callee.fn, e.At, ffiQualifier(e.Fun))
 	if gpuAtomic(callee.fn) {
 		c.checkGPUAtomic(callee.fn, binds, e.At)
 	}

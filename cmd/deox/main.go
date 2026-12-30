@@ -659,6 +659,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	unitObjs := make([]string, len(units))
 	unitOuts := make([]string, len(units))
 	unitErrs := make([]error, len(units))
+	// A unit's compile, its command and where it ran, for a failure's
+	// reading: the same compiler's preprocessor says which names its
+	// headers define as macros (exportNameClash).
+	unitArgs := make([][]string, len(units))
+	unitDirs := make([]string, len(units))
 	// whole: the LLVM backend's one C unit (the standard library, the
 	// generic instantiations, the bridges the IR calls) is compiled by
 	// the IR's clang to bitcode and linked into the IR's module before
@@ -716,6 +721,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			if debug {
 				cmdDir = dir
 			}
+			unitArgs[i], unitDirs[i] = args, cmdDir
 			unitOuts[i], unitErrs[i] = tc.runBuffered("compile", cmdDir, args)
 			if unitErrs[i] != nil {
 				os.Remove(tmp)
@@ -811,10 +817,12 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		}
 	}
 	if failed >= 0 {
-		if msg := exportNameClash(unitOuts[failed], units[failed].C, cgen.ExportSites(info)); msg != "" {
+		macros := func() map[string]bool { return ccMacros(unitArgs[failed], unitDirs[failed]) }
+		if msg := exportNameClash(unitOuts[failed], units[failed].C, cgen.ExportSites(info), macros); msg != "" {
 			// An export named after a function the C library's headers
-			// declare, which the generated C includes: the export's C
-			// face cannot compile, and is said in deox's words (#2277).
+			// declare, or a macro they define, which the generated C
+			// includes: the export's C face cannot compile, and is said
+			// in deox's words (#2277, #2331).
 			os.Stderr.WriteString(msg)
 			quit(1)
 		}
