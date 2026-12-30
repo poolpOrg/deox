@@ -962,6 +962,11 @@ func (c *Checker) checkPackage(p *pkg) {
 		}
 		c.checkValuePlacement(vd)
 	}
+	// Once every value is checked, those a constant may name included.
+	for _, vd := range p.values {
+		c.file = vd.file
+		c.checkPlacedConstant(p, vd)
+	}
 	c.checkTraps(p)
 	// Pass 5: bodies. A body checked again for what it learned (its
 	// bounds, its modes) undoes the bodies it had reached, which are

@@ -3951,8 +3951,9 @@ func (g *Gen) emitGlobals() {
 			c = g.scalarConst(v)
 		}
 		placed := hasAttrNamed(vd.Attrs, "section") || hasAttrNamed(vd.Attrs, "export")
-		if _, scalar := v.Type.(*types.Basic); c == nil && placed && scalar {
-			// A placed mut number with a constant value: data too.
+		if _, scalar := types.Underlying(v.Type).(*types.Basic); c == nil && placed && scalar {
+			// A placed number with a constant value, of a number type
+			// or a named one (ffi.c_int, #2271): data too.
 			if k := g.constGlobal(v); k != nil && (k.kind == constInt || k.kind == constFloat || k.kind == constBool) {
 				c = k
 			}

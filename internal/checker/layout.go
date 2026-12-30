@@ -433,6 +433,146 @@ func (c *Checker) checkValuePlacement(vd *valueDecl) {
 	}
 }
 
+// checkPlacedConstant refuses a value @export or @section places in the
+// object whose initialiser is not a constant: the object holds the
+// value before any code runs, so the backends lay it out as data
+// (cgen's constGlobal), and refused it there alone, after deox check had
+// accepted it (#2271). The words are the build's. For a value of a
+// number, a bool or a rune, a named one's included (ffi.c_int), and an
+// array or a @c struct of them; a raw pointer is the build's to judge.
+func (c *Checker) checkPlacedConstant(p *pkg, vd *valueDecl) {
+	d, v := vd.decl, vd.obj
+	if d.Value == nil || v.Type == nil || hasAttr(d.Attrs, "embed") || (!hasAttr(d.Attrs, "export") && !hasAttr(d.Attrs, "section")) {
+		return
+	}
+	if !placedJudged(v.Type) || c.placedConst(p, d.Value, map[*types.Var]bool{}) {
+		return
+	}
+	c.chapterf(chapterLayout, d.Value.Pos(), "%s is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant: write a literal, and set the rest from code", d.Name)
+}
+
+// placedJudged says whether the checker judges a placed value of type t
+// constant or not: a number of at most 64 bits, a bool or a rune, a
+// named one, or an array or a struct of them.
+func placedJudged(t types.Type) bool {
+	switch u := types.Underlying(t).(type) {
+	case *types.Basic:
+		if u.Kind == types.String {
+			return false
+		}
+		// The backends hold no constant wider than 64 bits as data.
+		return u.Kind != types.I128 && u.Kind != types.U128
+	case *types.Array:
+		return placedJudged(u.Elem)
+	case *types.Struct:
+		for _, f := range u.Fields {
+			if !placedJudged(f.Type) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// placedConst says whether e is a constant the backends hold as data:
+// a literal, a constant the checker folded or computed (Consts, Values,
+// Literals), a unary or binary operation, a conversion or a reference
+// to a package-level let of one, an array or struct literal of them, a
+// function or an enum variant.
+func (c *Checker) placedConst(p *pkg, e ast.Expr, seen map[*types.Var]bool) bool {
+	e = unparenExpr(e)
+	if c.info.Consts[e] != nil || c.info.Values[e] != nil {
+		return true
+	}
+	if l := c.info.Literals[e]; l != nil {
+		return l.Value != nil
+	}
+	switch x := e.(type) {
+	case *ast.BasicLit:
+		return true
+	case *ast.UnaryExpr:
+		return c.placedConst(p, x.X, seen)
+	case *ast.BinaryExpr:
+		return c.placedConst(p, x.X, seen) && c.placedConst(p, x.Y, seen)
+	case *ast.Ident:
+		if c.info.Variants[x] != nil || c.info.FuncRefs[x] != nil {
+			return true
+		}
+		if v, ok := c.info.Uses[x].(*types.Var); ok {
+			return c.constLet(p, v, seen)
+		}
+	case *ast.SelectorExpr:
+		if c.info.Variants[x] != nil || c.info.FuncRefs[x] != nil {
+			return true
+		}
+		if sel := c.info.Selections[x]; sel != nil {
+			switch sel.Kind {
+			case SelConst:
+				return true
+			case SelPkgMember:
+				if v, ok := sel.Obj.(*types.Var); ok {
+					return c.constLet(p, v, seen)
+				}
+			}
+		}
+	case *ast.CallExpr:
+		if ci := c.info.Calls[x]; ci != nil && ci.Kind == CallConversion && len(ci.Args) == 1 {
+			return c.placedConst(p, ci.Args[0], seen)
+		}
+		if ci := c.info.Calls[x]; ci != nil && ci.Kind == CallVariant {
+			for _, a := range ci.Args {
+				if !c.placedConst(p, a, seen) {
+					return false
+				}
+			}
+			return true
+		}
+	case *ast.ArrayLit:
+		for _, el := range x.Elems {
+			if !c.placedConst(p, el, seen) {
+				return false
+			}
+		}
+		return true
+	case *ast.StructLit:
+		if x.Fill != nil {
+			return false
+		}
+		for _, f := range x.Fields {
+			if !c.placedConst(p, f.Value, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// constLet says whether v is a package-level let, not a let mut, whose
+// initialiser is a constant (placedConst).
+func (c *Checker) constLet(p *pkg, v *types.Var, seen map[*types.Var]bool) bool {
+	if v.Mutable || seen[v] {
+		return false
+	}
+	seen[v] = true
+	var init ast.Expr
+	mutable := false
+	for _, vd := range p.values {
+		if vd.obj == v {
+			init, mutable = vd.decl.Value, vd.decl.Mutable
+		}
+	}
+	if init == nil && v.Pkg != nil {
+		for _, d := range c.info.Decls[v.Pkg] {
+			if vd, ok := d.Decl.(*ast.ValueDecl); ok && d.Var == v {
+				init, mutable = vd.Value, vd.Mutable
+			}
+		}
+	}
+	return init != nil && !mutable && c.placedConst(p, init, seen)
+}
+
 // checkPackedAddr refuses &x.f where f is a field of a @packed struct
 // whose type needs more than one byte's alignment: the pointer would be
 // misaligned, which C and LLVM both take to be undefined.
