@@ -358,8 +358,16 @@ static void dx_note_panic(const char *msg, size_t len) {
 	dx_panic_unwinding_len = len;
 }
 
+/* Under WASI the message is said before the cleanups (deox_wasi.c). */
+#if defined(DX_WASI)
+#define DX_PANIC_SAY(msg, len) dx_host_panic_say(msg, len)
+#else
+#define DX_PANIC_SAY(msg, len) ((void)0)
+#endif
+
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
 	DX_PANIC_MASK();
+	DX_PANIC_SAY(dx_str_data(msg), msg.len);
 	dx_note_panic(dx_str_data(msg), msg.len);
 	dx_unwind(dx_str_data(msg), msg.len);
 	dx_panic_unwinding_len = 0;
@@ -368,6 +376,7 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	DX_PANIC_MASK();
+	DX_PANIC_SAY(msg, __builtin_strlen(msg));
 	dx_note_panic(msg, __builtin_strlen(msg));
 	dx_unwind(msg, __builtin_strlen(msg));
 	dx_panic_unwinding_len = 0;

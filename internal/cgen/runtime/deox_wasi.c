@@ -84,13 +84,25 @@ void dx_host_write(int fd, const char *p, size_t n) {
 extern FILE *const stdout __attribute__((weak));
 extern int fflush(FILE *) __attribute__((weak));
 
-/* A panic says what a hosted one says, and ends the program as a
- * hosted one's abort does, with a trap the WASI runtime reports. */
-__attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
+/* A panic says what a hosted one says, when a hosted one says it:
+ * dx_panic calls this before any cleanup runs (SPEC §7.6, #2254). The
+ * message it said last is kept by its address, which no cleanup reads. */
+static const char *dx_wasi_said;
+
+void dx_host_panic_say(const char *msg, size_t len) {
 	if (fflush != NULL && &stdout != NULL) fflush(stdout);
 	dx_host_write(2, "panic: ", 7);
 	dx_host_write(2, msg, len);
 	dx_host_write(2, "\n", 1);
+	dx_wasi_said = msg;
+}
+
+/* The end of a panic, after its cleanups: the program ends as a hosted
+ * one's abort ends it, with a trap the WASI runtime reports. The
+ * message was said, unless it is not the one said last: the scheduler's
+ * report that a cleanup waited (deox_tasks.c), which comes here alone. */
+__attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
+	if (msg != dx_wasi_said) dx_host_panic_say(msg, len);
 	abort();
 }
 

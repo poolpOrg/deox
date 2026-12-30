@@ -32,6 +32,13 @@ type value struct {
 	// input took it. A value of an earlier input, or one the input lent
 	// from one (let b = a), is passed on as mut or borrowed.
 	own bool
+	// The host's frame still holds it, in its place among the slots the
+	// next input reads by position, but no input sees it any more: a
+	// later input's fast path hid its name, or an input that took it
+	// failed (#2253). The next input takes it under a name of its own,
+	// and does not hand it on; the frame that holds it keeps it, a
+	// hidden value to the end of the session.
+	gone bool
 }
 
 func (v value) param() string {
@@ -176,7 +183,7 @@ func assembleInput(decls []*decl, st *stmt, p *program) {
 	for _, path := range paths {
 		f.synth(fmt.Sprintf("import %q", path))
 	}
-	f.synth("fn " + showFunc + "[T](v: T) {}")
+	f.synth("fn " + showFunc + "[T](" + shownParam + ": T) {}")
 	list := func(vs []value, each func(value) string) string {
 		var out []string
 		for _, v := range vs {
@@ -199,6 +206,10 @@ func assembleInput(decls []*decl, st *stmt, p *program) {
 	params := append([]value{}, p.params...)
 	var aliases []string
 	for i, v := range params {
+		if v.gone {
+			params[i].name, params[i].mut = fmt.Sprintf("__repl_gone_%d", i), false
+			continue
+		}
 		if st.declares(v.name) {
 			params[i].name = "__repl_old_" + v.name
 			aliases = append(aliases, "let "+v.name+" = "+params[i].name)
@@ -289,7 +300,7 @@ func word(name string) *regexp.Regexp {
 func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 	for try := 0; ; try++ {
 		assembleInput(s.decls, st, p)
-		info, cerrs := checker.Check(s.cfg, s.path, []byte(p.f.b.String()))
+		info, cerrs := checker.Check(s.cfgFor(p.f), s.path, []byte(p.f.b.String()))
 		if len(cerrs) == 0 {
 			return info, nil
 		}
@@ -332,7 +343,7 @@ func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 				if i := e.Pos.Line - 1; e.File == s.path && i >= 0 && i < len(p.f.locs) && p.f.locs[i].input != 0 {
 					l = p.f.locs[i]
 				}
-				msg := e.Msg
+				msg := inputRefs(e.Msg, p.f.locs)
 				if name, ok := strings.CutPrefix(msg, "undefined: "); ok {
 					if in, ok := s.taken[name]; ok {
 						msg = fmt.Sprintf("%s is gone: input %d took it and failed, which ended it; compute it again", name, in)
@@ -379,7 +390,7 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines []string, data [
 		hidden[v.name] = true
 	}
 	for _, v := range r.live {
-		if !hidden[v.name] {
+		if !hidden[v.name] && !v.gone {
 			p.next = append(p.next, v)
 		}
 	}
@@ -439,10 +450,10 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines []string, data [
 	}
 	switch out {
 	case ended:
-		rest, _ := r.host.quit()
+		rest, werr := r.host.quit()
 		r.output = append(r.output, rest...)
 		r.current.Store(nil)
-		errs = append(errs, s.restarted())
+		errs = append(errs, s.restarted(signalOf(werr)))
 		return nil, nil, errs, false
 	case failed:
 		// What the input took it ended, through the error: the values
@@ -501,19 +512,18 @@ func (s *Session) dropTaken(input *types.Func, n int) {
 			taken[strings.TrimPrefix(p.Name, "__repl_old_")] = true
 		}
 	}
+	// Each stays in its slot, gone: the host is back in the frame that
+	// holds them, which the next input reads by position (#2253).
 	r := s.run
-	kept := r.live[:0]
-	for _, v := range r.live {
-		if taken[v.name] {
+	for i, v := range r.live {
+		if taken[v.name] && !v.gone {
 			if s.taken == nil {
 				s.taken = map[string]int{}
 			}
 			s.taken[v.name] = n
-			continue
+			r.live[i].gone = true
 		}
-		kept = append(kept, v)
 	}
-	r.live = kept
 }
 
 // letValues is what input's lets declare, in the order they do, a name
@@ -552,7 +562,13 @@ func (s *Session) liveWith(name string) []string {
 	w := word(name)
 	for _, v := range s.run.live {
 		if w.MatchString(v.typ.String()) {
-			names = append(names, v.name)
+			// A gone value is still passed to the next input by its type
+			// (#2253), which must keep its layout.
+			if v.gone {
+				names = append(names, "an earlier "+v.name)
+			} else {
+				names = append(names, v.name)
+			}
 		}
 	}
 	for _, c := range s.run.consts {
@@ -564,13 +580,16 @@ func (s *Session) liveWith(name string) []string {
 }
 
 // restarted forgets the values of a host that ended, by a panic or a
-// signal, and says which are gone. The inputs that made them are kept
-// for :replay, and the next input starts a new host, each input's unit
-// holding the session's declarations.
-func (s *Session) restarted() string {
+// signal, and says which are gone, and how it ended when that was a
+// signal other than a panic's (why, signalOf). The inputs that made
+// them are kept for :replay, and the next input starts a new host, each
+// input's unit holding the session's declarations.
+func (s *Session) restarted(why string) string {
 	var names []string
 	for _, v := range s.run.live {
-		names = append(names, v.name)
+		if !v.gone {
+			names = append(names, v.name)
+		}
 	}
 	for _, c := range s.run.consts {
 		names = append(names, c.name)
@@ -579,14 +598,18 @@ func (s *Session) restarted() string {
 	s.taken = nil
 	s.gone = append(s.gone, s.stmts...)
 	s.stmts = nil
+	head := "the session restarted"
+	if why != "" {
+		head += ", " + why
+	}
 	if len(names) == 0 {
-		return "the session restarted; its declarations are kept"
+		return head + "; its declarations are kept"
 	}
 	verb := "is"
 	if len(names) > 1 {
 		verb = "are"
 	}
-	return fmt.Sprintf("the session restarted: %s %s gone, and :replay runs again the inputs that made them; its declarations are kept", andList(names), verb)
+	return fmt.Sprintf("%s: %s %s gone, and :replay runs again the inputs that made them; its declarations are kept", head, andList(names), verb)
 }
 
 // andList is names as a sentence lists them: a, b and c.
