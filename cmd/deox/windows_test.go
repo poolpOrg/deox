@@ -322,7 +322,7 @@ func TestWindowsStdTests(t *testing.T) {
 		}
 	})
 	for _, pkg := range pkgs {
-		if !builtFor(t, filepath.Join(std, filepath.FromSlash(pkg)), windows) {
+		if !builtByName(t, filepath.Join(std, filepath.FromSlash(pkg)), windows) {
 			// Not a Windows package at all (std/runtime/switch, a
 			// freestanding target's alone, #1455): not a test to skip.
 			continue
@@ -537,10 +537,9 @@ func stdDirs(t *testing.T, root string) []string {
 	return dirs
 }
 
-// builtFor reports whether a file of dir that is not a test's is built
-// for tg, by its name's suffixes and its @build conditions, as the
-// build reads them (checker.FileBuiltFor).
-func builtFor(t *testing.T, dir string, tg target.Target) bool {
+// builtByName reports whether a file of dir that is not a test's is for
+// tg by its name (SPEC §8.5, the suffixes).
+func builtByName(t *testing.T, dir string, tg target.Target) bool {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -548,14 +547,7 @@ func builtFor(t *testing.T, dir string, tg target.Target) bool {
 	}
 	for _, e := range entries {
 		n := e.Name()
-		if !strings.HasSuffix(n, ".dx") || strings.HasSuffix(n, "_test.dx") {
-			continue
-		}
-		src, err := os.ReadFile(filepath.Join(dir, n))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if checker.FileBuiltFor(tg, filepath.Join(dir, n), src) {
+		if strings.HasSuffix(n, ".dx") && !strings.HasSuffix(n, "_test.dx") && checker.FileSelectedFor(tg, n) {
 			return true
 		}
 	}
