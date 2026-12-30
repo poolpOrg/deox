@@ -102,9 +102,11 @@ var isaBase = map[string]map[string]bool{
 		// punpcklqdq's twin: which lanes go where is fixed by the opcode,
 		// so nothing of a value chooses a path or a source, and it runs at
 		// one latency on the shuffle unit whatever the lanes hold. It is
-		// in Intel's list of data operand independent timing (DOIT)
-		// instructions, from memory, to verify against that list and the
-		// SDM's PUNPCKHBW/PUNPCKHWD/PUNPCKHDQ/PUNPCKHQDQ page. First seen
+		// in Table 1 of Intel's list of data operand independent timing
+		// instructions, as PUNPCKHQDQ 0x6d, beside the other PUNPCKH and
+		// PUNPCKL forms: checked against "Data Operand Independent Timing
+		// Instructions" (Intel), 2026-12-30. That list does not promise
+		// resistance to power, thermal or frequency side channels. First seen
 		// in Apple clang's swap_sb on the macOS frames job (#2197 box 5,
 		// run 52666399729).
 		"punpckhqdq",
