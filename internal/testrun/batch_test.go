@@ -807,8 +807,37 @@ func TestStdBatchState(t *testing.T) {
 		got = append(got, k)
 	}
 	sort.Strings(got)
-	if want := "internal/frames.snap log.stamps log.threshold"; strings.Join(got, " ") != want {
+	const want = "internal/frames.snap log.stamps log.threshold"
+	if strings.Join(got, " ") != want {
 		t.Errorf("std's bindings set back before each test: %q, want %q", strings.Join(got, " "), want)
+	}
+	// The checks above see std as this machine builds it. Every file of
+	// std, for whatever target, a _windows.dx or an _arm64.dx included,
+	// is read for a package-level let mut, which must be one of those
+	// (values' review of #2263).
+	var all []string
+	filepath.WalkDir("../../std", func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".dx") || strings.HasSuffix(p, "_test.dx") || strings.Contains(p, "/testdata/") {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg, _ := filepath.Rel("../../std", filepath.Dir(p))
+		for _, line := range strings.Split(string(b), "\n") {
+			rest, ok := strings.CutPrefix(strings.TrimPrefix(line, "pub "), "let mut ")
+			if !ok {
+				continue
+			}
+			name := strings.FieldsFunc(rest, func(r rune) bool { return r == ':' || r == ' ' || r == '=' })[0]
+			all = append(all, filepath.ToSlash(pkg)+"."+name)
+		}
+		return nil
+	})
+	sort.Strings(all)
+	if strings.Join(all, " ") != want {
+		t.Errorf("std's package-level let muts, every target's files: %q, want %q", strings.Join(all, " "), want)
 	}
 }
 
