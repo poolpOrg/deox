@@ -353,12 +353,15 @@ func (d *adbLikeDevice) batch() (argv, env []string, most int) {
 // checks, and its open passes O_NOCTTY (#2244), so the terminal does not
 // become its controlling one, whose hangup at the close killed the
 // batch with the test (main's Android job after #2239, std/os/pty's
-// a_master_alone; #2243 took the exec out until #2244). Linux only:
-// elsewhere an open does not take a controlling terminal. That adbd's
+// a_master_alone; #2243 took the exec out until #2244). Linux only, for
+// its fixture: it reads the session from /proc/self/stat and leads one
+// with util-linux's setsid(1). Whether an open without O_NOCTTY takes a
+// controlling terminal on Darwin, as it does on Linux, is not verified
+// here; deox's opens pass O_NOCTTY on every system (#2244). That adbd's
 // shell runs the line so is the Android job's to show.
 func TestBatchSessionLeader(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skip("a controlling terminal taken by an open is Linux's")
+		t.Skip("the fixture reads /proc/self/stat and runs util-linux setsid, Linux only; Darwin not verified")
 	}
 	cc, err := exec.LookPath(target.HostCC(target.OnPath))
 	if err != nil {
