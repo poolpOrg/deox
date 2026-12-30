@@ -296,7 +296,8 @@ assigned, <code>&amp;</code> on an argument to a mut parameter, an import nothin
 uses removed, and what another language's spelling becomes in deox:
 <code>let</code> for <code>:=</code>, <code>None</code> for <code>nil</code>, <code>xs.len()</code> for <code>xs.len</code>, an f-string
 for <code>println("x = {}", x)</code>. It checks again after each round and prints a line for
-each fix; <code>deox fix -n</code> lists them and writes nothing. Your editor
+each fix, and names an error it has no fix for, with status 1; <code>deox
+fix -n</code> lists them and writes nothing. Your editor
 offers the same fixes, and the arms a match lacks, as quick fixes.</p>
 <p><code>deox test DIR/...</code> tests every package below <code>DIR</code>, a line each, and
 with <code>-cover</code> reports the coverage of them all. A command's flags come

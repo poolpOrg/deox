@@ -258,7 +258,12 @@ a file whose first line is <code>#!/usr/bin/env deox</code> is a script), and <c
 changes the errors spell out when there is one change to make (<code>let
 mut</code> for <code>var</code> and for a bare <code>mut</code>, <code>let mut</code> for a <code>let</code> that is
 assigned, <code>&amp;</code> on a mut argument, an unused import removed), checking
-again until nothing is left to fix;
+again until nothing is left to fix; an error it has no fix for is
+said on stderr as <code>no fix for:</code> and its message, with status 1, where
+everything fixed, or nothing to fix, is status 0; with several
+targets, a "no fix for" line and status 1 come only for an error left
+on every target that checked the file, as a fix is made only where
+every target agrees; with one target, all are reported;
 <code>-n</code> lists and <code>-d</code> diffs; <code>deox fix -effects</code> writes on <code>pub</code> functions
 the checked effects the checker infers, and <code>deox check -why noalloc
 PATH NAME</code> prints the tree of what breaks one. <code>deox completion bash|zsh|fish</code> prints a
