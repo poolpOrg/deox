@@ -24,13 +24,20 @@ on:
   # By hand, on any branch: a port of the frame tests (macos-frames),
   # which its author has no Mac to try, is run on macos-15 before it
   # merges: gh workflow run apple.yml --ref BRANCH -f jobs=frames.
+  # With jobs=report, no macOS runner: the report job alone, which
+  # prints what it would post for main's run report_run (by default
+  # the newest that finished green or red), and posts nothing.
   workflow_dispatch:
     inputs:
       jobs:
-        description: all, frames, macos or ios
+        description: all, frames, macos, ios or report
         type: choice
-        options: [all, frames, macos, ios]
+        options: [all, frames, macos, ios, report]
         default: all
+      report_run:
+        description: with jobs=report, the id of main's apple run to report (empty for the newest)
+        type: string
+        default: ''
   push:
     branches: [main, platforms]
     # As ci.yml's: a push that changes nothing these jobs read.
@@ -366,3 +373,56 @@ jobs:
             selftests-ios.log
             examples/mobile/ios/build/derived/Logs/
           retention-days: 7
+
+  # A red on main is said as ci.yml's report says main's
+  # (scripts/ci-main-report.py, with REPORT_WORKFLOW=apple.yml): a
+  # comment naming the newly failing jobs on each pull request the run
+  # covers, and one open issue, "main's apple run is red", with the
+  # merges since the last finished run and a revert line for each; a
+  # green comments on that issue and closes it. Its own title, so that
+  # ci.yml's green never closes it nor this one ci.yml's. The macOS job
+  # was red unseen from 8 December until #2297 (#2197), and again today
+  # from #2364, because nothing read this workflow's runs on main. Red
+  # is macOS or the frames job failing: iOS reports without failing the
+  # run (continue-on-error), so its failure alone is no red here, but is
+  # named with the others when the run is red.
+  report:
+    name: report
+    needs: [macos, macos-frames, ios]
+    if: ${{ always() && (github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.jobs == '' || github.event_name == 'workflow_dispatch' && inputs.jobs == 'report') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT_WORKFLOW: apple.yml
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          REPORT_RUN_INPUT: ${{ inputs.report_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            # This run's verdict, from its jobs: a cancel is neither red
+            # nor green, and posts nothing.
+            RESULT=success
+            for r in $RESULTS; do
+              case "$r" in
+              failure) RESULT=failure ;;
+              cancelled) [ "$RESULT" = failure ] || RESULT=cancelled ;;
+              esac
+            done
+            export RESULT
+          else
+            # By hand: a finished run of main, shown and not posted.
+            REPORT_RUN=${REPORT_RUN_INPUT:-$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/apple.yml/runs?branch=main&event=push&status=completed&per_page=50" --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure")][0].id')}
+            echo "reporting run $REPORT_RUN, posting nothing"
+            export REPORT_RUN DRY_RUN=1
+          fi
+          python3 scripts/ci-main-report.py
