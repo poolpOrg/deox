@@ -709,11 +709,11 @@ grep -qx 'rc=2' <<< "$got" || { echo "FAIL: ci-stale-base with no compare: $got"
 # seconds or less: #2363's files take TestAesKernelsNoSelect (6 s) and
 # TestWideKernelsRegisters (12 s) and leave TestPrograms to main. A
 # checker test alone, or a change to internal/cgen too, adds nothing.
-# shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from ci-quick.sh
 # A slow list of its own, not the tree's or main's (ci-slow-list.sh puts
 # main's in place in CI, and a test's row may come and go there).
 mkdir -p "$tmp/readers/scripts"
 printf '%s\n' 'internal/cgen TestPrograms 975 pr' 'internal/cgen TestAesKernelsNoSelect 6' 'internal/cgen TestWideKernelsRegisters 12' > "$tmp/readers/scripts/ci-slow-tests.txt"
+# shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from ci-quick.sh
 readers() { (changed=$(printf '%s\n' "$@"); eval "$(sed -n '/^reader_bound=/p; /^checker_readers() {/,/^}/p; /^checker_readers_pkgs() {/,/^}/p; /^skips() {/,/^}/p' scripts/ci-quick.sh)"
 	cd "$tmp/readers" || exit 1
 	echo "pkgs=$(checker_readers_pkgs | paste -sd' ')"
