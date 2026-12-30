@@ -5210,11 +5210,11 @@ durations, dates and zones without the clock; `password.hash_with_salt` and
 computes its lanes in turn. `deox build -target none/ARCH -o prog.o`
 writes one relocatable object that defines `dx_start`, which the host
 calls, and leaves undefined only the hooks the host defines
-(docs/freestanding.md has them, and what a freestanding build cannot do
-yet: format a float). The platform is the **target** of the build, not
-the machine the compiler runs on: the two differ under `-target` (§10),
-and every tool that reads a package for a target selects its files the
-same way.
+(docs/freestanding.md has them, and the part of `math` a freestanding
+build leaves to the host: sin, exp, log, pow and the rest). The
+platform is the **target** of the build, not the machine the compiler
+runs on: the two differ under `-target` (§10), and every tool that
+reads a package for a target selects its files the same way.
 
 The build condition is `@build(...)` at the top of the file, above the
 first declaration: comparisons of `os` and `arch` with a string by `==`
@@ -6608,11 +6608,11 @@ docs/mobile.md's later steps.
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
   | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
   | `none/arm`, `none/riscv32` | from `linux/amd64` (clang, lld, and the bare-metal gcc's libgcc for the host to link) | objects linked with a host of system calls and libgcc and run under qemu's user-mode emulation in CI by `TestFreestanding` (docs/targets.md, step 7) |
-  | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
+  | `darwin/arm64` | natively | run in CI for every push to `main` that changes code, and for a pull request only once `CI_PLATFORMS` is on, failing its workflow when it fails: build, check, the tests of the standard packages, the driver's library-mode tests, the examples' selftests (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
-  | `android/arm64`, `android/amd64` | from `linux/amd64` (the NDK's clang) | every example and a shared library built for both, and the tests of every standard package and the examples' selftests run in an x86-64 emulator, in CI; reports without failing the workflow (docs/mobile.md) |
-  | `ios/arm64`, `iossimulator/arm64` | on macOS (Xcode's clang, through `xcrun`) | every example and a static and a shared library built for both, and the tests of every standard package and the examples' selftests run in an iPhone simulator, in CI; reports without failing the workflow (docs/mobile.md) |
+  | `android/arm64`, `android/amd64` | from `linux/amd64` (the NDK's clang) | every example and a shared library built for both, and the tests of the standard packages but those `scripts/test.sh`'s `android_emulator_skip` names, and the examples' selftests, run in an x86-64 emulator, in CI; fails the workflow when it fails (docs/mobile.md) |
+  | `ios/arm64`, `iossimulator/arm64` | on macOS (Xcode's clang, through `xcrun`) | every example and a static and a shared library built for both, and the tests of the standard packages but those `scripts/test.sh`'s `ios_simulator_skip` names, and the examples' selftests, run in an iPhone simulator, in CI for every push to `main` that changes code; reports without failing the workflow (docs/mobile.md) |
   | `darwin/amd64` | not yet | type-checks, and its units compile to objects on a Mac; nothing is linked or run |
   | `linux-musl/arm64`, `linux-musl/riscv64` | from `linux/amd64` (zig cc, with the musl it carries) | cross-built and run under qemu by `TestCrossBuildRuns` where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI |
   | `freebsd/arm64`, `freebsd/riscv64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`); `TestCrossObjects` compiles their objects where clang has the system's headers (`-sysroot`), which CI does not |
