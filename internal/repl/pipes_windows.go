@@ -33,6 +33,3 @@ func passPipes(cmd *exec.Cmd, cmds, replies *os.File) error {
 
 // interruptProcess ends the host: Windows has no signal to send it.
 func interruptProcess(p *os.Process) { p.Kill() }
-
-// signalOf is "" on Windows, where a process ends by an exit code alone.
-func signalOf(err error) string { return "" }
