@@ -267,9 +267,11 @@ on the micro:bit (a Cortex-M0+ board), a frame its 12 KiB stack
 cannot hold ends in a fault with no words on both backends; and on a
 hosted target the C backend's check, under ASan, compares the frame's
 top too, so there a frame larger than the 64 KiB margin writes past a
-task's stack with no check (without ASan the check holds, but only
-because the compiler places the local it measures below the frame's
-other locals); #2358).
+task's stack with no check (without ASan a frame over the margin but
+well under the stack's size is caught, on the C backend only by where
+the compiler places a local, and a frame of about a task's stack size
+or more passes the check on both backends and overlies the next
+task's stack); #2358).
 A host that switches between contexts of compiled code does not set
 it by hand:
 `runtime.dx_context_switch` loads the limit of the context it switches
