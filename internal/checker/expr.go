@@ -5342,6 +5342,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	c.checkMmioAt(callee.fn, binds, e.At)
 	c.checkFromRaw(callee.fn, binds, e.At)
+	c.checkPointerBuiltin(callee.fn, e.At)
 	if gpuAtomic(callee.fn) {
 		c.checkGPUAtomic(callee.fn, binds, e.At)
 	}

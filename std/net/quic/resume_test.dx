@@ -78,7 +78,8 @@ struct Outcome {
 
 // Where the bytes of s lie, or 0 for none.
 fn bytes_at(s: string) -> int {
-    return if s.len() == 0 { 0 } else { ffi.address[ffi.c_void](ffi.string_data(s)) }
+    if s.len() == 0 { return 0 }
+    unsafe { return ffi.address[ffi.c_void](ffi.string_data(s)) }
 }
 
 fn all_zero(s: string) -> bool {

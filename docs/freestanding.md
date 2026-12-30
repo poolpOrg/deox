@@ -452,7 +452,7 @@ In order, each step shipping on its own:
    is taken where a `*T` is asked. `ffi.ptr_at[T](addr)` and
    `ffi.address(p)` go between an address and a pointer, for a
    register's address from a datasheet or memory a boot loader hands
-   over.
+   over; both are called in `unsafe` (SPEC §11.19, #2269).
 
    `@c @packed` places every field at the next byte and the struct at
    any; `@c @align(n)` raises a struct's alignment (and is refused

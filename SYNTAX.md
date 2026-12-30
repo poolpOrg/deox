@@ -1137,10 +1137,10 @@ usable wherever a `*T` or `*mut T` is wanted, and `p.field` reads through
 a pointer. C's types live in the `ffi` package under C's names, each a
 distinct type: `x as ffi.c_int` converts. `ffi.to_cstring(s)` copies a
 string into an owned NUL-terminated `ffi.cstring`; `.ptr()` is what C
-receives, and `ffi.from_cstring(p)` copies back. For bytes that are not
-text, `ffi.string_data(s)` is a pointer to the bytes of `s` themselves,
-to pass with `s.len()`, and `ffi.string_from(p, n)` copies `n` bytes at
-`p` into a string. A `link "m"` anywhere in the program adds `-lm` to
+receives, and `ffi.from_cstring(p)` copies back, in `unsafe`. For bytes
+that are not text, `ffi.string_data(s)` is a pointer to the bytes of `s`
+themselves, to pass with `s.len()`, and `ffi.string_from(p, n)`, in
+`unsafe`, copies `n` bytes at `p` into a string. A `link "m"` anywhere in the program adds `-lm` to
 the link; `link "pkg-config:gtk4"` adds what pkg-config says of gtk4,
 and `link "framework:Cocoa"`, in a `_darwin.dx` file, `-framework
 Cocoa` (SPEC §8.6).
@@ -1155,8 +1155,8 @@ as the result of a variadic call, as for a fixed-argument call.
 A C function pointer type is `extern "c" fn(params) -> R`. A top-level
 function whose parameters and result all have C's representation
 converts to it by name, so C can call back into it; calling through such
-a pointer needs `unsafe`. `ffi.as_ptr[T](p)` and `ffi.as_void[T](p)` cast
-between `*c_void` and a typed pointer.
+a pointer needs `unsafe`. `ffi.as_ptr[T](p)` and `ffi.as_void[T](p)`, in
+`unsafe`, cast between `*c_void` and a typed pointer.
 
 ```
 fn compare(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int { ... }
@@ -1178,7 +1178,7 @@ Device registers and memory shared with another processor are reached
 through `volatile` and `atomic`, in `unsafe` (SPEC §2.7). The order of an
 atomic is written at the call, as a variant of `atomic.Order`.
 `ffi.ptr_at[T](addr)` is the pointer to an address; `ffi.address(p)` the
-address a pointer holds.
+address a pointer holds; both in `unsafe` (SPEC §11.19).
 
 ```
 import "atomic"

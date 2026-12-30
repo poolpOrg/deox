@@ -320,7 +320,8 @@ type Bytes32 = [32]u8
         x14,
         x15,
     ]
-    let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) + at }
     for k in 0..16 as int {
         unsafe {
             let p = ffi.ptr_at[Bytes64](base + 64 * k)
@@ -1100,7 +1101,8 @@ type Bytes32 = [32]u8
         x7,
         x15,
     ]
-    let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at + o
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) + at + o }
     for v in 0..16 as int {
         unsafe {
             let p = ffi.ptr_at[Bytes32](base + 32 * v)

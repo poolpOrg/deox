@@ -363,3 +363,27 @@ func (c *Checker) checkFromRaw(fn *types.Func, binds map[*types.TypeParam]types.
 		c.chapterf(chapterLayout, at, "ffi.from_raw[%s] claims that the address is what ffi.into_raw gave for a shared %s, which nothing can check: call it in unsafe, unsafe { ffi.from_raw[%s](addr) }, or keep the value with ffi.Handle, which checks", t, t, t)
 	}
 }
+
+// pointerBuiltins are ffi's builtins that make a raw pointer, convert
+// one or read through one, and what each does, for the refusal of a
+// call outside unsafe (SPEC §11.19, #2269): what they are given
+// nothing can check.
+var pointerBuiltins = map[string]string{
+	"ptr_at":       "makes a raw pointer of an integer",
+	"address":      "makes an integer of a raw pointer",
+	"as_ptr":       "converts a raw pointer to another type",
+	"as_void":      "converts a raw pointer to another type",
+	"string_from":  "reads through a raw pointer",
+	"from_cstring": "reads through a raw pointer",
+}
+
+// checkPointerBuiltin refuses a call of one of pointerBuiltins outside
+// unsafe.
+func (c *Checker) checkPointerBuiltin(fn *types.Func, at token.Pos) {
+	if fn == nil || !fn.Builtin || fn.Pkg == nil || fn.Pkg.Path != "ffi" || fn.Recv != nil || c.fn == nil || c.fn.unsafe != 0 {
+		return
+	}
+	if what, ok := pointerBuiltins[fn.Name()]; ok {
+		c.chapterf(chapterLayout, at, "ffi.%s %s, which nothing can check: call it in unsafe, unsafe { ffi.%s(...) } (SPEC §11.19)", fn.Name(), what, fn.Name())
+	}
+}
