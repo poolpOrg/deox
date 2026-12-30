@@ -1165,6 +1165,7 @@ pr 10 TestWasmTraceFolded light
 pr 3 TestWasmSelectWide light
 pr 3 TestWasmOptWithoutFold light
 pr 4 TestWasmSystem light: WASI, not the web; cheap enough to keep
+pr 3 TestWasmReadsLetWritersRun light: WASI, a blocking read lets the writer task run (#2374)
 pr 4 TestStdJSWebTests light: the std/js tests as wasm, the only place they run there
 pr 6 TestWebDriverShared light: the shared WebDriver session, on a fake
 pr 2 TestTodoExample light: examples/todo tests without a page

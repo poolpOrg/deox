@@ -96,7 +96,8 @@ backend's IR unit gets the flag with the other `-m` flags
 - A host whose cores all have LSE (ARMv8.1-A) adds `-march=armv8.1-a`,
   or the `-mcpu` of such a core, through `$DEOX_CFLAGS`, which reaches
   the C units and the IR unit, and the same atomics are `ldadd` and
-  `ldset` (not tested, #2374).
+  `ldset`, with no exclusive left (`TestArm64LSEAtomics` reads both
+  backends' objects for none/arm64, with the flag and without).
 - The flag is gcc's since 10 and clang's since 12. An older compiler
   refuses it, and the build stops and says so
   (`TestOldCompilerOutlineAtomics`).
@@ -699,8 +700,8 @@ The steps, after the first three of the freestanding build:
    the scheduler sleeps the thread until the first. A call that would
    block in a hosted build (opening, reading, writing) lets the other
    tasks run first, as a hosted one hands its processor on: a task that
-   loops on reads would otherwise starve the one that writes (not
-   tested, #2374). When every
+   loops on reads would otherwise starve the one that writes
+   (`TestWasmReadsLetWritersRun`, under wasmtime). When every
    task waits and none sleeps, the program panics with a deadlock where
    a hosted one would wait for ever: nothing outside can wake one here.
    The build links a program first without the scheduler; only one that
@@ -1225,7 +1226,9 @@ figure, #2374).
   check, `cannot import "runtime/switch": no .dx files in ... for
   none/riscv64` (TestSwitchOtherArch), not at the link. The
   Cortex-M0+, also `arm`, is not served: the entry is Thumb-2 with the
-  FPU's registers, and its assembler refuses it (not tested, #2374).
+  FPU's registers, and its assembler refuses it. Being `arm`, a program
+  for it checks, and its build fails at the assembler
+  (`TestSwitchCortexM0p`).
   riscv32's entry is for an integer core, rv32imac; one with F or D
   would have floating-point registers it does not save, and no target
   builds for one (the riscv32 targets are rv32imc and rv32imac,
