@@ -368,6 +368,12 @@ target; <code>TestHardenedELF</code> reads a Linux build under both backends
 with <code>debug/elf</code> for <code>ET_DYN</code>, <code>PT_GNU_RELRO</code>, <code>BIND_NOW</code>, a
 <code>PT_GNU_STACK</code> that is not executable and an import of
 <code>__stack_chk_fail</code>, and runs it and a <code>-hardening=off</code> build;
+<code>TestAndroidExamples</code>' hardened rows read the same five in a build
+for android/arm64 and android/amd64, under both backends;
+<code>TestHardenedMachO</code>, on macOS, reads a build for the Mac (run), for
+iOS and for its simulator with <code>debug/macho</code>, under both backends,
+for <code>MH_PIE</code>, no <code>MH_ALLOW_STACK_EXECUTION</code> and an import of
+<code>___stack_chk_fail</code>;
 <code>TestHardenAttrs</code> checks the attributes and that only
 <code>HardenFlags</code>' protector is the one for arrays. clang's driver takes
 <code>-fstack-protector</code> as the larger of it and its own default, and a
