@@ -211,7 +211,8 @@ and a panic is a scope exit. A host for which that is wrong builds with
 `DEOX_CFLAGS=-DDX_PANIC_NO_CLEANUP`, and `dx_host_panic` is then called
 at once, every frame left as the panic found it, the other members of a
 cycle collection whose member's drop panicked included (#2121;
-`TestFreestanding` holds it on native amd64 alone, #2374). It is the
+`TestFreestanding` holds it natively alone, on the host's architecture
+(amd64 in CI), #2374). It is the
 host's choice, made once for the build like `-mgeneral-regs-only`, and
 not
 the program's: the same code runs either way.
@@ -226,8 +227,8 @@ frames, now dead stack below the host's, keep what they held.
 the panic was (the panic records it), less the scrub's slack, and the
 registers, with cleanups run or not. A cleanup that holds a secret
 scrubs its own frames as it returns, so the depth the panic recorded is
-enough. `TestFreestanding`'s panicscan.dx holds this on native amd64
-alone (#2374).
+enough. `TestFreestanding`'s panicscan.dx holds this natively alone, on
+the host's architecture (amd64 in CI; #2374).
 
 On `none/arm` and `none/riscv32` the panic masked interrupts and does
 not unmask them (see "Masked: a cycle collection and a panic" below):
@@ -442,8 +443,8 @@ In order, each step shipping on its own:
    registers are used for floats as the ABI says; a kernel that does
    not save them adds `-mgeneral-regs-only` through `$DEOX_CFLAGS`,
    and the runtime then leaves out its floats' text and math
-   (`DX_GENERAL_REGS_ONLY`, docs/simd.md step 6; held on native amd64
-   alone, #2374).
+   (`DX_GENERAL_REGS_ONLY`, docs/simd.md step 6; held natively alone,
+   on the host's architecture, amd64 in CI, #2374).
 4. **Volatile, atomics with orders, `@packed`/`@align`, `@section`,
    `@export`.** Each with a checker test and a backend test that reads
    the generated C or IR.
@@ -976,7 +977,8 @@ of its way:
   stack's `Context` and refuses one at 0, one not 16-aligned, and one
   no larger than the runtime's margin (`runtime.stack_margin()`); what
   it cannot check is that the stack that runs is that one.
-  `TestFreestanding` holds the refusals on native amd64 alone (#2374).
+  `TestFreestanding` holds the refusals natively alone, on the host's
+  architecture (amd64 in CI; #2374).
   `runtime.context(low)` checks nothing, for a context only saved
   into.
 - **A `Context` of another layout** is refused at the switch with a
