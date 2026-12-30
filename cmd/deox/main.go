@@ -870,6 +870,18 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					maps.Copy(made, bodies)
 					return c, made, nil
 				})
+				if irErr == nil && wholeBC != "" {
+					// The C unit's copies the module inlined are
+					// definitions of their own there: none may still be
+					// called (framesplit.CopiesCalled).
+					if name, err := framesplit.CopiesCalled(irObj); err != nil {
+						irErr = fmt.Errorf("internal: frame estimate: %v", err)
+						irOut += irErr.Error() + "\n"
+					} else if name != "" {
+						irErr = fmt.Errorf("internal: frame estimate: %s, a split function's inline copy, is called and not inlined", name)
+						irOut += irErr.Error() + "\n"
+					}
+				}
 				return
 			}
 			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", text)+".o")

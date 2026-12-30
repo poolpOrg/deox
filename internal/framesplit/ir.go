@@ -72,7 +72,10 @@ func SplitIRWith(src string, fns map[string]int64, ip string, margin int64, free
 		inl := ""
 		if irInlinable(src, header, attrs, def) {
 			inlAttrs := strings.TrimSpace(strings.ReplaceAll(" "+attrs+" ", " noinline ", " ") + " alwaysinline")
-			inl = "define internal " + irCallConv(header, name) + ret + " @" + name + InlineSuffix + "(" + params + ") " + inlAttrs + " {" + def[len(header)+2:] + "\n"
+			// available_externally: never emitted, so a call LLVM did
+			// not inline is an undefined symbol at the link, naming the
+			// copy (as DX_FRAME_COPY in C).
+			inl = "define available_externally " + irCallConv(header, name) + ret + " @" + name + InlineSuffix + "(" + params + ") " + inlAttrs + " {" + def[len(header)+2:] + "\n"
 			inlined[name] = true
 		}
 		src = src[:start] + inl + bodyDef + "\n" + wrapper + src[end:]

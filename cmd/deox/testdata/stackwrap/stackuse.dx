@@ -1,11 +1,13 @@
 // How much stack a chain of large frames uses once they are split
 // (TestStackUse, #2358): four shapes over a 128 KiB array, each run in a
-// fresh task of a 512 KiB stack, print the deepest byte the task touched.
+// fresh task, print the deepest byte the task touched (its stack's size,
+// as DEOX_STACK sets it, the second argument).
 // The split must not make them use more than they did before it: a
 // split function's inline copy keeps its frame merged into a split
 // caller's, as inlining did.
 import "ffi"
 import "os"
+import "strings"
 import "task"
 
 fn fill(a: mut [131072]u8) {
@@ -63,14 +65,17 @@ fn pong(n: int) -> int {
     return ping(n - 1) + a[n & 65535] as int
 }
 
-/// The deepest byte of this task's 512 KiB stack that is not zero: the
-/// stack is a fresh mapping, so that is as deep as the task went.
+/// The size of the task's stack, as DEOX_STACK sets it: the second
+/// argument, 512 KiB without one.
+let mut size = 524288
+
+/// The deepest byte of this task's stack that is not zero: the stack is
+/// a fresh mapping, so that is as deep as the task went.
 fn deepest_used() -> int {
     let mut a = [16]u8{}
     a[0] = 1
     let mut at: int = 0
     unsafe { at = ffi.address[u8](&a[0]) }
-    let size = 524288
     let base = at - at % size
     let mut i = base + 16384
     unsafe {
@@ -84,6 +89,7 @@ fn deepest_used() -> int {
 
 fn main() {
     let shape = os.args().get(1) or ""
+    size = strings.parse_int(os.args().get(2) or "524288") or 524288
     let res = chan int(1)
     let g = task.group()
     g.start(fn() {

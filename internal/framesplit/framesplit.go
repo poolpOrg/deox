@@ -153,8 +153,10 @@ func Check(frames []Frame, threshold, margin int64, bodies map[string]int64) []O
 			continue
 		}
 		if strings.HasSuffix(Source(f.Func), InlineSuffix) {
-			// An inline copy's standalone definition, which no code
-			// calls: Inlined shows that each call of it was inlined.
+			// An inline copy: one with no definition of its own
+			// (DX_FRAME_COPY, available_externally) is never in the
+			// report, and the whole-bitcode path's, which has one, is
+			// never called (CopiesCalled).
 			continue
 		}
 		need, body := bodies[Source(f.Func)]
@@ -209,9 +211,12 @@ func SplitC(src string, fns map[string]int64) (string, map[string]int64, error) 
 }
 
 // SplitCLinked is SplitC for a unit linked into an IR module as bitcode
-// (the driver's whole-bitcode path): the inline copies are external, so
-// that the module's split bodies call them too (SplitIRWith), and it
-// returns the functions that have one.
+// (the driver's whole-bitcode path): it also returns the functions that
+// have an inline copy, which the module's split bodies call too
+// (SplitIRWith). The copies are DX_FRAME_COPY_LINKED, definitions of
+// their own, as clang drops an inline-only one the unit does not use
+// before the module is linked to it: the caller checks the object with
+// CopiesCalled.
 func SplitCLinked(src string, fns map[string]int64) (string, map[string]int64, map[string]bool, error) {
 	return splitC(src, fns, true)
 }
@@ -247,12 +252,11 @@ func splitC(src string, fns map[string]int64, linked bool) (string, map[string]i
 		// where the compiler made no tail call (gcc's, for a parameter
 		// on the stack), and the split cost what it splits.
 		bodyParams, callArgs, aliases := byAddress(params, args)
-		var defines, undefs strings.Builder
+		bodyText := def[len(header):]
 		for _, a := range aliases {
-			fmt.Fprintf(&defines, "#define %s (*%s%s)\n", a, ParamPrefix, a)
-			fmt.Fprintf(&undefs, "#undef %s\n", a)
+			bodyText = renameUses(bodyText, a, "(*"+ParamPrefix+a+")")
 		}
-		bodyDef := defines.String() + "static DX_FRAME_BODY " + ret + " " + body + "(" + bodyParams + ")" + def[len(header):] + undefs.String()
+		bodyDef := "static DX_FRAME_BODY " + ret + " " + body + "(" + bodyParams + ")" + bodyText
 		call := body + "(" + strings.Join(callArgs, ", ") + ")"
 		stmt := "\treturn " + call + ";\n"
 		if strings.TrimSpace(ret) == "void" {
@@ -261,12 +265,16 @@ func splitC(src string, fns map[string]int64, linked bool) (string, map[string]i
 		wrapper := header + " {\n\tDX_FRAME_NEED(" + strconv.FormatInt(need, 10) + ");\n" + stmt + "}\n"
 		inl := ""
 		if inlinableC(header, def) {
-			proto := "static inline __attribute__((always_inline)) " + ret + " " + name + InlineSuffix + "(" + params + ")"
+			// DX_FRAME_COPY (deox.h): never a definition of its own, so
+			// a call that was not inlined fails the build. In the
+			// whole-bitcode path, DX_FRAME_COPY_LINKED, a definition the
+			// IR module can inline, whose calls the driver looks for in
+			// the object's relocations (SplitCLinked, CopiesCalled).
+			macro := "DX_FRAME_COPY "
 			if linked {
-				// Reached from the IR module too, which links this unit
-				// in: an external definition, always inlined there.
-				proto = "__attribute__((always_inline)) " + ret + " " + name + InlineSuffix + "(" + params + ")"
+				macro = "DX_FRAME_COPY_LINKED "
 			}
+			proto := macro + ret + " " + name + InlineSuffix + "(" + params + ")"
 			inl = proto + def[len(header):] + "\n"
 			inlined[name] = proto + ";\n"
 		}
@@ -296,23 +304,73 @@ func splitC(src string, fns map[string]int64, linked bool) (string, map[string]i
 			}
 		}
 		// The copies' prototypes before the body, which may come
-		// before their definitions, and before the names its by-address
-		// parameters stand for, which would rewrite theirs.
-		at := start
-		for at > 0 {
-			ls := strings.LastIndexByte(src[:at-1], '\n') + 1
-			if !strings.HasPrefix(src[ls:at], "#define ") || !strings.Contains(src[ls:at], "(*"+ParamPrefix) {
-				break
-			}
-			at = ls
-		}
-		src = src[:at] + strings.Join(protos, "") + src[at:start+len(header)] + text + src[end:]
+		// before their definitions.
+		src = src[:start] + strings.Join(protos, "") + src[start:start+len(header)] + text + src[end:]
 	}
 	has := map[string]bool{}
 	for name := range inlined {
 		has[name] = true
 	}
 	return src, bodies, has, nil
+}
+
+// renameUses replaces in a body's text each use of the variable name by
+// to: the identifier, whole, outside comments, line directives, string
+// and character literals, and not a member (after "." or "->"), which a structure's field of the
+// same name is (net/quic's f_.p_setup beside its parameter p_setup).
+func renameUses(text, name, to string) string {
+	var b strings.Builder
+	for i := 0; i < len(text); {
+		c := text[i]
+		switch {
+		case strings.HasPrefix(text[i:], "//") || strings.HasPrefix(text[i:], "#line"):
+			// A comment, or a line directive, to its line's end.
+			j := strings.IndexByte(text[i:], '\n')
+			if j < 0 {
+				j = len(text) - i
+			}
+			b.WriteString(text[i : i+j])
+			i += j
+		case strings.HasPrefix(text[i:], "/*"):
+			j := strings.Index(text[i+2:], "*/")
+			if j < 0 {
+				j = len(text) - i - 4
+			}
+			b.WriteString(text[i : i+j+4])
+			i += j + 4
+		case c == '"' || c == '\'':
+			// A literal, copied whole.
+			j := i + 1
+			for j < len(text) && text[j] != c {
+				if text[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			if j < len(text) {
+				j++
+			}
+			b.WriteString(text[i:j])
+			i = j
+		case isIdent(c) && (i == 0 || !isIdent(text[i-1])):
+			j := i
+			for j < len(text) && isIdent(text[j]) {
+				j++
+			}
+			word := text[i:j]
+			member := i > 0 && text[i-1] == '.' || i > 1 && text[i-2:i] == "->"
+			if word == name && !member {
+				b.WriteString(to)
+			} else {
+				b.WriteString(word)
+			}
+			i = j
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	return b.String()
 }
 
 // ParamPrefix names a split body's parameter that holds the address of a

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -97,13 +96,12 @@ func Measure(cacheObj func(c string) string, src, c string, margin int64, compil
 			os.Rename(tmp, obj)
 		}
 	check:
+		if testUnsplit {
+			// A build for TestStackUse's comparison only (deox_unsplit).
+			return obj, out, nil
+		}
 		over := Check(frames, threshold, margin, bodies)
 		if len(over) == 0 {
-			if strings.Contains(c, InlineSuffix) {
-				if err := Inlined(obj); err != nil {
-					return "", out, err
-				}
-			}
 			return obj, out, nil
 		}
 		var why []string
@@ -161,44 +159,6 @@ func CheckObject(obj string, threshold int64) error {
 		why = append(why, o.String())
 	}
 	return errors.New("internal: frame estimate: " + strings.Join(why, "; "))
-}
-
-// Inlined says whether every call of a split function's inline copy in
-// the object obj was inlined (SplitC, SplitIR): the copies' frames are
-// not checked, as each merges into a split body whose wrapper checks the
-// whole, which holds only if no instruction still calls one. It reads
-// the object's disassembly with llvm-objdump, or objdump, and returns an
-// "internal: frame estimate" error naming a copy still called, or saying
-// that neither tool is there to show it.
-func Inlined(obj string) error {
-	var dis []byte
-	var err error
-	for _, tool := range []string{"llvm-objdump", "objdump"} {
-		if path, e := exec.LookPath(tool); e == nil {
-			// A disassembly names the split bodies: GNU objdump, given an
-			// object of another architecture, prints none and exits 0,
-			// and would show nothing called.
-			if out, e := exec.Command(path, "-d", obj).Output(); e == nil && strings.Contains(string(out), BodySuffix+">:") {
-				dis = out
-				break
-			} else if e != nil {
-				err = e
-			} else {
-				err = fmt.Errorf("%s does not disassemble it", tool)
-			}
-		}
-	}
-	if dis == nil {
-		return fmt.Errorf("internal: frame estimate: %s has inline copies of split functions, and neither llvm-objdump nor objdump is on the PATH to show that each was inlined: %v", obj, err)
-	}
-	for _, line := range strings.Split(string(dis), "\n") {
-		// A label is "ADDR <name>:"; an instruction that names a copy
-		// is a call, a jump or an address taken of it.
-		if i := strings.Index(line, InlineSuffix+">"); i >= 0 && !strings.HasSuffix(strings.TrimSpace(line), ">:") {
-			return fmt.Errorf("internal: frame estimate: an inline copy is still called, not inlined, in %s: %s", obj, strings.TrimSpace(line))
-		}
-	}
-	return nil
 }
 
 // FreeMargin is DX_STACK_MARGIN of the freestanding runtime as the

@@ -2,15 +2,18 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // TestStackWrap: a frame larger than the stack check's margin, near the
@@ -83,29 +86,27 @@ func TestStackWrap(t *testing.T) {
 
 // TestStackUse: splitting large frames does not make a program use
 // more stack (#2358). testdata/stackwrap/stackuse.dx runs six shapes in
-// a fresh task of a 512 KiB stack and prints the deepest byte it
-// touched: four over a 128 KiB array (a local, a generic instance's, a
-// parameter's, a result's), and two recursions of 64 KiB frames to a
-// depth of 3, one by itself and one through another split function,
-// which go through their wrappers. C's generic shape at the merge base
-// (507,904 bytes, rename's figure) ends in a panic on a 512 KiB stack. Before the inline copies the split cost twice the
-// frame on LLVM, four times through a generic instance's bridge, as each
-// body was called rather than inlined into a split caller. The bounds
-// are each shape's use at the merge base the split was measured against
-// (eb3c470de), with 3% over it.
+// a fresh task and prints the deepest byte it touched: four over a 128
+// KiB array (a local, a generic instance's, a parameter's, a result's),
+// and two recursions of 64 KiB frames to a depth of 3, one by itself and
+// one through another split function, which go through their wrappers.
+// Each is held to what the same compiler makes of the same program
+// unsplit, with 3% over it: a deox built with the deox_unsplit tag,
+// which only this test builds, measures and splits nothing
+// (internal/framesplit). Before the inline copies the split cost twice
+// the frame on LLVM, four times through a generic instance's bridge, as
+// each body was called rather than inlined into a split caller; the
+// figures measured against gcc 16 alone held another compiler to its
+// merge (gcc 13's, #2396's ready run). The task's stack is 1 MiB, so
+// that every shape fits unsplit.
 func TestStackUse(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds a program per backend")
-	}
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the bounds are those measured on Linux amd64")
+		t.Skip("builds a program per backend, split and unsplit")
 	}
 	std, _ := filepath.Abs("../../std")
 	src, _ := filepath.Abs("testdata/stackwrap/stackuse.dx")
-	base := map[string]map[string]int{
-		"c":    {"local": 262552, "generic": 507904, "param": 262552, "ret": 262552, "rec": 262632, "mutual": 262664},
-		"llvm": {"local": 131544, "generic": 131560, "param": 131544, "ret": 131544, "rec": 262728, "mutual": 262728},
-	}
+	unsplit := unsplitDriver(t)
+	shapes := []string{"local", "generic", "param", "ret", "rec", "mutual"}
 	used := regexp.MustCompile(`^(\w+) -?\d+ used (\d+)\n$`)
 	for _, backend := range []string{"c", "llvm"} {
 		t.Run(backend, func(t *testing.T) {
@@ -114,29 +115,70 @@ func TestStackUse(t *testing.T) {
 					t.Skip("no clang")
 				}
 			}
-			bin := filepath.Join(t.TempDir(), "stackuse")
-			cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, src)
-			cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("build: %v\n%s", err, out)
+			measure := func(drv, name string) map[string]int {
+				bin := filepath.Join(t.TempDir(), name)
+				cmd := exec.Command(drv, "build", "-backend="+backend, "-o", bin, src)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+filepath.Join(t.TempDir(), "cache"), "DEOX_STD="+std, "DEOX_CFLAGS=")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%s: build: %v\n%s", name, err, out)
+				}
+				got := map[string]int{}
+				for _, shape := range shapes {
+					run := exec.Command(bin, shape, "1048576")
+					run.Env = append(os.Environ(), "DEOX_STACK=1048576")
+					out, err := run.CombinedOutput()
+					m := used.FindStringSubmatch(string(out))
+					if err != nil || m == nil || m[1] != shape {
+						t.Errorf("%s %s: %v\n%s", name, shape, err, out)
+						continue
+					}
+					got[shape], _ = strconv.Atoi(m[2])
+				}
+				return got
 			}
-			for shape, was := range base[backend] {
-				run := exec.Command(bin, shape)
-				run.Env = append(os.Environ(), "DEOX_STACK=524288")
-				out, err := run.CombinedOutput()
-				m := used.FindStringSubmatch(string(out))
-				if err != nil || m == nil || m[1] != shape {
-					t.Errorf("%s: %v\n%s", shape, err, out)
+			split, plain := measure(driver(t), "split"), measure(unsplit, "unsplit")
+			for _, shape := range shapes {
+				n, was := split[shape], plain[shape]
+				if n == 0 || was == 0 {
 					continue
 				}
-				n, _ := strconv.Atoi(m[2])
 				if limit := was + was*3/100; n > limit {
-					t.Errorf("%s uses %d bytes of stack, over the merge base's %d and 3%% (%d)", shape, n, was, limit)
+					t.Errorf("%s uses %d bytes of stack split, over the %d it uses unsplit and 3%% (%d)", shape, n, was, limit)
 				}
+				t.Logf("%s: %d split, %d unsplit", shape, n, was)
 			}
 		})
 	}
 }
+
+// unsplitDriver builds deox with the deox_unsplit tag, which splits no
+// frame (internal/framesplit's testUnsplit), for TestStackUse's
+// comparison only.
+func unsplitDriver(t *testing.T) string {
+	t.Helper()
+	driver(t) // its skips
+	unsplitOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "deox-unsplit-")
+		if err != nil {
+			unsplitErr = err
+			return
+		}
+		unsplitPath = filepath.Join(dir, "deox"+target.Host().ExeSuffix())
+		if out, err := exec.Command("go", "build", "-tags", "deox_unsplit", "-o", unsplitPath, ".").CombinedOutput(); err != nil {
+			unsplitErr = fmt.Errorf("%v\n%s", err, out)
+		}
+	})
+	if unsplitErr != nil {
+		t.Fatalf("building the unsplit driver: %v", unsplitErr)
+	}
+	return unsplitPath
+}
+
+var (
+	unsplitOnce sync.Once
+	unsplitPath string
+	unsplitErr  error
+)
 
 // TestStackWide: a split function of many parameters builds and runs
 // in either mode (#2396): at -O0 its wrapper makes no tail call and

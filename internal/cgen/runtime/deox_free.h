@@ -127,6 +127,19 @@ __attribute__((noreturn)) void dx_stack_overflow(void);
 #else
 #define DX_FRAME_BODY __attribute__((noinline, noclone))
 #endif
+/* A split function's inline copy, which the other split bodies call so
+ * that its frame merges into theirs, checked by their wrappers: it never
+ * has a definition of its own (#2396). gcc makes a failure to inline an
+ * always_inline function an error, and emits no unused static one;
+ * clang's GNU extern inline is never emitted, so a call it did not
+ * inline is an undefined symbol at the link, naming the copy. clang
+ * takes the latter without a word where gcc warns of the statics such a
+ * copy uses. */
+#if defined(__clang__)
+#define DX_FRAME_COPY extern inline __attribute__((gnu_inline, always_inline))
+#else
+#define DX_FRAME_COPY static inline __attribute__((always_inline))
+#endif
 /* The check before entering what a @nopanic function reaches, which
  * has none of its own (docs/effects.md): need bytes, with the margin
  * under them. */

@@ -413,6 +413,30 @@ int dx_stack_need_strip(uintptr_t low);
 #else
 #define DX_FRAME_BODY __attribute__((noinline, noclone))
 #endif
+/* A split function's inline copy, which the other split bodies call so
+ * that its frame merges into theirs, checked by their wrappers: it never
+ * has a definition of its own (#2396). gcc makes a failure to inline an
+ * always_inline function an error, and emits no unused static one;
+ * clang's GNU extern inline is never emitted, so a call it did not
+ * inline is an undefined symbol at the link, naming the copy. clang
+ * takes the latter without a word where gcc warns of the statics such a
+ * copy uses. */
+#if defined(__clang__)
+#define DX_FRAME_COPY extern inline __attribute__((gnu_inline, always_inline))
+#else
+#define DX_FRAME_COPY static inline __attribute__((always_inline))
+#endif
+/* The same in a unit the LLVM backend's IR module links in as bitcode
+ * (the driver's whole-bitcode path): a definition of its own, which the
+ * module inlines, as clang drops an inline-only one the unit does not
+ * use before the module is linked to it. The driver then reads the
+ * object's relocations and fails the build if any still names a copy
+ * (framesplit.CopiesCalled). */
+#if defined(_WIN32)
+#define DX_FRAME_COPY_LINKED __attribute__((always_inline))
+#else
+#define DX_FRAME_COPY_LINKED __attribute__((always_inline, visibility("hidden")))
+#endif
 /* The bytes left on the stack the caller runs on before the prologue
  * check would stop it (runtime.stack_remaining). */
 dx_size dx_stack_remaining(void);

@@ -2,11 +2,13 @@ package framesplit
 
 import (
 	"crypto/sha256"
+	"debug/elf"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -77,6 +79,7 @@ typedef struct { dx_int a[4096]; } dxt_arr4096_int;
 static dx_int dxe_main_f_big(dx_int p_k, dxt_arr4096_int *restrict p_x);
 static void dxe_main_f_fill(dx_int p_k);
 static dx_int dxe_main_f_byval(dxt_arr4096_int p_a, dx_int p_k);
+struct dxfr_byval { dx_int p_a; };
 
 static dx_int dxe_main_f_big(dx_int p_k, dxt_arr4096_int *restrict p_x) {
 	DX_STACK_CHECK();
@@ -95,8 +98,11 @@ static void dxe_main_f_fill(dx_int p_k) {
 static dx_int dxe_main_f_byval(dxt_arr4096_int p_a, dx_int p_k) {
 	DX_STACK_CHECK();
 	dxe_main_f_fill(p_k);
+	/* the parameter's name in a comment: p_a, isn't renamed */
+	struct dxfr_byval f_ = { .p_a = p_k };
+	f_.p_a += (dx_int)sizeof("p_a");
 	p_a.a[p_k & 4095] = p_k;
-	return p_a.a[(p_k + 3) & 4095];
+	return p_a.a[(p_k + 3) & 4095] + f_.p_a;
 }
 
 dx_int use(dx_int k, dxt_arr4096_int *x) { dxe_main_f_fill(k); return dxe_main_f_big(k, x) + dxe_main_f_byval(*x, k); }
@@ -123,13 +129,16 @@ func TestSplitC(t *testing.T) {
 		// dxc_c3's body calls dxe_main_f_fill's inline copy, declared
 		// before it: the fill's frame merges into the body's, as it did
 		// before the split, and the body's wrapper checks the whole.
-		"static inline __attribute__((always_inline)) void dxe_main_f_fill" + InlineSuffix + "(dx_int p_k);\nstatic DX_FRAME_BODY void dxc_c3" + BodySuffix + "(dx_int a0) { dxe_main_f_fill" + InlineSuffix + "(a0); }\n",
-		"static inline __attribute__((always_inline)) void dxe_main_f_fill" + InlineSuffix + "(dx_int p_k) {\n\tDX_STACK_CHECK();",
+		"DX_FRAME_COPY void dxe_main_f_fill" + InlineSuffix + "(dx_int p_k);\nstatic DX_FRAME_BODY void dxc_c3" + BodySuffix + "(dx_int a0) { dxe_main_f_fill" + InlineSuffix + "(a0); }\n",
+		"DX_FRAME_COPY void dxe_main_f_fill" + InlineSuffix + "(dx_int p_k) {\n\tDX_STACK_CHECK();",
 		// A structure passed by value reaches the body by its address,
 		// under its own name, which stands for it there; the copy's
 		// prototype comes before that name is defined.
-		"static inline __attribute__((always_inline)) void dxe_main_f_fill" + InlineSuffix + "(dx_int p_k);\n#define p_a (*" + ParamPrefix + "p_a)\nstatic DX_FRAME_BODY dx_int dxe_main_f_byval" + BodySuffix + "(dxt_arr4096_int *restrict " + ParamPrefix + "p_a, dx_int p_k) {\n\tDX_STACK_CHECK();\n\tdxe_main_f_fill" + InlineSuffix + "(p_k);",
-		"#undef p_a\n\nstatic dx_int dxe_main_f_byval(dxt_arr4096_int p_a, dx_int p_k) {\n\tDX_FRAME_NEED(32800);\n\treturn dxe_main_f_byval" + BodySuffix + "(&p_a, p_k);\n}\n",
+		// Its uses are rewritten, a field of the frame's structure, which
+		// cgen declares outside the function, a comment and a string of
+		// the same name are not (net/quic's f_.p_setup).
+		"DX_FRAME_COPY void dxe_main_f_fill" + InlineSuffix + "(dx_int p_k);\nstatic DX_FRAME_BODY dx_int dxe_main_f_byval" + BodySuffix + "(dxt_arr4096_int *restrict " + ParamPrefix + "p_a, dx_int p_k) {\n\tDX_STACK_CHECK();\n\tdxe_main_f_fill" + InlineSuffix + "(p_k);\n\t/* the parameter's name in a comment: p_a, isn't renamed */\n\tstruct dxfr_byval f_ = { .p_a = p_k };\n\tf_.p_a += (dx_int)sizeof(\"p_a\");\n\t(*" + ParamPrefix + "p_a).a[p_k & 4095] = p_k;\n\treturn (*" + ParamPrefix + "p_a).a[(p_k + 3) & 4095] + f_.p_a;\n}\n",
+		"static dx_int dxe_main_f_byval(dxt_arr4096_int p_a, dx_int p_k) {\n\tDX_FRAME_NEED(32800);\n\treturn dxe_main_f_byval" + BodySuffix + "(&p_a, p_k);\n}\n",
 		// use, which is not split, still calls the wrappers.
 		"dx_int use(dx_int k, dxt_arr4096_int *x) { dxe_main_f_fill(k); return dxe_main_f_big(k, x) + dxe_main_f_byval(*x, k); }\n",
 	} {
@@ -148,7 +157,7 @@ func TestSplitC(t *testing.T) {
 		t.Skip("no cc to compile the split unit")
 	}
 	src := filepath.Join(t.TempDir(), "u.c")
-	defs := "#define DX_STACK_CHECK() ((void)0)\n#define DX_FRAME_NEED(n) ((void)(n))\n#define DX_FRAME_BODY __attribute__((noinline))\n"
+	defs := "#define DX_STACK_CHECK() ((void)0)\n#define DX_FRAME_NEED(n) ((void)(n))\n#define DX_FRAME_BODY __attribute__((noinline))\n#define DX_FRAME_COPY static inline __attribute__((always_inline))\n"
 	if err := os.WriteFile(src, []byte(defs+got), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -294,6 +303,7 @@ func countBodies(bodies map[string]int64) int {
 const measurePrelude = `#define DX_STACK_CHECK() ((void)0)
 #define DX_FRAME_NEED(n) do { extern void need(long); need(n); } while (0)
 #define DX_FRAME_BODY __attribute__((noinline, noclone))
+#define DX_FRAME_COPY static inline __attribute__((always_inline))
 extern void use(char *);
 `
 
@@ -401,6 +411,100 @@ func TestMeasureManyParams(t *testing.T) {
 			t.Errorf("%s: %v", opt, err)
 		} else if w := frames["C"]; w > WrapperAllowance(64) {
 			t.Errorf("%s: the wrapper's frame is %d bytes, over %d", opt, w, WrapperAllowance(64))
+		}
+	}
+}
+
+// TestCopyNeverDefined: a split function's inline copy, written with the
+// runtime's DX_FRAME_COPY, never has a definition of its own in the
+// object, on gcc and clang, -O0 and -O2: a call of it that was not
+// inlined could then only fail the build (gcc's error for an
+// always_inline function it did not inline; an undefined symbol at the
+// link under clang), never run a copy whose frame nothing checks. The
+// object's symbols are read with debug/elf: no tool beyond the compiler.
+func TestCopyNeverDefined(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads an ELF object")
+	}
+	hdr, err := os.ReadFile("../cgen/runtime/deox.h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)#if defined\(__clang__\)\n#define DX_FRAME_COPY [^\n]*\n#else\n#define DX_FRAME_COPY [^\n]*\n#endif\n`).Find(hdr)
+	if m == nil {
+		t.Fatal("deox.h defines no DX_FRAME_COPY for clang and the others")
+	}
+	unit := string(m) + `static int helper(int x) { return x * 3; }
+static int counter;
+DX_FRAME_COPY int fill` + InlineSuffix + `(int x);
+DX_FRAME_COPY int fill` + InlineSuffix + `(int x) { counter++; return helper(x) + 1; }
+int body(int x) { return fill` + InlineSuffix + `(x) + fill` + InlineSuffix + `(x + 1) + counter; }
+`
+	dir := t.TempDir()
+	src := filepath.Join(dir, "u.c")
+	if err := os.WriteFile(src, []byte(unit), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ran := 0
+	for _, cc := range []string{"gcc", "clang"} {
+		if _, err := exec.LookPath(cc); err != nil {
+			continue
+		}
+		for _, opt := range []string{"-O0", "-O2"} {
+			obj := filepath.Join(dir, cc+opt+".o")
+			if out, err := exec.Command(cc, "-std=gnu11", opt, "-Wall", "-Werror", "-c", "-o", obj, src).CombinedOutput(); err != nil {
+				t.Errorf("%s %s: %v\n%s", cc, opt, err, out)
+				continue
+			}
+			f, err := elf.Open(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			syms, _ := f.Symbols()
+			f.Close()
+			for _, s := range syms {
+				if strings.HasSuffix(s.Name, InlineSuffix) && s.Section != elf.SHN_UNDEF {
+					t.Errorf("%s %s: the copy %s is defined in the object", cc, opt, s.Name)
+				}
+			}
+			ran++
+		}
+	}
+	if ran == 0 {
+		t.Skip("neither gcc nor clang")
+	}
+}
+
+// TestCopiesCalled: the relocation reader finds a call of an inline copy
+// that was not inlined, and none where it was (the whole-bitcode path's
+// check, which reads the object itself).
+func TestCopiesCalled(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("compiles an ELF object")
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang")
+	}
+	dir := t.TempDir()
+	for _, c := range []struct {
+		attr string
+		want string
+	}{
+		{"__attribute__((always_inline))", ""},
+		{"__attribute__((noinline))", "fill" + InlineSuffix},
+	} {
+		src := filepath.Join(dir, "u.c")
+		unit := c.attr + " int fill" + InlineSuffix + "(int x) { return x * 3 + 1; }\nint body(int x) { return fill" + InlineSuffix + "(x); }\n"
+		if err := os.WriteFile(src, []byte(unit), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		obj := filepath.Join(dir, "u.o")
+		if out, err := exec.Command("clang", "-O2", "-c", "-fPIC", "-o", obj, src).CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		got, err := CopiesCalled(obj)
+		if err != nil || got != c.want {
+			t.Errorf("%s: CopiesCalled = %q, %v; want %q", c.attr, got, err, c.want)
 		}
 	}
 }

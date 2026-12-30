@@ -110,11 +110,14 @@ func TestWasmPageNoPrintf(t *testing.T) {
 // #2270's ready run 52668044167, the collection's walks through a list
 // where the stack is low (#2264): 109,878 (111,000), 133,624 (135,000),
 // 70,864 (71,600) and 77,755 (78,600) (bench/RESULTS.md, 2026-12-30).
+// All four from #2396's ready run 52826740119, a page's large frames
+// measured and split (#2358): 110,459 (111,600), 134,777 (136,200),
+// 71,378 (72,100) and 78,695 (79,500) (bench/RESULTS.md, 2026-12-30).
 const (
-	uibenchPageBudget     = 111000
-	todoModuleBudget      = 135000
-	uibenchJSPIPageBudget = 71600
-	todoJSPIModuleBudget  = 78600
+	uibenchPageBudget     = 111600
+	todoModuleBudget      = 136200
+	uibenchJSPIPageBudget = 72100
+	todoJSPIModuleBudget  = 79500
 )
 
 // TestWebPageBudget holds a page's size to its budget. A snprintf
@@ -223,8 +226,9 @@ var childTypeBudget = map[string]int{
 // The most code the uinested module may have, closures and code shared
 // by every type included: CI's figure when the budget was set, 355,032
 // bytes on #1538 (the C library's stdio and qsort gone), plus about
-// one percent.
-const uinestedCodeBudget = 358600
+// one percent; and 360,267 bytes on #2396's ready run 52826740119, a
+// page's large frames measured and split (#2358): 363,900.
+const uinestedCodeBudget = 363900
 
 // TestUIChildTypeBudget holds the code a child component's message
 // type costs a page to its budget, so that a component is not paid for

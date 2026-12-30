@@ -13,6 +13,31 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-30, a page's budget: large frames measured and split (#2358)
+
+#2358 (#2396) measures every frame of a WebAssembly build's C and IR,
+as of every other target's, and splits a function whose frame is over
+half the stack's margin (4 KiB of the 8 KiB a page has) into a wrapper
+that checks the whole frame before it exists and a body: a task's
+stack is linear memory beside the heap, and a frame larger than the
+margin was checked only where the compiler happened to place the
+local the check reads. The wrappers, their checks and the bodies'
+calls are the growth. TestWebPageBudget's figures in CI, gzipped,
+against #2270's: #2396's ready run 52826740119 (the wasm exceptions
+job, web-2), a merge of 04f6da8fd with main:
+
+| page | #2270 | #2396 |
+|---|---:|---:|
+| uibench page | 109,878 | 110,459 (+581) |
+| uibench page, with JSPI | 70,864 | 71,378 (+514) |
+| examples/todo's module | 133,624 | 134,777 (+1,153) |
+| examples/todo's module, with JSPI | 77,755 | 78,695 (+940) |
+
+The budgets are those figures and one percent, rounded up to the
+hundred: 111,600, 72,100, 136,200 and 79,500. The uinested module's
+code (TestUIChildTypeBudget) is 360,267 bytes in the same run, its
+budget 363,900 (docs/web-page-size.md).
+
 ## 2026-12-30, a page's budget: a collection's walks on a deep chain (#2264)
 
 #2264 (#2270) sends each of the cycle collector's five walks through a

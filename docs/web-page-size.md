@@ -417,4 +417,7 @@ closures for less.
 What `TestUIChildTypeBudget` cannot see by name is code in closures. A
 closure is named by its number, not by the instance it was written
 in, so the test also holds the uinested module's whole code to a
-budget.
+budget. Its figure grew to 360,267 bytes with #2358 (#2396), which
+measures a page's frames and splits one over half the stack's margin
+into a checking wrapper and a body; the budget is 363,900
+(bench/RESULTS.md, 2026-12-30).
