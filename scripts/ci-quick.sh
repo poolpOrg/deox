@@ -1117,6 +1117,14 @@ lint() {
 		run scripts/test.sh ci-job workflows
 	fi
 	run data_reads_agree
+	# scripts/std-platforms.txt, which ci-changes.sh chooses a pull
+	# request's platform jobs by, held to std's files (internal/lists),
+	# when a std .dx, the list, its generator or what decides a file's
+	# targets (the checker, the targets) changes: a stale line would
+	# leave out the job the change needs, so a draft shows it.
+	if grep -qE '^std/.+\.dx$|^scripts/std-platforms\.txt$|^internal/(lists|checker|target)/[^/]+\.go$' <<< "$changed"; then
+		run go test -count=1 -run '^TestStdPlatformsAreCurrent$' ./internal/lists
+	fi
 	# A change to the code between a source and its diagnostic
 	# (frontend_changed's packages, and target's build conditions and
 	# modget's module resolution, which decide what is checked): the
