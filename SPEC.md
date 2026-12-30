@@ -2667,7 +2667,11 @@ copying, which is what a tracing collector would be needed for.
   thousand mappings, so a hundred thousand guarded stacks cannot exist.
   Without guard pages, stacks come from large slabs in a handful of
   mappings, and overflow is a clean panic with a message rather than a
-  segmentation fault, on a stack of any size (under WASI, see below).
+  segmentation fault, on a stack of any size (under WASI, see below)
+  (as of 2026-12-30, not yet so in full: it holds for a recursion
+  however deep, not for one frame larger than the margin, which can
+  overlie the neighbouring task's stack, or write below the main
+  task's, with no panic; §11.16's status says which, #2358).
   The check masks the stack pointer with the default size and compares
   what is left with a margin of 64 KiB, so it reads one global and no
   per-task state. A stack of
@@ -6650,7 +6654,8 @@ docs/mobile.md's later steps.
   ends that wait and lets the late answer be dropped, which a call
   made on the task's own thread could not offer. Stacks are as designed: slabs without guard pages, overflow caught
   by the prologue check every generated function starts with, 64 KiB
-  below the limit kept for the runtime's own frames. The check reads no
+  below the limit kept for the runtime's own frames, for frames under
+  the margin (see #2358). The check reads no
   thread-local: stacks are a power of two in size and aligned to the
   default size, so the base of a default stack is the stack pointer
   masked, which stays right after a task
@@ -7372,9 +7377,20 @@ deadlocked: a daemon that only waits for a signal says so with
 `os.notify`, which also lets it end cleanly.
 
 Implementation status: in, except that closing a closed channel does
-nothing. A frame
-larger than the stack's guard margin (64 KiB) is not probed, so it
-overflows the stack without the `stack overflow` panic.
+nothing, and that a frame larger than the stack's guard margin (64
+KiB) is not probed (as of 2026-12-30, #2358; measured on Linux amd64
+by two lanes' probes, with 256 KiB task stacks). Such a frame in a
+task, well under the stack's size, still ends in the `stack overflow`
+panic where it would overflow in a plain build, on the C backend only
+because the compiler places the local the check measures below the
+others; under ASan the C backend writes past the stack with no check.
+A frame of about a task's stack size or more (256 KiB and up), a
+closure's included, passes the check on both backends and overlies
+the neighbouring task's live stack. On the main task's 8 MiB stack a
+frame of 8 or 9 MiB returns, and the program dies at its exit after a
+write below the stack's mapping. Either way the end is not a clean
+fault but memory beyond the stack overwritten, then a segmentation
+fault or an abort with no message, from safe code.
 
 ### 11.17 Initialisation inside a package
 
