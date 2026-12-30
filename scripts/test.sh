@@ -80,6 +80,12 @@ driver_ios='^TestIOSExamples$'
 # The c-shared libraries run on the emulator through adb
 # (TestAndroidLibrary), in the android-emulator job and nowhere else.
 driver_android_device='^TestAndroidLibrary$'
+# The tests that read what only a Mac builds (Mach-O executables, the
+# iOS SDK's) run in apple.yml's macOS job, which names them in a -run of
+# its own (ci-quick-test.sh holds the two equal), and skip anywhere
+# else: the driver leaves them out, as it does the device jobs' tests,
+# and the quick tier names them as main's (#2386).
+driver_macos='^TestHardenedMachO$'
 # TestFixCleanTree, `deox fix -n -target all` over std and the
 # examples on every target: 439 s on a runner, a third of a driver
 # shard by itself, and the cross-targets job's kind of check, so it
@@ -511,7 +517,7 @@ job_driver() {
 	# the last three (GitHub's runners varying by a quarter), and timed
 	# out at 20 minutes on 41a5709b6. A stopgap: the shards' balance
 	# (driver_weights, 13 December) is its own change.
-	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 30m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_android_device|$driver_ios|$driver_fix"
+	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 30m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_android_device|$driver_ios|$driver_macos|$driver_fix"
 	warn_weights "test-driver${part:+-$k}.log" "$driver_weights"
 }
 

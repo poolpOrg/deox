@@ -792,8 +792,8 @@ run() {
 eval "$(grep -E '^skips_(fast|sde|driver|cgen|cross)=' scripts/test.sh)"
 # The tests test.sh hands to a job of their own, out of their package's:
 # the mingw-w64 ones to windows-cross, the NDK's and Xcode's to the
-# android and ios jobs, all three main's.
-eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"
+# android and ios jobs, a Mac's to apple.yml's macOS job, all main's.
+eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios|driver_macos)=' scripts/test.sh)"
 # secret-scan's tests, which the heavy part leaves to it.
 eval "$(grep -E '^secret_tests=' scripts/test.sh)"
 # The fast job's tests that main's arm64 job leaves out (job_fast's -skip).
@@ -849,13 +849,15 @@ cross_test() {
 	esac
 }
 
-# device_test PKG TEST: whether TEST of PKG is the android or ios job's
-# (driver_android, driver_ios): it needs the NDK and an emulator, or
-# Xcode, which no Linux runner of the quick tier has.
+# device_test PKG TEST: whether TEST of PKG is the android, ios or
+# macOS job's (driver_android, driver_ios, driver_macos): it needs the
+# NDK and an emulator, Xcode, or a Mac, which no Linux runner of the
+# quick tier has. A macOS test skips elsewhere, a skip the edited run
+# refuses (#2386's TestHardenedMachO).
 # shellcheck disable=SC2154 # set by the eval of test.sh's lists above
 device_test() {
 	[ "${1#./}" = cmd/deox ] || return 1
-	matches_run "$driver_android|$driver_android_device|$driver_ios" "$2"
+	matches_run "$driver_android|$driver_android_device|$driver_ios|$driver_macos" "$2"
 }
 
 # toolset PKG [TEST]: the full-tier job whose tools a test of PKG needs:
@@ -1382,6 +1384,7 @@ device_edited() {
 		device_test "$1" "$t" || continue
 		job=android
 		matches_run "$driver_ios" "$t" && job=ios
+		matches_run "$driver_macos" "$t" && job=macOS
 		line="$t (${1#./}) is edited by this change and runs on main only, in the $job job: no pull-request runner has its tools. Run it where you have them, or watch main's $job job after the merge."
 		echo "::warning title=An edited test main runs alone::$line" >&2
 		[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"
