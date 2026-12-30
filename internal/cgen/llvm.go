@@ -847,6 +847,15 @@ func (l *llGen) toBridge(t types.Type, cT, v string) string {
 	return fmt.Sprintf("(%s)%s", cT, v)
 }
 
+// bridgeCopySink, when set by a test (TestBridgeCopies), is told each
+// argument or result a bridge passes by value whose type holds a secret
+// in an aggregate over ptrThreshold, a copy the C compiler makes in the
+// bridge's frame: the callee, what it is ("recv", "param" or
+// "result"), the type, its size, and whether the IR caller scrubs. One
+// whose caller does not lies above the scrub of the entry it calls
+// (#2395).
+var bridgeCopySink func(callee, what, typ string, size int64, callerScrubs bool)
+
 // bridgeFor returns the bridge of a C function instance: its name and
 // the IR argument types in order (aggregate result first, as a ptr).
 //
@@ -881,8 +890,23 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 			irParams = append(irParams, "ptr")
 		}
 	}
+	copied := func(what string, t types.Type) {
+		if bridgeCopySink == nil {
+			return
+		}
+		if st := l.g.subst(t); types.StoresSecret(st) && sizeAtLeast(st) > ptrThreshold {
+			bridgeCopySink(callee, what, l.g.mangle(st), sizeAtLeast(st), l.fn != nil && l.fn.scrub)
+		}
+	}
+	if sig.Result != nil && !isUnit(sig.Result) && !isNeverT(sig.Result) && !l.isScalar(sig.Result) {
+		copied("result", sig.Result)
+	}
 	add := func(p *types.Param, cname string) {
 		ct := l.g.cType(p.Type)
+		what := "param"
+		if cname == "self" {
+			what = "recv"
+		}
 		switch {
 		case p.Mode == ast.Mut:
 			cParams = append(cParams, fmt.Sprintf("%s *%s", ct, cname))
@@ -896,6 +920,7 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 			irParams = append(irParams, "ptr")
 			cArgs = append(cArgs, fmt.Sprintf("(%s *)%s", ct, cname))
 		case !l.isScalar(p.Type):
+			copied(what, p.Type)
 			cParams = append(cParams, fmt.Sprintf("%s const *%s", ct, cname))
 			irParams = append(irParams, "ptr")
 			cArgs = append(cArgs, "*"+cname)
