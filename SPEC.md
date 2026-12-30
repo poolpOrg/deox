@@ -7342,11 +7342,24 @@ these edges is a package-level `let mut` of a trivially copyable type
 ordering, so a reader sees for each word some value that was written to
 it, and a value of several words may mix two writes; nothing is
 undefined, and a program that needs more uses a channel, a lock or an
-atomic.
+atomic. The words are the variable's own reads and writes, of the whole
+or of a field or an element of it, `p.x = 1` and `a[i]` among them: each
+is a relaxed atomic access, so a loop that waits on another task's store
+sees it. A word is a pointer's size: on a 32-bit target an `i64` or a
+`float` is two words, each atomic and the value not. On WebAssembly,
+where a program runs one thread, and on a freestanding target, where an
+interrupt handler is the other side, the same accesses are plain loads
+and stores of a word, which are atomic there.
 
-Implementation status: not yet. A package-level `let mut` is an ordinary C
-global, and a race on it is undefined behaviour for the C compiler,
-which hoists a load out of a loop that waits on another task's store.
+A lend is not one of those reads and writes. `&v` for a `mut` parameter,
+a `mut` method called on `v`, or a borrow of an array of it as a slice,
+gives the callee a plain pointer to the variable for the call, and what
+the callee does through it is an ordinary access. If another task stores
+to the variable while it is lent, that is a data race in C's sense:
+undefined behaviour, which ThreadSanitizer reports and the optimiser may
+miscompile. A variable another task may write is lent to no one; the
+program copies it into a local, lends the local, and stores the result
+back (#2189).
 
 ### 11.19 Unsafe code
 
