@@ -587,11 +587,23 @@ ios_simulator_skip='crypto/(ecdh|ecdsa|hpke|pkey|rsa|tls|x509)|net/(http3|https|
 # std's tests and the examples' selftests for iossimulator/arm64, run in
 # the booted simulator.
 job_ios_simulator() {
-	local driver status=0 dir
-	if ! grep -q '(Booted)' < <(xcrun simctl list devices booted 2> /dev/null); then
+	local driver status=0 dir simctl udid
+	# simctl and the booted simulator, found once for every package's
+	# deox test (DEOX_SIMCTL, DEOX_SIMULATOR; #2203), where each found
+	# them again, an xcrun and a simctl list a package. The packages
+	# still run one after another: side by side on one simulator is not
+	# known to work.
+	simctl=$(xcrun --find simctl 2> /dev/null) || true
+	if [ -z "$simctl" ]; then
+		echo "xcrun --find simctl finds no simctl" >&2
+		return 1
+	fi
+	udid=$("$simctl" list devices booted 2> /dev/null | grep '(Booted)' | grep -m1 -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}') || true
+	if [ -z "$udid" ]; then
 		echo "no simulator is booted" >&2
 		return 1
 	fi
+	export DEOX_SIMCTL=$simctl DEOX_SIMULATOR=$udid
 	driver=$(build_driver)
 	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
 		if grep -Eq "^($ios_simulator_skip)\$" <<< "${dir#std/}"; then
