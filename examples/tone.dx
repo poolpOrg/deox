@@ -1,3 +1,5 @@
+@build(os != "none" && os != "wasi")
+
 // tone: a sine on the default audio output, at a frequency the main
 // task sets while the audio thread plays it.
 //
