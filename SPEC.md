@@ -5165,7 +5165,10 @@ the architecture, or both. A file ending in `_openbsd` builds only there,
 condition handles combinations the suffix cannot express. A file with a
 `_test` suffix belongs to the package's test build and nothing else,
 and what stands before `_test` selects it like any other file:
-`pipe_windows_test.dx` holds tests for Windows alone.
+`pipe_windows_test.dx` holds tests for Windows alone. A target of the
+system `none` has no test build, since its tests cannot run there:
+no `_test.dx` file is read for it, and its packages are checked
+without them.
 
 The systems are `darwin`, `ios`, `iossimulator`, `linux`, `android`,
 `openbsd`, `freebsd`, `netbsd`, `windows`, `none` and `wasi`, the

@@ -1,3 +1,5 @@
+@build(os != "none")
+
 // greet: the library under examples/mobile's two apps (docs/mobile.md,
 // step 6), the iOS app's Greet.xcframework and the Android app's
 // libgreet.so. What the apps show is computed here; their interfaces
@@ -7,6 +9,8 @@
 // Kotlin calls the JNI ones of greet_jni.dx. A string crosses into the
 // library as a pointer and a length, and out of it into a buffer the
 // caller gives, its length the result.
+//
+// Not built for none, which has no tasks for total's parts.
 import "ffi"
 import "strings"
 import "task"
