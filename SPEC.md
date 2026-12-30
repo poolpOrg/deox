@@ -5554,13 +5554,17 @@ of its parameters, its receiver among them, a raw-pointer result can
 carry, so `id(c.ptr())` and a method's `h.p()` into a local are
 refused and a wrapper whose pointer comes from C is not; a pointer
 passed beside a `mut` argument or receiver is stored there, as a list's
-`push` stores it. Where there is no body to read, the result is not
-followed, and these are the program's to get right: a C function's (C's
-`strchr` of `c.ptr()`), a call through a function value or an
-interface's method, ffi's six conversions inside `unsafe`, a pointer a
-closure returns into what it captured, its own copy, kept past the
-closure (`let p = mk()()`), and one a C function keeps
-(`BIO_new_mem_buf`); `ffi.c_strdup(s)` is the copy C keeps, in
+`push` stores it. A summary says whether the result carries an
+operand through, the pointer it holds, or into, its own buffer, so a
+C object's handle passed to a constructor is no owner of what the
+result holds. A call with no body to read, through a function value or
+an interface's method, whose declared result is a raw pointer carries
+every argument and the receiver; `ffi.as_ptr` and `ffi.as_void` carry
+what they are given. These are the program's to get right: a C
+function's result (C's `strchr` of `c.ptr()`), a pointer a closure
+returns into what it captured, its own copy, kept past the closure
+(`let p = mk()()`), and one a C function keeps (`BIO_new_mem_buf`);
+`ffi.c_strdup(s)` is the copy C keeps, in
 the C library's memory for C to free, and is not in a build for
 `none`, which has no C library; `link` directives become `-l` flags, collected from the
 packages a program imports and from no others.

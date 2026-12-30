@@ -42,17 +42,19 @@ import (
 // literal is never dropped; a borrowed parameter is the caller's; a
 // package-level binding lives as long as the program.
 //
-// A call whose declared result is a raw pointer gives back what its
-// callee's summary says it carries of its operands (#2333): each
+// A call whose result can hold a raw pointer gives back what its
+// callee's summary says it carries of its operands (#2333, #2345): each
 // function's and closure's body is summarized, to a fixed point, by
-// which of its parameters, the receiver among them, its pointer result
-// can carry (danglingPackage). A pointer passed beside a mut argument
-// or receiver is stored there. Where there is no body to read, the
-// result is not followed, and SPEC §9 names those (TestDanglingNotSeen
-// holds them): a C function's, one through a function value or an
-// interface's method, ffi's six conversions inside unsafe, a pointer a
-// closure returns into what it captured, kept past the closure, and one
-// a C function keeps.
+// which of its parameters, the receiver and a closure's captures among
+// them, its result carries, through (a pointer the operand holds) or
+// into (the operand's own buffer) (danglingPackage). A pointer passed
+// beside a mut argument or receiver is stored there. A call with no
+// body to read whose declared result is a raw pointer, through a
+// function value or an interface's method, carries every operand;
+// ffi.as_ptr and ffi.as_void carry what they are given. Not followed,
+// and named in SPEC §9 (TestDanglingNotSeen holds them): a C
+// function's result, a pointer a closure returns into what it captured
+// kept past the closure, and one a C function keeps.
 
 // keptLeaves calls leaf on each expression e's value may be, through
 // what passes a value on unchanged or as a part of a value.
@@ -212,8 +214,7 @@ func placeRoot(e ast.Expr) *ast.Ident {
 
 // followsCall says whether a call's result is taken to point where its
 // arguments and receiver do (#2333): all but a C function's, whose
-// result is C's (SPEC §9), ffi.c_strdup's, a copy C owns, and the six
-// conversions of SPEC §11.19, inside unsafe, the program's claim.
+// result is C's (SPEC §9), and ffi.c_strdup's, a copy C owns.
 func followsCall(ci *CallInfo) bool {
 	if ci == nil {
 		return false
@@ -221,12 +222,9 @@ func followsCall(ci *CallInfo) bool {
 	if ci.Fn != nil && ci.Fn.Extern != "" || ci.Sig != nil && ci.Sig.Extern != "" {
 		return false
 	}
-	if ci.Fn != nil && ci.Fn.Pkg != nil && ci.Fn.Pkg.Path == "ffi" {
-		// c_strdup's copy is C's; the six conversions are unsafe's,
-		// the program's own claim of what the pointer is (SPEC §11.19).
-		if _, conv := pointerBuiltins[ci.Fn.Name()]; conv || ci.Fn.Name() == "c_strdup" {
-			return false
-		}
+	if ci.Fn != nil && ci.Fn.Pkg != nil && ci.Fn.Pkg.Path == "ffi" && ci.Fn.Name() == "c_strdup" {
+		// c_strdup's copy is C's.
+		return false
 	}
 	return true
 }
@@ -464,12 +462,35 @@ func (c *Checker) litSummary(lit *ast.FuncLit) ptrSummary {
 }
 
 // callSummary is the summary of what a call reaches: a declared
-// function with a body, or a closure written here. A call with no body
-// to read, a C function's, one through a function value or an
-// interface's method, or a builtin's, has none, and is not followed
-// (SPEC §9).
+// function with a body, or a closure written here, from its body; ffi's
+// as_ptr and as_void, which give back what they are given; and a call
+// with no body to read, through a function value or an interface's
+// method, whose declared result is a raw pointer, or a type parameter
+// the call makes one: it carries every argument and the receiver, both
+// ways (the leader's ruling on #2345; a higher-order apply(g, p) then
+// carries p by its own summary). A C function's result is C's, a
+// builtin's is not followed, and a call whose declared result only
+// holds a pointer, a C object's handle, is not followed without a body.
 func (c *Checker) callSummary(call *ast.CallExpr, ci *CallInfo, closureOf map[*types.Var]*ast.FuncLit) (ptrSummary, bool) {
+	every := func() (ptrSummary, bool) {
+		if !c.declaredRaw(call, ci) || ci.Sig != nil && ci.Sig.Extern != "" {
+			return nil, false
+		}
+		s := ptrSummary{-1: carryThrough | carryInto}
+		for i := range ci.Args {
+			s[i] = carryThrough | carryInto
+		}
+		return s, true
+	}
 	if ci.Fn != nil {
+		if ci.Fn.Builtin && ci.Fn.Pkg != nil && ci.Fn.Pkg.Path == "ffi" && (ci.Fn.Name() == "as_ptr" || ci.Fn.Name() == "as_void") {
+			return ptrSummary{0: carryThrough}, true
+		}
+		if ci.Fn.Recv != nil {
+			if _, iface := ci.Fn.Recv.Underlying().(*types.Interface); iface {
+				return every()
+			}
+		}
 		if ci.Fn.Decl == nil || ci.Fn.Decl.Body == nil {
 			return nil, false
 		}
@@ -483,7 +504,27 @@ func (c *Checker) callSummary(call *ast.CallExpr, ci *CallInfo, closureOf map[*t
 			return c.litSummary(closureOf[v]), true
 		}
 	}
-	return nil, false
+	return every()
+}
+
+// declaredRaw says whether a call's callee declares a raw pointer as its
+// result, or a type parameter this call makes one.
+func (c *Checker) declaredRaw(call *ast.CallExpr, ci *CallInfo) bool {
+	var declared types.Type
+	switch {
+	case ci.Fn != nil && ci.Fn.Sig != nil:
+		declared = ci.Fn.Sig.Result
+	case ci.Sig != nil:
+		declared = ci.Sig.Result
+	}
+	raw := func(t types.Type) bool {
+		p, ok := types.Underlying(t).(*types.Ptr)
+		return ok && !p.Arena
+	}
+	if _, tp := declared.(*types.TypeParam); tp {
+		return raw(c.info.Types[call])
+	}
+	return raw(declared)
 }
 
 // calledLit is the closure a call reaches when it is written here: a
