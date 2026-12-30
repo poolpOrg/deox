@@ -170,7 +170,11 @@ program, and a panic aborts the app with its message and trace on
 standard error, which on Android is logcat's and on iOS the device
 log. A panic does not cross into Swift or Kotlin as an exception: as in
 Go and in Rust (where unwinding out of an <code>extern "C"</code> function aborts),
-the boundary is the end.</p>
+the boundary is the end. One case runs more than the panicking call's
+own cleanups: an export the host calls from inside a callback that
+another export made runs, as it panics, the cleanups of that outer
+export too, across the host's frames between them, which never resume
+(#2391); then the app aborts.</p>
 <h3 id="a-call-from-a-thread-the-runtime-did-not-start"><a href="#a-call-from-a-thread-the-runtime-did-not-start">A call from a thread the runtime did not start</a></h3>
 <p>Swift's main thread, a Grand Central Dispatch queue and a Kotlin
 coroutine dispatcher all call from threads that are not workers. Today
