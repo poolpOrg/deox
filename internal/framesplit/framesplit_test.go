@@ -1,9 +1,13 @@
 package framesplit
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -133,7 +137,7 @@ func TestSplitC(t *testing.T) {
 			t.Errorf("the split unit lacks\n%s\nin\n%s", want, got)
 		}
 	}
-	if len(bodies) != 5 || bodies["dxe_main_f_big"+BodySuffix] != 32800 {
+	if countBodies(bodies) != 5 || bodies["dxe_main_f_big"+BodySuffix] != 32800 {
 		t.Errorf("bodies: %v", bodies)
 	}
 	if _, _, err := SplitC(unit, map[string]int64{"dxe_main_f_missing": 1}); err == nil {
@@ -201,7 +205,7 @@ func TestSplitIR(t *testing.T) {
 		if err != nil {
 			t.Fatalf("free=%v: %v", free, err)
 		}
-		if len(bodies) != 2 || bodies["big"+BodySuffix] != 40016 || bodies["bigvoid"+BodySuffix] != 40016 {
+		if countBodies(bodies) != 2 || bodies["big"+BodySuffix] != 40016 || bodies["bigvoid"+BodySuffix] != 40016 {
 			t.Errorf("free=%v: bodies %v", free, bodies)
 		}
 		for _, want := range []string{
@@ -269,6 +273,134 @@ func TestSplitIR(t *testing.T) {
 			if got[b] < 40000 {
 				t.Errorf("free=%v: %s's frame is %d bytes, or it is not there (%v)", free, b, got[b], got)
 			}
+		}
+	}
+}
+
+// countBodies is how many bodies a split made: its map holds the
+// wrappers' allowances too.
+func countBodies(bodies map[string]int64) int {
+	n := 0
+	for k := range bodies {
+		if strings.HasSuffix(k, BodySuffix) {
+			n++
+		}
+	}
+	return n
+}
+
+// measurePrelude stands in for the runtime's macros: the wrapper's check
+// is a call the frame report counts, and a body is never inlined.
+const measurePrelude = `#define DX_STACK_CHECK() ((void)0)
+#define DX_FRAME_NEED(n) do { extern void need(long); need(n); } while (0)
+#define DX_FRAME_BODY __attribute__((noinline, noclone))
+extern void use(char *);
+`
+
+// measureUnit runs Measure on a unit with gcc at opt, and returns the
+// split unit, its frames by name, and the error.
+func measureUnit(t *testing.T, c, opt string, margin int64) (string, map[string]int64, error) {
+	t.Helper()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "u.c")
+	obj, out, err := Measure(func(text string) string {
+		// By the text, as the driver's cache is: a split again with a
+		// larger need is the same length.
+		return filepath.Join(dir, fmt.Sprintf("u%x.o", sha256.Sum256([]byte(text))))
+	}, src, measurePrelude+c, margin, func(tmp string) (string, error) {
+		o, e := exec.Command("gcc", opt, "-c", "-fstack-usage", "-o", tmp, src).CombinedOutput()
+		return string(o), e
+	}, SplitC)
+	if err != nil {
+		return "", nil, fmt.Errorf("%v\n%s", err, out)
+	}
+	data, err := os.ReadFile(SU(obj))
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, f := range frames {
+		got[Source(f.Func)] = f.Bytes
+	}
+	unit, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(unit), got, nil
+}
+
+// TestMeasureMergedCopy: a split body that inlines another split
+// function's copy grows past the frame its wrapper checks, and is split
+// again with the frame it has: no body may exceed its wrapper's check by
+// more than half the margin, what a function that is not split may have
+// (syntax's probe on #2396: at -O0, A's 40 KB body inlined B's 50 KB
+// and kept a check of 40 KB, leaving 14 KB of the margin). Hosted and on
+// none's 8 KiB margin.
+func TestMeasureMergedCopy(t *testing.T) {
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skip("no gcc")
+	}
+	unit := `void B(int x) {
+	char buf[50000];
+	use(buf); buf[x] = 1; use(buf);
+}
+void A(int x) {
+	char buf[40000];
+	use(buf);
+	B(x);
+	use(buf);
+}
+`
+	for _, c := range []struct {
+		name   string
+		margin int64
+		unit   string
+	}{
+		{"hosted", HostedMargin, unit},
+		{"none", 8192, strings.NewReplacer("50000", "7900", "40000", "5000").Replace(unit)},
+	} {
+		for _, opt := range []string{"-O0", "-O2"} {
+			text, frames, err := measureUnit(t, c.unit, opt, c.margin)
+			if err != nil {
+				t.Errorf("%s %s: %v", c.name, opt, err)
+				continue
+			}
+			need := regexp.MustCompile(`void A\(int x\) \{\n\tDX_FRAME_NEED\((\d+)\)`).FindStringSubmatch(text)
+			if need == nil {
+				t.Errorf("%s %s: A is not split:\n%s", c.name, opt, text)
+				continue
+			}
+			n, _ := strconv.ParseInt(need[1], 10, 64)
+			if body := frames["A"+BodySuffix]; body > n+c.margin/2 {
+				t.Errorf("%s %s: A's body has a frame of %d bytes and its wrapper checks %d: more than half the margin (%d) unchecked", c.name, opt, body, n, c.margin/2)
+			}
+		}
+	}
+}
+
+// TestMeasureManyParams: a wrapper passes its arguments on, and at -O0,
+// where nothing is a tail call, an area for those on the stack is its
+// frame: a function of 64 integer parameters is split without an error
+// (syntax's probe on #2396), its wrapper within WrapperAllowance.
+func TestMeasureManyParams(t *testing.T) {
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skip("no gcc")
+	}
+	var params, sum []string
+	for i := 0; i < 64; i++ {
+		params = append(params, fmt.Sprintf("long p%d", i))
+		sum = append(sum, fmt.Sprintf("p%d", i))
+	}
+	unit := "void C(" + strings.Join(params, ", ") + ") {\n\tchar buf[40000];\n\tuse(buf); buf[(" + strings.Join(sum, "+") + ") & 1023] = 1; use(buf);\n}\n"
+	for _, opt := range []string{"-O0", "-O2"} {
+		if _, frames, err := measureUnit(t, unit, opt, HostedMargin); err != nil {
+			t.Errorf("%s: %v", opt, err)
+		} else if w := frames["C"]; w > WrapperAllowance(64) {
+			t.Errorf("%s: the wrapper's frame is %d bytes, over %d", opt, w, WrapperAllowance(64))
 		}
 	}
 }

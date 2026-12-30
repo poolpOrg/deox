@@ -175,8 +175,16 @@ func Inlined(obj string) error {
 	var err error
 	for _, tool := range []string{"llvm-objdump", "objdump"} {
 		if path, e := exec.LookPath(tool); e == nil {
-			if dis, err = exec.Command(path, "-d", obj).Output(); err == nil {
+			// A disassembly names the split bodies: GNU objdump, given an
+			// object of another architecture, prints none and exits 0,
+			// and would show nothing called.
+			if out, e := exec.Command(path, "-d", obj).Output(); e == nil && strings.Contains(string(out), BodySuffix+">:") {
+				dis = out
 				break
+			} else if e != nil {
+				err = e
+			} else {
+				err = fmt.Errorf("%s does not disassemble it", tool)
 			}
 		}
 	}

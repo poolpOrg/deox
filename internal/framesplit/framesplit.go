@@ -32,8 +32,20 @@ import (
 // BodySuffix is appended to a split function's name to name its body.
 const BodySuffix = "__dxbody"
 
-// WrapperMax is the largest frame a split function's wrapper may have.
+// WrapperMax is the largest frame a split function's wrapper may have
+// before its parameters: WrapperAllowance adds theirs.
 const WrapperMax = 512
+
+// WrapperAllowance is the largest frame the wrapper of a function of n
+// parameters may have: WrapperMax, and 16 bytes a parameter, which at
+// -O0 the compiler may keep a slot for and pass on in an area of its
+// own.
+func WrapperAllowance(n int) int64 { return WrapperMax + 16*int64(n) }
+
+// allowanceKey marks, in a split's map of bodies, a wrapper's allowance
+// (WrapperAllowance) under the function's name: a key no C or IR name
+// can be.
+const allowanceKey = "\x00wrapper"
 
 // Rounds is how many times a build measures, splits and compiles again
 // before a frame still over its limit is an error.
@@ -113,15 +125,16 @@ var Exempt = map[string]string{
 // Over is a function whose frame exceeds its limit.
 type Over struct {
 	Frame
-	Limit int64
-	Body  bool // a split body, whose limit is its own frame and the margin
+	Limit   int64
+	Body    bool // a split body, whose limit is its own frame and half the margin
+	Wrapper bool // a split function's wrapper
 }
 
 func (o Over) String() string {
 	what := "a function that is not split"
 	if o.Body {
 		what = "a split body"
-	} else if o.Limit == WrapperMax {
+	} else if o.Wrapper {
 		what = "a split function's wrapper"
 	}
 	if o.Dynamic && !o.Bounded {
@@ -149,12 +162,24 @@ func Check(frames []Frame, threshold, margin int64, bodies map[string]int64) []O
 		limit := threshold
 		switch {
 		case body:
-			limit = need + margin
+			// What a body may grow past the frame its wrapper checks: as
+			// much as a function that is not split may have, half the
+			// margin. A copy inlined into it, or a build that merges
+			// less, makes it larger, and it is split again with the
+			// frame it has (Measure).
+			limit = need + threshold
 		case wrapper:
 			// A wrapper adds a few words to the stack, never a frame: a
 			// by-value operand or result copied through it would make
-			// the split cost what it splits (TestStackUse).
+			// the split cost what it splits (TestStackUse). Its own
+			// arguments may need an area at -O0, where nothing is a tail
+			// call: a word or two each (WrapperAllowance). Never more
+			// than a function that is not split may have.
 			limit = WrapperMax
+			if a, ok := bodies[Source(f.Func)+allowanceKey]; ok {
+				limit = a
+			}
+			limit = min(limit, threshold)
 		}
 		bytes := f.Bytes
 		if f.Dynamic && !f.Bounded {
@@ -165,7 +190,7 @@ func Check(frames []Frame, threshold, margin int64, bodies map[string]int64) []O
 			bytes += ScrubPad
 		}
 		if bytes > limit {
-			out = append(out, Over{Frame: f, Limit: limit, Body: body})
+			out = append(out, Over{Frame: f, Limit: limit, Body: body, Wrapper: wrapper && !body})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Func < out[j].Func })
@@ -247,6 +272,7 @@ func splitC(src string, fns map[string]int64, linked bool) (string, map[string]i
 		}
 		src = src[:start] + inl + bodyDef + "\n" + wrapper + src[end:]
 		bodies[body] = need
+		bodies[name+allowanceKey] = WrapperAllowance(len(args))
 	}
 	// A split function's direct calls of another are to its inline copy:
 	// the callee's frame merges into the body's, as it did before the

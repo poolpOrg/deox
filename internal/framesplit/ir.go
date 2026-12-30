@@ -77,6 +77,7 @@ func SplitIRWith(src string, fns map[string]int64, ip string, margin int64, free
 		}
 		src = src[:start] + inl + bodyDef + "\n" + wrapper + src[end:]
 		bodies[body] = need
+		bodies[name+allowanceKey] = WrapperAllowance(len(irArgs(params)))
 	}
 	// A split function's direct calls of another are to its inline copy,
 	// as in SplitC: the callee's frame merges into the body's, which the

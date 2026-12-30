@@ -137,3 +137,35 @@ func TestStackUse(t *testing.T) {
 		})
 	}
 }
+
+// TestStackWide: a split function of many parameters builds and runs
+// in either mode (#2396): at -O0 its wrapper makes no tail call and
+// passes the parameters on in an area of its own, which its allowance
+// (framesplit.WrapperAllowance) counts. 64 integer parameters once gave
+// "internal: frame estimate" at -fast on x86-64, where 56 passed.
+func TestStackWide(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program per backend and mode")
+	}
+	std, _ := filepath.Abs("../../std")
+	src, _ := filepath.Abs("testdata/stackwrap/wide.dx")
+	for _, backend := range []string{"c", "llvm"} {
+		for _, mode := range []string{"-fast", "-O"} {
+			if backend == "llvm" {
+				if _, err := exec.LookPath("clang"); err != nil {
+					t.Skip("no clang")
+				}
+			}
+			bin := filepath.Join(t.TempDir(), "wide")
+			cmd := exec.Command(driver(t), "build", mode, "-backend="+backend, "-o", bin, src)
+			cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Errorf("%s %s: build: %v\n%s", backend, mode, err, out)
+				continue
+			}
+			if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != "2017\n" {
+				t.Errorf("%s %s: %v, want 2017:\n%s", backend, mode, err, out)
+			}
+		}
+	}
+}
