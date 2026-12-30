@@ -70,6 +70,7 @@ fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
 <li><a href="#type_key"><code>pub fn type_key[T]() -&gt; u64</code></a></li>
 <li><a href="#into_raw"><code>pub fn into_raw[T](h: own shared T) -&gt; int</code></a></li>
 <li><a href="#from_raw"><code>pub fn from_raw[T](addr: int) -&gt; shared T</code></a></li>
+<li><a href="#c_strdup"><code>pub fn c_strdup(s: string) -&gt; *mut c_char</code></a></li>
 <li><a href="#c_uchar"><code>pub type c_uchar = u8</code></a></li>
 <li><a href="#c_short"><code>pub type c_short = i16</code></a></li>
 <li><a href="#c_ushort"><code>pub type c_ushort = u16</code></a></li>
@@ -162,6 +163,18 @@ from_raw takes the count back.</p>
 Unsafe: addr must come from into_raw of a shared T, once. It panics
 in a task other than the one that called into_raw, since the count
 of a shared T is not atomic (SPEC §6.3).</p>
+<h3 id="c_strdup"><a href="#c_strdup">fn c_strdup</a></h3>
+<pre>pub fn c_strdup(s: string) -&gt; *mut <a href="#c_char">c_char</a></pre>
+<p>A NUL-terminated copy of s in memory from the C library&#39;s calloc,
+which C owns and frees with free(), as it would a strdup&#39;s: what an
+export hands C to keep, where a pointer into a string of the
+function&#39;s own would dangle once it returns. A NUL inside s is
+copied as it is, so C sees the string end there. Panics &#34;out of
+memory&#34; when calloc gives nothing, as the runtime&#39;s allocator does.
+On wasi/wasm32, and in a page, the memory is wasi-libc&#39;s, in the
+module&#39;s own.</p>
+<pre><code>@export(&#34;plib_name&#34;)
+fn name() -&gt; *mut ffi.c_char =&gt; ffi.c_strdup(&#34;a name made in deox&#34;)</code></pre>
 <h2>Types</h2>
 <h3 id="c_uchar"><a href="#c_uchar">type c_uchar</a></h3>
 <pre>pub type c_uchar = u8</pre>
