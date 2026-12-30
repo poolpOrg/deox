@@ -5559,8 +5559,9 @@ operand through, the pointer it holds, or into, its own buffer, so a
 C object's handle passed to a constructor is no owner of what the
 result holds. A call with no body to read, through a function value or
 an interface's method, carries every argument and the receiver where
-its result can hold a raw pointer; `ffi.as_ptr` and `ffi.as_void` carry
-what they are given. These are the program's to get right: a C
+its result can hold a raw pointer; a builtin method, a list's `first`, a
+map's `get`, `copy`, carries what its receiver holds, never a pointer
+into it; `ffi.as_ptr` and `ffi.as_void` carry what they are given. These are the program's to get right: a C
 function's result (C's `strchr` of `c.ptr()`), a pointer a closure
 returns into what it captured, its own copy, kept past the closure
 (`let p = mk()()`), and one a C function keeps (`BIO_new_mem_buf`);
