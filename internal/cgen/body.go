@@ -6516,7 +6516,14 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	case ci.Escapes:
 		g.w("struct %s *%s = dx_xmalloc(sizeof *%s);", env, e, e)
 	default:
-		g.w("struct %s %s_s; struct %s *%s = &%s_s;", env, e, env, e, e)
+		// On the stack, declared with the function's own temporaries:
+		// the closure lives as long as the expression it is lent to, a
+		// call the branch of an if or a match is an argument of among
+		// them, and a declaration in the branch's C block would end
+		// with the branch, before the call (#2329). The LLVM backend
+		// allocates at the function's entry as well.
+		fmt.Fprintf(&g.fn.decls, "\tstruct %s %s_s;\n", env, e)
+		g.w("struct %s *%s = &%s_s;", env, e, e)
 	}
 	for _, c := range caps {
 		src := c.src.name
