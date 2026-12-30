@@ -601,7 +601,7 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		// A type parameter bound to a plain fn type: only a value
 		// without an environment may stand in for it.
 		if os, ok := op.typ.(*types.Signature); ok && !os.Plain && os.Extern == "" {
-			c.errorf(pos, "a closure with captures cannot be %s: a function value that crosses tasks or is copied must be a named function or a closure without captures", what)
+			c.errorf(pos, "a closure with captures cannot be given in %s: a function value that crosses tasks or is copied must be a named function or a closure without captures", what)
 			return types.Typ[types.Invalid]
 		}
 	}
@@ -609,9 +609,15 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		// A variable or type parameter whose closure's environment may
 		// cross tasks: only such a value may stand in for it (#2222).
 		if os, ok := op.typ.(*types.Signature); ok && !os.Plain && !os.Shares && os.Extern == "" {
-			c.errorf(pos, "this closure cannot be %s: what it is given for crosses tasks, and a closure crosses only when everything it captures is shareable and it changes none of it (SPEC §6.3)", what)
+			c.errorf(pos, "this closure cannot be given in %s: what it is given for crosses tasks, and a closure crosses only when everything it captures is shareable and it changes none of it (SPEC §6.3)", what)
 			return types.Typ[types.Invalid]
 		}
+	}
+	if _, isSig := want.(*types.Signature); !isSig && want != nil && op.typ != nil && types.Identical(op.typ, want) && !types.FnFlagsCover(want, c.flagsOf(op)) {
+		// A closure inside the value, an Option's or a tuple's, where
+		// the wanted type says it has no environment or may cross.
+		c.errorf(pos, "this %s cannot be given in %s: a function value in it has captures where %s holds only one with none, or one that may cross tasks (SPEC §6.3)", op.typ, what, want)
+		return types.Typ[types.Invalid]
 	}
 	if op.mode != value {
 		c.describeNonValue(op, what)
@@ -976,7 +982,9 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 		}
 	}
 	if types.Identical(op.typ, want) {
-		return true
+		// Not a closure with an environment where a type says it has
+		// none, or one that may cross where it may not (#2222).
+		return types.FnFlagsCover(want, c.flagsOf(op))
 	}
 	// A public value is taken as secret where a secret is wanted: going
 	// up loses nothing (docs/secrets.md).
@@ -5112,6 +5120,25 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	pass(true)
 	if generic {
+		// A T fixed by one argument and given another of the same type
+		// with weaker function flags takes the weaker: two closures for
+		// one T, the first that may cross tasks and the second that may
+		// not, make T one that may not, as a join of two branches does
+		// (#2222, main's review of #2247). A bound asks of the T so
+		// weakened, so that par(f) for F: shareable still asks it of each.
+		for i, p := range params {
+			tp, ok := p.Type.(*types.TypeParam)
+			if !ok || ops[i] == nil || ops[i].mode == invalid || ops[i].typ == nil {
+				continue
+			}
+			b, bound := binds[tp]
+			if !bound || !types.Identical(b, ops[i].typ) {
+				continue
+			}
+			if have := c.flagsOf(ops[i]); !types.FnFlagsCover(b, have) && types.FnFlagsCover(have, b) {
+				binds[tp] = have
+			}
+		}
 		// A closure that never says what a parameter is, one that only
 		// returns Err say, takes a type that still has a parameter in it
 		// from the call or from Err itself: T then stands for a type
@@ -6575,6 +6602,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	// number: numbers alone unify as the two sides of an operator do, to
 	// a float when one of them is (SPEC §4.2).
 	var waiting, numbers []*operand
+	inferred := elem == nil
 	for _, el := range e.Elems {
 		op := c.valueExpr(el, elem, "array element")
 		if elem == nil && isOpen(op) {
@@ -6584,6 +6612,14 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		if elem == nil && untypedNumber(op) != types.Invalid {
 			numbers = append(numbers, op)
 			continue
+		}
+		if inferred && elem != nil && op.typ != nil && types.Identical(op.typ, elem) {
+			// An element with weaker function flags than those before
+			// it: the elements' type is the weaker, as a join's is
+			// (#2222, main's review of #2247).
+			if have := c.flagsOf(op); !types.FnFlagsCover(elem, have) && types.FnFlagsCover(have, elem) {
+				elem = have
+			}
 		}
 		c.fixOpen(op, elem)
 		t := c.assignTo(op, elem, "array element", el.Pos())
@@ -6663,6 +6699,17 @@ func (c *Checker) chanExpr(e *ast.ChanExpr) *operand {
 		c.assignTo(cp, types.Typ[types.Size], "channel capacity", cp.pos)
 	}
 	return &operand{mode: value, typ: &types.Chan{Elem: elem}, pos: e.At}
+}
+
+// flagsOf is op's type as its function flags go: a named function
+// written for a value has no environment, as funcValue will record.
+func (c *Checker) flagsOf(op *operand) types.Type {
+	if op.mode == funcref {
+		if sig, ok := op.typ.(*types.Signature); ok {
+			return sig.AsPlain()
+		}
+	}
+	return op.typ
 }
 
 // ---------------------------------------------------------------------------

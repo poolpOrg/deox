@@ -275,6 +275,81 @@ func (s *Signature) AsPlain() *Signature {
 	return &c
 }
 
+// FnFlagsCover reports whether a value of type have may stand where
+// want is wanted as far as the flags of its function types go: at each
+// function type in want, a Plain one asks a value with no environment
+// (Plain, or a C function pointer) and a Shares one a value whose
+// environment may cross (Plain or Shares). Identical ignores the
+// flags; a join of two branches takes the type that covers the other,
+// so that a closure with an environment is never given a type that
+// says it has none (#2222, and the Plain join main's review found).
+// want and have are Identical but for the flags.
+func FnFlagsCover(want, have Type) bool {
+	switch w := want.(type) {
+	case *Signature:
+		h, ok := have.(*Signature)
+		if !ok {
+			return true
+		}
+		hPlain := h.Plain || h.Extern != ""
+		switch {
+		case w.Plain && !hPlain:
+			return false
+		case w.Shares && !hPlain && !h.Shares:
+			return false
+		}
+		return true
+	case *Tuple:
+		h, ok := have.(*Tuple)
+		if !ok || len(h.Elems) != len(w.Elems) {
+			return true
+		}
+		for i := range w.Elems {
+			if !FnFlagsCover(w.Elems[i], h.Elems[i]) {
+				return false
+			}
+		}
+		return true
+	case *Array:
+		if h, ok := have.(*Array); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Ref:
+		if h, ok := have.(*Ref); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Chan:
+		if h, ok := have.(*Chan); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Named:
+		h, ok := have.(*Named)
+		if !ok || len(h.Args) != len(w.Args) {
+			return true
+		}
+		for i := range w.Args {
+			if !FnFlagsCover(w.Args[i], h.Args[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return true
+}
+
+// NoShares is t with a Shares signature's mark taken off, when t is
+// one: the type a collection literal's elements take from the first
+// when none is written, which a later element that may not cross
+// tasks must fit as well (#2222, main's review of #2247).
+func NoShares(t Type) Type {
+	if s, ok := t.(*Signature); ok && s.Shares {
+		c := *s
+		c.Shares = false
+		return &c
+	}
+	return t
+}
+
 // AsShares is the signature marked Shares.
 func (s *Signature) AsShares() *Signature {
 	c := *s
