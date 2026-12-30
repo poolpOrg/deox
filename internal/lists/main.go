@@ -28,6 +28,17 @@
 // Rows are sorted by file name and by import path, so two pull
 // requests that each add one touch different lines of the section and
 // merge cleanly, unless their rows are neighbours.
+//
+// A third, in scripts/std-platforms.txt, is for scripts/ci-changes.sh,
+// which has no Go where it runs: every .dx file of std, a line each,
+// and the targets of the platform jobs a build for which takes it, as
+// the checker decides (its name's system and architecture, and its
+// @build conditions). Unlike the other two it is held current on a
+// pull request too (TestStdPlatformsAreCurrent, and the quick tier's
+// lint part), since a pull request's own jobs are chosen by it; a pull
+// request writes it alone, with
+//
+//	go run ./internal/lists platforms
 package main
 
 import (
@@ -38,10 +49,13 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 func main() {
-	changed, err := write(".")
+	changed, err := write(".", os.Args[1:]...)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "lists:", err)
 		os.Exit(1)
@@ -62,13 +76,86 @@ type section struct {
 var sections = []section{
 	{"docs/README.md", "sketches", sketches},
 	{"SPEC.md", "packages", packages},
+	{"scripts/std-platforms.txt", "platforms", platforms},
 }
 
-// write rewrites every section under root and returns the files it
-// changed.
-func write(root string) ([]string, error) {
+// platformTargets: the host a pull request's quick tier tests on, then
+// the targets of the jobs ci-changes.sh runs by what a file is built
+// for (arm64, android, ios, windows_cross). A change ci-changes.sh
+// reads is the file's line naming one of the four and not the host, or
+// the host and not it.
+var platformTargets = []string{"linux/amd64", "linux/arm64", "android/arm64", "ios/arm64", "windows/amd64"}
+
+// platforms makes scripts/std-platforms.txt's section: each .dx file
+// under std/, sorted by path, and the platformTargets that build it, in
+// that order; "-" when none does.
+func platforms(root string) (string, error) {
+	var targets []target.Target
+	for _, s := range platformTargets {
+		t, err := target.Parse(s)
+		if err != nil {
+			return "", err
+		}
+		targets = append(targets, t)
+	}
+	var files []string
+	err := filepath.WalkDir(filepath.Join(root, "std"), func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(d.Name(), ".dx") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	var lines []string
+	for _, path := range files {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return "", err
+		}
+		line := filepath.ToSlash(rel)
+		n := 0
+		for i, t := range targets {
+			if checker.FileBuiltFor(t, path, src) {
+				line += " " + platformTargets[i]
+				n++
+			}
+		}
+		if n == 0 {
+			line += " -"
+		}
+		lines = append(lines, line)
+	}
+	sort.Strings(lines)
+	return strings.Join(lines, "\n") + "\n", nil
+}
+
+// write rewrites the sections under root that names names, every one
+// when it names none, and returns the files it changed. A pull request
+// writes "platforms" alone: the other two are main's to write.
+func write(root string, names ...string) ([]string, error) {
+	for _, n := range names {
+		found := false
+		for _, s := range sections {
+			found = found || s.name == n
+		}
+		if !found {
+			return nil, fmt.Errorf("no section %q: sketches, packages or platforms", n)
+		}
+	}
 	var changed []string
 	for _, s := range sections {
+		if len(names) > 0 && !contains(names, s.name) {
+			continue
+		}
 		path := filepath.Join(root, s.file)
 		old, err := os.ReadFile(path)
 		if err != nil {
@@ -90,6 +177,15 @@ func write(root string) ([]string, error) {
 		}
 	}
 	return changed, nil
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 func markers(name string) (string, string) {

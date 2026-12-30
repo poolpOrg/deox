@@ -20,7 +20,9 @@ import (
 //   - lend.dx: the variable lent to a mut parameter while another task
 //     stores to it. The callee reaches it through a plain pointer for
 //     the call, so that store is a data race, as SPEC says, and the
-//     sanitizer must report it.
+//     sanitizer must report it. The program makes the store fall between
+//     two of the callee's writes on every run, through flags that order
+//     nothing, so the report does not depend on timing.
 //   - spin.dx, built -O: a task that waits on a flag another task sets
 //     ends. Before, the optimiser could hoist the load out of the loop.
 func TestGlobalsAtomic(t *testing.T) {

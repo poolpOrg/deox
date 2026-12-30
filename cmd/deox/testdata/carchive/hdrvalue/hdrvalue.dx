@@ -1,0 +1,6 @@
+// An exported value named after a global the C library's headers
+// declare (stdio.h's stdout): the build says so in deox's words (#2277).
+import "ffi"
+
+@export("stdout")
+let shown: ffi.c_int = 1

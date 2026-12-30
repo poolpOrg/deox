@@ -554,12 +554,17 @@ func exported(t *testing.T, dir string) (names []string, funcs int) {
 	}
 	var decls []ast.Decl
 	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".dx") || !checker.FileSelected(e.Name()) {
+		if !strings.HasSuffix(e.Name(), ".dx") || strings.HasSuffix(e.Name(), "_test.dx") {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
 			t.Fatal(err)
+		}
+		// Only what this host's build takes, by name and by @build
+		// (std/ffi's long32.dx is a 32-bit target's, #2294).
+		if !checker.FileBuiltFor(platform.Host(), filepath.Join(dir, e.Name()), src) {
+			continue
 		}
 		f, err := parser.ParseFile(e.Name(), src)
 		if err != nil {

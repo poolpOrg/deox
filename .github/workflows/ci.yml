@@ -392,9 +392,13 @@ jobs:
       # the job that owns their package installs (fast, driver, or the C
       # half of internal/cgen) get that job's tools, from its own caches
       # (the same names; keep the lists as those jobs have them), and the
-      # unit step runs them again. An edited test that needs no tool pays
-      # nothing more. What is not installed here (python3's modules,
-      # Jupyter's) is a skip an edited test may take (scripts/ci-quick.sh).
+      # unit step runs them again. A test test.sh gives to windows-cross
+      # (^TestWindows…, main's alone) gets windows-cross's list, the
+      # mingw-w64 compiler (#2306's TestWindowsStdTests had nowhere to
+      # run). An edited test that needs no tool pays nothing more. What
+      # is not installed here (python3's modules, Jupyter's) is a skip an
+      # edited test may take (scripts/ci-quick.sh); an edited test of the
+      # android or ios job is not run, and an annotation names it.
       - name: The edited tests, first, and the tools they skipped for
         id: edited
         if: ${{ matrix.part == 'unit' }}
@@ -419,6 +423,11 @@ jobs:
             qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
             gcc-arm-none-eabi gcc-riscv64-unknown-elf clang-20 lld-20 libclang-rt-20-dev-wasm32
             webkit2gtk-driver xvfb libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
+      - if: ${{ steps.edited.outputs.windows == 'true' }}
+        uses: ./.github/actions/apt
+        with:
+          name: windows-cross
+          packages: gcc clang gcc-mingw-w64-x86-64 file
       - if: ${{ steps.edited.outputs.cgen == 'true' }}
         uses: ./.github/actions/apt
         with:

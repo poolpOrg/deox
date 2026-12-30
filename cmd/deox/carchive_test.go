@@ -406,3 +406,51 @@ func TestCArchiveTwoInOneProgram(t *testing.T) {
 		})
 	}
 }
+
+// TestExportHeaderName builds testdata/carchive/hdrname, whose export
+// is a function named read, and testdata/carchive/hdrvalue, a value
+// named stdout, as static and as shared libraries on both backends. The
+// C library's headers, which the generated C includes, declare both
+// names, so the C compiler refuses the exports' C faces; the build says
+// so in deox's words, naming the export and where it is written, and
+// not with the C compiler's own ("conflicting types for 'read'",
+// "conflicting type qualifiers for 'stdout'", #2277).
+func TestExportHeaderName(t *testing.T) {
+	t.Parallel()
+	cache := sharedCache(t)
+	std, _ := filepath.Abs("../../std")
+	for _, tc := range []struct{ pkg, want string }{
+		{"hdrname", `hdrname.dx:6:1: @export("read") takes the name of C's read, which the C library's headers declare`},
+		{"hdrvalue", `hdrvalue.dx:5:1: @export("stdout") takes the name of C's stdout, which the C library's headers declare`},
+	} {
+		pkg, _ := filepath.Abs("testdata/carchive/" + tc.pkg)
+		for _, backend := range []string{"c", "llvm"} {
+			for _, mode := range []string{"c-archive", "c-shared"} {
+				t.Run(tc.pkg+"/"+backend+"/"+mode, func(t *testing.T) {
+					t.Parallel()
+					if backend == "llvm" {
+						if _, err := exec.LookPath("clang"); err != nil {
+							t.Skip("no clang for the LLVM backend")
+						}
+					}
+					lib := filepath.Join(t.TempDir(), "lib"+tc.pkg+".a")
+					if mode == "c-shared" {
+						lib = strings.TrimSuffix(lib, ".a") + ".so"
+					}
+					cmd := exec.Command(driver(t), "build", "-buildmode="+mode, "-backend="+backend, "-o", lib, pkg)
+					cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std)
+					out, err := cmd.CombinedOutput()
+					if err == nil {
+						t.Fatalf("the export built:\n%s", out)
+					}
+					if !strings.Contains(string(out), tc.want) {
+						t.Errorf("the build does not say\n%s\nit says:\n%s", tc.want, out)
+					}
+					if strings.Contains(string(out), "conflicting type") {
+						t.Errorf("the build gives the C compiler's message:\n%s", out)
+					}
+				})
+			}
+		}
+	}
+}

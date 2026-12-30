@@ -26,6 +26,7 @@ library cmd/deox/carchive_test.go TestCArchiveCTypes
 library cmd/deox/carchive_test.go TestCArchiveMainThread
 library cmd/deox/carchive_test.go TestCArchiveRefused
 library cmd/deox/carchive_test.go TestCArchiveTwoInOneProgram
+library cmd/deox/carchive_test.go TestExportHeaderName
 library cmd/deox/checkstd_test.go TestCheckStdTree
 library cmd/deox/clap_test.go clapLibrary
 library cmd/deox/clap_test.go TestCLAPPlugin
@@ -86,6 +87,7 @@ library cmd/deox/sim_test.go TestSimSqlite
 library cmd/deox/sim_test.go TestSimStdNet
 library cmd/deox/sim_test.go TestSimStdTime
 library cmd/deox/stack_test.go buildStack
+library cmd/deox/staticbox_test.go TestStaticBox
 library cmd/deox/target_test.go crossBuildRuns
 library cmd/deox/target_test.go deox
 library cmd/deox/target_test.go TestBuildWithoutCC
@@ -280,6 +282,8 @@ library internal/cgen/static_test.go TestStaticAcrossPackages
 library internal/cgen/static_test.go TestStaticData
 library internal/cgen/static_test.go TestStaticFunctionTable
 library internal/cgen/static_test.go TestStaticTableCompiles
+library internal/cgen/staticbox_test.go TestStaticBoxIdentity
+library internal/cgen/staticbox_test.go TestStaticBoxSites
 library internal/cgen/stmtblock_test.go TestEscapesRawPointers
 library internal/cgen/tlslink_test.go TestTLSLinkedOnlyWhenImported
 library internal/cgen/umbrella_test.go TestUmbrellaHeader

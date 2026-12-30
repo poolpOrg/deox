@@ -1,0 +1,931 @@
+# Each .dx file of std and the targets of the platform jobs that build
+# it, for scripts/ci-changes.sh: a changed file fires a job when its
+# line names the job's target and not linux/amd64, or linux/amd64 and
+# not the job's target ("-": none of them). Made by the checker's
+# reading of names and @build lines; after adding, removing or renaming
+# a std file or changing an @build line, run
+#
+#	go run ./internal/lists platforms
+#
+# and commit what it writes. A std file with no line here runs every
+# job (ci-changes.sh's unknown).
+<!-- generated: platforms, by go run ./internal/lists; do not edit -->
+std/archive/archive.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/archive/archive_disk.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/archive/archive_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/archive/posix_meta_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/archive/tar/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/archive/tar/posix_meta_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/archive/tar/posix_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/archive/tar/tar.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/archive/tar/tar_disk.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/archive/tar/tar_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/archive/zip/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/archive/zip/posix_meta_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/archive/zip/posix_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/archive/zip/zip.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/archive/zip/zip_disk.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/archive/zip/zip_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/arena/arena.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/arena/arena_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/atomic/atomic.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/atomic/atomic_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/audio/aaudio_android.dx android/arm64
+std/audio/alsa_linux.dx linux/amd64 linux/arm64
+std/audio/audio.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/audio/audio_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/audio/coreaudio_darwin.dx -
+std/audio/none_other.dx ios/arm64 windows/amd64
+std/audio/stream_test_android.dx android/arm64
+std/audio/stream_test_linux.dx linux/amd64 linux/arm64
+std/bytes/bytes.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/bytes/bytes_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/bzip2/bzip2.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/bzip2/bzip2_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/bzip2/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/flate/flate.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/flate/flate_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/gzip/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/gzip/gzip.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/gzip/gzip_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/lz4/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/lz4/lz4.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/lz4/lz4_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/snappy/snappy.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/snappy/snappy_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/xz/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/xz/lzma.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/xz/xz.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/xz/xz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/zlib/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/zlib/zlib.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/zlib/zlib_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/zstd/compress.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/zstd/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/zstd/zstd.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/compress/zstd/zstd_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/context/context.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/context/context_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aead/aead.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aead/aead_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aes/aes.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aes/aes_amd64.dx linux/amd64 windows/amd64
+std/crypto/aes/aes_arm64.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/aes/aes_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aes/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aes/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aes/other.dx -
+std/crypto/aes/paths_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aes/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcm/aesgcm.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcm/aesgcm_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcm/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcm/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcm/ghash_amd64.dx linux/amd64 windows/amd64
+std/crypto/aesgcm/ghash_arm64.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/aesgcm/ghash_other.dx -
+std/crypto/aesgcm/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcm/paths_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcm/to_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcm/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcmsiv/aesgcmsiv.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcmsiv/aesgcmsiv_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcmsiv/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcmsiv/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aesgcmsiv/paths_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aeskw/aeskw.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aeskw/aeskw_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aeskw/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/aeskw/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/argon2/argon2.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/argon2/argon2_flat.dx -
+std/crypto/argon2/argon2_tasks.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/argon2/argon2_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/argon2/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/argon2/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/bcrypt/bcrypt.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/bcrypt/bcrypt_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/bcrypt/bcrypt_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/bcrypt/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/bcrypt/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/bcrypt/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/blake2/blake2.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/blake2/blake2_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/blake2/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/blake2/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/blake2/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/blake2/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/blake3/blake3.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/blake3/blake3_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/blake3/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/blake3/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/blake3/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/chacha20/chacha20.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/chacha20/chacha20_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/chacha20/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/chacha20/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/chacha20poly1305/chacha20poly1305.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/chacha20poly1305/chacha20poly1305_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/chacha20poly1305/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/chacha20poly1305/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/chacha20poly1305/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/chacha20poly1305/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/curve25519/curve25519.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/curve25519/curve25519_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/curve25519/fe64_amd64.dx linux/amd64 windows/amd64
+std/crypto/curve25519/fe64_amd64_test.dx linux/amd64 windows/amd64
+std/crypto/curve25519/fe64_other.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/curve25519/tables.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/curve25519/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/curve448/curve448.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/curve448/curve448_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ecdh/ecdh.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ecdh/ecdh_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ecdh/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ecdh/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ecdsa/ecdsa.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ecdsa/ecdsa_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ecdsa/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ecdsa/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed25519/ed25519.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed25519/ed25519_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed25519/ed25519_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed25519/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed25519/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed25519/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed25519/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed448/ed448.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed448/ed448_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed448/ed448_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed448/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/ed448/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hkdf/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hkdf/hkdf.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hkdf/hkdf_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hkdf/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hkdf/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hmac/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hmac/hmac.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hmac/hmac_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hmac/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hmac/redact_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hmac/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hpke/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hpke/hpke.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hpke/hpke_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hpke/hpke_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hpke/mlkem.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hpke/mlkem768x25519.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hpke/p256.dx linux/amd64 linux/arm64 ios/arm64 windows/amd64
+std/crypto/hpke/p256_nolibcrypto.dx android/arm64
+std/crypto/hpke/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/hpke/wycheproof_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/internal/aesgcm_hw/hw.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/internal/aesgcm_hw/hw_amd64.dx linux/amd64 windows/amd64
+std/crypto/internal/aesgcm_hw/hw_amd64_test.dx linux/amd64 windows/amd64
+std/crypto/internal/aesgcm_hw/hw_arm64.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/internal/aesgcm_hw/hw_other.dx -
+std/crypto/internal/aesgcm_hw/hw_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/internal/chacha/chacha.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/internal/chacha/chacha_amd64.dx linux/amd64 windows/amd64
+std/crypto/internal/chacha/other.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/internal/chacha/paths_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/internal/keccak4/keccak4.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/internal/keccak4/keccak4_amd64.dx linux/amd64 windows/amd64
+std/crypto/internal/keccak4/other.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/internal/keccak4/paths_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/internal/keccak4/timing_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/internal/polyval/other.dx -
+std/crypto/internal/polyval/paths_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/internal/polyval/polyval.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/internal/polyval/polyval_amd64.dx linux/amd64 windows/amd64
+std/crypto/internal/polyval/polyval_arm64.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/internal/polyval/polyval_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/md5/md5.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/md5/md5_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/md5/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mldsa/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mldsa/lanes.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mldsa/lanes_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mldsa/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mldsa/mldsa.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mldsa/mldsa_amd64.dx linux/amd64 windows/amd64
+std/crypto/mldsa/mldsa_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mldsa/mldsa_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mldsa/other.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/mldsa/sets.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mldsa/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mlkem/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mlkem/lanes.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mlkem/lanes_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mlkem/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mlkem/mlkem.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mlkem/mlkem_amd64.dx linux/amd64 windows/amd64
+std/crypto/mlkem/mlkem_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mlkem/mlkem_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mlkem/other.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/mlkem/secret_timing_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mlkem/sets.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/mlkem/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/password/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/password/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/password/password.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/password/password_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/password/password_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/password/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/pbkdf2/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/pbkdf2/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/pbkdf2/pbkdf2.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/pbkdf2/pbkdf2_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/pbkdf2/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/pkey/differential_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/pkey/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/pkey/pkey.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/pkey/pkey_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/poly1305/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/poly1305/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/poly1305/other.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/poly1305/paths_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/poly1305/poly1305.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/poly1305/poly1305_amd64.dx linux/amd64 windows/amd64
+std/crypto/poly1305/poly1305_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/poly1305/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/rand/rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/rand/rand_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/rsa/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/rsa/rsa.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/rsa/rsa_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/rsa/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/scrypt/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/scrypt/scrypt.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/scrypt/scrypt_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/scrypt/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha1/kernel.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha1/other.dx -
+std/crypto/sha1/paths_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha1/sha1.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha1/sha1_amd64.dx linux/amd64 windows/amd64
+std/crypto/sha1/sha1_arm64.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/sha1/sha1_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha1/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha256/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha256/kernel.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha256/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha256/other.dx -
+std/crypto/sha256/paths_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha256/sha256.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha256/sha256_amd64.dx linux/amd64 windows/amd64
+std/crypto/sha256/sha256_arm64.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/sha256/sha256_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha256/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha3/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha3/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha3/other.dx linux/amd64 windows/amd64
+std/crypto/sha3/paths_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha3/sha3.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha3/sha3_arm64.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/sha3/sha3_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha3/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha512/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha512/kernel.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha512/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha512/other.dx -
+std/crypto/sha512/paths_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha512/sha512.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha512/sha512_amd64.dx linux/amd64 windows/amd64
+std/crypto/sha512/sha512_arm64.dx linux/arm64 android/arm64 ios/arm64
+std/crypto/sha512/sha512_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/sha512/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/slhdsa/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/slhdsa/sha2.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/slhdsa/slhdsa.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/slhdsa/slhdsa_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/slhdsa/slhdsa_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/slhdsa/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/subtle/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/subtle/subtle.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/subtle/subtle_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/tls/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/tls/roots_posix.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/crypto/tls/roots_windows.dx windows/amd64
+std/crypto/tls/tls.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/tls/tls_darwin.dx ios/arm64
+std/crypto/tls/tls_freebsd.dx -
+std/crypto/tls/tls_linux.dx linux/amd64 linux/arm64 android/arm64
+std/crypto/tls/tls_netbsd.dx -
+std/crypto/tls/tls_openbsd.dx -
+std/crypto/tls/tls_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/tls/tls_windows.dx windows/amd64
+std/crypto/x25519/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x25519/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x25519/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x25519/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x25519/x25519.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x25519/x25519_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x25519/x25519_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x448/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x448/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x448/x448.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x448/x448_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x448/x448_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x509/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x509/roots_posix.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/crypto/x509/roots_windows.dx windows/amd64
+std/crypto/x509/x509.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x509/x509_system.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/crypto/x509/x509_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/database/sql/bind.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/database/sql/migrate.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/database/sql/query.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/database/sql/scan.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/database/sql/sql.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/database/sql/sql_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/database/sqlite/sqlite.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/database/sqlite/sqlite_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/dom/dom.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/dom/dom_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/dom/dom_wasi.dx -
+std/encoding/base64/base64.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/base64/base64_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/base64/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/binary/binary.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/binary/binary_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/csv/csv.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/csv/csv_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/csv/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/csv/typed.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/csv/typed_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/hex/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/hex/hex.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/hex/hex_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/json/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/json/json.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/json/json_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/json/typed.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/json/typed_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/msgpack/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/msgpack/msgpack.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/msgpack/msgpack_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/msgpack/typed.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/msgpack/typed_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/parquet/pages.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/parquet/parquet.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/parquet/parquet_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/parquet/thrift.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/parquet/writer.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/parquet/writer_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/pem/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/pem/pem.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/pem/pem_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/protobuf/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/protobuf/oneof_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/protobuf/protobuf.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/protobuf/protobuf_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/protobuf/wire.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/protobuf/wire_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/toml/encode.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/toml/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/toml/growth_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/toml/suite_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/toml/toml.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/toml/toml_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/toml/typed.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/toml/typed_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/yaml/anchor_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/yaml/encode.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/yaml/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/yaml/growth_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/yaml/parse.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/yaml/suite_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/yaml/typed.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/yaml/typed_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/yaml/yaml.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/encoding/yaml/yaml_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/errors/errors.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/errors/errors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ffi/char_signed.dx linux/amd64 ios/arm64 windows/amd64
+std/ffi/char_unsigned.dx linux/arm64 android/arm64
+std/ffi/ffi.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ffi/ffi_darwin.dx ios/arm64
+std/ffi/ffi_freebsd.dx -
+std/ffi/ffi_linux.dx linux/amd64 linux/arm64 android/arm64
+std/ffi/ffi_netbsd.dx -
+std/ffi/ffi_none.dx -
+std/ffi/ffi_openbsd.dx -
+std/ffi/ffi_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ffi/ffi_wasi.dx -
+std/ffi/ffi_windows.dx windows/amd64
+std/ffi/handle.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ffi/handle_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ffi/long32.dx windows/amd64
+std/ffi/long32_test.dx windows/amd64
+std/ffi/long64.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/ffi/long_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/ffi/size32.dx -
+std/ffi/size64.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/core.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/dct.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/dct_nd.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/dct_nd_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/dct_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/fft.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/fft_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/first_f32.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/first_f64.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/isa_amd64.dx linux/amd64 windows/amd64
+std/fft/isa_other.dx linux/arm64 android/arm64 ios/arm64
+std/fft/nd.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/nd_flat.dx -
+std/fft/nd_tasks.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/nd_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/real_core.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/real_core_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/rsimd_f32.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/rsimd_f64.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/simd_f32.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/fft/simd_f64.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/flag/flag.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/flag/flag_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/csv.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/csv_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/expr.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/expr_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/frame.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/frame_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/group.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/group_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/join.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/join_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/kernels.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/kernels_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/parquet.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/parquet_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/frame/typed.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/gpu/expf_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/gpu/gpu.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/gpu/gpu_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/gpu/keep_linux.dx linux/amd64 linux/arm64 android/arm64
+std/gpu/keep_other.dx ios/arm64 windows/amd64
+std/gpu/soft.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/gpu/soft_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/gpu/vk.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/gpu/workgroup_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/hash/hash.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/hash/hash_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/hash/xxhash/xxhash.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/hash/xxhash/xxhash_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/cpu/cpu.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/cpu/cpu_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/cpu/intrinsics_amd64.dx linux/amd64 windows/amd64
+std/internal/cpu/intrinsics_amd64_test.dx linux/amd64 windows/amd64
+std/internal/cpu/intrinsics_arm64.dx linux/arm64 android/arm64 ios/arm64
+std/internal/cpu/intrinsics_arm64_test.dx linux/arm64 android/arm64 ios/arm64
+std/internal/cpu/intrinsics_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/cpu/wide_amd64_test.dx linux/amd64 windows/amd64
+std/internal/ct/ct.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/ct/ct_amd64_test.dx linux/amd64 windows/amd64
+std/internal/ct/ct_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/frames/frames.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/frames/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/ids/ids.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/ids/ids_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/quote/quote.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/quote/quote_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/strbuf/memcheck_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/strbuf/strbuf.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/strbuf/strbuf_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/interp/build.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/interp/interp.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/interp/interp_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/interp/scipy_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/interp/units.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/io/errno_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/io/io.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/io/io_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/js/js.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/js/js_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/js/js_wasi.dx -
+std/linalg/blas/blas.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/blas/cblas.dx -
+std/linalg/blas/cblas_test.dx -
+std/linalg/blas/link_darwin.dx -
+std/linalg/blas/link_openblas.dx -
+std/linalg/blas/none.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/blas/none_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/blas_test.dx -
+std/linalg/eigen.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/exact/agrees_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/exact/complex.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/exact/complex_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/exact/exact.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/exact/exact_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/exact/field.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/exact/integer.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/exact/integer_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/exact/ring.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/exact/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/linalg.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/linalg_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/sparse/amd.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/sparse/iterative.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/sparse/lu.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/sparse/lu_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/sparse/scipy_solve_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/sparse/scipy_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/sparse/sparse.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/linalg/sparse/sparse_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/literal/literal.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/literal/literal_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/log/log.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/log/log_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigfloat/bigfloat.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigfloat/bigfloat_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigfloat/core.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigfloat/fns.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigfloat/fns_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigfloat/interval.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigfloat/text.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigfloat/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigint/bigint.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigint/bigint_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigint/bigint_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigint/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigint/mag.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/bigint/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/complex/cmath.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/complex/cmath_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/complex/complex.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/complex/complex_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/complex/rings_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/complex/vector.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/complex/vector_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/decimal/decimal.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/decimal/decimal_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/decimal/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/decimal/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/expf.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/expf_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/math.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/math_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/ntheory/agrees_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/ntheory/factor.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/ntheory/mod.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/ntheory/mod_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/ntheory/ntheory.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/ntheory/ntheory_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/ntheory/prime.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/ntheory/prime_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/ntheory/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/agrees_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/divide.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/factor.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/factor_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/integer.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/mfactor.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/mfactor_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/mpoly.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/mpoly_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/mpoly_vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/poly.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/poly_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/roots.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/poly/zp.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/random/random.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/random/random_rand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/random/random_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/rational/gauss_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/rational/gauss_vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/rational/rational.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/rational/rational_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/rational/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/special/bessel.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/special/coeffs.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/special/erf.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/special/gamma.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/special/incomplete.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/special/special.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/special/special_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/agrees_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/bench_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/calculus.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/calculus_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/calculus_vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/canon.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/eval.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/expand.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/order.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/ratfunc.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/rational_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/rational_vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/series.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/series_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/series_vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/sym.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/sym_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/text.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/sym/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/tanhf.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/math/tanhf_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/body_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/client.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/http.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/http_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/making_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/messages_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/open_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/scope_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/server.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/stream_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/takeover_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http/watch_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/client.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/conn.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/core_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/corpus_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/ended_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/frame.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/guard_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/hpack.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/hpack_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/http2.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/loop_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/ping_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/request_stream_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/rfc7541_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/server.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/stream_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/tables.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http2/timeout_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http3/body.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http3/client.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http3/conn.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http3/early_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http3/http3.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http3/http3_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http3/qpack.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http3/qpack_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http3/server.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/http3/stream_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/https/connection_frames_test.dx -
+std/net/https/h2_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/https/h3.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/https/h3_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/https/https.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/https/https_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/https/open_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/ip.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/ip_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/net.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/net_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/conn.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/conn_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/datagram_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/dial_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/early_sim_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/early_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/endpoint.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/endpoint_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/frame.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/handshake.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/handshake_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/ids_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/migration_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/packet.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/params.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/protect.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/protect_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/quic.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/quic_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/recovery.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/recovery_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/resume_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/retired_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/sim_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/size_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/ticket.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/quic/wipe_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/sse/http_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/sse/sse.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/sse/sse_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/url/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/url/url.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/url/url_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/waits_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/websocket/deflate.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/websocket/frame.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/websocket/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/websocket/timeouts_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/websocket/websocket.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/websocket/websocket_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/wss/wss.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/net/wss/wss_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ode/bdf.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ode/bdf_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ode/ode.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ode/ode_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ode/radau.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ode/rk45.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ode/scipy_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ode/units.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ode/units_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/optimize/minimize.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/optimize/optimize.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/optimize/optimize_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/optimize/root.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/optimize/scalar.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/optimize/scipy_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/optimize/units.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/os/einval_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/os/einval_wasi_test.dx -
+std/os/locks_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/os/os.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/os/os_posix.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/os/os_tasks_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/os/os_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/os/os_wasi.dx -
+std/os/os_windows.dx windows/amd64
+std/os/posix_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/os/process/posix_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/os/process/process.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/os/process/process_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/os/process/windows_test.dx windows/amd64
+std/os/pty/pty.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/os/pty/pty_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/os/pty/windows_test.dx windows/amd64
+std/os/tempdir_android.dx android/arm64
+std/os/tempdir_posix.dx linux/amd64 linux/arm64 ios/arm64
+std/os/term/term.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/os/term/term_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/os/term/windows_test.dx windows/amd64
+std/os/windows_test.dx windows/amd64
+std/path/path.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/path/path_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/path/winpath/winpath.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/path/winpath/winpath_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/peg/peg.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/peg/peg_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/peg/prec_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/peg/typed.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/peg/typed_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/data.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/draw.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/font.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/plot.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/plot_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/png.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/raster.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/raster_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/svg.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/text.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/ticks.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/plot/write.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/prelude/literals_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/prelude/prelude.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/prelude/prelude_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/prelude/simd.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/prelude/string_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quad/quad.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quad/quad_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quad/rule.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quad/scipy_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quad/units.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/algorithms.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/algorithms_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/backend/backend.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/backend/backend_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/circuit.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/circuit_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/density.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/density_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/device/device.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/device/device_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/effects_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/fusion.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/fusion_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/kernels.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/kernels_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/owned/owned.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/owned/owned_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/qasm/decode.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/qasm/decode_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/qasm/qasm.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/qasm/qasm_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/quantum.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/quantum_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/sampling.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/sampling_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/shor.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/shor_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/state.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/state_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/unitary.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/quantum/unitary_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/regex/regex.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/regex/regex_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/runtime/context_none.dx -
+std/runtime/cycles.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/runtime/cycles_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/runtime/foreign_thread_linux_test.dx linux/amd64 linux/arm64 android/arm64
+std/runtime/main_thread_darwin_test.dx ios/arm64
+std/runtime/main_thread_linux_test.dx linux/amd64 linux/arm64 android/arm64
+std/runtime/main_thread_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/runtime/profile_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
+std/runtime/runtime.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/runtime/runtime_tasks_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/runtime/runtime_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/runtime/sim/sim.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/runtime/sim/sim_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/runtime/switch/entry_none_arm.dx -
+std/runtime/switch/entry_none_riscv32.dx -
+std/runtime/switch/switch_none.dx -
+std/runtime/windows_test.dx windows/amd64
+std/slices/slices.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/slices/slices_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/stats/describe.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/stats/describe_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/stats/discrete.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/stats/stats.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/stats/stats_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/strings/strings.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/strings/strings_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/sync/frozen.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/sync/frozen_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/sync/mutex_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/sync/sync.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/sync/sync_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/task/globals_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/task/group_cleanup_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/task/task.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/task/task_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/blas_test.dx -
+std/tensor/broadcast_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/checkpoint/checkpoint.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/checkpoint/checkpoint_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/data/data.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/data/data_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/device/device.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/device/device_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/device/optim_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/device/shape_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/device/train_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/grad/broadcast_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/grad/grad.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/grad/grad_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/grad/optim.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/grad/optim_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/half_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/kernels.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/kernels_flat.dx -
+std/tensor/kernels_tasks.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/kernels_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/tensor.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/tensor/tensor_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/business/business.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/business/business_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/business/easter_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/business/vectors_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/clock.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/day.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/day_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/daycount/daycount.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/daycount/daycount_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/fuzz_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/time.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/time_tasks_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/time_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/timers.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/zone.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/zone_load.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/time/zone_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ui/app.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ui/app_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ui/diff.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ui/diff_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ui/hydrate_wasi.dx -
+std/ui/run_wasi.dx -
+std/ui/ui.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ui/ui_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ui/ui_wasi.dx -
+std/unicode/graphemes.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/unicode/norm.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/unicode/props.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/unicode/tables.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/unicode/ucd_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/unicode/unicode.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/unicode/unicode_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/units/si/si.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/units/si/si_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/units/units.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/units/units_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/volatile/volatile.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/volatile/volatile_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/web/web.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/web/web_other.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/web/web_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/web/web_wasi.dx -
+std/web/websocket.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/web/websocket_other.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/web/websocket_wasi.dx -
+<!-- end generated: platforms -->

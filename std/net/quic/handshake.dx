@@ -508,12 +508,17 @@ pub struct ClientConfig {
     // only a test changes.
     suites: List[u16]
     x25519_share: bool
+    // The Unix second the handshake's tickets are taken, offered and
+    // kept at, 0 for the clock's, as a server's Handshake.now_at: only
+    // a test sets it, so that a ticket's age in the first flight is
+    // fixed (#2292).
+    now_at: int
 }
 
 /// A client's configuration for a server's name, the protocols it
 /// offers and its transport parameters, trusting the system's roots.
 pub fn client_config(name: string, alpn: List[string], params: Params) -> ClientConfig {
-    return ClientConfig{ name: name, alpn: alpn, roots: x509.system_roots(), verify_at: 0, params: params, tickets: tickets(), early_data: false, suites: suite_list(), x25519_share: true }
+    return ClientConfig{ name: name, alpn: alpn, roots: x509.system_roots(), verify_at: 0, params: params, tickets: tickets(), early_data: false, suites: suite_list(), x25519_share: true, now_at: 0 }
 }
 
 fn (h: Handshake) now() -> int => if h.now_at != 0 { h.now_at } else { time.unix() }
@@ -741,6 +746,11 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     h.verify_at = config.verify_at
     h.tickets = Some(config.tickets.copy())
     h.early_data = config.early_data
+    h.now_at = config.now_at
+    // The clock, read once for the ticket: the check of its lifetime and
+    // the age it is offered with are of one second, so that a ticket
+    // taken in its last second is not offered a second past it (#2292).
+    let now = h.now()
     // A ticket for this name, under a suite offered, of a server whose
     // chain this configuration trusts now: the store is shared, and a
     // resumption sends no certificate, so the decision a full handshake
@@ -748,7 +758,7 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     // and time. The ticket leaves the store before that, in the step
     // that reads it: of connections that start together one offers it
     // (RFC 8446 Appendix C.4), and one that fails the check is gone.
-    let mut taken = config.tickets.take_for_name(name, h.now())
+    let mut taken = config.tickets.take_for_name(name, now)
     let mut offering = false
     if let Some(t) = taken {
         if config.suites.contains(t.suite) {
@@ -829,7 +839,7 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
         binder_len = (suite_of(t.suite) or panic("quic: a ticket's suite")).secret_len()
         let mut ids = ""
         put_vec16(&ids, t.ticket)
-        let age_ms = (h.now() - t.received) * 1000
+        let age_ms = (now - t.received) * 1000
         binary.push_u32_be(&ids, u32.truncate(age_ms + t.age_add as int))
         let mut psk = ""
         put_vec16(&psk, ids)
@@ -1237,12 +1247,15 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     }
     // A ticket offered, taken if it is good for this name, protocol and
     // suite, and its binder holds.
-    let mut psk = h.take_psk(msg, hello.exts, suite)?
+    // The clock, read once for the ticket: the check of its lifetime and
+    // of its age against the early-data window are of one second (#2292).
+    let now = h.now()
+    let mut psk = h.take_psk(msg, hello.exts, suite, now)?
     h.resumed = psk != None
     // Early data offered: taken once per ticket, and only once the
     // replay store has it, before any of it can be read.
     if find_ext(hello.exts, ext_early_data) != None {
-        h.early_declined = h.decline_early(psk, suite)
+        h.early_declined = h.decline_early(psk, suite, now)
         h.early_accepted = h.early_declined == ""
         if h.early_accepted {
             let (_, st, _) = psk or panic("quic: the ticket taken")
@@ -1422,7 +1435,7 @@ fn names_dhe_ke(block: string) -> bool! {
 // one chosen. A binder that does not verify, of the ticket taken, ends
 // the handshake (RFC 8446 §4.2.11): a ticket that cannot be opened
 // does not.
-fn (h: Handshake) take_psk(msg: string, exts: List[Ext], suite: Suite) -> Result[(int, TicketState, u32)?, Error] {
+fn (h: Handshake) take_psk(msg: string, exts: List[Ext], suite: Suite, now: int) -> Result[(int, TicketState, u32)?, Error] {
     let block = match find_ext(exts, ext_pre_shared_key) {
         Some(b) => b
         None    => return Ok(None)
@@ -1451,7 +1464,6 @@ fn (h: Handshake) take_psk(msg: string, exts: List[Ext], suite: Suite) -> Result
     // spoken here: a full handshake.
     if !dhe || h.ticket_keys.len() == 0 { return Ok(None) }
 
-    let now = h.now()
     for i in 0..ids.len() {
         let st = match open_ticket(h.ticket_keys, ids.get(i) or panic("quic: an identity"), now) {
             Some(s) => s
@@ -1475,7 +1487,7 @@ fn (h: Handshake) take_psk(msg: string, exts: List[Ext], suite: Suite) -> Result
 // ticket, if one was taken, is psk: "" when it takes it, and then the
 // ticket's id is in the replay store already. Each condition is the
 // cautious side of RFC 8446 §8 and §4.2.10 and of RFC 9000 §7.4.1.
-fn (h: Handshake) decline_early(psk: (int, TicketState, u32)?, suite: Suite) -> string {
+fn (h: Handshake) decline_early(psk: (int, TicketState, u32)?, suite: Suite, now: int) -> string {
     if !h.early_ok { return "this server takes no early data" }
     let (i, st, obfuscated) = match psk {
         Some(p) => p
@@ -1485,8 +1497,8 @@ fn (h: Handshake) decline_early(psk: (int, TicketState, u32)?, suite: Suite) -> 
     if !st.early { return "the ticket allows no early data" }
     if st.suite != suite_code(suite) { return "the suite is not the ticket's" }
     // The ticket's age as the client tells it, and as this server sees
-    // it: a captured flight is no use outside the window (§8.3).
-    let now = h.now()
+    // it: a captured flight is no use outside the window (§8.3), at the
+    // second the ticket was opened at.
     let claimed = u32.wrapping_sub(obfuscated, st.age_add) as int
     let seen = (now - st.issued) * 1000
     let off = if claimed > seen { claimed - seen } else { seen - claimed }
