@@ -1,0 +1,36 @@
+// Two procs, both held by tasks in long foreign calls, while main waits
+// to run; once it runs, a third task holds the proc it was given in a
+// call of its own while a fourth waits: the monitor takes a proc twice,
+// and hands each to a new thread (#2325). With the first starts
+// refused for a time (DEOX_TEST_ALLOC_SITE=dx_mon_thread@1-3), the
+// first take waits through its refusals and starts, the second starts
+// after it, and both tasks run while the first two calls last.
+import "ffi"
+import "task"
+
+extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
+
+fn main() {
+    let g = task.group()
+    let begun = chan ()(0)
+    for _ in 0..2 {
+        let b = begun
+        g.start(fn() {
+            b <- ()
+            unsafe { discard usleep(1500000 as ffi.c_uint) }
+            println("slept")
+        })
+    }
+    discard <-begun
+    discard <-begun
+    let c = chan ()(0)
+    let d = c
+    g.start(fn() {
+        println("first ran")
+        d <- ()
+        unsafe { discard usleep(1000000 as ffi.c_uint) }
+    })
+    discard <-c
+    g.start(fn() { println("second ran") })
+    g.wait()
+}

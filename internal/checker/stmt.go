@@ -396,7 +396,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	if want == nil && isOpen(op) {
 		kw, name := "let", "x"
 		if s.Mutable {
-			kw = "mut"
+			kw = "let mut"
 		}
 		if bp, ok := s.Pattern.(*ast.BindPat); ok {
 			name = bp.Name

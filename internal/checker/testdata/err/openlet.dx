@@ -3,14 +3,16 @@
 // no inference across statements.
 
 fn main() {
-    let x = Err("e")                    // ERROR "cannot infer the T of Err(...) here; annotate the variable, let x: Result[T, string] = ..."
+    let x = Err("e")  // ERROR "cannot infer the T of Err(...) here; annotate the variable, let x: Result[T, string] = ..."
     match x {
         Err(s) => println(s)
-        _ => {}
+        _      => { }
     }
-    let y = None                        // ERROR "cannot infer the T of None here; annotate the variable, let y: T? = ..."
-    let mut z = Ok(1)                       // ERROR "cannot infer the E of Ok(...) here; annotate the variable, mut z: Result[int, E] = ..."
+    let y = None       // ERROR "cannot infer the T of None here; annotate the variable, let y: T? = ..."
+    let mut z = Ok(1)  // ERROR "cannot infer the E of Ok(...) here; annotate the variable, let mut z: Result[int, E] = ..."
     z = Ok(2)
+    let mut w = None  // ERROR "cannot infer the T of None here; annotate the variable, let mut w: T? = ..."
+    w = None
     let a: Result[int, string] = Err("e")
     let b: Option[int] = None
     let c = Some(1)
@@ -18,15 +20,16 @@ fn main() {
     discard b
     discard c
     discard y
+    discard w
 }
 
 // Nor does a match, an if let, a while let or a discard of one.
 fn subjects() {
-    match Err("e") {                       // ERROR "cannot infer the T of Err(...) here; bind it to a variable with a type first, let x: Result[T, string] = ..."
+    match Err("e") {  // ERROR "cannot infer the T of Err(...) here; bind it to a variable with a type first, let x: Result[T, string] = ..."
         Err(s) => println(s)
-        _ => {}
+        _      => { }
     }
     if let Err(s) = Err("e") { println(s) }  // ERROR "cannot infer the T of Err(...) here; bind it to a variable with a type first"
-    while let Some(n) = None { discard n } // ERROR "cannot infer the T of None here; bind it to a variable with a type first, let x: T? = ..."
-    discard Ok(1)                          // ERROR "cannot infer the E of Ok(...) here; bind it to a variable with a type first, let x: Result[int, E] = ..."
+    while let Some(n) = None { discard n }   // ERROR "cannot infer the T of None here; bind it to a variable with a type first, let x: T? = ..."
+    discard Ok(1)                            // ERROR "cannot infer the E of Ok(...) here; bind it to a variable with a type first, let x: Result[int, E] = ..."
 }

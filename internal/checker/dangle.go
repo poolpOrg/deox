@@ -430,7 +430,7 @@ func (c *Checker) declSummary(d *ast.FuncDecl) ptrSummary {
 			run.params[v] = i
 		}
 	}
-	c.danglingAt(d.Body, nil, run)
+	c.danglingAt(d.Body, nil, "function", run)
 	return run.out
 }
 
@@ -447,7 +447,7 @@ func (c *Checker) litSummary(lit *ast.FuncLit) ptrSummary {
 			run.params[v] = i
 		}
 	}
-	c.danglingAt(lit.Body, lit.Expr, run)
+	c.danglingAt(lit.Body, lit.Expr, "closure", run)
 	c.litCarry[lit] = run.out
 	return run.out
 }
@@ -497,7 +497,7 @@ func (c *Checker) danglingPointers(d *ast.FuncDecl) {
 	if d.Body == nil {
 		return
 	}
-	c.danglingAt(d.Body, nil, nil)
+	c.danglingAt(d.Body, nil, "function", nil)
 }
 
 // danglingInit refuses them in a package-level initializer, which is
@@ -506,13 +506,15 @@ func (c *Checker) danglingPointers(d *ast.FuncDecl) {
 // and each closure in it is a body of its own.
 func (c *Checker) danglingInit(value ast.Expr) {
 	if value != nil {
-		c.danglingAt(nil, value, nil)
+		c.danglingAt(nil, value, "initializer", nil)
 	}
 }
 
 // danglingAt checks a body, or an initializer's value, and the closures
-// in it; with sum, it summarizes the body alone and reports nothing.
-func (c *Checker) danglingAt(body *ast.Block, value ast.Expr, sum *summaryRun) {
+// in it; whose is what its own locals are of, "function" or
+// "initializer"; with sum, it summarizes the body alone and reports
+// nothing.
+func (c *Checker) danglingAt(body *ast.Block, value ast.Expr, whose string, sum *summaryRun) {
 	var root any = body
 	if body == nil {
 		root = value
@@ -538,7 +540,7 @@ func (c *Checker) danglingAt(body *ast.Block, value ast.Expr, sum *summaryRun) {
 		return best
 	}
 	shown := map[ast.Expr]bool{}
-	c.danglingIn(body, value, "function", lits, blockOf, shown, sum)
+	c.danglingIn(body, value, whose, lits, blockOf, shown, sum)
 	if sum != nil {
 		return
 	}
@@ -745,7 +747,13 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 				return
 			}
 			shown[leaf] = true
-			report(leaf.Pos(), "%s is a local of this %s, dropped as it returns, so the pointer %s would dangle: return the string itself, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), whose, giver(h))
+			// An initializer does not return: its locals are dropped
+			// when it is done (asm's review of #2304).
+			dropped, keep := "dropped as it returns", "return the string itself"
+			if whose == "initializer" {
+				dropped, keep = "dropped when it is done", "make the string the block's value"
+			}
+			report(leaf.Pos(), "%s is a local of this %s, %s, so the pointer %s would dangle: %s, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), whose, dropped, giver(h), keep)
 		})
 	}
 	// assigned is target = value: a local of the body that comes to

@@ -1840,9 +1840,20 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	case checker.IterSlice, checker.IterArray, checker.IterList:
-		coll := g.forCopy(s, g.genExpr(s.Iter, false))
+		// An array of a package-level let mut is walked where it lies,
+		// as any array with a place, and each element is read a word at
+		// a time (SPEC §11.18): its read is the variable's own, which
+		// genExpr's whole-value read (DX_GLOAD, no lvalue) is not the
+		// way to (#2328).
+		shared := ii.Kind == checker.IterArray && g.sharedGlobal(s.Iter) != nil
+		var coll string
+		if shared {
+			coll = g.forCopy(s, g.genPlace(s.Iter))
+		} else {
+			coll = g.forCopy(s, g.genExpr(s.Iter, false))
+		}
 		ct := g.tmp("c")
-		if ii.Kind == checker.IterArray && (g.isPlace(s.Iter) || g.throughHandle(s.Iter)) && !strings.Contains(coll, "({") {
+		if ii.Kind == checker.IterArray && (shared || g.isPlace(s.Iter) || g.throughHandle(s.Iter)) && !strings.Contains(coll, "({") {
 			// An array that has a place is walked where it lies: each
 			// round reads its element as it is then, so a body that
 			// changes the array (which the checker allows, an array's
@@ -1870,6 +1881,11 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.w("for (dx_size %s = 0; %s < %s; %s++) {", idx, idx, length, idx)
 		g.fn.indent++
 		g.pushScope(false, "")
+		if shared {
+			el := g.tmp("ge")
+			g.w("%s %s = DX_GLOAD(%s, %s);", g.cType(elem), el, g.cType(elem), at)
+			at = el
+		}
 		if ii.Enumerated {
 			// for (i, x) in enumerate(xs): the index, then the element.
 			tp := s.Pattern.(*ast.TuplePat)
@@ -6516,7 +6532,14 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	case ci.Escapes:
 		g.w("struct %s *%s = dx_xmalloc(sizeof *%s);", env, e, e)
 	default:
-		g.w("struct %s %s_s; struct %s *%s = &%s_s;", env, e, env, e, e)
+		// On the stack, declared with the function's own temporaries:
+		// the closure lives as long as the expression it is lent to, a
+		// call the branch of an if or a match is an argument of among
+		// them, and a declaration in the branch's C block would end
+		// with the branch, before the call (#2329). The LLVM backend
+		// allocates at the function's entry as well.
+		fmt.Fprintf(&g.fn.decls, "\tstruct %s %s_s;\n", env, e)
+		g.w("struct %s *%s = &%s_s;", env, e, e)
 	}
 	for _, c := range caps {
 		src := c.src.name

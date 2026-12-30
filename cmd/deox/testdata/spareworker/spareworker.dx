@@ -1,0 +1,26 @@
+// One proc, held by a task in a long foreign call, while another task
+// waits to run: the monitor takes the proc and hands it to a new
+// thread (#2320). With that thread's start refused once, by its
+// allocation or by the system's pthread_create, the monitor tries
+// again at its next look, and the waiting task runs beside the call,
+// as it does when nothing is refused; the program says once why it
+// waited.
+import "ffi"
+import "task"
+
+extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
+
+fn main() {
+    let g = task.group()
+    let begun = chan ()(0)
+    let b = begun
+    g.start(fn() {
+        println("sleeping")
+        b <- ()
+        unsafe { discard usleep(600000 as ffi.c_uint) }
+        println("slept")
+    })
+    discard <-begun
+    g.start(fn() { println("ran beside it") })
+    g.wait()
+}
