@@ -5735,7 +5735,10 @@ panics, since it would wait for the start that waits for it; any
 other caller, a task they started included, waits for the start to
 end; and when the initialisers join the group or scope of a task that
 waits so, in either order, the program panics, as the two would wait
-for each other. What still waits for good, with no message, is the
+for each other. The tasks waiting so are noted however many they are;
+where there is no memory to note one, a later join panics saying so,
+a panic that may be false rather than a wait for good. What still
+waits for good, with no message, is the
 initialisers waiting on a channel such a task would send on, a thread
 of C's they start and join that calls the library back, and a task
 started by such a task rather than by the group they join (#2293). A

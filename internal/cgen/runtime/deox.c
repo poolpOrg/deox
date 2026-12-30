@@ -3991,16 +3991,43 @@ static void dx_lib_inits_task(void *arg) {
  * the group, a channel the initialisers wait on and a thread of C's
  * they join are not seen: those still wait for good (SPEC §9). */
 static pthread_mutex_t dx_lib_mu = PTHREAD_MUTEX_INITIALIZER;
-static dx_task *dx_lib_blocked[64];
-static int dx_lib_nblocked;
+/* The record grows with the tasks waiting for the start. Where it
+ * cannot, out of memory, the start is noted as overflowed, and any
+ * later join of the initialisers' task panics saying so: a panic that
+ * may be false is better than a wait for good (the leader's review of
+ * #2312). */
+static dx_task **dx_lib_blocked;
+static int dx_lib_nblocked, dx_lib_cblocked;
+static bool dx_lib_overflowed;
 static struct dx_wg *dx_lib_init_wait;
 #define DX_LIB_WAITED "the library's initialisers wait for a task that called the library back through C, which waits for the start to end (SPEC §9)"
+#define DX_LIB_OVERFLOWED "the library's initialisers wait while more tasks wait for the start than the runtime had memory to note, and the wait may be on one of them (SPEC §9)"
+
+/* Under dx_lib_mu: t, waiting for the start, is noted. */
+static void dx_lib_note(dx_task *t) {
+	if (dx_lib_nblocked == dx_lib_cblocked) {
+		int c = dx_lib_cblocked == 0 ? 16 : dx_lib_cblocked * 2;
+		dx_task **p = realloc(dx_lib_blocked, (size_t)c * sizeof *p);
+		if (p == NULL) {
+			dx_lib_overflowed = true;
+			return;
+		}
+		dx_lib_blocked = p;
+		dx_lib_cblocked = c;
+	}
+	dx_lib_blocked[dx_lib_nblocked++] = t;
+}
 
 /* The initialisers' task joins w, whose lock it holds: it panics if a
  * task w counts waits for the start, and is otherwise noted as joining
  * w for a task that comes to wait while it does. */
 static void dx_lib_join(struct dx_wg *w) {
 	pthread_mutex_lock(&dx_lib_mu);
+	if (dx_lib_overflowed) {
+		pthread_mutex_unlock(&dx_lib_mu);
+		pthread_mutex_unlock(&w->mu);
+		dx_panic_cstr(DX_LIB_OVERFLOWED);
+	}
 	for (int i = 0; i < dx_lib_nblocked; i++) {
 		if (dx_lib_blocked[i]->counted_in == w) {
 			pthread_mutex_unlock(&dx_lib_mu);
@@ -4029,7 +4056,10 @@ static void dx_lib_start(void) {
 	free(workers);
 	dx_lib_handoff(dx_lib_inits_task, NULL);
 	pthread_mutex_lock(&dx_lib_mu);
-	dx_lib_nblocked = 0;
+	free(dx_lib_blocked);
+	dx_lib_blocked = NULL;
+	dx_lib_nblocked = dx_lib_cblocked = 0;
+	dx_lib_overflowed = false;
 	dx_lib_init_wait = NULL;
 	pthread_mutex_unlock(&dx_lib_mu);
 }
@@ -4057,7 +4087,7 @@ static void dx_lib_enter(void) {
 				pthread_mutex_unlock(&dx_lib_mu);
 				dx_panic_cstr(DX_LIB_WAITED);
 			}
-			if (dx_lib_nblocked < (int)(sizeof dx_lib_blocked / sizeof dx_lib_blocked[0])) dx_lib_blocked[dx_lib_nblocked++] = t;
+			dx_lib_note(t);
 			pthread_mutex_unlock(&dx_lib_mu);
 		}
 	}
