@@ -659,6 +659,17 @@ grep -q 'TestOne took 90 s, weighted 30 (30 s at this shard.s pace of 1.00)' <<<
 printf -- '--- PASS: TestFour (160.00s)\n--- PASS: TestEven (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 got=$(sw push '' 'TestFour=40 TestEven=40')
 grep -q 'TestFour took 160 s, weighted 40 (40 s at this shard.s pace of 1.00)' <<< "$got" || { echo "FAIL: stale_weights with two weighted tests, 4x and 1x: $got" >&2; status=1; }
+# The pace is held between 0.5 and 2. rename's case: three weights, two
+# of them about eight times too heavy, whose median of 0.126 would pass
+# all three, fails them at 0.5. A shard at 4x is held to 2, so its tests
+# at 4x fail.
+printf -- '--- PASS: TestWebJSPI (30.00s)\n--- PASS: TestFreestanding (25.00s)\n--- PASS: TestCWords (32.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestWebJSPI=263 TestFreestanding=198 TestCWords=32')
+{ grep -q 'TestWebJSPI took 30 s, weighted 263 (132 s at this shard.s pace of 0.50)' <<< "$got" && grep -q 'TestFreestanding took 25 s, weighted 198' <<< "$got"; } ||
+	{ echo "FAIL: stale_weights does not hold the pace at 0.5 for a stale majority: $got" >&2; status=1; }
+printf -- '--- PASS: TestR1 (160.00s)\n--- PASS: TestR2 (160.00s)\n--- PASS: TestR3 (160.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestR1=40 TestR2=40 TestR3=40')
+grep -q 'TestR1 took 160 s, weighted 40 (80 s at this shard.s pace of 2.00)' <<< "$got" || { echo "FAIL: stale_weights does not hold the pace at 2 for a shard at 4x: $got" >&2; status=1; }
 printf -- '--- PASS: TestSlow (70.00s)\n--- PASS: TestFast (20.00s)\n--- PASS: TestNew (31.00s)\n--- PASS: TestOK (25.00s)\n--- PASS: TestNear (43.00s)\n--- PASS: TestP1 (40.00s)\n--- PASS: TestP2 (40.00s)\n--- PASS: TestP3 (40.00s)\n--- PASS: TestP4 (40.00s)\n--- PASS: TestP5 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 got=$(sw merge_group '+func TestOther(t *testing.T) {' "$w")
 { grep -qx 'rc=0' <<< "$got" && grep -q '^::warning title=' <<< "$got" && ! grep -q '^::error' <<< "$got" && grep -q 'the drift is main' <<< "$got"; } ||

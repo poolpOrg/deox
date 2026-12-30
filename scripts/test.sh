@@ -489,7 +489,7 @@ job_driver() {
 # figures that are no longer true. A weighted test is measured against
 # its weight times the shard's pace, the median of time over weight of
 # the shard's tests weighted 20 s or more, three of them at least (else
-# 1): a shard's runner or its
+# 1), and between 0.5 and 2: a shard's runner or its
 # neighbours slow every test alike (0886093eb's shard 4 at 1.46, where
 # TestUIFocusBrowser took 76 s against 37 and passed at that pace, 52
 # s). The 30 s keeps a slow runner's day
@@ -520,6 +520,11 @@ stale_weights() {
 				# pace and pass itself.
 				pace = 1
 				if (m >= 3) pace = (m % 2) ? r[(m + 1) / 2] : (r[m / 2] + r[m / 2 + 1]) / 2
+				# And within what a runner can be, half to twice as fast: a
+				# stale majority would read as on time (0.126 for three
+				# weights eight times too heavy).
+				if (pace < 0.5) pace = 0.5
+				if (pace > 2) pace = 2
 				for (i = 1; i <= NR; i++) {
 					n = name[i]; t = took[i]
 					if (!(n in weight)) { if (t >= 30) printf "%s took %.0f s and has no weight\n", n, t; continue }
