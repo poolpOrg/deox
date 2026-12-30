@@ -261,6 +261,66 @@ func EffectsString(e uint8) string {
 	return sb.String()
 }
 
+// FnFlagsCover reports whether a value of type have may stand where
+// want is wanted as far as Plain goes: at each function type in want
+// marked Plain, the value's has no environment either (Plain, or a C
+// function pointer). Identical ignores Plain; a join of two branches
+// takes the type that covers the other, so that a closure with
+// captures is never given the type of one without, which is copied as
+// a plain struct (SPEC §2.9, #2249). want and have are Identical but
+// for the marks.
+func FnFlagsCover(want, have Type) bool {
+	switch w := want.(type) {
+	case *Signature:
+		h, ok := have.(*Signature)
+		if !ok {
+			return true
+		}
+		if w.Plain && !h.Plain && h.Extern == "" {
+			return false
+		}
+		if w.Result != nil && h.Result != nil {
+			return FnFlagsCover(w.Result, h.Result)
+		}
+		return true
+	case *Tuple:
+		h, ok := have.(*Tuple)
+		if !ok || len(h.Elems) != len(w.Elems) {
+			return true
+		}
+		for i := range w.Elems {
+			if !FnFlagsCover(w.Elems[i], h.Elems[i]) {
+				return false
+			}
+		}
+		return true
+	case *Array:
+		if h, ok := have.(*Array); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Ref:
+		if h, ok := have.(*Ref); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Chan:
+		if h, ok := have.(*Chan); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Named:
+		h, ok := have.(*Named)
+		if !ok || len(h.Args) != len(w.Args) {
+			return true
+		}
+		for i := range w.Args {
+			if !FnFlagsCover(w.Args[i], h.Args[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return true
+}
+
 // AsPlain is the signature marked Plain.
 func (s *Signature) AsPlain() *Signature {
 	c := *s
