@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/types"
 )
@@ -89,11 +90,14 @@ func testBatch(def bool) (on, reverse bool, err error) {
 //   - a package-level binding in the package's own files whose value
 //     can change while the tests run (bindingMayChange), which a test
 //     may change and the next find changed, where each test of a
-//     process of its own finds it as the initialiser left it.
-//
-// A binding of an imported package (std/log's let mut) is not looked
-// for: a run of the tests both ways and reversed (#2203's) is what
-// shows a package that needs it.
+//     process of its own finds it as the initialiser left it;
+//   - one of a package the tests import that the batch cannot set back
+//     before each test to what the initialisers left in it
+//     (importedRefusal): a let mut that is no number, bool or rune or an
+//     array or struct of them, or that @export or @section gives a host
+//     (cgen.BatchResets, which the test main copies aside and back), or
+//     a let that holds state that changes (#2263). std/log's level and
+//     stamps and internal/frames' buffer are set back (TestStdBatchState).
 func batchRefusal(opts Options, info *checker.Info) string {
 	if opts.Cover {
 		return "coverage"
@@ -116,6 +120,38 @@ func batchRefusal(opts Options, info *checker.Info) string {
 		}
 		if what := bindingMayChange(d.Var.Type); what != "" {
 			return "the package-level let " + d.Var.Name() + ", which holds " + what
+		}
+	}
+	return importedRefusal(info)
+}
+
+// importedRefusal is batchRefusal's reading of the packages the tests
+// import, the package under test left out: "" when each binding of
+// theirs that can change is one the batch sets back before each test
+// (cgen.BatchResets).
+func importedRefusal(info *checker.Info) string {
+	if len(info.Packages) == 0 {
+		return ""
+	}
+	own := info.Packages[len(info.Packages)-1]
+	reset := map[*types.Var]bool{}
+	for _, v := range cgen.BatchResets(info) {
+		reset[v] = true
+	}
+	for _, p := range info.Packages {
+		if p == own {
+			continue
+		}
+		for _, d := range info.Decls[p] {
+			if d.Var == nil {
+				continue
+			}
+			if d.Var.Mutable && !reset[d.Var] {
+				return "the package-level let mut " + d.Var.Name() + " of " + p.Path + ", which the batch cannot set back"
+			}
+			if what := bindingMayChange(d.Var.Type); !d.Var.Mutable && what != "" {
+				return "the package-level let " + d.Var.Name() + " of " + p.Path + ", which holds " + what
+			}
 		}
 	}
 	return ""

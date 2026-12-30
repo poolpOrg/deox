@@ -104,6 +104,9 @@ func generateLLVMWith(info *checker.Info, tests bool, cov *coverPlan, debugFile 
 	g.seedExports()
 	g.seeded = true
 	g.emitGlobals()
+	if tests {
+		g.emitBatchReset()
+	}
 	g.drain()
 	if len(g.errs) > 0 {
 		return "", "", &Error{strings.Join(g.errs, "\n")}
