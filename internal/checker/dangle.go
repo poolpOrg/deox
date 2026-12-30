@@ -494,10 +494,16 @@ func (c *Checker) callSummary(call *ast.CallExpr, ci *CallInfo, closureOf map[*t
 				return every()
 			}
 		}
+		if builtinRecv(ci) {
+			return ptrSummary{-1: carryThrough}, true
+		}
 		if ci.Fn.Decl == nil || ci.Fn.Decl.Body == nil {
 			return nil, false
 		}
 		return c.ptrCarry[ci.Fn.Decl], true
+	}
+	if builtinRecv(ci) {
+		return ptrSummary{-1: carryThrough}, true
 	}
 	switch f := unparen(call.Fun).(type) {
 	case *ast.FuncLit:
@@ -508,6 +514,27 @@ func (c *Checker) callSummary(call *ast.CallExpr, ci *CallInfo, closureOf map[*t
 		}
 	}
 	return every()
+}
+
+// builtinRecv says whether a call is a method with no body of its own
+// that is no interface's: a builtin's, a list's or a map's, first, get
+// or copy. Its result carries what its receiver holds, through only
+// (rename's w_first, w_mapget and w_copy on #2345): it does not point
+// into the receiver, so gpu.dx's pipes.insert(h, p.copy()) gives back
+// what p holds, which is nothing tracked.
+func builtinRecv(ci *CallInfo) bool {
+	if ci.Recv == nil || ci.Kind == CallValue || ci.Dynamic || ci.Sig != nil && ci.Sig.Extern != "" {
+		return false
+	}
+	if ci.Fn == nil {
+		return ci.Builtin != ""
+	}
+	if ci.Fn.Recv != nil {
+		if _, iface := ci.Fn.Recv.Underlying().(*types.Interface); iface {
+			return false
+		}
+	}
+	return ci.Fn.Decl == nil || ci.Fn.Decl.Body == nil
 }
 
 // calledLit is the closure a call reaches when it is written here: a
