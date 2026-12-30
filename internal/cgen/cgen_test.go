@@ -2459,6 +2459,14 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "a callback from C cannot wait",
 		},
 		{
+			// The group's drop meets the callback's refusal again on the
+			// way out: said once (#2334).
+			file:      "cbgroup.dx",
+			wantOut:   "sorting\n",
+			wantExit:  -1,
+			wantPanic: "a callback from C cannot wait",
+		},
+		{
 			file:      "overflow.dx",
 			wantOut:   "1000\n",
 			wantExit:  -1,
@@ -2681,8 +2689,10 @@ func TestPrograms(t *testing.T) {
 				if want == "" {
 					want = "index out of range"
 				}
-				if !strings.Contains(stderr.String(), "panic: "+want) {
-					t.Errorf("stderr lacks the panic message: %s", stderr.String())
+				// Once: a cleanup on the way out that meets the same
+				// refusal does not say it again (#2334).
+				if n := strings.Count(stderr.String(), "panic: "+want); n != 1 {
+					t.Errorf("stderr has the panic message %d times, want once: %s", n, stderr.String())
 				}
 			} else if exit != tc.wantExit {
 				t.Errorf("exit %d, want %d\nstderr: %s", exit, tc.wantExit, stderr.String())
