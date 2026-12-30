@@ -423,7 +423,7 @@ __attribute__((noreturn)) void dx_stack_overflow(void) {
 		 * the host is told directly, as for a second overflow. No
 		 * target deox builds for has a stack there (hosted systems map
 		 * nothing, and the boards' RAM is far above it), so no test
-		 * reaches it; stackagain.dx's second overflow takes this path. */
+		 * reaches it; it ends as the straight path above does. */
 		dx_stack_limit = 0;
 		static const char low[] = "stack overflow";
 		dx_host_panic(low, sizeof low - 1);
