@@ -509,27 +509,75 @@ frontend_changed() {
 }
 
 # edited PKG: the tests the change edits in PKG (edited_all), less
-# those only a device job runs (device_test): edited_plan names those
-# in an annotation instead, as main's to run.
+# those only a device job runs (device_test) and a helper-reached one
+# past its share's time (left_test): edited_plan names those in an
+# annotation instead.
 edited() {
-	local t
-	edited_all "$1" | while IFS= read -r t; do
-		device_test "$1" "$t" || echo "$t"
+	local t k
+	edited_kinds "$1" | while read -r t k; do
+		device_test "$1" "$t" && continue
+		left_test "$1" "$t" "$k" && continue
+		echo "$t"
 	done
 }
 
-# edited_all PKG: the tests the change edits in PKG's changed _test.go
-# files, one a line: the funcs whose lines the diff adds, changes or
-# deletes, or every func of the file when there is no diff to read.
+# edited_all PKG: every test the change edits in PKG, one a line.
 edited_all() {
+	edited_kinds "$1" | awk '{ print $1 }'
+}
+
+# left_test PKG TEST KIND: whether TEST, edited by KIND (edited_kinds),
+# is left out of this share's edited run: reached through a helper, not
+# in its own lines, and on the slow list at more than the share can
+# hold, edited_budget's whole on amd64 and half of it on arm64, where
+# the runner is slower and a tool's retry runs the test again (#2306's
+# run 52704116528: TestStdPackages and TestStdPackagesEffects, a
+# hostBuilds line away, ran 18.5 of arm64's 28 minutes, then timed out
+# in the retry). A test whose own lines changed runs whatever its time,
+# and a share it does not fit fails with the timeout's message.
+left_test() {
+	[ "$3" = reached ] || return 1
+	local secs limit=$((edited_budget * 60))
+	[ "$arm64" = 1 ] && limit=$((edited_budget * 30))
+	secs=$(awk -v p="${1#./}" -v t="$2" '$1 == p && $2 == t { print $3 }' scripts/ci-slow-tests.txt)
+	[ -n "$secs" ] && [ "$secs" -gt "$limit" ]
+}
+
+# left_edited PKG: an annotation on the run, and a line of the job's
+# summary, for each test left_test leaves out of PKG's edited run,
+# saying where on this pull request it still runs whole: on arm64, the
+# amd64 share's edited run when it fits there; nowhere when it fits
+# neither, and then it says so.
+left_edited() {
+	local t k secs where line
+	edited_kinds "$1" | while read -r t k; do
+		left_test "$1" "$t" "$k" || continue
+		secs=$(awk -v p="${1#./}" -v t="$t" '$1 == p && $2 == t { print $3 }' scripts/ci-slow-tests.txt)
+		if [ "$arm64" = 1 ] && ! arm64=0 left_test "$1" "$t" "$k"; then
+			where="It runs whole on this pull request in the amd64 quick share's edited run, and on arm64 in main's arm64 job."
+		else
+			where="It runs nowhere on this pull request: main's run alone runs it whole."
+		fi
+		line="$t (${1#./}) reaches a helper this change edits, and at about $(((secs + 30) / 60)) min on main's CI it is past this share's time: not run here. $where"
+		echo "::warning title=An edited test left to another run::$line" >&2
+		[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+	done
+}
+
+# edited_kinds PKG: the tests the change edits in PKG's changed _test.go
+# files, a line each, "NAME KIND": own when a changed line is in the
+# test's func, or the test is a guard's or a reader's, or the file has no
+# diff to read (every func of it) or does not parse; reached when only a
+# helper it calls, or a declaration a name cannot follow, changed.
+edited_kinds() {
 	local p=${1#./} f lines
 	{
-	guard_edited "$p"
-	readers_edited "$p"
+	guard_edited "$p" | sed 's/$/ own/'
+	readers_edited "$p" | sed 's/$/ own/'
 	grep -E "^$p/[^/]+_test\.go\$" <<< "$changed" | while read -r f; do
 		[ -f "$f" ] || continue
 		if [ -z "$diff_base" ]; then
-			grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
+			grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain | sed 's/$/ own/'
 			continue
 		fi
 		# The new file's lines each hunk touches (a deletion, the line
@@ -543,15 +591,15 @@ edited_all() {
 		# of the file when a line is in what a name cannot follow (a
 		# type, var or const, TestMain, init, a method); scripts/ciedited,
 		# with go/parser: a raw string's lines are the test's that holds
-		# it. Every test of the file when it does not parse.
+		# it. Every test of the file, as own, when it does not parse.
 		# shellcheck disable=SC2086 # one word a line number
 		if [ "$diff_head" = HEAD ]; then
-			go run ./scripts/ciedited "$f" $lines < /dev/null
+			go run ./scripts/ciedited -kinds "$f" $lines < /dev/null
 		else
-			git show "$diff_head:$f" | go run ./scripts/ciedited - $lines
-		fi || grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
+			git show "$diff_head:$f" | go run ./scripts/ciedited -kinds - $lines
+		fi || grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain | sed 's/$/ own/'
 	done
-	} | sort -u
+	} | sort -k1,1 -k2,2 | awk '!seen[$1]++'
 }
 
 # guard_tests: PATTERN PACKAGE TESTS a line, TESTS |-separated: the
@@ -1325,6 +1373,7 @@ edited_plan() {
 		[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
 		arm64_takes "$p" || continue
 		device_edited "$p"
+		left_edited "$p"
 		ed=$(edited "$p")
 		[ -n "$ed" ] || continue
 		s=$(skips "$p" "$ed")
