@@ -46,7 +46,7 @@ func checkTree(root string, stdout, stderr io.Writer) int {
 				// A package of a standard library source tree is
 				// checked against that tree, as check does for one
 				// directory.
-				cfg := checker.Config{StdRoot: stdRootFor(dirs[i]), Target: tgt, With: withNames}
+				cfg := checker.Config{StdRoot: stdRootFor(dirs[i]), Target: tgt, With: withNames, Library: library}
 				if abs, err := filepath.Abs(dirs[i]); err == nil {
 					if programs := checker.ProgramFiles(abs); programs != nil {
 						// A directory of programs, as examples/ is:

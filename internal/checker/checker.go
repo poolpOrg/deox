@@ -110,6 +110,11 @@ type Config struct {
 	// platform-suffixed files and decides the @build conditions (SPEC
 	// §8.5). The zero value is the host.
 	Target target.Target
+	// Library is a check for -buildmode=c-archive or c-shared: an
+	// export's types are then what the library's C header declares,
+	// and one it cannot spell is refused (SpeltInC, #2391). A program's
+	// exports are its own C's or assembly's, which read deox's types.
+	Library bool
 	// With are the names of the build's -with flags, which
 	// @build(with("NAME")) asks for (SPEC §8.5): none in a default build.
 	With []string

@@ -138,7 +138,9 @@ var basicC = map[types.BasicKind]string{
 	types.F16: "_Float16", types.BF16: "__bf16",
 }
 
-const notSpelt = "which a C header cannot spell: use a number, a bool, a raw pointer, an extern \"c\" fn or a @c struct"
+// notSpelt is the checker's words, which refuse the same types at check
+// (checker.SpeltInC, #2391); HeaderSpellAgrees holds the two together.
+const notSpelt = checker.NotSpeltInC
 
 // spell is t as a C type: a type name, or a type with %s where the
 // declarator goes when it is a pointer to a function.
