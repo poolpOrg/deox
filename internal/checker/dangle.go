@@ -49,8 +49,8 @@ import (
 // them, its result carries, through (a pointer the operand holds) or
 // into (the operand's own buffer) (danglingPackage). A pointer passed
 // beside a mut argument or receiver is stored there. A call with no
-// body to read whose declared result is a raw pointer, through a
-// function value or an interface's method, carries every operand;
+// body to read, through a function value or an interface's method,
+// carries every operand where its result can hold a pointer;
 // ffi.as_ptr and ffi.as_void carry what they are given. Not followed,
 // and named in SPEC §9 (TestDanglingNotSeen holds them): a C
 // function's result, a pointer a closure returns into what it captured
@@ -465,15 +465,18 @@ func (c *Checker) litSummary(lit *ast.FuncLit) ptrSummary {
 // function with a body, or a closure written here, from its body; ffi's
 // as_ptr and as_void, which give back what they are given; and a call
 // with no body to read, through a function value or an interface's
-// method, whose declared result is a raw pointer, or a type parameter
-// the call makes one: it carries every argument and the receiver, both
-// ways (the leader's ruling on #2345; a higher-order apply(g, p) then
-// carries p by its own summary). A C function's result is C's, a
-// builtin's is not followed, and a call whose declared result only
-// holds a pointer, a C object's handle, is not followed without a body.
+// method: it carries every argument and the receiver, both ways, when
+// its result can hold a raw pointer, as a named call's is followed (the
+// leader's ruling on #2345, ungated by rename's v_fnopt, v_fnstruct
+// and v_ifacestruct, with no new site in the tree; a higher-order
+// apply(g, p) then carries p by its own summary). A C function's result
+// is C's. A builtin's is not followed: taken as carrying every operand,
+// gpu.dx's pipes.insert(h, p.copy()) read p.copy() as pointing into p.
 func (c *Checker) callSummary(call *ast.CallExpr, ci *CallInfo, closureOf map[*types.Var]*ast.FuncLit) (ptrSummary, bool) {
 	every := func() (ptrSummary, bool) {
-		if !c.declaredRaw(call, ci) || ci.Sig != nil && ci.Sig.Extern != "" {
+		// A function value's or a method's call alone: a builtin's
+		// (gpu.dx's p.copy()), a conversion's or a variant's has none.
+		if ci.Kind != CallValue && ci.Kind != CallMethod || ci.Sig != nil && ci.Sig.Extern != "" {
 			return nil, false
 		}
 		s := ptrSummary{-1: carryThrough | carryInto}
@@ -505,26 +508,6 @@ func (c *Checker) callSummary(call *ast.CallExpr, ci *CallInfo, closureOf map[*t
 		}
 	}
 	return every()
-}
-
-// declaredRaw says whether a call's callee declares a raw pointer as its
-// result, or a type parameter this call makes one.
-func (c *Checker) declaredRaw(call *ast.CallExpr, ci *CallInfo) bool {
-	var declared types.Type
-	switch {
-	case ci.Fn != nil && ci.Fn.Sig != nil:
-		declared = ci.Fn.Sig.Result
-	case ci.Sig != nil:
-		declared = ci.Sig.Result
-	}
-	raw := func(t types.Type) bool {
-		p, ok := types.Underlying(t).(*types.Ptr)
-		return ok && !p.Arena
-	}
-	if _, tp := declared.(*types.TypeParam); tp {
-		return raw(c.info.Types[call])
-	}
-	return raw(declared)
 }
 
 // calledLit is the closure a call reaches when it is written here: a
@@ -738,7 +721,25 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 			// can hold it: t.0, r.d, a[0].
 			id := placeRoot(x)
 			if id == nil {
-				return held{}, false
+				// A part of a call's result, g(c.ptr()).p: what the
+				// call gives back, where the part can hold a pointer.
+				base := ast.Expr(x)
+				for {
+					switch b := unparen(base).(type) {
+					case *ast.SelectorExpr:
+						base = b.X
+						continue
+					case *ast.IndexExpr:
+						base = b.X
+						continue
+					}
+					break
+				}
+				call, ok := unparen(base).(*ast.CallExpr)
+				if !ok || !holdsPointer(c.info.Types[x], map[types.Type]bool{}, sum != nil) {
+					return held{}, false
+				}
+				return throughCall(call)
 			}
 			v, _ := c.info.Uses[id].(*types.Var)
 			h, ok := holds[v]

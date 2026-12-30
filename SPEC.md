@@ -5558,8 +5558,8 @@ passed beside a `mut` argument or receiver is stored there, as a list's
 operand through, the pointer it holds, or into, its own buffer, so a
 C object's handle passed to a constructor is no owner of what the
 result holds. A call with no body to read, through a function value or
-an interface's method, whose declared result is a raw pointer carries
-every argument and the receiver; `ffi.as_ptr` and `ffi.as_void` carry
+an interface's method, carries every argument and the receiver where
+its result can hold a raw pointer; `ffi.as_ptr` and `ffi.as_void` carry
 what they are given. These are the program's to get right: a C
 function's result (C's `strchr` of `c.ptr()`), a pointer a closure
 returns into what it captured, its own copy, kept past the closure
