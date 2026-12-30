@@ -770,8 +770,9 @@ test_failure() {
 		[ -z "$names" ] || why+=("skips not allowed here: $names")
 	fi
 	[ "${#why[@]}" -gt 0 ] || why=("exit $rc, with no failed test, timeout, build failure or skip in its log")
-	local IFS=';'
-	echo "${why[*]}" | sed 's/;/; /g'
+	local out='' w
+	for w in "${why[@]}"; do out+=${out:+; }$w; done
+	echo "$out"
 }
 
 # go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,

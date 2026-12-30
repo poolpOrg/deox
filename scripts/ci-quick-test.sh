@@ -113,15 +113,16 @@ quick() {
 
 # ends_with REASON: the failed run's last lines say REASON (its
 # reasons, after "failed:"), and an ::error:: annotation does (#2252:
-# a reason said once, mid-log, scrolled away).
+# a reason said once, mid-log, scrolled away). No grep -q at a pipe's
+# end: under pipefail the writer's broken pipe would read as no match.
 ends_with() {
 	local tail
 	tail=$(sed -n '/^scripts\/ci-quick\.sh [a-z-]* failed:$/,$p' "$tmp/out")
-	if ! grep -qF -- "$1" <<< "$(grep '^  ' <<< "$tail")"; then
+	if ! awk -v s="$1" 'index($0, "  ") == 1 && index($0, s) { f = 1 } END { exit !f }' <<< "$tail"; then
 		fail "the run's last lines do not say '$1'"
-	elif ! grep -q '^::error::' <<< "$tail" || ! grep -F -- "$1" <<< "$tail" | grep -q '^::error::'; then
+	elif ! awk -v s="$1" 'index($0, "::error::") == 1 && index($0, s) { f = 1 } END { exit !f }' <<< "$tail"; then
 		fail "no ::error:: annotation says '$1'"
-	elif [ -n "$(sed -n '/^scripts\/ci-quick\.sh [a-z-]* failed:$/,$p' "$tmp/out" | grep -vE '^(  |::error::|scripts/ci-quick\.sh )')" ]; then
+	elif grep -qvE '^(  |::error::|scripts/ci-quick\.sh [a-z-]* failed:$)' <<< "$tail"; then
 		fail "lines follow the reasons at the run's end"
 	fi
 }
