@@ -676,6 +676,14 @@ let booted = boot()
 
 pub fn get() -> int => level + booted
 `, "", "level"},
+		// The leader's must: a copy of a secret in the batch's static
+		// storage would never be wiped.
+		{"a secret", `pub let mut key: [2]Secret[u64] = [2]Secret[u64]{}
+
+pub fn set(k: Secret[u64]) {
+    key[0] = k
+}
+`, "the package-level let mut key of example.com/m/dep", ""},
 		{"an exported let mut, which its host may write", `@export("lvl")
 let mut lvl: i32 = 1
 `, "the package-level let mut lvl of example.com/m/dep", ""},
