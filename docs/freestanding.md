@@ -607,7 +607,13 @@ The steps, after the first three of the freestanding build:
    not used then; it builds for wasm32 since docs/microcontrollers.md,
    step 1. A recursion that exhausts the engine's own call stack ends in
    wasmtime's trap for it, which is safe; the shadow stack in linear
-   memory is what the prologue check guards.
+   memory is what the prologue check guards. SPEC §6.1 states it: the
+   engine's stack is its own setting, which a program cannot read
+   (wasmtime's `-W max-wasm-stack`, 512 KiB by default), and a
+   recursion's frames are much of them WebAssembly locals, so under
+   wasmtime that stack runs out first, on both backends, and no
+   cleanup runs (#2254).
+   `TestWasiStackEngine` holds it on both backends.
 2. **Files, clocks and randomness** through WASI, so that `os` and
    `time` build there. Test: the examples that only read and write
    files (`gz`, `tar`, `csv`, `diff`, `md`) run unchanged.
