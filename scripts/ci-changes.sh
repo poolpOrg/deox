@@ -231,7 +231,11 @@ job_runs() {
 		# #2239 changed both: adb then ran the binary by exec, and
 		# std/os/pty failed in the emulator on main; and a batch's line
 		# read after its process was waited re-armed the timeout, which
-		# timed TestBatchRunner out on main's arm64 job (#2259).
+		# timed TestBatchRunner out on main's arm64 job (#2259). A batch
+		# is also shaped by the runtime's dx_test_batch (deox.c) and the
+		# test main (internal/cgen/gen.go), which #2239 changed too; they
+		# are left out on purpose, since nearly every runtime or code
+		# generator change would then pay the Android job's 11 minutes.
 		[[ $path =~ ^internal/testrun/(device|batch)\.go$ ]]
 		return
 		;;
