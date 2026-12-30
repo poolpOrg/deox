@@ -327,7 +327,7 @@ let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email f
   <div class="jobbox" id="job-security-researcher">
   <h4>Security researcher</h4>
   <ul class="road">
-<li>Undefined behaviour only inside unsafe (as of 2026-12-30, not yet so in full: <code>cstring.ptr()</code> and <code>ffi.string_data</code> give a raw pointer outside <code>unsafe</code> that can outlive what it points into; <a href="https://github.com/poolpOrg/deox/issues/2269">#2269</a>), and checks no flag turns off: <a href="security.html">the security page</a>.</li>
+<li>Undefined behaviour only inside unsafe (as of 2026-12-30, not yet so in full: ffi's six pointer builtins are called only in <code>unsafe</code>, and a pointer kept past its owner is refused where what is written shows it, but a pointer from <code>cstring.ptr()</code> or <code>ffi.string_data</code> can still outlive what it points into when it passes through a call, a method or a generic one, when it is taken from a <code>cstring</code> or string a struct holds, or when it is pushed into a list; <a href="https://github.com/poolpOrg/deox/issues/2333">#2333</a>), and checks no flag turns off: <a href="security.html">the security page</a>.</li>
 <li>What each dependency reaches, and allow lines that refuse more: <a href="docs/capabilities.html"><code>deox audit</code></a>.</li>
 <li>Coverage-guided fuzzing with AddressSanitizer: <a href="SPEC.html#85-platform-and-test-files"><code>@fuzz</code></a>, and hardening on by default (<a href="docs/hardening.html">docs/hardening.md</a>).</li>
 <li>Concurrent tests under a seed, failures replayed and shrunk: <a href="#network-schedule-you-can-replay">a schedule you can replay</a>.</li>
