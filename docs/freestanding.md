@@ -72,7 +72,10 @@ runtime's own counters (`dx_live_boxes`, `dx_drop_grew`), and a
 program's `atomic` calls, are the ARMv8.0-A exclusives (`ldxr`/`stxr`
 and their acquire and release forms, `ldaxrh`/`stlxrh` for the 16-bit
 flags), inline; ordered loads and stores are `ldar` and `stlr`.
-Every arm64 core has those, LSE or not. Without the flag, gcc on an
+Every arm64 core has those, LSE or not, as the architecture makes
+them part of ARMv8.0-A; the tests run them on qemu's cortex-a57, an
+ARMv8.0 core without LSE (`TestBoot`), and on qemu-aarch64's default
+CPU (`TestFreestanding`). Without the flag, gcc on an
 arm64 Linux machine, and clang there when it finds the machine's
 libgcc, call libgcc's outline helpers instead (`__aarch64_ldadd8_acq_rel`
 and the rest), which pick LSE or the exclusives by asking the C library
@@ -544,7 +547,8 @@ In order, each step shipping on its own:
    sent that an atomic kept, then overflows a u8: `panic: integer
    overflow in +` reaches the serial port, and qemu ends with the
    host's status for a panic. Each kernel boots and ends in a second
-   or two under TCG.
+   or two under TCG, by hand; the test bounds each run at two minutes
+   (boot_test.go) and measures no time.
 
 ## WebAssembly
 
@@ -611,8 +615,9 @@ The steps, after the first three of the freestanding build:
    sysroot of `-sysroot`, `$WASI_SYSROOT`, a system's wasi-libc package
    or the wasi-sdk), with an 8 MiB stack below the data. `deox test -target
    wasi/wasm32` runs each test in a wasmtime of its own (`$DEOX_WASMTIME`
-   else wasmtime): over the standard library, 42 packages run 371 tests
-   and pass, 25 are the system's and have no file there, and 15 build
+   else wasmtime): over the standard library, at that step, 42 packages
+   run 371 tests and pass, 25 are the system's and have no file
+   there, and 15 build
    but have tests that need what WebAssembly has not been given yet (a
    file, a task, a random key), which are skipped and say so.
    `TestWasm` and `TestWasmTests` hold it.
@@ -657,7 +662,8 @@ The steps, after the first three of the freestanding build:
    systems that have them. `TestWasmSystem` checks the arguments, the
    environment, the clock, sleeping, randomness and the exit status.
    `deox test -target wasi/wasm32 std/...` gives each test the package's
-   directory as `.` and a fresh `/tmp`: 58 packages pass 527 tests,
+   directory as `.` and a fresh `/tmp`: at that step, 58 packages pass
+   527 tests,
    the system's 21 have no file, and three (ffi, which calls C, and
    json and regex, whose tests use tasks) are skipped, saying so. The
    tests of what WASI does not keep (owners, modes, directory times,
@@ -669,7 +675,8 @@ The steps, after the first three of the freestanding build:
 
    *Done.* `runtime/deox_tasks.c` is a scheduler on one thread: a task
    is a 256 KiB stack of its own in linear memory, the hosted default,
-   and a 64 KiB buffer for Asyncify, binaryen's pass that lets a
+   and a 64 KiB buffer for Asyncify (`DX_WASM_STACK` and
+   `DX_WASM_FRAMES` in `deox_tasks.c`), binaryen's pass that lets a
    function return with its frame saved and be called again to go on.
    Parking unwinds the task's frames to the scheduler, which Asyncify
    leaves alone; running it again rewinds them. The park is an import,
@@ -693,16 +700,19 @@ The steps, after the first three of the freestanding build:
 
    `pipe`'s selftest prints under wasmtime what it prints natively, and
    `wordcount` counts the same files, in the order its tasks finish. The
-   price, for `pipe` without the names: 105.6 KB of module without
+   price, measured once as the step landed, for `pipe` without the
+   names: 105.6 KB of module without
    Asyncify, which cannot run, against 157.8 KB with it, half again,
    since what can reach a park includes every indirect call. In time,
    `pipe -limit 300000` takes 0.3 s under wasmtime and 1.5 s natively:
    it is handoffs between stages, which one thread does without waking
    another, and a program that computes in parallel would go the other
    way, as WebAssembly here has one thread. Over the standard library,
-   62 packages pass 561 tests under wasmtime, the 19 that are sockets,
+   at that step, 62 packages pass 561 tests under wasmtime, the 19
+   that are sockets,
    processes, terminals and OpenSSL have no file there, and ffi, which
-   calls C, is skipped. `TestWasmTasks` holds it.
+   calls C, is skipped. `TestWasmTasks` holds it; the `wasi` job runs
+   the standard library's tests there and pins no count.
 4. **A browser host**: imports for output and fetch, and a page that
    runs a program. Stack switching replaces Asyncify wherever it is
    available.
@@ -719,7 +729,8 @@ The steps, after the first three of the freestanding build:
    run (`poll_oneoff`) and a fetch suspend the module through
    JavaScript Promise Integration (`WebAssembly.Suspending`, `_start`
    wrapped in `WebAssembly.promising`), so the page goes on meanwhile;
-   without JSPI a sleep spins and a fetch fails. (Since then JSPI is
+   without JSPI a sleep spun and a fetch failed then. (Since then
+   JSPI is
    gone: in a page the scheduler's idle is the event loop, a fetch
    parks its task alone, and a program that sleeps gets the scheduler
    from `deox web` even without tasks, whether or not the browser
@@ -733,7 +744,9 @@ The steps, after the first three of the freestanding build:
    `TestWeb` runs `diff`'s selftest under node, where it prints what it
    prints under wasmtime, and a program that sleeps in tasks, reads and
    writes the page's files and fetches from a server; the same in
-   Chrome, by hand. `pipe`, `md` and `tar` print the same as well, tar
+   Chrome, by hand, then (`TestWebBrowser` now loads `examples/web` in
+   a headless Chromium in CI). `pipe`, `md` and `tar` print the same
+   as well, tar
    but for the size of one compressed archive, which carries the
    owner's ids.
 
@@ -764,8 +777,12 @@ contexts.
 docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an `extern "c"` function written in
 assembly, an interrupt entry an `extern "interrupt"` one, and its tests
-switch two contexts on six architectures, by a call and by a timer's
-interrupt. In every one of those tests the second context is itself
+switch two contexts by a call (asmswitch.dx: `TestAsmFuncSwitch` on the
+host's architecture, its `linux/386` and `linux/arm` builds, and the
+M33 in `TestCortexMBlink`), and by a timer's interrupt on three boards,
+qemu's mps2-an505 and micro:bit and riscv32's virt machine (irqswitch,
+`TestCortexMBlink` and `TestRV32VirtBlink`). In every one of those
+tests the second context is itself
 written in assembly. This section is about why, and about what a
 kernel's tasks, compiled deox code on stacks of their own, need from
 the runtime.
@@ -835,9 +852,9 @@ what steps 2 and 4 below turn into tests.
 
 - **The cleanups.** main and the second context each hold a value
   whose destructor prints; main switches to the other, which takes its
-  value and switches back; main then overflows a `u8`. Today the
-  panic prints the other context's cleanup first, then main's: it ran
-  the cleanup of a frame that is live on the other stack. Right is
+  value and switches back; main then overflows a `u8`. Before step 2
+  the panic printed the other context's cleanup first, then main's: it
+  ran the cleanup of a frame that is live on the other stack. Right is
   main's alone.
 - **The scrub's mark.** main calls a function that holds a secret,
   which goes 18 KiB down through nine frames that each hold one, leaves
@@ -935,8 +952,10 @@ of its way:
   (`none/arm`, by PRIMASK) and the 32-bit RISC-V ones (`none/riscv32`,
   by mstatus.MIE), it runs with them masked. Preemption is supported
   on those two alone for now: on the 64-bit `none` targets the runtime
-  masks nothing and has no critical section of its own, and a kernel
-  there that switches from an interrupt masks around these itself.
+  masks nothing and has no critical section of its own (deox_free.c
+  defines the mask for `riscv32` and `arm` alone), and a kernel there
+  that switches from an interrupt masks around these itself; no test
+  preempts a 64-bit `none` program.
   With interrupts masked, a collection's drops, a panic's cleanups and
   the host's `dx_host_panic` run: none of them may wait for an
   interrupt. A panic masks them from its
@@ -945,7 +964,7 @@ of its way:
   meanwhile. Its message is written into a buffer of the runtime's
   before the mask (a failed check's, an assertion's): one interrupted
   there may be garbled by the other context's, which is a message and
-  not a memory fault.
+  not a memory fault; no test makes it happen.
 - **The host's: its allocator.** `dx_host_alloc`, `dx_host_free` and
   `dx_host_realloc` may be called from two contexts at once in a
   program whose stacks an interrupt switches, and must be safe for it;
@@ -961,7 +980,8 @@ of its way:
 - **Values two contexts both hold.** A box's count is plain, not
   atomic, unless the value crossed a task, which a freestanding
   program has none of: two contexts that both hold one and both drop
-  handles to it can lose a count. A package-level `let` is the
+  handles to it can lose a count, which no test shows. A package-level
+  `let` is the
   exception: what it holds is frozen when it is initialised, before
   any second context runs, so contexts copying one never move its
   count (#1575; `testdata/freestanding/sharedglobal`, on the M33 and
@@ -982,10 +1002,12 @@ of its way:
   context's roots and cell list are made the first time it is switched
   to, and its `Context` names them from then on: a copy of it made
   after that shares them, and two contexts switched with copies of one
-  `Context` share one list, the state step 3 exists to keep apart (the
-  test's mutation that faults). And a context that is given up keeps
+  `Context` share one list, the state step 3 exists to keep apart (a
+  mutation of the test faulted; it is not in the tree). And a context
+  that is given up keeps
   them: its block, its roots and any cycles on them are never freed nor
-  collected, as nothing collects them but that context.
+  collected, as nothing collects them but that context; no test gives
+  one up.
 
 The entry that calls `runtime.dx_context_switch` saves the interrupted
 context's registers first, those a function may change included (a
@@ -1014,7 +1036,9 @@ hold each to at least 16). A build that masks interrupts across
 `dx_cbox_release` lands them at 4 to 10 places, its edges, and fails.
 With one state for both contexts, every one of the four runs fails (a
 fault, or a hang); with only the cells shared, all four; with only the
-roots, three of four.
+roots, three of four. Those three are runs of mutations made once,
+while step 3 was written, and are not in the tree; the test holds the
+unmutated program alone.
 
 ### Floating-point and vector registers in an entry
 
@@ -1052,12 +1076,14 @@ does not.
    (`TestRV32VirtBlink`), under both backends, where it stopped with
    "stack overflow" before; `TestFreestanding` runs it as before. Not on
    the M0+: the micro:bit's 16 KiB of RAM has no room for a second stack
-   above the runtime's 8 KiB margin.
+   above the runtime's 8 KiB margin (its board host gives main a 12 KiB
+   stack, docs/microcontrollers.md).
 2. **The cleanups.** *Done.* switchpads.dx: main and the second context
    each hold a value whose drop prints across a switch, and main
    panics; only main's cleanup runs. On the same boards. With the
-   operation not switching `dx_pads`, the board prints the second
-   context's cleanup first, as the notes' program did.
+   operation not switching `dx_pads`, the board printed the second
+   context's cleanup first, as the notes' program did: a mutation run
+   once, not in the tree.
 3. **Preemption.** *Done.* irqswitchdx: two compiled contexts switched
    by a timer's interrupt, whose entries call
    `runtime.dx_context_switch` by `sym`, on the M33 and riscv32, under
@@ -1072,8 +1098,9 @@ does not.
    whatever the compiler makes of the frames, within the slack the
    scrub reaches; main's wipe leaves none of it whether or not the
    worker held a secret. With `dx_scrub_low` left out of
-   `runtime.dx_context_switch`, all 32 words are left when the worker
-   held one ("The scrub's mark", above).
+   `runtime.dx_context_switch`, all 32 words were left when the worker
+   held one ("The scrub's mark", above): a mutation run once, not in
+   the tree.
 5. **The float recipe**, per architecture, and its test. *Done.*
    docs/asm.md, "Floating point in an entry": the M33's PendSV keeps
    `s16` to `s31` where the return word says the context used the
@@ -1183,20 +1210,23 @@ runtime's margin under it: `pick`'s bound, which the build prints, is
   none/riscv64` (TestSwitchOtherArch), not at the link. The
   Cortex-M0+, also `arm`, is not served: the entry is Thumb-2 with the
   FPU's registers, and its assembler refuses it. riscv32's entry is for
-  an integer core, rv32imac; one with F or D has floating-point
-  registers it does not save.
+  an integer core, rv32imac; one with F or D would have floating-point
+  registers it does not save, and no target builds for one (the
+  riscv32 targets are rv32imc and rv32imac, internal/target/cc.go).
 - **The scrub's reach, across an interrupt.** An interrupt that lands
   in a function holding no secret, called by one that does and deeper
   than the 1 KiB slack under that one's mark, saves the registers it
   finds there, secret ones included, on that stack and out of the
   scrub's reach. It is the scrub's known gap of reach (docs/secrets.md,
   step 11; docs/threat-model.md), met by an interrupt instead of a
-  call.
+  call; no test lands an interrupt there.
 
 **Tests.** irqswitchdx and irqswitchfp are rewritten on the package,
 their own entries deleted: on the M33 and riscv32 under both backends,
 the boxes' and cells' releases cut by 600 interrupts at 26 to 52
-places each, with every answer right (checkPreempted), and on the M33
+places each in the runs of that step (the test logs the count and
+holds it to at least 16), with every answer right (checkPreempted),
+and on the M33
 the float sums right, and wrong in a copy of std whose entry has the
 saving cut. switchscrub, which switches by a call, still passes.
 
