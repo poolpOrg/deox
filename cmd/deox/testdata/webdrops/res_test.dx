@@ -1,0 +1,11 @@
+@test fn panics_holding() {
+    let r = Res{ name: "r" }
+    println(r.name)
+    panic("first")
+}
+
+@test fn drop_panics_too() {
+    let b = Bad{ name: "b" }
+    println(b.name)
+    panic("first")
+}
