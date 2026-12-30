@@ -207,13 +207,21 @@ tests call from threads of their own, with <code>Thread.detachNewThread</code>.<
 <p>A program owns its process; a library shares one. In both library
 modes the runtime:</p>
 <ul>
-<li>does not set <code>SIGPIPE</code> to ignored (<code>deox_os_posix.c</code> does today) but
-asks each socket not to raise it (<code>MSG_NOSIGNAL</code> on Linux and
-Android, <code>SO_NOSIGPIPE</code> on Darwin);</li>
-<li>installs no handler for a signal the program did not ask for, and
-chains to the previous handler for one it did. Android's runtime
-takes <code>SIGSEGV</code> for its own null checks; <code>libsigchain</code> puts a native
-library's handler behind ART's, so chaining is enough;</li>
+<li>does not set <code>SIGPIPE</code> to ignored (a program does, <code>dx_os_init</code> in
+<code>deox_os_posix.c</code>) but asks each socket not to raise it
+(<code>MSG_NOSIGNAL</code> on Linux and Android, <code>SO_NOSIGPIPE</code> on Darwin);</li>
+<li>installs no handler for a signal the program did not ask for, but
+the task dump's: <code>SIGQUIT</code>, at the first call (<code>dx_prof_init</code> in
+<code>deox.c</code>, from <code>dx_lib_start</code>), replacing the host's, ART's own
+included, which takes it for its thread dumps; only <code>DEOX_TASKDUMP</code>
+(0 or off, or another signal for the dump), which an app never sets,
+leaves it alone, and a library that leaves <code>SIGQUIT</code> to its host is
+not done yet. For one it asks for with <code>os.notify</code>, its handler
+replaces the host's, an app's own crash reporter included, and does
+not chain to it (<code>dx_rt_signal_notify</code> in <code>deox_os_posix.c</code> keeps no
+previous action; not done, step 2), and nothing puts the host's
+back. It installs none for <code>SIGSEGV</code>, which Android's runtime takes
+for its own null checks;</li>
 <li>reads its <code>DEOX_*</code> variables as a program does, which an app never
 sets.</li>
 </ul>
@@ -417,8 +425,8 @@ Apple M5 a call on the calling thread is 47 ns, and one handed to
 the scheduler 100 to 130 µs, the wake-up of a worker parked on a
 condition variable and then of the caller (see "Running a parking
 call on the calling thread"). Not done: chaining to a host's handler
-for a signal the program subscribed to (<code>os/signal</code>), which no test
-of this step needed.</p>
+for a signal the program subscribed to (<code>os.notify</code>), which no test
+of this step needed: the program's handler replaces the host's.</p>
 </li>
 <li>
 <p>**<code>-buildmode=c-shared</code>.** Position-independent objects, the runtime
