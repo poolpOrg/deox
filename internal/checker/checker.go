@@ -195,8 +195,12 @@ type Checker struct {
 	prelude        *pkg
 	// exports are the symbols @export names, which the program shares.
 	exports map[string]token.Pos
-	errors  []*Error
-	file    string // current file, for errors
+	// cExports are the C symbols among them, a function's or a value's,
+	// with the file each is written in, held at the end of the check to
+	// the C functions the program itself declares (#2277).
+	cExports map[string]cExport
+	errors   []*Error
+	file     string // current file, for errors
 	// srcs are the sources of the files parsed for the check, by name:
 	// a fix that rewrites an expression takes its text from them.
 	srcs map[string][]byte
@@ -442,6 +446,7 @@ func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
 		return c.info, c.sortedErrors()
 	}
 	c.checkEntry(dir, []*ast.File{f})
+	c.checkExportsTakeNoExtern()
 	c.checkGrants()
 	return c.info, c.sortedErrors()
 }
@@ -493,6 +498,7 @@ func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 		files = append(files, c.exampleFiles(dir, files)...)
 	}
 	c.checkEntry(dir, files)
+	c.checkExportsTakeNoExtern()
 	c.checkGrants()
 	return c.info, c.sortedErrors()
 }

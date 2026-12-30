@@ -5489,6 +5489,21 @@ Calling C is a first-class, zero-marshalling operation:
   `.text.boot`: a Mach-O object names a section by its segment too, so
   `@section` is an error when the target is darwin (or iOS). A value placed or exported is in the object
   with its value, which is a constant.
+  An export's name is the program's C symbol for every object linked
+  with it, so it must not be one C already gives a meaning:
+  - **Refused at check:** the runtime's own names (those starting
+    with `dx`, `main`, and its allocator `malloc`, `calloc`,
+    `realloc` and `free`, which its headers define as macros), and the
+    name of an `extern "c"` function any package of the program
+    declares, std's included, since the export would take over the
+    program's own calls (#2277).
+  - **Refused at the build, in deox's words:** a name the C library's
+    headers declare, which the generated C includes (`read`, `write`,
+    `printf`), where the C compiler refuses the export's C face.
+  - **Not detected:** a name the C library defines and nothing in the
+    program declares (`inet_pton`). Such an export takes the C
+    library's function for the whole program, the host's calls
+    included, and nothing warns; it is the program's to avoid.
 - Foreign calls run on the OS thread's system stack, not the task's (§6.1).
   A callback from C into deox runs on that system stack with a
   borrowed task context, as Go does; the mechanics belong to the runtime
