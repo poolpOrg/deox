@@ -281,6 +281,7 @@ library internal/cgen/static_test.go TestStaticAcrossPackages
 library internal/cgen/static_test.go TestStaticData
 library internal/cgen/static_test.go TestStaticFunctionTable
 library internal/cgen/static_test.go TestStaticTableCompiles
+library internal/cgen/staticbox_test.go TestStaticBoxIdentity
 library internal/cgen/staticbox_test.go TestStaticBoxSites
 library internal/cgen/stmtblock_test.go TestEscapesRawPointers
 library internal/cgen/tlslink_test.go TestTLSLinkedOnlyWhenImported

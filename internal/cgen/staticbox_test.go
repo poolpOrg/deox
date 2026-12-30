@@ -3,6 +3,7 @@ package cgen
 import (
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
@@ -118,5 +119,47 @@ func TestStaticBoxSites(t *testing.T) {
 				t.Errorf("%s: a %s has static boxes", unit.backend, r.ty)
 			}
 		}
+	}
+}
+
+// TestStaticBoxIdentity: two conversions of the same value with no
+// data now share one static box, which a program could tell only by
+// the box's identity, and deox gives none. An interface value has no
+// == and cannot be hashed, so it is neither compared nor a Map's key;
+// there is no weak handle (internal/parser's TestWeakRefused); a
+// value read through as? is a borrow whose address no deox code can
+// take, & being a mut argument; and a mut method copies a shared box
+// before it writes (cmd/deox's TestStaticBox: "fresh red"). Each
+// probe here must be refused, with the words that say why.
+func TestStaticBoxIdentity(t *testing.T) {
+	const decls = `import "ffi"
+enum Color { Red, Green }
+interface Named { fn name() -> string }
+fn (c: Color) name() -> string => "c"
+`
+	probes := []struct{ name, body, want string }{
+		{"equality", `let a: Named = Color.Red
+    let b: Named = Color.Red
+    println(f"{a == b}")`, "an interface value has no =="},
+		{"map key", `let a: Named = Color.Red
+    let mut m: Map[Named, int] = {}
+    m.insert(a, 1)`, "Named cannot be hashed, so it cannot be a key of a Map"},
+		{"address through as?", `let a: Named = Color.Red
+    match a as? Color {
+        Some(k) => println(f"{ffi.address[Color](&k)}")
+        None    => { }
+    }`, "cannot borrow k mutably: it is immutable"},
+	}
+	for _, p := range probes {
+		t.Run(p.name, func(t *testing.T) {
+			src := decls + "fn main() {\n    " + p.body + "\n}\n"
+			_, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "identity.dx", []byte(src))
+			for _, e := range errs {
+				if strings.Contains(e.Error(), p.want) {
+					return
+				}
+			}
+			t.Errorf("want an error containing %q, got %v", p.want, errs)
+		})
 	}
 }
