@@ -150,7 +150,12 @@ List[int] = [0, 1, 4, 9, 16]
   lists, arrays, tuples, structs and enums item by item, field by
   field and variant by variant, to a depth and a length past which
   `...` stands for the rest. A type with none of these is shown as
-  `<T>`.
+  `<T>`. A secret is never formatted (SPEC §4.6): a `Secret[T]`, a
+  vector of secret lanes and a field marked `@secret` are shown as
+  `…`, wherever they are held, in a list, a tuple, an `Option`, a
+  struct or a call's result, under `-json` and in a replay too, so
+  `let k: Secret[u8] = seed()` shows `k: Secret[u8] = …`. Its value
+  is seen only through `declassify`.
 - **Commands** start with `:`, which no input of the language starts
   with: `:type EXPR` (its type, nothing evaluated), `:list` (the
   session as source), `:save FILE`, `:reset` (a new session), `:help`

@@ -245,6 +245,11 @@ func shownText(t types.Type, v *checker.Value, depth int) string {
 	if depth > cgen.ShowDepth {
 		return "..."
 	}
+	if types.IsSecret(t) || types.SecretLanes(t) {
+		// As pushShown: a secret is shown as there, never as what it
+		// holds (SPEC §4.6, #2261). fastType keeps one off this path.
+		return "…"
+	}
 	join := func(n int, each func(i int) string) string {
 		var parts []string
 		for i := 0; i < n; i++ {
