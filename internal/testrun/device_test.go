@@ -318,11 +318,11 @@ func TestBatchChunks(t *testing.T) {
 
 // adbLikeDevice runs the batch through adb's own command line
 // (adb.batch) on this machine, as adbd runs it: in a shell that leads a
-// session of its own (setsid), the package at REMOTE/pkg and the binary
-// at REMOTE/test, the batch's arguments after the line as adb joins
-// them.
+// session of its own (launcher, sessionLauncherSrc), the package at
+// REMOTE/pkg and the binary at REMOTE/test, the batch's arguments after
+// the line as adb joins them.
 type adbLikeDevice struct {
-	bin, dir, remote string
+	bin, dir, remote, launcher string
 }
 
 func (d *adbLikeDevice) setup(bin, dir string) error {
@@ -344,8 +344,45 @@ func (d *adbLikeDevice) cleanup() {}
 func (d *adbLikeDevice) batch() (argv, env []string, most int) {
 	a := &adb{adb: "adb", remote: d.remote}
 	line, _, most := a.batch()
-	return []string{"setsid", "-w", "sh", "-c", line[2] + ` "$@"`, "sh"}, nil, most
+	return []string{d.launcher, "sh", "-c", line[2] + ` "$@"`, "sh"}, nil, most
 }
+
+// sessionLauncherSrc is util-linux's setsid -w, which macOS has no
+// command for: it runs its arguments in a session of their own, in a
+// child, since a group leader cannot call setsid, and exits as the
+// command did.
+const sessionLauncherSrc = `#include <errno.h>
+#include <stdio.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+	if (argc < 2) return 2;
+	pid_t pid = fork();
+	if (pid < 0) {
+		perror("fork");
+		return 127;
+	}
+	if (pid == 0) {
+		if (setsid() < 0) {
+			perror("setsid");
+			_exit(127);
+		}
+		execvp(argv[1], argv + 1);
+		perror("exec");
+		_exit(127);
+	}
+	int st;
+	while (waitpid(pid, &st, 0) < 0) {
+		if (errno != EINTR) {
+			perror("waitpid");
+			return 127;
+		}
+	}
+	if (WIFEXITED(st)) return WEXITSTATUS(st);
+	return 128 + WTERMSIG(st);
+}
+`
 
 // TestBatchSessionLeader: a batch run as adb runs it, in a shell that
 // leads its session and execs the binary, passes a test that opens a
@@ -353,40 +390,40 @@ func (d *adbLikeDevice) batch() (argv, env []string, most int) {
 // checks, and its open passes O_NOCTTY (#2244), so the terminal does not
 // become its controlling one, whose hangup at the close killed the
 // batch with the test (main's Android job after #2239, std/os/pty's
-// a_master_alone; #2243 took the exec out until #2244). Linux only, for
-// its fixture: it reads the session from /proc/self/stat and leads one
-// with util-linux's setsid(1). Whether an open without O_NOCTTY takes a
-// controlling terminal on Darwin, as it does on Linux, is not verified
-// here; deox's opens pass O_NOCTTY on every system (#2244). That adbd's
-// shell runs the line so is the Android job's to show.
+// a_master_alone; #2243 took the exec out until #2244). On Linux and
+// macOS, whose session and terminal rules are the ones this covers: a
+// small C launcher leads the session, as util-linux's setsid(1) did,
+// and the test asks getsid(0) == getpid(). With O_NOCTTY taken off
+// os.open's path the test fails on both, the batch hung up with its
+// terminal (#2299). That adbd's shell runs the line so is the Android
+// job's to show.
 func TestBatchSessionLeader(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the fixture reads /proc/self/stat and runs util-linux setsid, Linux only; Darwin not verified")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the fixture's session and terminal are Linux's and macOS's; run on those")
 	}
 	cc, err := exec.LookPath(target.HostCC(target.OnPath))
 	if err != nil {
 		t.Skipf("no C compiler: %v", err)
 	}
-	if _, err := exec.LookPath("setsid"); err != nil {
-		t.Skipf("no setsid: %v", err)
+	launcher := filepath.Join(t.TempDir(), "launch")
+	build := exec.Command(cc, "-x", "c", "-o", launcher, "-")
+	build.Stdin = strings.NewReader(sessionLauncherSrc)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("the session launcher: %v\n%s", err, out)
 	}
 	t.Setenv("DEOX_TEST_BATCH", "")
-	dir := batchFixture(t, map[string]string{"tty_test.dx": `import "io"
+	dir := batchFixture(t, map[string]string{"tty_test.dx": `import "ffi"
+import "io"
 import "os"
 import "os/pty"
 import "os/term"
-import "strings"
 
-// The batch's binary leads its session, as an exec'd adb shell's
-// does: /proc/self/stat's first field is the pid, and after the
-// command's name in parentheses, which may hold spaces, the state, the
-// parent, the group, then the session's id.
-@test fn a_leads_its_session() -> Result[(), io.Error] {
-    let stat = os.read_file("/proc/self/stat")?
-    let k = strings.last_index(stat, ")") or 0
-    let f = strings.split(stat[k + 2..], " ")
-    assert(f.len() > 3 && strings.split(stat, " ")[0] == f[3], "the batch leads its session")
-    return Ok
+extern "c" fn getsid(pid: ffi.c_int) -> ffi.c_int
+extern "c" fn getpid() -> ffi.c_int
+
+// The batch's binary leads its session, as an exec'd adb shell's does.
+@test fn a_leads_its_session() {
+    unsafe { assert(getsid(0) == getpid(), "the batch leads its session") }
 }
 
 @test fn a_opens_a_terminal() -> Result[(), io.Error] {
@@ -408,7 +445,7 @@ import "strings"
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev := &adbLikeDevice{remote: t.TempDir()}
+	dev := &adbLikeDevice{remote: t.TempDir(), launcher: launcher}
 	if err := dev.setup(bin, dir); err != nil {
 		t.Fatal(err)
 	}
