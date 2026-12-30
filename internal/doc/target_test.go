@@ -65,8 +65,9 @@ func TestCommandTarget(t *testing.T) {
 // targets where @build conditions, not file names, leave packages out:
 // a package that no file of is built for the target is not listed, and
 // the rest are documented (std/audio has no file for wasi/wasm32 or
-// none/*, by @build alone). Before, a test file with no condition made
-// such a directory a package, and the run stopped at it.
+// none/*, by @build alone). Before, a file with no platform suffix whose
+// @build leaves the target out (std/audio's audio.dx) made the directory
+// a package, and the run stopped at it.
 func TestCommandTargetStd(t *testing.T) {
 	for _, tc := range []struct {
 		target, lacks string

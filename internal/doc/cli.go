@@ -171,6 +171,8 @@ func (c *cli) stdPackages() ([]target, error) {
 		if err != nil {
 			return err
 		}
+		// A test file is no package's reason to be listed: FileBuiltFor
+		// takes one as its build would.
 		if d.IsDir() || !strings.HasSuffix(d.Name(), ".dx") || strings.HasSuffix(d.Name(), "_test.dx") {
 			return nil
 		}
