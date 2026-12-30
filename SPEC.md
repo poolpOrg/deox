@@ -5733,8 +5733,13 @@ While the library is starting, an export called from the
 initialisers' own task, through C that calls the library back,
 panics, since it would wait for the start that waits for it; any
 other caller, a task they started included, waits for the start to
-end. One the initialisers wait for still waits for good, with no
-message. A panic in a library aborts the process, as in a program. A library
+end; and when the initialisers join the group or scope of a task that
+waits so, in either order, the program panics, as the two would wait
+for each other. What still waits for good, with no message, is the
+initialisers waiting on a channel such a task would send on, a thread
+of C's they start and join that calls the library back, and a task
+started by such a task rather than by the group they join (#2293). A
+panic in a library aborts the process, as in a program. A library
 leaves the process's signals to its host: it does not ignore
 `SIGPIPE` as a program does, and a write to a closed pipe or socket on
 its threads, which block the signal (and on Darwin, where a socket's
