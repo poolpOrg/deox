@@ -48,6 +48,10 @@ bool greet_closed_write(void);
 #endif /* LIBGREET_H */
 `
 
+// greetHostOutput is what testdata/carchive/host.c prints when it runs
+// as it should: TestCArchive's, and TestAndroidLibrary's on a device.
+const greetHostOutput = "version=3 add=5 square=49 norm2=25 sum=4950\nthreads agree\nclosed write failed=1 handler kept=1 raised=0\n"
+
 // TestCArchive builds testdata/carchive/greet as a static library
 // (docs/mobile.md, steps 1 and 2) under both backends and links it into
 // a C host, which calls it from its main thread and from four threads
@@ -61,7 +65,7 @@ bool greet_closed_write(void);
 // header must be the one above and compile under -pedantic.
 func TestCArchive(t *testing.T) {
 	t.Parallel()
-	const want = "version=3 add=5 square=49 norm2=25 sum=4950\nthreads agree\nclosed write failed=1 handler kept=1 raised=0\n"
+	const want = greetHostOutput
 	for _, backend := range []string{"c", "llvm"} {
 		t.Run(backend, func(t *testing.T) {
 			t.Parallel()
