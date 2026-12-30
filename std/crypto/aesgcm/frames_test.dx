@@ -12,11 +12,11 @@ import "strings"
 // plaintext it finds in the 64 KiB below, and how deep the deepest
 // lies, and how far below the test's frame the call's own calls began
 // (frames.reach): TestAesGcmFrames holds that to the 64 KiB read, or
-// the row proves nothing (#2395). It asserts nothing about them itself, since what a build may
-// leave depends on the backend and the build mode, which the test
-// cannot see: TestAesGcmFrames (internal/testrun) runs it in each and
-// holds the rows to what each promises (#1520). It asserts only its
-// control, that the scan sees a frame nothing scrubs.
+// the row proves nothing (#2395). It asserts nothing about them itself,
+// since what a build may leave depends on the backend and the build
+// mode, which the test cannot see: TestAesGcmFrames (internal/testrun)
+// runs it in each and holds the rows to what each promises (#1520). It
+// asserts only its control, that the scan sees a frame nothing scrubs.
 @test fn the_stack_below_a_call_is_scanned() {
     // Under AddressSanitizer reading below the stack pointer is an
     // underflow, by design.
