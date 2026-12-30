@@ -124,21 +124,24 @@ it reads environment variables; the instruction inspection still runs.
 AES-GCM's forged-open regression uses this same scanner and distributed
 control, including on Android, with its plaintext checks retained for
 CPUs that provide the 512-bit kernels. Found on 2026-12-30 (#2395):
-its LLVM rows do not yet cover the call they scan (the test's helper
-inlines a 64 KiB array), until #2395's first PR keeps that array out
-of line, and the keys it searches for are the hardware round keys or
-the raw key, which the portable schedule does not contain. A probe
-that covers the call and searches for the cipher's own bytes finds
-that, on amd64 under the LLVM backend, a seal or a forged open leaves
-a copy of the whole cipher: 50 or 51 of its sixteen-byte pieces with
-the hardware kernels (the AES key schedule, the secret h fields and
-H's powers), 49 with <code>DEOX_CPU=none</code> (the schedule and the h fields).
-On amd64 the C backend leaves none, and no plaintext was found. On
-macOS arm64 a covering scan (CI run 52821526163) finds 2 pieces of
-H's powers 560 bytes below a forged open of 16 KiB, in a row that
-names neither the backend nor the CPU mask, and that run's other rows
-have not been read; Linux arm64 has not been measured with a covering
-window.</p>
+its LLVM rows did not cover the call they scanned (the test's helper
+inlined a 64 KiB array) until #2395's first PR kept that array out of
+line, and the keys it searched for were the hardware round keys or the
+raw key, which the portable schedule does not contain. A probe that
+covered the call and searched for the cipher's own bytes found that,
+under the LLVM backend, a seal or a forged open left a copy of the
+whole cipher: on amd64 50 or 51 of its sixteen-byte pieces with the
+hardware kernels (the AES key schedule, the secret h fields and H's
+powers), 49 with <code>DEOX_CPU=none</code> (the schedule and the h fields), and
+on macOS arm64 pieces of H's powers (CI run 52821526163). The bridge
+from LLVM-built code into the cipher's C entry copied it by value,
+above the entry's scrub, until #2395's second PR passed it by address;
+<code>TestBridgeCopies</code> (internal/cgen) holds the bridges of these packages
+to no such copy. Each row of <code>TestAesGcmFrames</code> now counts the
+cipher's own bytes too, and every row of both backends is held and
+clean on amd64 and on macOS arm64 (CI run 52831265587). No plaintext
+was found. Linux arm64 has not been measured with a covering window:
+its rows are logged, not held.</p>
 <h3 id="reused-quic-task-stacks"><a href="#reused-quic-task-stacks">Reused QUIC task stacks</a></h3>
 <p><code>TestConnectionTaskFrames</code> runs the native QUIC handshake and packet
 protection core inside a task, joins it, then scans the same pooled stack
