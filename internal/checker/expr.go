@@ -7105,11 +7105,39 @@ func ownsNew(op *operand) bool {
 }
 
 func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *operand {
+	if want == nil {
+		// A branch that names a function is that function's value, as a
+		// let without a type makes it (#2305): the join knows values
+		// and branches that yield nothing, and took a name for the
+		// second. What is no value, a type, a generic function or a
+		// method, says what it is, once.
+		for _, op := range []*operand{a, b} {
+			if op.mode == funcref {
+				c.funcValue(op, nil)
+			}
+		}
+		for _, op := range []*operand{a, b} {
+			switch op.mode {
+			case value, novalue, invalid:
+			default:
+				c.describeNonValue(op, "a branch")
+				op.mode = invalid
+			}
+		}
+		if a.mode == invalid || b.mode == invalid {
+			return c.invalidOp(pos)
+		}
+	}
 	if want != nil && a.mode != novalue && b.mode != novalue {
 		c.fixOpen(a, want)
 		c.fixOpen(b, want)
 		ta := c.assignTo(a, want, "branch", a.pos)
-		c.assignTo(b, want, "branch", b.pos)
+		tb := c.assignTo(b, want, "branch", b.pos)
+		if ta == types.Typ[types.Invalid] || tb == types.Typ[types.Invalid] {
+			// The branch said what is wrong with it; the value is none,
+			// and what it is given to says nothing more of it.
+			return c.invalidOp(pos)
+		}
 		c.keepBoxed(a, want, "the value of this branch")
 		c.keepBoxed(b, want, "the value of this branch")
 		return &operand{mode: value, typ: ta, pos: pos, borrowed: a.borrowed || b.borrowed, v: joinedVar(a, b)}
