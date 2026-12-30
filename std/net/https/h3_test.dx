@@ -97,12 +97,21 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     })?
     let port = port_of(l.addr())
     assert(port != p && port_of(q.addr()) == port, f"TCP {l.addr()} and UDP {q.addr()}, with UDP {p} held")
-    // TCP p was let go; UDP p is still held.
-    match listen_pair(f"127.0.0.1:{p}", cfg) {
-        Ok(_)  => panic(f"port {p} was asked for and its UDP is held, and a pair took it")
-        Err(e) => assert(strings.starts_with(e.message(), f"http3: quic: listen: bind 127.0.0.1:{p}: "), e.message())
+    // A port that was asked for, its TCP listener handed in as the
+    // stand-in's: no gap in which another program could take TCP's
+    // side (rename's review).
+    let (asked, held2) = udp_held(cfg)?
+    let p2 = port_of(asked.addr())
+    let mut handed = Some(asked)
+    match listen_pair_with(f"127.0.0.1:{p2}", cfg, fn(a: string, c: tls.Config) -> tls.Listener! {
+        if let Some(f) = handed.take() { return Ok(f) }
+        return listen(a, c)
+    }) {
+        Ok(_)  => panic(f"port {p2} was asked for and its UDP is held, and a pair took it")
+        Err(e) => assert(strings.starts_with(e.message(), f"http3: quic: listen: bind 127.0.0.1:{p2}: "), e.message())
     }
     held.close()
+    held2.close()
     return Ok
 }
 

@@ -145,8 +145,11 @@ fn listen_pair_with(addr: string, config: tls.Config, tcp: fn(string, tls.Config
     }
 }
 
-// Whether e is a QUIC listener's bind that failed for a reason of the
-// port's, another socket on it, not of permission or of the call.
+// Whether e is a QUIC listener's bind that failed with an errno of its
+// own (Kind.Other), not of permission: another socket on the port is
+// the one meant, and io names no errno by kind for it. Another errno of
+// the kind, EADDRNOTAVAIL say, is tried again too, and after pair_tries
+// ends with the same error (rename's review).
 fn port_taken(e: Error) -> bool {
     return match e {
         Http3(err) => match err {
