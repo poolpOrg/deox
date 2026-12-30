@@ -3,19 +3,37 @@
  * export, closes it, and waits 200 ms while the runtime's threads,
  * started by the first call, go on running. A library that unloading
  * unmapped left those threads in unmapped text, and the host died of
- * SIGSEGV with nothing printed, on some runs. On Linux the host also
- * reads /proc/self/maps after each close, which says every time
- * whether the library is still mapped. */
+ * SIGSEGV with nothing printed, on some runs. After each close the host
+ * also says whether the library is still mapped: from /proc/self/maps
+ * on Linux, from dyld's list of loaded images on Darwin. */
 #define _POSIX_C_SOURCE 200809L
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#endif
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 
 /* Whether path is mapped in this process: "yes", "no", or "?" where
- * there is no /proc/self/maps to say. */
+ * nothing says. dyld names an image by its resolved path (a temporary
+ * directory's /var is /private/var), so on Darwin the file's own name
+ * is looked for. */
 static const char *mapped(const char *path) {
+#if defined(__APPLE__)
+	const char *base = strrchr(path, '/');
+	base = base != NULL ? base + 1 : path;
+	for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+		const char *name = _dyld_get_image_name(i);
+		const char *slash = name != NULL ? strrchr(name, '/') : NULL;
+		if (slash != NULL && strcmp(slash + 1, base) == 0) return "yes";
+	}
+	return "no";
+#endif
 	FILE *f = fopen("/proc/self/maps", "r");
 	if (f == NULL) return "?";
 	char line[4096];

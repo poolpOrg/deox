@@ -100,19 +100,14 @@ func TestCShared(t *testing.T) {
 // closes it and goes on, three times over, as a plug-in host does on a
 // rescan (#2272). The runtime's workers and timer, started by the first
 // call, never stop (docs/mobile.md, "Stopping"), so the library stays
-// mapped once opened (-z nodelete on ELF): before, the host died of
-// SIGSEGV in the threads' unmapped text, on both backends.
+// mapped once opened (-z nodelete on ELF; on Darwin the runtime opens
+// its own image with RTLD_NODELETE at the first call): before, the host
+// died of SIGSEGV in the threads' unmapped text, on both backends.
 func TestCSharedUnload(t *testing.T) {
 	t.Parallel()
 	switch runtime.GOOS {
 	case "windows":
 		t.Skip("a DLL is not built yet")
-	case "darwin":
-		// The dylib is linked as before: ld64 has no -z nodelete, and
-		// what would keep it there is the runtime's, a dlopen of its own
-		// image with RTLD_NODELETE at the first call (#2272), which this
-		// change leaves out. A host's dlclose may still unmap it.
-		t.Skip("a dylib is not kept loaded yet (#2272)")
 	}
 	for _, backend := range []string{"c", "llvm"} {
 		t.Run(backend, func(t *testing.T) {
@@ -134,8 +129,8 @@ func TestCSharedUnload(t *testing.T) {
 				t.Fatalf("linking the host: %v\n%s", err, out)
 			}
 			mapped := "yes"
-			if runtime.GOOS != "linux" {
-				mapped = "?" // no /proc/self/maps: the rounds alone say it (the BSDs)
+			if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+				mapped = "?" // nothing to read it from: the rounds alone say it (the BSDs)
 			}
 			want := ""
 			for r := 1; r <= 3; r++ {
