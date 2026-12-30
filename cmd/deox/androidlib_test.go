@@ -29,6 +29,9 @@ import (
 //   - sigpipe: the library leaves SIGPIPE as the host set it, and a write
 //     to a closed connection fails instead of raising it: TestCArchive's
 //     host, linked with greet as a shared library.
+//   - signals: the library leaves every signal's action as the host set
+//     it, SIGQUIT's among them, Android's thread dump (#2375):
+//     TestLibrarySignals's host.
 //   - nodelete: the library stays mapped after the host's dlclose, its
 //     threads still running (-z nodelete): TestCSharedUnload's host.
 //
@@ -80,14 +83,16 @@ func TestAndroidLibrary(t *testing.T) {
 			panicSrc, _ := filepath.Abs("testdata/cshared/panic.c")
 			greetSrc, _ := filepath.Abs("testdata/carchive/host.c")
 			unloadSrc, _ := filepath.Abs("testdata/cshared/unload.c")
+			sigSrc, _ := filepath.Abs("testdata/carchive/sighost.c")
 			host("panic", panicSrc, "-ldl")
 			host("greethost", "-I", dir, greetSrc, "-L"+dir, "-lgreet", "-lm")
 			host("unload", "-std=c11", unloadSrc, "-ldl")
+			host("sighost", "-std=c11", "-I", dir, sigSrc, "-L"+dir, "-lgreet", "-lm")
 			at := remote + "/" + backend
 			if out, err := exec.Command(adb, "shell", "mkdir -p "+at).CombinedOutput(); err != nil {
 				t.Fatalf("adb shell mkdir: %v\n%s", err, out)
 			}
-			for _, f := range []string{"libpanicky.so", "libgreet.so", "libchurn.so", "panic", "greethost", "unload"} {
+			for _, f := range []string{"libpanicky.so", "libgreet.so", "libchurn.so", "panic", "greethost", "unload", "sighost"} {
 				if out, err := exec.Command(adb, "push", filepath.Join(dir, f), at+"/"+f).CombinedOutput(); err != nil {
 					t.Fatalf("adb push %s: %v\n%s", f, err, out)
 				}
@@ -145,6 +150,15 @@ func TestAndroidLibrary(t *testing.T) {
 			t.Run("sigpipe", func(t *testing.T) {
 				if out, status := run("./greethost"); status != "0" || out != greetHostOutput {
 					t.Errorf("the host: status %s\n%s\nwant\n%s", status, out, greetHostOutput)
+				}
+			})
+
+			t.Run("signals", func(t *testing.T) {
+				// SIGQUIT is Android's thread dump: the library is to
+				// leave it, and every other action, to the host
+				// (TestLibrarySignals, #2375).
+				if out, status := run("./sighost"); status != "0" || out != librarySignalsDefault {
+					t.Errorf("the host: status %s\n%s\nwant\n%s", status, out, librarySignalsDefault)
 				}
 			})
 

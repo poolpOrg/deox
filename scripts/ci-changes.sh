@@ -333,7 +333,7 @@ job_runs() {
 		# (#2355). Not carchive_test.go, whose greetHostOutput it shares:
 		# edited often for TestCArchive, whose rows run on the host.
 		[[ $path =~ ^cmd/deox/android[^/]*_test\.go$ ]] && return 0
-		[[ $path == cmd/deox/testdata/cshared/* || $path == cmd/deox/testdata/carchive/greet/* || $path == cmd/deox/testdata/carchive/host.c ]]
+		[[ $path == cmd/deox/testdata/cshared/* || $path == cmd/deox/testdata/carchive/greet/* || $path == cmd/deox/testdata/carchive/host.c || $path == cmd/deox/testdata/carchive/sighost.c ]]
 		return
 		;;
 	wasi)
