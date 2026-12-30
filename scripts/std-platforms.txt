@@ -423,6 +423,8 @@ std/ffi/long64.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
 std/ffi/long_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64
 std/ffi/size32.dx -
 std/ffi/size64.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ffi/strdup.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/ffi/strdup_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
 std/fft/core.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
 std/fft/dct.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
 std/fft/dct_nd.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
