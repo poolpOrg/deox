@@ -185,12 +185,14 @@ jobs:
         # c-shared (a dylib loaded by a C host, called, unloaded),
         # c-archive (ld64's link of one archive, two archives in one
         # program, the C types and the generated header), a library's
-        # initializer calling back into its host, and the signals a
-        # library and its host share (TestLibrarySignals). About 45 s
-        # of work on Linux, and this runner took internal/testrun's
-        # tests in about 0.43 of Linux's time: with the test binary's
-        # build, two to three minutes.
-        run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestCShared|^TestCArchive|^TestLibInitCallsBack$|^TestExportHeaderName$|^TestLibrarySignals$'
+        # initializer calling back into its host, the signals a library
+        # and its host share (TestLibrarySignals), the boundary a call
+        # crosses between them, both modes and backends
+        # (TestLibraryBoundary), and deox check under -buildmode
+        # (TestCheckBuildmode). About 50 s of work on Linux, and this
+        # runner took internal/testrun's tests in about 0.43 of Linux's
+        # time: with the test binary's build, two to three minutes.
+        run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestCShared|^TestCArchive|^TestLibInitCallsBack$|^TestExportHeaderName$|^TestLibrarySignals$|^TestLibraryBoundary$|^TestCheckBuildmode$'
       - name: go test ./cmd/deox, the panic trace
         if: ${{ !cancelled() }}
         env:

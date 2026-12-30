@@ -29,7 +29,7 @@ func LibraryHeader(info *checker.Info, mode, guard string, links []string) (stri
 				sig := d.Func.Sig
 				var params []string
 				for _, prm := range sig.Params {
-					ct, err := h.spell(prm.Type)
+					ct, err := h.spellExport(prm.Type)
 					if err != nil {
 						return "", fmt.Errorf("%s: @export(%q): parameter %s is %s, %v", d.File, name, prm.Name, prm.Type, err)
 					}
@@ -40,7 +40,7 @@ func LibraryHeader(info *checker.Info, mode, guard string, links []string) (stri
 				}
 				rt := "void"
 				if sig.Result != nil {
-					ct, err := h.spell(sig.Result)
+					ct, err := h.spellExport(sig.Result)
 					if err != nil {
 						return "", fmt.Errorf("%s: @export(%q): the result is %s, %v", d.File, name, sig.Result, err)
 					}
@@ -52,7 +52,7 @@ func LibraryHeader(info *checker.Info, mode, guard string, links []string) (stri
 				if name == "" || d.Var == nil {
 					continue
 				}
-				ct, err := h.spell(d.Var.Type)
+				ct, err := h.spellExport(d.Var.Type)
 				if err != nil {
 					return "", fmt.Errorf("%s: @export(%q) is %s, %v", d.File, name, d.Var.Type, err)
 				}
@@ -141,6 +141,22 @@ var basicC = map[types.BasicKind]string{
 // notSpelt is the checker's words, which refuse the same types at check
 // (checker.SpeltInC, #2391); HeaderSpellAgrees holds the two together.
 const notSpelt = checker.NotSpeltInC
+
+// spellExport is t as a C type for an export's declaration. Whether the
+// header can spell t is the checker's one table (checker.SpeltInC, which
+// a library's check already applied, #2391), and its words; spell only
+// writes it, so a type the checker passes and spell cannot write is the
+// compiler's error, not the program's.
+func (h *header) spellExport(t types.Type) (string, error) {
+	if err := checker.SpeltInC(t); err != nil {
+		return "", err
+	}
+	ct, err := h.spell(t)
+	if err != nil {
+		return "", fmt.Errorf("internal: the header cannot write %s, which the checker passes: %v", t, err)
+	}
+	return ct, nil
+}
 
 // spell is t as a C type: a type name, or a type with %s where the
 // declarator goes when it is a pointer to a function.

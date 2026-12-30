@@ -21,11 +21,15 @@ static int cb_add(int n) { return b_add(n, 10); }
 static int cb_rec(int n) { return n <= 0 ? 0 : b_call(cb_rec, n - 1); }
 static int cb_park(int n) { return b_parks(n); }
 
+/* The first calls' start line, an atomic count every thread waits on
+ * until all are there: macOS has no pthread_barrier_t. */
 #define N 16
-static pthread_barrier_t go;
+static atomic_int arrived;
 static void *first(void *arg) {
 	long k = (long)arg;
-	pthread_barrier_wait(&go);
+	atomic_fetch_add(&arrived, 1);
+	while (atomic_load(&arrived) < N) {
+	}
 	return (void *)(long)(b_get((int)k * 10) != (int)k * 30);
 }
 
@@ -36,7 +40,6 @@ void host_note(int n) { atomic_fetch_add(&notes, n); }
 int main(void) {
 	/* The first calls first, all at once, before any other. */
 	pthread_t th[N];
-	pthread_barrier_init(&go, NULL, N);
 	for (long k = 0; k < N; k++) pthread_create(&th[k], NULL, first, (void *)k);
 	int wrong = 0;
 	for (int k = 0; k < N; k++) {
