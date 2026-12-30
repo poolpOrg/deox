@@ -452,12 +452,17 @@ job_frontend() {
 }
 
 # The driver's tests of ten seconds or more, in seconds on a GitHub
-# runner (each the median of five green runs of main, 13 December),
-# which spread its shards evenly (shard_pattern); the others count
-# three (they average two). The old ones had gone stale: shard 2 held
-# 1056 of its 1200 seconds (#1617's run timed out there) against 835
-# and 762. warn_weights says when they go stale again.
-driver_weights='TestBackendsAgreeOnExamples=165 TestCrossBuildRuns=116 TestFreestanding=106 TestThreadSanitizerSeesTasks=102 TestCortexMBlink=71 TestWebJSPIBrowser=68 TestWasmExamples=56 TestDeadlock=56 TestWeb=53 TestWebBrowser=52 TestHostTargetIsIdentical=47 TestParallelUnits=45 TestUITodoServedBrowser=44 TestUIRouteBrowser=43 TestUISVGBrowser=43 TestTodoBrowser=38 TestUIInputsBrowser=37 TestUIBrowser=36 TestUIEventsBrowser=34 TestWebSocketBrowser=34 TestUIDropBrowser=33 TestUILinkBrowser=33 TestUIHydrateBrowser=33 TestUIDefaultsBrowser=33 TestUILiveBrowser=33 TestUIFocusBrowser=33 TestAllocFailure=33 TestUIOrderBrowser=32 TestUIBurstBrowser=32 TestUIFloodBrowser=28 TestWasmTests=27 TestCWords=26 TestWebSocket=25 TestWebJSPI=23 TestUIOpsBrowser=23 TestCoverLLVMBuild=21 TestUINestedBrowser=21 TestUIBench=20 TestOptionOrder=20 TestHandoffStress=19 TestWasmTasks=19 TestUnusedTablesAreDropped=19 TestJupyter=19 TestWasmSim=19 TestSimQuic=18 TestFreeAsm=18 TestRV32VirtBlink=17 TestCacheIsPerTarget=17 TestBoot=17 TestStreamNamedFields=17 TestWebPageBudget=16 TestCycleDropPhases=16 TestBuildCover=16 TestPlaygroundPage=14 TestLandingPads=14 TestBackendsAgree=13 TestWasmPageNoPrintf=13 TestSimdWasm=12 TestCPUProfileForeign=12 TestWebPageLoadsItsJS=11 TestFastCache=11 TestTypedJSON=11 TestHTTPSender=11 TestAudit=11 TestConstHeap=11 TestBuildValues=10'
+# runner (each the median of three green runs of main, 30 December:
+# 52679555288, 52694894356, 52695471626), which spread its shards
+# evenly (shard_pattern); the others count three (they average two).
+# The old ones (13 December) had gone stale: TestWebJSPI weighed 23 and
+# took 263, TestCycleDropPhases 16 and 109, and four tests of 40 to 73
+# s had no weight. That left shard 3 at 1599 to 1670 of its 1800 s on
+# those runs, against 932 to 1397 for the others, and it timed out on
+# 439686914 (run 52703310353). With these weights the three shards'
+# medians sum to 1250, 1323 and 1293 s. warn_weights says when they go
+# stale again.
+driver_weights='TestWebJSPI=263 TestFreestanding=198 TestThreadSanitizerSeesTasks=180 TestBackendsAgreeOnExamples=153 TestCycleDropPhases=109 TestCrossBuildRuns=105 TestHostTargetIsIdentical=80 TestCortexMBlink=79 TestClosureSharesUnderSanitizers=73 TestWebJSPIBrowser=67 TestUIRouteBrowser=66 TestWasmExamples=64 TestWeb=55 TestUIBrowser=54 TestWebBrowser=50 TestDeadlock=48 TestDropPanicOnce=48 TestParallelUnits=48 TestUITodoServedBrowser=46 TestUIInputsBrowser=45 TestTodoBrowser=44 TestUIOpsBrowser=43 TestMutexPoison=40 TestUILinkBrowser=40 TestUIOrderBrowser=39 TestUIEventsBrowser=38 TestUIHydrateBrowser=38 TestWebSocketBrowser=38 TestUIDefaultsBrowser=37 TestUIFocusBrowser=37 TestUISVGBrowser=37 TestUIFloodBrowser=36 TestUILiveBrowser=36 TestUIBurstBrowser=35 TestCWords=32 TestUIDropBrowser=29 TestWebSocket=29 TestWasmTests=27 TestWasmTasks=26 TestWasmPageNoPrintf=25 TestOptionOrder=24 TestWebPageLoadsItsJS=24 TestJupyter=23 TestUIHydrateBench=23 TestAllocFailure=22 TestBoot=22 TestAllocSites=21 TestUINestedBrowser=21 TestAllocSiteRows=20 TestHandoffStress=20 TestRV32VirtBlink=20 TestBackendsAgree=19 TestFreeAsm=19 TestSimQuic=19 TestUnusedTablesAreDropped=19 TestWasmSim=19 TestCacheIsPerTarget=18 TestPanicKeepsHolds=18 TestUIBench=18 TestWasmEndCollect=18 TestWebPageBudget=18 TestBuildCover=17 TestStreamNamedFields=16 TestCoverLLVMBuild=15 TestGlobalsAtomic=15 TestHTTPSender=15 TestLandingPads=15 TestSimdWasm=15 TestWasmTraceNames=14 TestFastCache=13 TestSchedStatsThreadSanitizer=13 TestTypedJSON=13 TestWebJSComments=13 TestAllocSiteRowsSim=12 TestCArchiveMainThread=12 TestConstHeap=12 TestVersion=12 TestBuildValues=11 TestCPUProfileTasks=11 TestDebugCache=11 TestDeepCollectWasi=11 TestParkDropNative=11 TestWebTests=11 TestAudit=10 TestCPUProfileHotFunction=10'
 job_driver() {
 	local part run=() k n
 	part=$(shard_part)
