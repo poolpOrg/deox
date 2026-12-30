@@ -120,3 +120,59 @@ func TestSimctlOnce(t *testing.T) {
 		})
 	}
 }
+
+// TestSimctlRunCleans: scripts/simctl-run.sh, which the ios job runs
+// each example through, removes the temporary directory it gives the
+// simulated program as $TMPDIR, and exits with the program's status.
+// Its EXIT trap never ran while the script ended in exec, so every
+// example left a directory behind. Through a stand-in simctl, named by
+// $DEOX_SIMCTL as scripts/test.sh names the real one, and a stand-in
+// xcrun on PATH for a run without it; on any POSIX host.
+func TestSimctlRunCleans(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script and a stand-in simctl")
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "simctl-run.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, tmp := t.TempDir(), t.TempDir()
+	log := filepath.Join(bin, "log")
+	// The stand-in writes what it was called with and the directory it
+	// was given, leaves a file in it, and fails with 3.
+	stub := "#!/bin/sh\nprintf '%s|%s\\n' \"$SIMCTL_CHILD_TMPDIR\" \"$*\" >> " + log + "\n: > \"$SIMCTL_CHILD_TMPDIR/left\"\nexit 3\n"
+	for _, name := range []string{"simctl", "xcrun"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name, simctl, want string
+	}{
+		{"DEOX_SIMCTL", filepath.Join(bin, "simctl"), "spawn " + simctlUDID + " prog a b"},
+		{"xcrun", "", "simctl spawn booted prog a b"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			os.Remove(log)
+			cmd := exec.Command("bash", script, "prog", "a", "b")
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+tmp, "DEOX_SIMCTL="+c.simctl, "DEOX_SIMULATOR="+simctlUDID)
+			out, err := cmd.CombinedOutput()
+			if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 {
+				t.Errorf("simctl-run.sh: %v, want the program's exit status 3\n%s", err, out)
+			}
+			got, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatalf("the stand-in did not run: %v\n%s", err, out)
+			}
+			dir, args, _ := strings.Cut(strings.TrimSpace(string(got)), "|")
+			if args != c.want {
+				t.Errorf("the stand-in ran with %q, want %q", args, c.want)
+			}
+			if dir == "" || !strings.HasPrefix(dir, tmp) {
+				t.Errorf("the program's TMPDIR %q is not a directory under %s", dir, tmp)
+			} else if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Errorf("simctl-run.sh left %s behind (%v)", dir, err)
+			}
+		})
+	}
+}
