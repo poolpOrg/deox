@@ -179,9 +179,10 @@ jobs:
       runtime: ${{ steps.jobs.outputs.runtime }}
       # A pull request's main-only jobs by path (scripts/ci-changes.sh):
       # testrun_device runs the Android job and quick-arm64's batch
-      # tests, tsan_pr runs tsan-tasks.
+      # tests, tsan_pr runs tsan-tasks, android_tests runs the Android job.
       testrun_device: ${{ steps.jobs.outputs.testrun_device }}
       tsan_pr: ${{ steps.jobs.outputs.tsan_pr }}
+      android_tests: ${{ steps.jobs.outputs.android_tests }}
       # A std change to what a target builds (a .dx file added or
       # removed, an @build line): cross_check runs cross-targets' check
       # leg, and wasi_pkgs names the packages the wasi part tests on
@@ -2205,10 +2206,11 @@ jobs:
 
   android:
     name: Android (builds, and the tests in an emulator)
-    if: ${{ needs.changes.outputs.ready == 'true' && (needs.changes.outputs.android != 'false' && needs.changes.outputs.full == 'true' || needs.changes.outputs.testrun_device == 'true') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (needs.changes.outputs.android != 'false' && needs.changes.outputs.full == 'true' || needs.changes.outputs.testrun_device == 'true' || needs.changes.outputs.android_tests == 'true') }}
     needs: changes
     # On a pull request too when it changes the test runner's batches
-    # or device runs (scripts/ci-changes.sh, testrun_device), which the
+    # or device runs (scripts/ci-changes.sh, testrun_device), or cmd/deox's
+    # Android tests and the library test's fixtures (android_tests), which the
     # emulator's tests run through: #2239 passed its pull request and
     # main's emulator failed std/os/pty (768d3dcb8). About 11 minutes
     # (671 s on 30 December), for those few pull requests.
