@@ -1,0 +1,4 @@
+import "ffi"
+let a: i32 = 2147483647
+@export("v") let v: i32 = a + 1
+fn main() { println("ok") }
