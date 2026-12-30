@@ -50,10 +50,15 @@ runtime.dump_tasks()                 // every task and its stack, on stderr</cod
 <p>A whole run is profiled without touching the program, through the
 environment: DEOX_CPUPROFILE=FILE and DEOX_MEMPROFILE=FILE write
 their profiles when the program ends, and SIGQUIT dumps the tasks.</p>
+<p>The cycle collector&#39;s window: runtime.collect_cycles and
+runtime.live_boxes, which every build with the hosted runtime has,
+and a WebAssembly one under WASI, whose runtime collects cycles as a
+hosted one does (SPEC §2.4, #2254). The rest of the package is the
+hosted runtime&#39;s (runtime.dx): WASI has one thread, no signals to
+profile by, and a recursion there is bounded by the engine&#39;s call
+stack, which neither with_stack nor stack_remaining can reach.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#collect_cycles"><code>pub fn collect_cycles()</code></a></li>
-<li><a href="#live_boxes"><code>pub fn live_boxes() -&gt; int</code></a></li>
 <li><a href="#stack_remaining"><code>pub fn stack_remaining() -&gt; int</code></a></li>
 <li><a href="#with_stack"><code>pub fn with_stack(bytes: int, f: fn())</code></a></li>
 <li><a href="#with_stack_get"><code>pub fn with_stack_get[T](bytes: int, f: fn() -&gt; T) -&gt; T</code></a></li>
@@ -64,15 +69,10 @@ their profiles when the program ends, and SIGQUIT dumps the tasks.</p>
 <li><a href="#stop_cpu_profile"><code>pub fn stop_cpu_profile() -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#write_heap_profile"><code>pub fn write_heap_profile(path: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#dump_tasks"><code>pub fn dump_tasks()</code></a></li>
+<li><a href="#collect_cycles"><code>pub fn collect_cycles()</code></a></li>
+<li><a href="#live_boxes"><code>pub fn live_boxes() -&gt; int</code></a></li>
 </ul>
 <h2>Functions</h2>
-<h3 id="collect_cycles"><a href="#collect_cycles">fn collect_cycles</a></h3>
-<pre>pub fn collect_cycles()</pre>
-<p>Collects reference cycles left by this task now, instead of at the
-runtime&#39;s next threshold (SPEC §2.4).</p>
-<h3 id="live_boxes"><a href="#live_boxes">fn live_boxes</a></h3>
-<pre>pub fn live_boxes() -&gt; int</pre>
-<p>The number of ref boxes currently alive in the program. For tests.</p>
 <h3 id="stack_remaining"><a href="#stack_remaining">fn stack_remaining</a></h3>
 <pre>pub fn stack_remaining() -&gt; int</pre>
 <p>The bytes left on the stack this task is running on before a call
@@ -158,6 +158,13 @@ WaitGroup, a mutex), with its stack. The program is stopped for the
 instant the stacks are read and carries on. SIGQUIT does the same
 from outside; DEOX_TASKDUMP names another signal (USR1, USR2 or a
 number), or 0 for none.</p>
+<h3 id="collect_cycles"><a href="#collect_cycles">fn collect_cycles</a></h3>
+<pre>pub fn collect_cycles()</pre>
+<p>Collects reference cycles left by this task now, instead of at the
+runtime&#39;s next threshold (SPEC §2.4).</p>
+<h3 id="live_boxes"><a href="#live_boxes">fn live_boxes</a></h3>
+<pre>pub fn live_boxes() -&gt; int</pre>
+<p>The number of ref boxes currently alive in the program. For tests.</p>
 </main>
 
 </div>

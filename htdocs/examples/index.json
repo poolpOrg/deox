@@ -249,7 +249,7 @@
   "name": "lru",
   "file": "examples/lru.dx",
   "title": "A least-recently-used cache, a prefix tree and a Bloom filter, written as generic containers, and a tool that replays a cache trace.",
-  "wasm": false,
+  "wasm": true,
   "kind": "example"
  },
  {

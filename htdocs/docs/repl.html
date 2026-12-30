@@ -173,7 +173,12 @@ has a text, the text: through <code>format()</code> or <code>message()</code> as
 lists, arrays, tuples, structs and enums item by item, field by
 field and variant by variant, to a depth and a length past which
 <code>...</code> stands for the rest. A type with none of these is shown as
-<code>&lt;T&gt;</code>.</li>
+<code>&lt;T&gt;</code>. A secret is never formatted (SPEC §4.6): a <code>Secret[T]</code>, a
+vector of secret lanes and a field marked <code>@secret</code> are shown as
+<code>…</code>, wherever they are held, in a list, a tuple, an <code>Option</code>, a
+struct or a call's result, under <code>-json</code> and in a replay too, so
+<code>let k: Secret[u8] = seed()</code> shows <code>k: Secret[u8] = …</code>. Its value
+is seen only through <code>declassify</code>.</li>
 <li><strong>Commands</strong> start with <code>:</code>, which no input of the language starts
 with: <code>:type EXPR</code> (its type, nothing evaluated), <code>:list</code> (the
 session as source), <code>:save FILE</code>, <code>:reset</code> (a new session), <code>:help</code>
