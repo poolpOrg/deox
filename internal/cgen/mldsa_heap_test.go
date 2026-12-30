@@ -25,7 +25,10 @@ import (
 // from the key's expanded bytes. Against the key's bytes alone (keygen),
 // reading the key back (expanded) gives back no block that holds the
 // marker; the control, which decodes s1 into a List and drops it, gives
-// back one, so the shim sees s1 where it lies. Both backends.
+// back one, so the shim sees s1 where it lies. Both backends. A key
+// generation that copied s1 and s2 into a List of plain [256]u32, a
+// workspace of a type that holds no secret and so is not wiped, gave
+// back one block of s1 here on both (#2409's review).
 func TestMLDSAHeap(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the shim interposes the C library's allocator with LD_PRELOAD, on linux")

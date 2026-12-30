@@ -644,6 +644,8 @@ fn bounded_takes_the_same_time_whatever_the_value(b: string) {
 // Wiping a workspace takes the same time whatever it holds (#2405): key
 // generation and signing wipe theirs before they return, with what
 // they computed in it, and the time of the wipe is the length's alone.
+// Its 11 polynomials take a byte of the input a coefficient, the first
+// 2,816 of the 2,848.
 @ct_test(2848)
 fn wiping_a_workspace_takes_the_same_time(b: string) {
     let mut w = work(11, 0)
