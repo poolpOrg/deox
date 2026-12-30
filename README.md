@@ -157,7 +157,10 @@ Then:
 ## Examples
 
 [`examples/`](examples) has about thirty programs, which the test suite
-builds and runs. A few to start with:
+builds and runs, and checks, with the docs' programs and the
+benchmarks, for every hosted target and wasi/wasm32; programs written
+for a none target live in cmd/deox's testdata and boot tests. A few to
+start with:
 
 | Program | What it is |
 |---|---|
