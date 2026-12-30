@@ -629,17 +629,48 @@ grep -qE '::warning.*(TestOwnBig|TestOwnSmall|TestReachedSmall)' <<< "$got" && {
 # push fails on a stale weight either way, the 30 s floor on the larger
 # of time and weight; a run that is not a push warns and passes, unless
 # its own change changed driver_weights or added the test it names.
-printf -- '--- PASS: TestSlow (70.00s)\n--- PASS: TestFast (20.00s)\n--- PASS: TestNew (31.00s)\n--- PASS: TestOK (25.00s)\n--- PASS: TestNear (43.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+printf -- '--- PASS: TestSlow (70.00s)\n--- PASS: TestFast (20.00s)\n--- PASS: TestNew (31.00s)\n--- PASS: TestOK (25.00s)\n--- PASS: TestNear (43.00s)\n--- PASS: TestP1 (40.00s)\n--- PASS: TestP2 (40.00s)\n--- PASS: TestP3 (40.00s)\n--- PASS: TestP4 (40.00s)\n--- PASS: TestP5 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 # shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from test.sh
 sw() { (eval "$(sed -n '/^stale_weights() {/,/^}/p; /^weights_own() {/,/^}/p' scripts/test.sh)"
 	weights_diff() { printf '%s' "${diff:-}"; }
 	GITHUB_EVENT_NAME=$1 diff=$2 stale_weights "$tmp/weights.log" "$3" > "$tmp/sw.out" 2>&1; echo "rc=$?"; cat "$tmp/sw.out"); }
-w='TestSlow=30 TestFast=263 TestOK=24 TestNear=21'
+w='TestSlow=30 TestFast=263 TestOK=24 TestNear=21 TestP1=40 TestP2=40 TestP3=40 TestP4=40 TestP5=40'
 got=$(sw push '' "$w")
 for want in 'rc=1' '::error title=the driver.s shard weights are stale::TestSlow took 70 s, weighted 30' 'TestFast took 20 s, weighted 263' 'TestNew took 31 s and has no weight' "This shard's tests passed: the red is the shard weights alone."; do
 	grep -qE -- "$want" <<< "$got" || { echo "FAIL: stale_weights on a push lacks '$want':" >&2; echo "$got" >&2; status=1; }
 done
 grep -qE 'TestOK|TestNear' <<< "$got" && { echo "FAIL: stale_weights flags TestOK (25 s, 24) or TestNear (43 s, 21: under 30 s apart): $got" >&2; status=1; }
+# The shard's pace: every test half again as slow, and one at 2.05
+# times its weight raw (0886093eb's TestUIFocusBrowser, 76 s against 37
+# on a shard at 1.46), passes; the same test with the shard at pace 1
+# fails.
+printf -- '--- PASS: TestFocus (76.00s)\n--- PASS: TestQ1 (60.00s)\n--- PASS: TestQ2 (60.00s)\n--- PASS: TestQ3 (60.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestFocus=37 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -qx 'rc=0' <<< "$got" || { echo "FAIL: stale_weights fails a test at 2.05x on a shard 1.5x slow: $got" >&2; status=1; }
+printf -- '--- PASS: TestFocus (76.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestFocus=37 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -q 'TestFocus took 76 s, weighted 37' <<< "$got" || { echo "FAIL: stale_weights passes a test at 2.05x on a shard at its weights' pace: $got" >&2; status=1; }
+# Fewer than three tests weighted 20 s or more: no pace (1), so an
+# outlier cannot set it and pass itself; one test at 3x, and two at 4x
+# and 1x, fail.
+printf -- '--- PASS: TestOne (90.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestOne=30')
+grep -q 'TestOne took 90 s, weighted 30 (30 s at this shard.s pace of 1.00)' <<< "$got" || { echo "FAIL: stale_weights with one weighted test at 3x: $got" >&2; status=1; }
+printf -- '--- PASS: TestFour (160.00s)\n--- PASS: TestEven (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestFour=40 TestEven=40')
+grep -q 'TestFour took 160 s, weighted 40 (40 s at this shard.s pace of 1.00)' <<< "$got" || { echo "FAIL: stale_weights with two weighted tests, 4x and 1x: $got" >&2; status=1; }
+# The pace is held between 0.5 and 2. rename's case: three weights, two
+# of them about eight times too heavy, whose median of 0.126 would pass
+# all three, fails them at 0.5. A shard at 4x is held to 2, so its tests
+# at 4x fail.
+printf -- '--- PASS: TestWebJSPI (30.00s)\n--- PASS: TestFreestanding (25.00s)\n--- PASS: TestCWords (32.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestWebJSPI=263 TestFreestanding=198 TestCWords=32')
+{ grep -q 'TestWebJSPI took 30 s, weighted 263 (132 s at this shard.s pace of 0.50)' <<< "$got" && grep -q 'TestFreestanding took 25 s, weighted 198' <<< "$got"; } ||
+	{ echo "FAIL: stale_weights does not hold the pace at 0.5 for a stale majority: $got" >&2; status=1; }
+printf -- '--- PASS: TestR1 (160.00s)\n--- PASS: TestR2 (160.00s)\n--- PASS: TestR3 (160.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestR1=40 TestR2=40 TestR3=40')
+grep -q 'TestR1 took 160 s, weighted 40 (80 s at this shard.s pace of 2.00)' <<< "$got" || { echo "FAIL: stale_weights does not hold the pace at 2 for a shard at 4x: $got" >&2; status=1; }
+printf -- '--- PASS: TestSlow (70.00s)\n--- PASS: TestFast (20.00s)\n--- PASS: TestNew (31.00s)\n--- PASS: TestOK (25.00s)\n--- PASS: TestNear (43.00s)\n--- PASS: TestP1 (40.00s)\n--- PASS: TestP2 (40.00s)\n--- PASS: TestP3 (40.00s)\n--- PASS: TestP4 (40.00s)\n--- PASS: TestP5 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 got=$(sw merge_group '+func TestOther(t *testing.T) {' "$w")
 { grep -qx 'rc=0' <<< "$got" && grep -q '^::warning title=' <<< "$got" && ! grep -q '^::error' <<< "$got" && grep -q 'the drift is main' <<< "$got"; } ||
 	{ echo "FAIL: stale_weights off main, the change not the cause, does not warn and pass: $got" >&2; status=1; }
