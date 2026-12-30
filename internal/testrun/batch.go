@@ -504,3 +504,7 @@ func reportBatch(results []batchResult, timeout time.Duration, verbose bool, res
 		}
 	}
 }
+
+// importedRefusal is batchRefusal's reading of the packages the tests
+// import: not read yet (#2263).
+func importedRefusal(info *checker.Info) string { return "" }

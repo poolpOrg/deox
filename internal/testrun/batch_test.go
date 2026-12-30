@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -571,6 +572,19 @@ pub fn unset(name: string) {
     unsafe { stdlib.unsetenv(n.ptr()) }
 }
 `,
+		// main's probe of #2263: std/log's level and stamps, package-level
+		// let muts of an imported package, set by one test.
+		"log_test.dx": `import "log"
+
+@test fn e_quiet() {
+    log.set_level(log.Level.Error)
+    log.set_stamped(false)
+}
+
+@test fn f_info() {
+    log.info("hello from f_info")
+}
+`,
 		"env_test.dx": `import "os"
 
 @test fn c_sets() {
@@ -592,13 +606,24 @@ pub fn unset(name: string) {
 		t.Setenv("DEOX_TEST_BATCH", mode)
 		dir := batchFixture(t, files)
 		var out strings.Builder
-		if _, err := Run(Options{StdRoot: "../../std", Exec: logged}, dir, &out); err != nil {
+		if _, err := Run(Options{StdRoot: "../../std", Exec: logged, Verbose: true}, dir, &out); err != nil {
 			t.Fatalf("DEOX_TEST_BATCH=%q: %v\n%s", mode, err, out.String())
 		}
 		report := out.String()
 		got, _ := keyedLaunches(t, log)
 		v := verdicts(report)
-		for _, name := range []string{"a_leaves", "b_starts", "c_sets", "d_clean"} {
+		// f_info logs at Info, stamped, whatever e_quiet set before it:
+		// a process of its own starts from std/log's initialisers.
+		stamped := false
+		for _, line := range strings.Split(report, "\n") {
+			if strings.Contains(line, "INFO hello from f_info") {
+				stamped = !strings.HasPrefix(strings.TrimSpace(line), "INFO")
+			}
+		}
+		if !stamped {
+			t.Errorf("DEOX_TEST_BATCH=%q: f_info's log line, at Info and stamped, is not in the report:\n%s", mode, report)
+		}
+		for _, name := range []string{"a_leaves", "b_starts", "c_sets", "d_clean", "e_quiet", "f_info"} {
 			if v[name] != "ok" {
 				t.Errorf("DEOX_TEST_BATCH=%q: %s is %q, want ok:\n%s", mode, name, v[name], report)
 			}
@@ -612,6 +637,103 @@ pub fn unset(name: string) {
 				t.Errorf("DEOX_TEST_BATCH=%q: the profile %s: %v", mode, p, err)
 			}
 		}
+	}
+}
+
+// TestBatchImportedState: a package-level let mut of a package the tests
+// import is set back to its first value before each test of a batch
+// when that value is a constant number or bool, or the zero value of an
+// array of them (cgen.BatchResets); an imported binding the batch cannot
+// set back, another let mut or a let that holds state that changes,
+// keeps the package's tests a process each (batchRefusal, #2263).
+func TestBatchImportedState(t *testing.T) {
+	for _, tc := range []struct {
+		name, dep, want, reset string
+	}{
+		{"a number", `let mut level = 1
+
+pub fn set(n: int) => level = n
+`, "", "level"},
+		{"a bool and a zeroed array", `let mut on = true
+let mut buf: [4]u64 = [4]u64{}
+
+pub fn set(b: bool) => on = b
+`, "", "on buf"},
+		{"an array with values", `let mut seen: [2]int = [1, 2]
+
+pub fn set(n: int) => seen[0] = n
+`, "the package-level let mut seen of example.com/m/dep", ""},
+		{"a mutex", `import "sync"
+
+let guard = sync.mutex(0)
+
+pub fn get() -> int => guard.get(fn(x: mut int) -> int => x)
+`, "the package-level let guard of example.com/m/dep, which holds sync.Mutex", ""},
+	} {
+		root := batchFixture(t, map[string]string{
+			"deox.mod":        "module example.com/m\n",
+			"dep/dep.dx":      tc.dep,
+			"pkg/pkg_test.dx": "import \"example.com/m/dep\"\n\n@test fn one() {\n    assert(true)\n}\n",
+		})
+		info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Test: true}, filepath.Join(root, "pkg"))
+		if len(errs) > 0 {
+			t.Errorf("%s: %v", tc.name, errs)
+			continue
+		}
+		if got := batchRefusal(Options{}, info); tc.want == "" && got != "" || tc.want != "" && !strings.HasPrefix(got, tc.want) {
+			t.Errorf("%s: refused for %q, want %q", tc.name, got, tc.want)
+		}
+		var names []string
+		for _, v := range cgen.BatchResets(info) {
+			names = append(names, v.Name())
+		}
+		if got := strings.Join(names, " "); got != tc.reset {
+			t.Errorf("%s: set back before each test: %q, want %q", tc.name, got, tc.reset)
+		}
+	}
+}
+
+// TestStdBatchState: every package-level binding that can change in a
+// std package that std's own tests import is one the batch sets back
+// before each test, so that no std package's tests lose their batch to
+// it, on a device where the batch is the default: std/log's level and
+// stamps, internal/frames' buffer (#2263). The list the run finds is
+// what the test names; a new binding that cannot be set back fails here,
+// and is set back by the batch, or its importers' tests keep a process
+// each, by choice and with its reason in batchRefusal.
+func TestStdBatchState(t *testing.T) {
+	if testing.Short() {
+		t.Skip("checks every package of std")
+	}
+	var dirs []string
+	filepath.WalkDir("../../std", func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() != "testdata" {
+			if m, _ := filepath.Glob(filepath.Join(p, "*_test.dx")); len(m) > 0 {
+				dirs = append(dirs, p)
+			}
+		}
+		return nil
+	})
+	reset := map[string]bool{}
+	for _, dir := range dirs {
+		info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Test: true}, dir)
+		if len(errs) > 0 {
+			continue
+		}
+		if why := importedRefusal(info); why != "" {
+			t.Errorf("%s: its tests keep a process each for %s", dir, why)
+		}
+		for _, v := range cgen.BatchResets(info) {
+			reset[v.Pkg.Path+"."+v.Name()] = true
+		}
+	}
+	var got []string
+	for k := range reset {
+		got = append(got, k)
+	}
+	sort.Strings(got)
+	if want := "internal/frames.snap log.stamps log.threshold"; strings.Join(got, " ") != want {
+		t.Errorf("std's bindings set back before each test: %q, want %q", strings.Join(got, " "), want)
 	}
 }
 
