@@ -312,15 +312,44 @@ runtime_pkgs() {
 	return 0
 }
 
+# checker_readers: whether the change touches internal/checker's code
+# (not its tests) and not internal/cgen's: then the unit shares test
+# internal/cgen too (checker_readers_pkgs), as a reader of what the
+# checker decides, and with its slow-list tests of reader_bound seconds
+# or less (skips), since a break there is seen by tests of a few seconds
+# that the slow list holds: #2363 changed the checker, its pull request
+# ran no cgen test, and TestWideKernelsRegisters (12 s) and
+# TestAesKernelsNoSelect (6 s), which build what it changed for
+# none/amd64 and none/arm64, were first red on main (#2371). The longer
+# ones stay main's, and each share's line names them. When internal/cgen
+# changes too it is go_pkgs' already, with its pr tests in the heavy
+# part, and nothing here applies. Not added, though they read the
+# checker's output too: cmd/deox and internal/testrun (5512 s and 5248 s
+# on the slow list: their -short runs are the quick tier's longest),
+# internal/repl and internal/lsp (a REPL's or an editor's view of a
+# program, whose checker cases internal/checker's own tests hold), and
+# tools/frontend, which does not import the checker.
+reader_bound=30
+checker_readers() {
+	grep -E '^internal/checker/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$' || return 1
+	! grep -qE '^internal/cgen/' <<< "$changed"
+}
+
+checker_readers_pkgs() {
+	checker_readers || return 0
+	echo ./internal/cgen
+}
+
 # unit_pkgs: the packages the unit shares test, go_pkgs',
-# testdata_pkgs' and runtime_pkgs', in one order for plan and
-# edited_plan, which deal a package's edited tests to a share by its
-# place here.
+# testdata_pkgs', runtime_pkgs' and checker_readers_pkgs', in one order
+# for plan and edited_plan, which deal a package's edited tests to a
+# share by its place here.
 unit_pkgs() {
 	{
 		go_pkgs
 		testdata_pkgs
 		runtime_pkgs
+		checker_readers_pkgs
 	} | sort -u
 }
 
@@ -737,10 +766,13 @@ docs_link_needs() {
 }
 
 # skips PKG EDITED: the -skip pattern of PKG's slow tests less EDITED,
-# those the change edits (one a line), "" for none.
+# those the change edits (one a line), "" for none. internal/cgen as a
+# reader of a checker change (checker_readers) keeps its slow tests of
+# reader_bound seconds or less.
 skips() {
-	local p=${1#./} mine=$2
-	awk -v p="$p" '$1 == p { print $2 }' scripts/ci-slow-tests.txt |
+	local p=${1#./} mine=$2 bound=0
+	[ "$p" = internal/cgen ] && checker_readers && bound=$reader_bound
+	awk -v p="$p" -v b="$bound" '$1 == p && $3 > b { print $2 }' scripts/ci-slow-tests.txt |
 		grep -vxF "${mine:-^}" | paste -sd'|'
 }
 

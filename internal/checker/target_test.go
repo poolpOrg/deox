@@ -482,6 +482,12 @@ func TestNoTestFilesForNone(t *testing.T) {
 	if _, errs := CheckDir(Config{StdRoot: stdRoot, Test: true}, dir); len(errs) != 0 {
 		t.Errorf("the host's test build: %v", errs)
 	}
+	// A Go test may ask for the test files on none all the same
+	// (FreestandingTests, #2371): then p_test.dx is read, and its import
+	// of os, which none has no files for, is said.
+	if _, errs := CheckDir(Config{StdRoot: stdRoot, Test: true, Target: none[0], FreestandingTests: true}, dir); len(errs) == 0 || !strings.Contains(errs[0].Msg, `cannot import "os"`) {
+		t.Errorf("none/arm with FreestandingTests: %v, want p_test.dx read and its import of os refused", errs)
+	}
 }
 
 // TestStdChecksForEveryTarget checks a program that reaches the

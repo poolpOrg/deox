@@ -92,6 +92,12 @@ type Config struct {
 	// files are included and its @test functions are collected
 	// (SPEC §8.5).
 	Test bool
+	// FreestandingTests, a Go test's, makes a test build for a target
+	// of the system none read the package's test files after all, which
+	// no build for none does (TestFileSelectedFor, #2344): the code
+	// generator's tests reach a package's kernels through them, as
+	// std/crypto/aes's are (#2371).
+	FreestandingTests bool
 	// Overlay maps absolute file paths to contents that stand in for the
 	// files on disk, for a tool that checks buffers an editor has not
 	// saved. A path with no file on disk is a new file of its directory.
@@ -897,7 +903,7 @@ func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error)
 	var files []*ast.File
 	for _, name := range names {
 		if !strings.HasSuffix(name, ".dx") || !c.fileSelected(name) {
-			if !(c.testBuild && TestFileSelectedFor(c.cfg.Target, name)) {
+			if !(c.testBuild && (TestFileSelectedFor(c.cfg.Target, name) || c.cfg.FreestandingTests && testFileNamedFor(c.cfg.Target, name))) {
 				continue
 			}
 		}

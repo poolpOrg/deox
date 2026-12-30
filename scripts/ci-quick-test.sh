@@ -266,7 +266,7 @@ td_check() {
 	local want=$1 fn=$2 got
 	shift 2
 	# shellcheck disable=SC2034,SC2317 # changed is read by the functions eval'd from ci-quick.sh; the stub is called through $fn
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p; /^guard_pkgs()/,/^}/p; /^edited_only_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; guard_testrun() { guard_edited internal/testrun; }; guard_cmd() { guard_edited cmd/deox; }; guard_cgen() { guard_edited internal/cgen; }; guard_checker() { guard_edited internal/checker; }; "$fn") | paste -sd' ')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^guard_tests=/,/^$/p; /^guard_edited()/,/^}/p; /^guard_pkgs()/,/^}/p; /^edited_only_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; guard_testrun() { guard_edited internal/testrun; }; guard_cmd() { guard_edited cmd/deox; }; guard_cgen() { guard_edited internal/cgen; }; guard_checker() { guard_edited internal/checker; }; unit_pkgs_cgen() { unit_pkgs | grep -x ./internal/cgen; }; "$fn") | paste -sd' ')
 	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
 }
 td_check './internal/cgen' testdata_pkgs internal/cgen/testdata/acvp.dx
@@ -330,7 +330,10 @@ td_check TestLentAgrees guard_checker internal/target/target.go
 td_check TestLentAgrees guard_checker std/strings/strings_test.dx
 td_check '' guard_checker internal/cgen/own.go
 td_check '' guard_checker internal/gpugen/gen.go
-td_check ./internal/cgen edited_only_pkgs internal/checker/expr.go
+# A checker change's internal/cgen is a unit package now (checker_readers),
+# so it is no longer edited-only: its guard test runs in its share.
+td_check '' edited_only_pkgs internal/checker/expr.go
+td_check ./internal/cgen unit_pkgs_cgen internal/checker/expr.go
 # Every package of the module a deps-held row's package imports, as go
 # list -deps says, is a trigger of that row: a new import is covered, or
 # this fails (#2037: internal/target and internal/gpugen). PACKAGE TEST
@@ -371,7 +374,7 @@ td_readers() {
 	local want=$1 got
 	shift
 	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
 	grep -qF -- "$want" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got', no '$want'" >&2; status=1; }
 }
 td_readers './internal/cgen TestPrograms refcycles.dx' internal/cgen/testdata/refcycles.dx
@@ -387,7 +390,7 @@ td_not_readers() {
 	local unwanted=$1 got
 	shift
 	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p; /^by_file=/,/^$/p; /^testdata_names()/,/^}/p; /^testdata_readers()/,/^}/p' scripts/ci-quick.sh)"; testdata_readers) | paste -sd';')
 	! grep -qF -- "$unwanted" <<< "$got" || { echo "FAIL: testdata_readers on $*: '$got' has '$unwanted'" >&2; status=1; }
 }
 td_readers './cmd/deox TestAudit' cmd/deox/testdata/audit/app/main.dx
@@ -509,7 +512,7 @@ fi
 # A .dx the formatter's tree test walks, a checker fixture among them
 # (#2015's boundmuthandle.dx), runs TestTreeIsFormatted by name.
 # shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-got=$(printf 'internal/checker/testdata/ok/x.dx\n' | (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' ' ')
+got=$(printf 'internal/checker/testdata/ok/x.dx\n' | (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' ' ')
 grep -q 'internal/format TestTreeIsFormatted' <<< "$got" || { echo "FAIL: a checker fixture change does not run TestTreeIsFormatted: $got" >&2; status=1; }
 
 # ere_quote: a name with an extended regular expression's characters
@@ -700,6 +703,29 @@ got=$(stale ccc 'ahead 1 2\nSPEC.md\nb.go\n' bbb)
 	{ echo "FAIL: ci-stale-base behind, a file in common: $got" >&2; status=1; }
 got=$(stale ccc '' bbb)
 grep -qx 'rc=2' <<< "$got" || { echo "FAIL: ci-stale-base with no compare: $got" >&2; status=1; }
+
+# A change to internal/checker's code, not internal/cgen's, adds
+# internal/cgen to the unit shares with its slow tests of reader_bound
+# seconds or less: #2363's files take TestAesKernelsNoSelect (6 s) and
+# TestWideKernelsRegisters (12 s) and leave TestPrograms to main. A
+# checker test alone, or a change to internal/cgen too, adds nothing.
+# A slow list of its own, not the tree's or main's (ci-slow-list.sh puts
+# main's in place in CI, and a test's row may come and go there).
+mkdir -p "$tmp/readers/scripts"
+printf '%s\n' 'internal/cgen TestPrograms 975 pr' 'internal/cgen TestAesKernelsNoSelect 6' 'internal/cgen TestWideKernelsRegisters 12' > "$tmp/readers/scripts/ci-slow-tests.txt"
+# shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from ci-quick.sh
+readers() { (changed=$(printf '%s\n' "$@"); eval "$(sed -n '/^reader_bound=/p; /^checker_readers() {/,/^}/p; /^checker_readers_pkgs() {/,/^}/p; /^skips() {/,/^}/p' scripts/ci-quick.sh)"
+	cd "$tmp/readers" || exit 1
+	echo "pkgs=$(checker_readers_pkgs | paste -sd' ')"
+	echo "skips=$(skips ./internal/cgen '')"); }
+got=$(readers internal/checker/module.go internal/checker/target_test.go SPEC.md)
+grep -qx 'pkgs=./internal/cgen' <<< "$got" || { echo "FAIL: a checker change does not add internal/cgen: $got" >&2; status=1; }
+grep -qx 'skips=TestPrograms' <<< "$got" || { echo "FAIL: a checker change's internal/cgen skips: $got" >&2; status=1; }
+got=$(readers internal/checker/target_test.go)
+grep -qx 'pkgs=' <<< "$got" || { echo "FAIL: a checker test alone adds internal/cgen: $got" >&2; status=1; }
+got=$(readers internal/checker/module.go internal/cgen/body.go)
+{ grep -qx 'pkgs=' <<< "$got" && grep -qx 'skips=TestPrograms|TestAesKernelsNoSelect|TestWideKernelsRegisters' <<< "$got"; } ||
+	{ echo "FAIL: a checker and cgen change goes through readers too: $got" >&2; status=1; }
 
 # The grammar's rows (editors-any): editors/ runs ./editors whole; a
 # changed .dx under each of the grammar's corpus directories, and an err
