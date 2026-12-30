@@ -117,7 +117,8 @@ where more than one core shares the count: before its MMU is on, an
 EL1 kernel's data accesses are Device memory, where an exclusive may
 fault or never succeed. A host calls deox code that shares a count
 only once its memory is that; the helpers' own fallback had the same
-need.</li>
+need. This is the architecture's rule, which no test here shows:
+<code>TestBoot</code> boots with the MMU on.</li>
 <li>A host whose cores all have LSE (ARMv8.1-A) adds <code>-march=armv8.1-a</code>,
 or the <code>-mcpu</code> of such a core, through <code>$DEOX_CFLAGS</code>, which reaches
 the C units and the IR unit, and the same atomics are <code>ldadd</code> and
@@ -206,7 +207,11 @@ which the runtime defines as a load and a store inside the host's
 critical section (<code>dx_host_critical_enter</code>), atomic on a single core
 (deox_free.c). testdata/freestanding/prog.dx makes, copies, reads and
 drops one on every target TestFreestanding runs, the Cortex-M0+ among
-them.</p>
+them, under qemu's user mode (<code>-cpu cortex-m0</code>, and
+<code>rv32,a=false,zawrs=false</code> for the ESP32-C3), and atomics.dx runs on
+the micro:bit's machine, where the bare-metal gcc's libgcc is there
+(it skips without it), and on riscv32's virt machine. No chip has run
+it: not a micro:bit, and no ESP32-C3.</p>
 <p><code>print</code> stays, and writes through <code>dx_host_write</code>.</p>
 <h2 id="panics"><a href="#panics">Panics</a></h2>
 <p>A failed check, an explicit <code>panic</code> or out of memory calls the core's
@@ -998,7 +1003,9 @@ places are the same on every run of one build and step across the
 code. A run's places are one sample, which a change of the program's
 layout moves (#2060), so the test runs the program three times, its
 timer a tick later each time, and judges the union of their places:
-on the M33 and on riscv32's virt machine, under both backends, 28 to
+on the M33 and on riscv32's virt machine (a build for the ESP32-C3,
+rv32imc, on qemu's virt board: <code>TestRV32VirtBlink</code>; no C3, C6 or H2
+chip has run it), under both backends, 28 to
 42 distinct places of <code>dx_cbox_release</code>, where the push is, and more
 of <code>dx_cell_release</code> (<code>TestCortexMBlink</code>, <code>TestRV32VirtBlink</code>, which
 hold each to at least 16). A build that masks interrupts across
