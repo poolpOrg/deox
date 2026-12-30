@@ -95,7 +95,7 @@ func fixCommand(args []string, stdout, stderr io.Writer) int {
 		if st.IsDir() {
 			units = append(units, dirUnits(a)...)
 		} else {
-			units = append(units, fixUnit{dir: filepath.Dir(a), file: a})
+			units = append(units, fixUnit{dir: filepath.Dir(a), file: a, named: true})
 		}
 	}
 	status, changed, noFix := 0, false, false
@@ -149,6 +149,11 @@ func fixCommand(args []string, stdout, stderr io.Writer) int {
 // checked alone as `deox check FILE` does.
 type fixUnit struct {
 	dir, file string
+	// named is a file given on the command line, not found in a
+	// directory of programs: one the target does not build is fixed
+	// all the same, so that the checker's refusal is said, as deox
+	// check FILE says it (#2366).
+	named bool
 }
 
 // dirUnits is what fixing dir covers: its package, or, for a directory
@@ -204,8 +209,9 @@ func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer, 
 	if len(targets) == 1 {
 		// A program of a directory of programs that its own condition
 		// keeps off this target is not fixed for it, as -target all
-		// counts it only where it is built (#2366).
-		if u.file != "" && !u.packageBuiltFor(targets[0]) {
+		// counts it only where it is built (#2366); a file named on the
+		// command line is, and its refusal said.
+		if u.file != "" && !u.named && !u.packageBuiltFor(targets[0]) {
 			return nil, nil, nil
 		}
 		var left []noFixLine
