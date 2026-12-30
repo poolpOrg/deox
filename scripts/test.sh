@@ -81,11 +81,11 @@ driver_ios='^TestIOSExamples$'
 # (TestAndroidLibrary), in the android-emulator job and nowhere else.
 driver_android_device='^TestAndroidLibrary$'
 # The tests that read what only a Mac builds (Mach-O executables, the
-# iOS SDK's) run in apple.yml's macOS job, which names them in a -run of
+# iOS SDK's, a framework's link) run in apple.yml's macOS job, which names them in a -run of
 # its own (ci-quick-test.sh holds the two equal), and skip anywhere
 # else: the driver leaves them out, as it does the device jobs' tests,
 # and the quick tier names them as main's (#2386).
-driver_macos='^TestHardenedMachO$'
+driver_macos='^TestHardenedMachO$|^TestLinkFramework$'
 # TestFixCleanTree, `deox fix -n -target all` over std and the
 # examples on every target: 439 s on a runner, a third of a driver
 # shard by itself, and the cross-targets job's kind of check, so it
@@ -118,7 +118,7 @@ skips_fast="$skips_fast|$skips_sde"
 # wasmtime, a WASI sysroot, binaryen and node. No job installs zig, which
 # TestBuildWithoutCC builds with when it is there, and frameworks are
 # macOS's.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^TestLinkFramework: frameworks are macOS|^Test(WebBrowser|UI[A-Za-z]*Browser|TodoBrowser|WebSocketBrowser)/safari: Safari runs where DEOX_SAFARI_DRIVER'
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^Test(WebBrowser|UI[A-Za-z]*Browser|TodoBrowser|WebSocketBrowser)/safari: Safari runs where DEOX_SAFARI_DRIVER'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for

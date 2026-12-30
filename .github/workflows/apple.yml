@@ -206,16 +206,20 @@ jobs:
         # frames with their lines (TestPanicTraceInline); a closure's
         # frame once (TestClosureTraceOnce).
         run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^(TestPanicTrace|TestPanicTraceLLVM|TestPanicTraceInline|TestPanicTraceMusl|TestClosureTraceOnce)$'
-      - name: go test ./cmd/deox, a Mach-O's hardening
+      - name: go test ./cmd/deox, the tests only a Mac runs
         if: ${{ !cancelled() }}
         env:
           CI_TEST_LOG: test-macos-harden.log
-        # hello built on both backends for the host (and run), for
-        # ios/arm64 and for iossimulator/arm64, each read with
-        # debug/macho: MH_PIE, no MH_ALLOW_STACK_EXECUTION, and
-        # ___stack_chk_fail imported (#2355). No skip is allowed: a
-        # missing clang or iOS SDK fails it. Under a minute of work.
-        run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestHardenedMachO$'
+        # test.sh's driver_macos, which the Linux driver leaves out
+        # (ci-quick-test.sh holds the two equal). TestHardenedMachO: hello
+        # built on both backends for the host (and run), for ios/arm64
+        # and for iossimulator/arm64, each read with debug/macho: MH_PIE,
+        # no MH_ALLOW_STACK_EXECUTION, and ___stack_chk_fail imported
+        # (#2355). TestLinkFramework: link "framework:Foundation" and a
+        # call into it through deox run; until here it ran nowhere, a
+        # skip on Linux and in no Mac step. No skip is allowed: a missing
+        # clang or iOS SDK fails it. Under a minute of work.
+        run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestHardenedMachO$|^TestLinkFramework$'
       - name: Kernels on MoltenVK
         # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
         # dispatch on gpu.open() and compare with gpu.cpu(), and the
