@@ -1,7 +1,8 @@
 // Two tasks on two threads race on package-level let muts of every
 // trivially copyable shape (#2189): a scalar read, stored and changed
-// by +=, a struct's field, the struct whole, an array's element and a
-// 128-bit value. SPEC §11.18: each machine word is read and written
+// by +=, a struct's field, the struct whole, an array's element, a
+// 128-bit value, and the struct given by value to a method and to a
+// function, which take a copy made with the same atomic loads. SPEC §11.18: each machine word is read and written
 // atomically, with no ordering, and nothing is undefined.
 import "task"
 
@@ -10,11 +11,20 @@ struct P {
     y: int
 }
 
+struct H {
+    e: [4]int
+}
+
+fn (q: P) sum() -> int => q.x + q.y
+
+fn take(q: P) -> int => q.x - q.y
+
 let mut n = 0
 let mut flag = false
 let mut p = P{ x: 1, y: 2 }
 let mut a: [16]int = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 let mut wide: i128 = 0
+let mut h = H{ e: [0, 0, 0, 0] }
 
 fn writer(k: int) {
     for i in 0..20000 {
@@ -25,6 +35,7 @@ fn writer(k: int) {
         p = P{ x: i, y: k }
         a[i % 16] = i
         wide = (i as i128) * 3
+        h.e[i % 4] = i
     }
 }
 
@@ -36,8 +47,28 @@ fn reader() -> int {
         }
         let q = p
         seen += (n + q.x + q.y + a[i % 16] + p.y) % 2
+        seen += (p.sum() + take(p)) % 2
         if wide < 0 {
             seen += 1
+        }
+    }
+    return seen
+}
+
+// A for loop over an array of one walks it where it lies, each element
+// read as the variable's own read is (#2328): the whole array, the
+// array enumerated, and an array that is a struct's field.
+fn walker() -> int {
+    let mut seen = 0
+    for _ in 0..2000 {
+        for v in a {
+            seen += v % 2
+        }
+        for (k, v) in enumerate(a) {
+            seen += (k as int + v) % 2
+        }
+        for v in h.e {
+            seen += v % 2
         }
     }
     return seen
@@ -48,6 +79,7 @@ fn main() {
     g.start(fn() { writer(1) })
     g.start(fn() { writer(2) })
     g.start(fn() { discard reader() })
+    g.start(fn() { discard walker() })
     g.wait()
     println("done")
 }

@@ -56,6 +56,8 @@ func TestGlobalsAtomic(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 				defer cancel()
 				cmd := exec.CommandContext(ctx, bin)
+				// lend.dx's handshake needs two workers: with one, its
+				// spinning tasks never let the other run, and it hangs.
 				cmd.Env = append(os.Environ(), "DEOX_WORKERS=4")
 				out, err := cmd.CombinedOutput()
 				if ctx.Err() != nil {

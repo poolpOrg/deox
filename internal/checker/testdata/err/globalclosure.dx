@@ -1,0 +1,42 @@
+// SPEC §2.9: a closure given to a call that holds a variable by mut may
+// not use that variable while it runs. A package-level let mut is no
+// capture: the closure names it, and it is refused as a captured local
+// is, whether the call holds the whole of it, a field or an element,
+// and whatever the closure does with it (#2324).
+struct S {
+    a: int
+    e: [4]int
+}
+
+fn (s: mut S) bump(f: fn()) {
+    s.a += 1
+    f()
+}
+
+fn lend(v: mut int, f: fn()) {
+    v += 1
+    f()
+}
+
+let mut n = 0
+let mut x = S{ a: 0, e: [0, 0, 0, 0] }
+let mut other = 0
+
+fn main() {
+    lend(&n, fn() { n = 100 })                    // ERROR "this closure uses n, which the call holds by mut"
+    lend(&n, fn() { println(f"{n}") })            // ERROR "this closure uses n, which the call holds by mut"
+    lend(&n, fn() { n += 1 })                     // ERROR "this closure uses n, which the call holds by mut"
+    lend(&x.a, fn() { x.a = 100 })                // ERROR "this closure uses x, which the call holds by mut"
+    lend(&x.a, fn() { println(f"{x.a}") })        // ERROR "this closure uses x, which the call holds by mut"
+    lend(&x.a, fn() { x.a += 1 })                 // ERROR "this closure uses x, which the call holds by mut"
+    lend(&x.e[1], fn() { x.e[1] = 100 })          // ERROR "this closure uses x, which the call holds by mut"
+    lend(&x.e[1], fn() { println(f"{x.e[1]}") })  // ERROR "this closure uses x, which the call holds by mut"
+    lend(&x.e[1], fn() { x.e[1] += 1 })           // ERROR "this closure uses x, which the call holds by mut"
+    x.bump(fn() { x.a = 100 })                    // ERROR "this closure uses x, which the call holds by mut"
+    x.bump(fn() { println(f"{x.a}") })            // ERROR "this closure uses x, which the call holds by mut"
+    x.bump(fn() { x.a += 1 })                     // ERROR "this closure uses x, which the call holds by mut"
+    // Another variable, and the variable outside the closure: as before.
+    lend(&n, fn() { other = 1 })
+    lend(&x.a, fn() { n = 1 })
+    n = 2
+}
