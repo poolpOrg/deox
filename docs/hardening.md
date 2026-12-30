@@ -339,6 +339,12 @@ Each step stands alone, with its own test:
    with `debug/elf` for `ET_DYN`, `PT_GNU_RELRO`, `BIND_NOW`, a
    `PT_GNU_STACK` that is not executable and an import of
    `__stack_chk_fail`, and runs it and a `-hardening=off` build;
+   `TestAndroidExamples`' hardened rows read the same five in a build
+   for android/arm64 and android/amd64, under both backends;
+   `TestHardenedMachO`, on macOS, reads a build for the Mac (run), for
+   iOS and for its simulator with `debug/macho`, under both backends,
+   for `MH_PIE`, no `MH_ALLOW_STACK_EXECUTION` and an import of
+   `___stack_chk_fail`;
    `TestHardenAttrs` checks the attributes and that only
    `HardenFlags`' protector is the one for arrays. clang's driver takes
    `-fstack-protector` as the larger of it and its own default, and a

@@ -6501,12 +6501,15 @@ docs/mobile.md's later steps.
   with its stack. `runtime.dump_tasks()` does the same from inside.
   `DEOX_TASKDUMP` names another signal (`USR1`, `USR2`, a number) or
   `0` for none; a program that subscribes to the signal itself with
-  `os.notify` takes it over. The workers are stopped for the instant
-  the stacks are copied. Without frame pointers a parked task's stack
-  is read for return addresses instead, which finds every live frame
-  and now and then one that has already returned; the dump says when
-  it did so. A call in tail position is made a jump only as an
-  optimisation, which no program may rely on: a release build on the
+  `os.notify` takes it over. A library (§9) arms the dump only when
+  `DEOX_TASKDUMP` names a signal: its signals are its host's, and
+  SIGQUIT is Android's thread dump and a JVM's (#2375). The workers
+  are stopped for the instant the stacks are copied. Without frame
+  pointers a parked task's stack is read for return addresses
+  instead, which finds every live frame and now and then one that has
+  already returned; the dump says when it did so. A call in tail
+  position is made a jump only as an optimisation, which no program
+  may rely on: a release build on the
   C backend makes one of a function's call to itself or to a function
   that calls it back, and the fast and `-g` builds make none; nor does
   the LLVM backend's, of a function that parks, so a loop written as
