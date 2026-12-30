@@ -538,7 +538,12 @@ In order, each step shipping on its own:
    the first GiB and enters long mode. The arm64 one starts at EL1 on
    `virt` and calls the deox half's `mmu_on`, which turns the MMU
    on with inline assembly (docs/asm.md), without which RAM is device
-   memory and an unaligned access faults (not tested, #2374). Both map
+   memory and an unaligned access faults. That is the architecture's
+   rule, and a test of it needs a board or a qemu that models it: qemu
+   11.1.4 raises the alignment fault on the kernel with the MMU left
+   off (its first access of 16 bytes at an address aligned to 8),
+   Ubuntu 24.04's qemu 8.2.2, which CI runs, does not, so no test holds
+   it (#2374). Both map
    memory over tables the deox half declares with `@align(4096)
    @export`, and the
    deox half drives the serial port: arm64's PL011 through
@@ -1061,7 +1066,9 @@ the handler is compiled code it may use the floating-point and vector
 registers, and the entry saves those the convention lets a function
 change: the boot test's three entries do (`fxsave` on amd64, `q0` to
 `q7` and `q16` to `q31` on arm64, `ft0` to `ft11` and `fa0` to `fa7`
-on riscv64; no test fails without them, #2374). A switch between
+on riscv64; `TestBoot`'s kernel computes in floats across twenty
+timer interrupts, and its handler does too, which is wrong without
+them). A switch between
 contexts saves the ones a function keeps as well: irqswitchfp's PendSV
 on the M33 does (step 5);
 riscv32's targets are soft float, with no such registers.
