@@ -542,7 +542,8 @@ By promise, the timing tests in the table. Beyond them, by kind:
   through `subtle.barrier`, and the guard knows `cinc`, `cinv` and `cneg`,
   with a planted conditional negate every build must report.
 - **AES-GCM's key material below a call (#1520), closed on the C
-  backend; open on the LLVM backend (#2395).**
+  backend on amd64; open on the LLVM backend, and on macOS arm64 for
+  builds not yet read (#2395).**
   Measured from a caller that holds the cipher in a `sync.Frozen`, as
   QUIC does, so that each call is scrubbed, at 64, 255, 511, 1400 and
   16384 bytes, on every kernel a CPU can run: the 512-bit ones, the
