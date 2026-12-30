@@ -23,4 +23,7 @@ import "strings"
 }
 
 @noinline
-fn frame_call(key: string, msg: string) -> string => ctr(key, msg[..16], msg) or panic("ctr")
+fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
+    return ctr(key, msg[..16], msg) or panic("ctr")
+}

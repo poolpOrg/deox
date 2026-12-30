@@ -10,11 +10,13 @@ import "strings"
 // (docs/secrets.md, step 11). For every size class this prints a row:
 // the 16-byte pieces of the round keys, of H's powers and of the
 // plaintext it finds in the 64 KiB below, and how deep the deepest
-// lies. It asserts nothing about them itself, since what a build may
-// leave depends on the backend and the build mode, which the test
-// cannot see: TestAesGcmFrames (internal/testrun) runs it in each and
-// holds the rows to what each promises (#1520). It asserts only its
-// control, that the scan sees a frame nothing scrubs.
+// lies, and how far below the test's frame the call's own calls began
+// (frames.reach): TestAesGcmFrames holds that to the 64 KiB read, or
+// the row proves nothing (#2395). It asserts nothing about them itself,
+// since what a build may leave depends on the backend and the build
+// mode, which the test cannot see: TestAesGcmFrames (internal/testrun)
+// runs it in each and holds the rows to what each promises (#1520). It
+// asserts only its control, that the scan sees a frame nothing scrubs.
 @test fn the_stack_below_a_call_is_scanned() {
     // Under AddressSanitizer reading below the stack pointer is an
     // underflow, by design.
@@ -28,12 +30,14 @@ import "strings"
     // the seal had left it (#1520).
     let mut lefts: List[string] = []
     let mut pts: List[string] = []
+    let mut reaches: List[int] = []
     for n in [64, 255, 511, 1400, 16384] {
         for forged in [false, true] {
             frames.clear()
             let pt = call(c, n, forged)
             frames.take(at)
             lefts.push(frames.taken())
+            reaches.push(frames.reach())
             pts.push(pt)
         }
     }
@@ -47,7 +51,7 @@ import "strings"
             let (p, dp) = frames.pieces(left, powers)
             let (x, dx) = frames.pieces(left, pts[row])
             let deep = if dk > dp && dk > dx { dk } else if dp > dx { dp } else { dx }
-            println(f"FRAMES n={n} {if forged { "open" } else { "seal" }}: keys {k} powers {p} plaintext {x} deepest {deep}")
+            println(f"FRAMES n={n} {if forged { "open" } else { "seal" }}: keys {k} powers {p} plaintext {x} reach {reaches[row]} deepest {deep}")
             row += 1
         }
     }
@@ -86,6 +90,7 @@ fn power_bytes_of(c: ref Cipher) -> string {
 // function that holds no secret. It returns the plaintext.
 @noinline
 fn call(c: ref Cipher, n: int, forged: bool) -> string {
+    frames.calls()
     let pt = noise_bytes(u32.truncate(n + 3), n)
     let nonce = noise_bytes(5, 12)
     let s = c.seal(nonce, pt, "aad") or panic("seal")

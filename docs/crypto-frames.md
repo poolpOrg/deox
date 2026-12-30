@@ -10,6 +10,16 @@ function plants markers at both ends of a frame, and the scan must see
 its deep marker and a shallow marker within 512 bytes. The blind zone is
 logged for each build.
 
+The control proves the scan reads a frame, not that it reads the
+operation's. Each probe's helper therefore calls `frames.calls()` first,
+which records where the frames of the helper's own calls begin, and each
+row prints that depth below the test's frame as `reach`. The Go tests
+require a reach of 0 to 32 KiB, inside the 64 KiB read; a row read from
+another task's stack has none. Before this, AES-GCM's helper inlined a
+64 KiB array under LLVM, its seal and open ran below the read, and every
+row was clean for that reason alone
+([#2395](https://github.com/poolpOrg/deox/issues/2395)).
+
 `TestCryptoFrames` runs each probe under C and LLVM, fast and release,
 with native CPU features and with `DEOX_CPU=none`. Existing packages
 also retain their intermediate amd64 kernel masks. A clean row becomes

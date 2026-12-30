@@ -23,6 +23,7 @@ import "strings"
 
 @noinline
 fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
     let wrapped = wrap(key, msg) or panic("wrap")
     let plain = unwrap(key, wrapped) or panic("unwrap")
     assert(plain == msg, "key wrap round trip")

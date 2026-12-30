@@ -27,5 +27,6 @@ import "strings"
 
 @noinline
 fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
     return derive(key, msg[..16], 16, 1, 1, 32) or panic("derive")
 }

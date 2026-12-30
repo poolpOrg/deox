@@ -44,7 +44,10 @@ let salt = "saltsaltsaltsalt"
 // Argon2id of pw, one pass over 64 KiB in lanes, from a function that
 // holds no secret: id builds the Params, whose secret makes it hold one.
 @noinline
-fn call(lanes: int, pw: string) -> string => id(pw, salt, 1, 64, lanes, 32) or panic("argon2id")
+fn call(lanes: int, pw: string) -> string {
+    frames.calls()
+    return id(pw, salt, 1, 64, lanes, 32) or panic("argon2id")
+}
 
 // What the 64 KiB below a task's frame hold, in a task started once
 // the call has returned: the pool hands back a stack a lane ran on.

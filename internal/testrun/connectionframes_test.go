@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func TestConnectionTaskFrames(t *testing.T) {
 	t.Setenv("DEOX_TCC", "")
 	t.Setenv("DEOX_WORKERS", "1")
 	t.Setenv("DEOX_CONNECTION_FRAMES", "1")
-	row := regexp.MustCompile(`(?m)^\s*FRAMES (quic task .+): keys (\d+) deepest (\d+)$`)
+	row := regexp.MustCompile(`(?m)^\s*FRAMES (quic task .+): keys (\d+) reach (-?\d+) deepest (\d+)$`)
 	for _, mask := range []string{"", "none"} {
 		for _, backend := range []string{"c", "llvm"} {
 			for _, mode := range []string{"fast", "release"} {
@@ -51,7 +52,12 @@ func TestConnectionTaskFrames(t *testing.T) {
 						t.Fatalf("%d rows, want 3:\n%s", len(rows), out.String())
 					}
 					for _, r := range rows {
-						t.Logf("%s: keys %s deepest %s", r[1], r[2], r[3])
+						t.Logf("%s: keys %s reach %s deepest %s", r[1], r[2], r[3], r[4])
+						// The read must cover where the handshake's own
+						// calls began on the reused stack (#2395).
+						if reach, _ := strconv.Atoi(r[3]); reach < 0 || reach > 32768 {
+							t.Errorf("%s: the read does not cover the handshake's calls: reach %s", r[1], r[3])
+						}
 						if r[2] != "0" {
 							t.Errorf("%s: found %s secret pieces on the reused task stack", r[1], r[2])
 						}
