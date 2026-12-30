@@ -395,9 +395,9 @@ By promise, the timing tests in the table. Beyond them, by kind:
   main kernels (`seal512`, `open512`, `seal256`, `open256`) are the
   exception: the dispatch that calls them holds no secret, so their
   frames are zeroed after each call whoever holds the cipher (#1520),
-  though on amd64 under the LLVM backend a seal or a forged open still
-  leaves pieces of H's powers below the call (found 2026-12-30, #2395,
-  below).
+  though on amd64 under the LLVM backend a seal or a forged open leaves
+  a copy of the whole cipher, its key schedule included, above that
+  scrub (found 2026-12-30, #2395, below).
   The tail kernel (`tail512`, a message's last 1 to 511 bytes) is not:
   its dispatch holds a secret, so its frame waits, as the cipher
   methods' do, for the holder's return.
@@ -541,36 +541,48 @@ By promise, the timing tests in the table. Beyond them, by kind:
   (`setge`, or a shift), which is not one. Each rounding bit now goes
   through `subtle.barrier`, and the guard knows `cinc`, `cinv` and `cneg`,
   with a planted conditional negate every build must report.
-- **AES-GCM's key material below a call (#1520), closed except on the
-  LLVM backend's hardware kernels (#2395).**
+- **AES-GCM's key material below a call (#1520), closed on the C
+  backend on amd64; open on the LLVM backend, and on macOS arm64 for
+  builds not yet read (#2395).**
   Measured from a caller that holds the cipher in a `sync.Frozen`, as
   QUIC does, so that each call is scrubbed, at 64, 255, 511, 1400 and
   16384 bytes, on every kernel a CPU can run: the 512-bit ones, the
   256-bit ones (VAES without AVX-512), the four-block one (AES-NI
-  alone) and the portable code. Every build of both backends leaves
-  none of the round keys, of H's powers or of the plaintext. The C
+  alone) and the portable code. On amd64, every build of the C backend
+  leaves none of the round keys, of H's powers or of the plaintext; the
+  LLVM backend's builds leave the whole cipher (#2395, below). The C
   backend's fast build on the 512-bit kernels was the exception, from
   the tail kernel, which held the schedule only through its box and so
   made no mark, until a function that reads a `@secret` field, through
   a handle or a `sync.Frozen`'s `get()`, counted as one that holds a
   secret (#608 step 12, part 9): every kernel now marks the stack, and
   the scrub reaches its frame.
-  `TestAesGcmFrames` (internal/testrun) holds every build to this on
-  amd64 and macOS arm64, but its LLVM rows do not yet cover the call
-  (#2395, below); Linux arm64 still logs its rows.
+  `TestAesGcmFrames` (internal/testrun) holds the C backend's builds
+  to this on amd64; its LLVM rows do not yet cover the call (#2395,
+  below). On macOS arm64, with a scan that covers the call, the test
+  fails, and which builds it fails for is not yet read (below); Linux
+  arm64 still logs its rows.
   Found on 2026-12-30 (#2395), not yet fixed: on amd64, on the LLVM
-  backend with the hardware kernels (`DEOX_CPU` unset, `-avx512`,
-  `-vaes,-vclmul`), a seal or a forged open leaves 48 to 64 bytes of
-  H's powers about 600 bytes below the call in the fast build and 584
-  in the release build, at every size class. The test's LLVM rows do
-  not yet cover the call they scan: its helper inlines a 64 KiB array,
-  so the seal and the open run below the scanned window, until #2395's
-  first PR keeps that array out of line. With it out of line, the C
-  backend and LLVM with `DEOX_CPU=none` leave none, and no key or
-  plaintext bytes were found. arm64 has not been measured with a
-  covering window: its clean rows, macOS arm64's held ones included,
-  are unproven until #2395's first PR runs there, not known leaky and
-  not known clean.
+  backend, a seal or a forged open leaves a copy of the whole cipher
+  on the stack, at every size class, fast and release: 50 or 51 of
+  the 1,240-byte object's sixteen-byte pieces with the hardware
+  kernels (`DEOX_CPU` unset, `-avx512`, `-vaes,-vclmul`), its AES key
+  schedule, its secret h fields and H's powers; 49 with
+  `DEOX_CPU=none`, the schedule and the h fields. The bridge from
+  LLVM-built code into the C entry of `Cipher.seal` and
+  `Cipher.open_to` copies the cipher by value, above the entry's
+  scrub. On amd64 the C backend leaves none, and no plaintext was found.
+  The test does not see it: its LLVM rows do not yet cover the call they
+  scan (its helper inlines a 64 KiB array, so the seal and the open run
+  below the scanned window, until #2395's first PR keeps that array out
+  of line), and the keys it searches for are the hardware round keys or
+  the raw key, which the portable schedule does not contain. On macOS
+  arm64, with a scan that covers the call (#2395's first PR, CI run
+  52821526163), `TestAesGcmFrames` fails: a forged open of 16 KiB leaves
+  2 pieces of H's powers 560 bytes down. The row seen names neither the
+  backend nor the CPU mask, and that run's other rows have not been
+  read; the cause found on amd64 is in the LLVM backend's bridge. Linux
+  arm64 has not been measured with a covering window.
   With clang 23.1 as the C compiler, the C backend's fast build, which
   `deox test` and `deox run` make, left 1 piece of the round keys, 4 of
   H's powers and 4 to 5 of the plaintext about 11 KB down after a seal
