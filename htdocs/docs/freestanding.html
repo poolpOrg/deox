@@ -599,7 +599,13 @@ since ffi's C types are the 64-bit systems'. The LLVM backend was
 not used then; it builds for wasm32 since docs/microcontrollers.md,
 step 1. A recursion that exhausts the engine's own call stack ends in
 wasmtime's trap for it, which is safe; the shadow stack in linear
-memory is what the prologue check guards.</p>
+memory is what the prologue check guards. SPEC §6.1 states it: the
+engine's stack is its own setting, which a program cannot read
+(wasmtime's <code>-W max-wasm-stack</code>, 512 KiB by default), and a
+recursion's frames are much of them WebAssembly locals, so under
+wasmtime that stack runs out first, on both backends, and no
+cleanup runs (#2254).
+<code>TestWasiStackEngine</code> holds it on both backends.</p>
 </li>
 <li>
 <p><strong>Files, clocks and randomness</strong> through WASI, so that <code>os</code> and
