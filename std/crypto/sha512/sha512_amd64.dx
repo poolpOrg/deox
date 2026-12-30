@@ -59,7 +59,8 @@ let k3: [48]Simd[u64, 2] = pairs48()
 // The n blocks from at are within data, which the callers check: each
 // pair of words is one load and one byte shuffle.
 @cpu("avx2", "bmi2") fn blocks_avx2(st: mut [8]u64, data: string, at: int, n: int) {
-    let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) + at }
     let mut w = [8]Simd[u64, 2]{}
     for b in 0..n {
         unsafe {
@@ -258,7 +259,8 @@ type Bytes32 = [32]u8
 @cpu("sha512") fn blocks_ni(st: mut [8]u64, data: string, at: int, n: int) {
     let mut abef: Simd[u64, 4] = [st[5], st[4], st[1], st[0]]
     let mut cdgh: Simd[u64, 4] = [st[7], st[6], st[3], st[2]]
-    let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) + at }
     for b in 0..n {
         let mut w = [4]Simd[u64, 4]{}
         unsafe {

@@ -12,7 +12,9 @@ fn fill(at: int, n: int, b: u8) {
 }
 
 // The address of s's first byte.
-fn data(s: string) -> int => ffi.address[ffi.c_void](ffi.string_data(s))
+fn data(s: string) -> int {
+    unsafe { return ffi.address[ffi.c_void](ffi.string_data(s)) }
+}
 
 // What room gives is the bytes right after the string's end, in its own
 // buffer, which commit makes its own, without moving it: at several

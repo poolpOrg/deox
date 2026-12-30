@@ -34,7 +34,13 @@ fn call_back(cb: extern "c" fn(*c_void), data: *c_void) {
 @test fn handles_are_numbers() {
     let h = Handle[Counter].new(shared Counter{ n: 7, name: "" })
     let other = Handle[Counter].new(shared Counter{ n: 8, name: "" })
-    assert(address[c_void](h.ptr()) != address[c_void](other.ptr()), "two handles, two numbers")
+    let mut a = 0
+    let mut b = 0
+    unsafe {
+        a = address[c_void](h.ptr())
+        b = address[c_void](other.ptr())
+    }
+    assert(a != b, "two handles, two numbers")
     assert(Handle[Counter].from_ptr(h.ptr()).ptr() == h.ptr(), "from_ptr finds the handle again")
     Handle[Counter].from_ptr(other.ptr()).release()
     h.release()

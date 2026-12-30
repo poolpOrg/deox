@@ -363,3 +363,49 @@ func (c *Checker) checkFromRaw(fn *types.Func, binds map[*types.TypeParam]types.
 		c.chapterf(chapterLayout, at, "ffi.from_raw[%s] claims that the address is what ffi.into_raw gave for a shared %s, which nothing can check: call it in unsafe, unsafe { ffi.from_raw[%s](addr) }, or keep the value with ffi.Handle, which checks", t, t, t)
 	}
 }
+
+// pointerBuiltins are ffi's builtins that make a raw pointer, convert
+// one or read through one, and what each does, for the refusal of a
+// call outside unsafe (SPEC §11.19, #2269): what they are given
+// nothing can check.
+var pointerBuiltins = map[string]string{
+	"ptr_at":       "makes a raw pointer of an integer",
+	"address":      "makes an integer of a raw pointer",
+	"as_ptr":       "converts a raw pointer to another type",
+	"as_void":      "converts a raw pointer to another type",
+	"string_from":  "reads through a raw pointer",
+	"from_cstring": "reads through a raw pointer",
+}
+
+// checkPointerBuiltin refuses a call of one of pointerBuiltins outside
+// unsafe. In a package-level initialiser, where unsafe, a block, cannot
+// be written, the value is to be made in a function (syntax's review of
+// #2298).
+func (c *Checker) checkPointerBuiltin(fn *types.Func, at token.Pos) {
+	if fn == nil || !fn.Builtin || fn.Pkg == nil || fn.Pkg.Path != "ffi" || fn.Recv != nil || c.fn == nil || c.fn.unsafe != 0 {
+		return
+	}
+	what, ok := pointerBuiltins[fn.Name()]
+	if !ok {
+		return
+	}
+	if c.fn.fn == nil && c.fn.outer == nil {
+		c.chapterf(chapterLayout, at, "ffi.%s %s, which nothing can check: call it in unsafe, which a package-level initialiser cannot hold; make the value in a function, in unsafe there (SPEC §11.19)", fn.Name(), what)
+		return
+	}
+	c.chapterf(chapterLayout, at, "ffi.%s %s, which nothing can check: call it in unsafe, unsafe { ffi.%s(...) } (SPEC §11.19)", fn.Name(), what, fn.Name())
+}
+
+// checkPointerValue refuses one of pointerBuiltins as a function value,
+// in unsafe or out: a value taken inside unsafe is called outside it,
+// where nothing is seen to be unsafe, and a call of the value is no call
+// of the builtin by name (values's review of #2298, and the leader's).
+// The generic four are no values anyway, and say so themselves.
+func (c *Checker) checkPointerValue(fn *types.Func, at token.Pos) {
+	if fn == nil || !fn.Builtin || fn.Pkg == nil || fn.Pkg.Path != "ffi" || fn.Recv != nil || len(fn.Sig.TypeParams) > 0 {
+		return
+	}
+	if _, ok := pointerBuiltins[fn.Name()]; ok {
+		c.chapterf(chapterLayout, at, "ffi.%s cannot be a function value: a value is called where no unsafe is seen; call ffi.%s by name inside unsafe, or wrap that call in a closure (SPEC §11.19)", fn.Name(), fn.Name())
+	}
+}

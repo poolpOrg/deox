@@ -459,7 +459,8 @@ errors that name the order to write. `compare_swap` fails with its
 order less the release, and `fetch_add` wraps. Each call but a
 fence's is in `unsafe`, and the pointee is a number of at most 64
 bits, an integer for an atomic. `ffi.ptr_at[T](addr)` is the pointer
-to an address, and `ffi.address(p)` the address a pointer holds.
+to an address, and `ffi.address(p)` the address a pointer holds, both
+in `unsafe` too (§11.19).
 
 What neither reaches, a special register, port I/O, a barrier or an
 instruction with no portable form, is written as inline assembly: an
@@ -7396,11 +7397,16 @@ back (#2189).
 Inside `unsafe`, and only there, a program may: dereference a raw
 pointer `*p`, read and write a field through one, `p.f`; take `&x` as a
 raw pointer; write `nil` and compare a pointer with it; call an
-`extern` function or a C function pointer; and convert pointer types
-with `ffi.as_ptr` and `ffi.as_void`. There is no pointer arithmetic, no
-indexing of a pointer and no conversion between a pointer and an
-integer: an array is passed as a pointer to its first element and a
-length, and a C helper does what more is needed.
+`extern` function or a C function pointer; convert pointer types with
+`ffi.as_ptr` and `ffi.as_void`; go between an address and a pointer
+with `ffi.ptr_at` and `ffi.address`, the one conversion between a
+pointer and an integer; and read through a pointer with
+`ffi.string_from` and `ffi.from_cstring`. Each of those six calls is
+refused outside `unsafe`, as what it is given nothing can check
+(#2269). There is no pointer arithmetic and no indexing of a pointer:
+an array is passed as a pointer to its first element and a length, an
+offset into memory is an address plus an integer made a pointer again
+with `ffi.ptr_at`, and a C helper does what more is needed.
 
 The behaviour is undefined, and the language promises nothing about
 the rest of the program, when unsafe code: dereferences a pointer that
