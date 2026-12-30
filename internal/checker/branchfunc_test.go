@@ -153,3 +153,31 @@ func TestBranchNonValues(t *testing.T) {
 		}
 	}
 }
+
+// TestBranchPointerBuiltins: an if or a match whose branches name
+// ffi.from_cstring, outside unsafe and inside it, meets #2298's rule
+// (no pointer builtin is a function value, in unsafe or out) through
+// the join's funcValue: each branch is refused once, at its place, in
+// #2298's words.
+func TestBranchPointerBuiltins(t *testing.T) {
+	const msg = "ffi.from_cstring cannot be a function value: a value is called where no unsafe is seen; call ffi.from_cstring by name inside unsafe, or wrap that call in a closure (SPEC §11.19)"
+	for _, c := range []struct {
+		name, src string
+		at        []string
+	}{
+		{"outside unsafe", "import \"ffi\"\n\nfn main() {\n    let c = true\n    let g = if c { ffi.from_cstring } else { ffi.from_cstring }\n    let m = match c {\n        true => ffi.from_cstring,\n        false => ffi.from_cstring,\n    }\n    discard g\n    discard m\n}\n", []string{"5:23", "5:49", "7:20", "8:21"}},
+		{"inside unsafe", "import \"ffi\"\n\nfn main() {\n    let c = true\n    unsafe {\n        let g = if c { ffi.from_cstring } else { ffi.from_cstring }\n        let m = match c {\n            true => ffi.from_cstring,\n            false => ffi.from_cstring,\n        }\n        discard g\n        discard m\n    }\n}\n", []string{"6:27", "6:53", "8:24", "9:25"}},
+	} {
+		_, errs := Check(Config{StdRoot: stdRoot}, "arms.dx", []byte(c.src))
+		var got, want []string
+		for _, e := range errs {
+			got = append(got, e.Pos.String()+": "+e.Msg)
+		}
+		for _, at := range c.at {
+			want = append(want, at+": "+msg)
+		}
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, want)
+		}
+	}
+}
