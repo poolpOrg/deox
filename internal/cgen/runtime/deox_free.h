@@ -100,7 +100,7 @@ __attribute__((noreturn)) void dx_stack_overflow(void);
  * (deox.h): measuring the frame's top, a frame larger than the margin
  * passed while its locals reached below the limit. The local's address
  * is an input of the read, so the frame exists before it wherever the
- * compiler puts the prologue. wasm reads the local's address: its stack
+ * compiler puts the prologue. wasm reads the frame address (below): its stack
  * is linear memory under __stack_pointer, which no register move reads. */
 #if defined(__x86_64__)
 #define DX_READ_SP(v, p) __asm__ volatile("{mov %%rsp, %0|mov %0, rsp}" : "=r"(v) : "r"(p))
@@ -110,6 +110,12 @@ __attribute__((noreturn)) void dx_stack_overflow(void);
 #define DX_READ_SP(v, p) __asm__ volatile("mov %0, sp" : "=r"(v) : "r"(p))
 #elif defined(__riscv)
 #define DX_READ_SP(v, p) __asm__ volatile("mv %0, sp" : "=r"(v) : "r"(p))
+#elif defined(__wasm__)
+/* wasm: the frame address, which there is the stack pointer once the
+ * frame is made (main's form). The local's address made every checked
+ * function keep a frame in linear memory, and a page grew by up to 1%
+ * (#2396's ready run). */
+#define DX_READ_SP(v, p) ((void)(p), (v) = (uintptr_t)__builtin_frame_address(0))
 #else
 #define DX_READ_SP(v, p) ((v) = (uintptr_t)(p))
 #endif
