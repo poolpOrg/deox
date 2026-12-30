@@ -477,34 +477,35 @@ int body(int x) { return fill` + InlineSuffix + `(x) + fill` + InlineSuffix + `(
 
 // TestCopiesCalled: the relocation reader finds a call of an inline copy
 // that was not inlined, and none where it was (the whole-bitcode path's
-// check, which reads the object itself).
+// check, which reads the object itself), in each format it reads: ELF,
+// Mach-O and COFF, which clang writes for another target with no SDK.
 func TestCopiesCalled(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("compiles an ELF object")
-	}
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("no clang")
 	}
 	dir := t.TempDir()
-	for _, c := range []struct {
-		attr string
-		want string
-	}{
-		{"__attribute__((always_inline))", ""},
-		{"__attribute__((noinline))", "fill" + InlineSuffix},
-	} {
-		src := filepath.Join(dir, "u.c")
-		unit := c.attr + " int fill" + InlineSuffix + "(int x) { return x * 3 + 1; }\nint body(int x) { return fill" + InlineSuffix + "(x); }\n"
-		if err := os.WriteFile(src, []byte(unit), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		obj := filepath.Join(dir, "u.o")
-		if out, err := exec.Command("clang", "-O2", "-c", "-fPIC", "-o", obj, src).CombinedOutput(); err != nil {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		got, err := CopiesCalled(obj)
-		if err != nil || got != c.want {
-			t.Errorf("%s: CopiesCalled = %q, %v; want %q", c.attr, got, err, c.want)
+	for _, triple := range []string{"x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macos11", "x86_64-apple-macos11", "x86_64-windows-msvc"} {
+		for _, c := range []struct {
+			attr string
+			want string
+		}{
+			{"__attribute__((always_inline))", ""},
+			{"__attribute__((noinline))", "fill" + InlineSuffix},
+		} {
+			src := filepath.Join(dir, "u.c")
+			unit := c.attr + " int fill" + InlineSuffix + "(int x) { return x * 3 + 1; }\nint body(int x) { return fill" + InlineSuffix + "(x); }\n"
+			if err := os.WriteFile(src, []byte(unit), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			obj := filepath.Join(dir, triple+".o")
+			if out, err := exec.Command("clang", "--target="+triple, "-ffreestanding", "-O2", "-c", "-o", obj, src).CombinedOutput(); err != nil {
+				t.Errorf("%s: %v\n%s", triple, err, out)
+				continue
+			}
+			got, err := CopiesCalled(obj)
+			if err != nil || got != c.want {
+				t.Errorf("%s, %s: CopiesCalled = %q, %v; want %q", triple, c.attr, got, err, c.want)
+			}
 		}
 	}
 }
