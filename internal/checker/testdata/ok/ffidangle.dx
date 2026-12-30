@@ -1,0 +1,50 @@
+// What the two dangling-pointer refusals of #2269 leave alone: a
+// temporary's pointer used inside its statement, a string literal's,
+// which is never dropped, a borrowed parameter's, which the caller
+// owns, a package-level binding's, and ffi.c_strdup's copy, which C
+// owns.
+import "ffi"
+
+extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
+extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: ffi.c_size_t) -> *ffi.c_void
+extern "c" fn free(p: *ffi.c_void)
+
+struct Arg {
+    p: *ffi.c_char
+}
+
+fn take(a: Arg) -> int => 0
+
+let banner = "deox"
+
+fn name() -> string => "a name"
+
+// A borrowed parameter's: the caller's string outlives the call.
+fn c_str(s: string) -> *ffi.c_void => ffi.string_data(s)
+
+fn banner_data() -> *ffi.c_void => ffi.string_data(banner)
+
+fn literal() -> *ffi.c_void => ffi.string_data("immortal")
+
+@export("plib_name")
+fn plib_name() -> *mut ffi.c_char => ffi.c_strdup("a name made in deox")
+
+fn main() {
+    let s = name()
+    unsafe {
+        // In the statement that makes it, at any depth.
+        let n = strlen(ffi.to_cstring(s).ptr())
+        let m = (strlen(ffi.to_cstring(s + "!").ptr()) as int) + 1
+        let h = memchr(ffi.string_data(f"{s}?"), 63 as ffi.c_int, (s.len() + 1) as ffi.c_size_t)
+        let k = take(Arg{ p: ffi.to_cstring(s).ptr() })
+        // A local's pointer kept in the function, while the local lives.
+        let c = ffi.to_cstring(s)
+        let p = c.ptr()
+        let d = ffi.string_data(s)
+        let q = ffi.c_strdup(s)
+        println(f"{n} {m} {h == nil} {k} {strlen(p)} {d == c_str(s)} {strlen(q)}")
+        free(ffi.as_void[ffi.c_char](q))
+        free(ffi.as_void[ffi.c_char](plib_name()))
+        println(f"{banner_data() == literal()}")
+    }
+}

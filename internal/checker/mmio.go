@@ -409,3 +409,15 @@ func (c *Checker) checkPointerValue(fn *types.Func, at token.Pos) {
 		c.chapterf(chapterLayout, at, "ffi.%s cannot be a function value: a value is called where no unsafe is seen; call ffi.%s by name inside unsafe, or wrap that call in a closure (SPEC §11.19)", fn.Name(), fn.Name())
 	}
 }
+
+// checkCStrdupTarget words the refusal of ffi.c_strdup in a build for
+// none, which has no C library and so no c_strdup (std/ffi/strdup.dx,
+// #2269): what it copies into is the C library's calloc, for C to free
+// with free(). It says whether it did.
+func (c *Checker) checkCStrdupTarget(pkg *types.Package, name string, at token.Pos) bool {
+	if pkg == nil || pkg.Path != "ffi" || name != "c_strdup" || !c.cfg.Target.Resolve().IsFreestanding() {
+		return false
+	}
+	c.chapterf(chapterLayout, at, "ffi.c_strdup copies into memory from the C library's calloc, for C to free with free(), and a build for none has no C library: hand C a buffer it gives to fill, or keep the export in a file built where there is one, @build(os != \"none\") (SPEC §8.5)")
+	return true
+}

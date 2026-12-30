@@ -174,6 +174,12 @@ on with whatever else is yours.
   `.github/workflows/*`, `.github/actions/*`, `scripts/ci-*.sh` and the
   `ci-job` part of `scripts/test.sh`. A worker who needs a change there
   sends `CI ...` and works around it.
+- **A stale shard weight is not a red main.** When main's run is red
+  only on the driver job's "The shard weights against this shard's
+  times" step (scripts/test.sh's stale_weights: its last lines say the
+  tests passed), merges go on. The leader sends the CI optimizer the
+  line, and it measures driver_weights again in a one-file PR. With four
+  shards near 54 % of their timeout, a stale weight is no emergency.
 - **Commits** follow CONTRIBUTING.md: `area: what is now true`, lower
   case, under 72 characters, no full stop, and a body that says why.
   End each commit with the attribution trailer your session was given.

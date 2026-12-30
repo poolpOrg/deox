@@ -276,18 +276,35 @@ func (c *Checker) closureUse(e ast.Expr, v *types.Var) (token.Pos, bool) {
 		if ci == nil {
 			return
 		}
+		uses := isPackageVar(v)
 		for _, cv := range ci.Captures {
-			if cv != v {
-				continue
+			if cv == v {
+				uses = true
 			}
+		}
+		if !uses {
+			return
+		}
+		// A local is a capture of the closure; a package-level variable
+		// is none, as the closure names it where it lies, and is a use
+		// only where it is named (#2324).
+		first := true
+		walkAST(reflect.ValueOf(lit), func(n any) {
+			if id, ok := n.(*ast.Ident); ok && first && c.info.Uses[id] == types.Object(v) {
+				at, first = id.At, false
+			}
+		})
+		if !first {
+			found = true
+		} else if !isPackageVar(v) {
 			at, found = lit.At, true
-			first := true
-			walkAST(reflect.ValueOf(lit), func(n any) {
-				if id, ok := n.(*ast.Ident); ok && first && c.info.Uses[id] == types.Object(v) {
-					at, first = id.At, false
-				}
-			})
 		}
 	})
 	return at, found
+}
+
+// isPackageVar says whether v is a package-level variable: one any
+// function reaches by name, which a closure never captures.
+func isPackageVar(v *types.Var) bool {
+	return v != nil && !v.IsParam && v.Depth == 0 && v.Pkg != nil
 }

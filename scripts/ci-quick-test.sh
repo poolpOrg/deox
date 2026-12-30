@@ -597,6 +597,29 @@ grep -qxF "::warning title=An edited test main runs alone::TestAndroidExamples (
 grep -qF 'TestIOSExamples (cmd/deox) is edited by this change and runs on main only, in the ios job' <<< "$got" || { echo "FAIL: device_edited names no ios job for TestIOSExamples: $got" >&2; status=1; }
 grep -qF 'TestBuild' <<< "$(grep '^::warning' <<< "$got")" && { echo "FAIL: device_edited annotates TestBuild: $got" >&2; status=1; }
 
+# test.sh's stale_weights (the driver job's shard weights, #2327): a
+# push fails on a stale weight either way, the 30 s floor on the larger
+# of time and weight; a run that is not a push warns and passes, unless
+# its own change changed driver_weights or added the test it names.
+printf -- '--- PASS: TestSlow (70.00s)\n--- PASS: TestFast (20.00s)\n--- PASS: TestNew (31.00s)\n--- PASS: TestOK (25.00s)\n--- PASS: TestNear (43.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+# shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from test.sh
+sw() { (eval "$(sed -n '/^stale_weights() {/,/^}/p; /^weights_own() {/,/^}/p' scripts/test.sh)"
+	weights_diff() { printf '%s' "${diff:-}"; }
+	GITHUB_EVENT_NAME=$1 diff=$2 stale_weights "$tmp/weights.log" "$3" > "$tmp/sw.out" 2>&1; echo "rc=$?"; cat "$tmp/sw.out"); }
+w='TestSlow=30 TestFast=263 TestOK=24 TestNear=21'
+got=$(sw push '' "$w")
+for want in 'rc=1' '::error title=the driver.s shard weights are stale::TestSlow took 70 s, weighted 30' 'TestFast took 20 s, weighted 263' 'TestNew took 31 s and has no weight' "This shard's tests passed: the red is the shard weights alone."; do
+	grep -qE -- "$want" <<< "$got" || { echo "FAIL: stale_weights on a push lacks '$want':" >&2; echo "$got" >&2; status=1; }
+done
+grep -qE 'TestOK|TestNear' <<< "$got" && { echo "FAIL: stale_weights flags TestOK (25 s, 24) or TestNear (43 s, 21: under 30 s apart): $got" >&2; status=1; }
+got=$(sw merge_group '+func TestOther(t *testing.T) {' "$w")
+{ grep -qx 'rc=0' <<< "$got" && grep -q '^::warning title=' <<< "$got" && ! grep -q '^::error' <<< "$got" && grep -q 'the drift is main' <<< "$got"; } ||
+	{ echo "FAIL: stale_weights off main, the change not the cause, does not warn and pass: $got" >&2; status=1; }
+got=$(sw merge_group '+func TestNew(t *testing.T) {' "$w")
+{ grep -qx 'rc=1' <<< "$got" && grep -q '^::error title=' <<< "$got"; } || { echo "FAIL: stale_weights off main, the change adding TestNew, does not fail: $got" >&2; status=1; }
+got=$(sw merge_group "+driver_weights='TestSlow=30'" "$w")
+grep -qx 'rc=1' <<< "$got" || { echo "FAIL: stale_weights off main, the change editing driver_weights, does not fail: $got" >&2; status=1; }
+
 # The grammar's rows (editors-any): editors/ runs ./editors whole; a
 # changed .dx under each of the grammar's corpus directories, and an err
 # fixture the grammar parses, is parsed; an err fixture in errSyntax,
