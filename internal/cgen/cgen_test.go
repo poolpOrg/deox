@@ -424,6 +424,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "9 7 9 7 7 1 16 9\n",
 		},
 		{
+			// Two closures joined by an if or a match: copied with no
+			// captures in either, moved with captures in one, its
+			// environment freed once (#2249).
+			file:    "plainjoin.dx",
+			wantOut: "4 4 52 54\n",
+		},
+		{
 			// Type arguments after an expression written as in an
 			// annotation: tuples holding a handle, a channel, a pointer
 			// or a function type, nested, with ?, and array types (#2151).
@@ -2930,6 +2937,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/namedinfer.dx", must: true},
 		{file: "../checker/testdata/ok/namedinferwant.dx", must: true},
 		{file: "../checker/testdata/ok/secretinfer.dx", must: true},
+		{file: "../checker/testdata/ok/plainjoin.dx", must: true},
 		{file: "../checker/testdata/ok/derefindex.dx", must: true},
 		{file: "../checker/testdata/ok/bracketkeys.dx", must: true},
 		{file: "../checker/testdata/ok/matchmut.dx", must: true},

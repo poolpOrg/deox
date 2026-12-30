@@ -1,0 +1,72 @@
+if first bare copied	refused d was moved at line 16 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if first bare twice	refused d was moved at line 16 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if first bare called	ok
+if first option copied	refused d was moved at line 16 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if first option twice	refused d was moved at line 16 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if first option called	ok
+if first tuple copied	refused d was moved at line 16 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if first tuple twice	refused d was moved at line 16 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if first tuple called	ok
+if second bare copied	ok
+if second bare twice	ok
+if second bare called	ok
+if second option copied	refused d was moved at line 16 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if second option twice	refused d was moved at line 16 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if second option called	ok
+if second tuple copied	ok
+if second tuple twice	ok
+if second tuple called	ok
+if both bare copied	refused d was moved at line 16 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if both bare twice	refused d was moved at line 16 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if both bare called	ok
+if both option copied	refused d was moved at line 16 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if both option twice	refused d was moved at line 16 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if both option called	ok
+if both tuple copied	refused d was moved at line 16 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if both tuple twice	refused d was moved at line 16 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if both tuple called	ok
+if neither bare copied	ok
+if neither bare twice	ok
+if neither bare called	ok
+if neither option copied	refused d was moved at line 16 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if neither option twice	refused d was moved at line 16 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 16 instead, or restructure so that the move is its last use
+if neither option called	ok
+if neither tuple copied	ok
+if neither tuple twice	ok
+if neither tuple called	ok
+match first bare copied	refused d was moved at line 19 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match first bare twice	refused d was moved at line 19 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match first bare called	ok
+match first option copied	refused d was moved at line 19 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match first option twice	refused d was moved at line 19 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match first option called	ok
+match first tuple copied	refused d was moved at line 19 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match first tuple twice	refused d was moved at line 19 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match first tuple called	ok
+match second bare copied	ok
+match second bare twice	ok
+match second bare called	ok
+match second option copied	refused d was moved at line 19 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match second option twice	refused d was moved at line 19 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match second option called	ok
+match second tuple copied	ok
+match second tuple twice	ok
+match second tuple called	ok
+match both bare copied	refused d was moved at line 19 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match both bare twice	refused d was moved at line 19 and cannot be used again; fn() -> int cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match both bare called	ok
+match both option copied	refused d was moved at line 19 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match both option twice	refused d was moved at line 19 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match both option called	ok
+match both tuple copied	refused d was moved at line 19 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match both tuple twice	refused d was moved at line 19 and cannot be used again; (fn() -> int, int) cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match both tuple called	ok
+match neither bare copied	ok
+match neither bare twice	ok
+match neither bare called	ok
+match neither option copied	refused d was moved at line 19 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match neither option twice	refused d was moved at line 19 and cannot be used again; Option[fn() -> int] cannot be copied, so d can be used once: borrow it at line 19 instead, or restructure so that the move is its last use
+match neither option called	ok
+match neither tuple copied	ok
+match neither tuple twice	ok
+match neither tuple called	ok

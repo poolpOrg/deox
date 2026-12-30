@@ -1,0 +1,22 @@
+// Two closures joined by an if or a match (#2249): with no captures in
+// either branch the join is copied as a plain struct; with captures in
+// one, it is moved, and its environment freed once. Run on both
+// backends, under ASan and UBSan in CI's sanitizer job.
+
+fn cb(f: fn() -> int) -> int => f()
+
+fn ct(t: (fn() -> int, int)) -> int => t.0() + t.1
+
+fn main() {
+    let s = "a string long enough to live on the heap, not inline"
+    let k = s.len()
+    let a = if k < 9 { fn() -> int { return 3 } } else { fn() -> int { return 4 } }
+    let a2 = a
+    let b = if k < 9 { fn() -> int { return 3 } } else { fn() -> int { return s.len() } }
+    let c = match k {
+        0 => (fn() -> int { return 3 }, 1)
+        _ => (fn() -> int { return s.len() }, 2)
+    }
+    let l = [b]
+    println(f"{cb(a)} {cb(a2)} {cb(l[0])} {ct(c)}")
+}
