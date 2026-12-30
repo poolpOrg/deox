@@ -1066,6 +1066,18 @@ func (l *llGen) boxBridge(iface *types.Named, concrete types.Type) string {
 	}
 	box := l.g.boxName(concrete)
 	vt := l.g.vtable(iface, concrete)
+	if table, enum := l.g.staticBoxes(concrete); table != "" {
+		// A value with no data: one of its type's immortal boxes, as
+		// the C backend's boxInto picks it (#1476).
+		at := "0"
+		if enum {
+			at = "in->tag"
+		}
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { (void)in; *out = (%s){ &%s[%s].hdr, &%s }; }\n",
+			name, l.g.cType(iface), l.g.cType(concrete), l.g.cType(iface), table, at, vt)
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
+		return name
+	}
 	desc := ""
 	if l.g.canCycle(concrete) {
 		// A candidate box, as the C backend's boxInto makes it (#2010).
