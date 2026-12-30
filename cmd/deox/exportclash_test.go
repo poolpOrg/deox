@@ -31,14 +31,19 @@ func TestExportClashMacroPlace(t *testing.T) {
 }
 
 // TestPreprocessArgs: the -E -dM rerun of a failed unit's compile takes
-// its command less -c, -o FILE and the flags that write a dependency
-// file, joined or apart, which it would write again (gpu's review of
-// #2338).
+// its command less -c, -o FILE (joined or apart) and the flags that write a dependency
+// file or clang's compilation-database entry, joined or apart, which
+// it would write again (gpu's reviews of #2338 and #2361).
 func TestPreprocessArgs(t *testing.T) {
 	for _, tc := range []struct{ in, want []string }{
 		{[]string{"cc", "-O2", "-c", "-I", "d", "-o", "u.o", "u.c"}, []string{"cc", "-O2", "-I", "d", "u.c", "-E", "-dM"}},
 		{[]string{"cc", "-MD", "-MF", "u.d", "-MT", "u.o", "-c", "-o", "u.o", "u.c"}, []string{"cc", "u.c", "-E", "-dM"}},
 		{[]string{"cc", "-MMD", "-MP", "-MFu.d", "-MQu.o", "-M", "-MM", "-MG", "-c", "u.c"}, []string{"cc", "u.c", "-E", "-dM"}},
+		{[]string{"clang", "-MJ", "u.json", "-MJu2.json", "-c", "u.c"}, []string{"clang", "u.c", "-E", "-dM"}},
+		{[]string{"cc", "-c", "-ou.o", "u.c"}, []string{"cc", "u.c", "-E", "-dM"}},
+		// What both compilers take as an output name, and clang's
+		// -object, unused at -E.
+		{[]string{"cc", "-openmp", "-objcmt-migrate-literals", "-object", "-O2", "u.c"}, []string{"cc", "-O2", "u.c", "-E", "-dM"}},
 	} {
 		if got := preprocessArgs(tc.in); !slices.Equal(got, tc.want) {
 			t.Errorf("preprocessArgs(%q) = %q, want %q", tc.in, got, tc.want)

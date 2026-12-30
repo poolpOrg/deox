@@ -16,6 +16,7 @@
 # so a new test that reads the tree is classified when it is written.
 left cmd/deox/android_test.go TestAndroidExamples
 left cmd/deox/android_test.go TestAndroidWithoutNDK
+library cmd/deox/androidlib_test.go TestAndroidLibrary
 library cmd/deox/audit_test.go TestAudit
 library cmd/deox/audit_test.go TestAuditGrants
 library cmd/deox/audit_test.go TestAuditJS
