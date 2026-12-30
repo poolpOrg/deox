@@ -1,0 +1,33 @@
+// A function named in a branch of an if or a match is its value, where
+// nothing gives the branch a type (#2305): a let without one, and an
+// argument whose type is inferred. Beside them, a closure that captures
+// a string in the other branch, which is dropped once.
+fn inc(x: int) -> int => x + 1
+
+fn dbl(x: int) -> int => x * 2
+
+fn same[F](f: F) -> F => f
+
+fn pick(n: int) -> fn(int) -> int {
+    let f = match n {
+        0 => inc
+        1 => dbl
+        _ => fn(x: int) -> int => x - n
+    }
+    return f
+}
+
+fn main() {
+    for c in [true, false] {
+        let f = if c { inc } else { dbl }
+        let g = if c { dbl } else if !c { inc } else { dbl }
+        let h = same(if c { inc } else { dbl })
+        println(f"{c} {f(10)} {g(10)} {h(10)}")
+    }
+    for n in 0..3 {
+        println(f"{n} {pick(n)(10)}")
+    }
+    let tag = f"tag {7}"
+    let k = if tag.len() > 3 { fn(x: int) -> int => x + tag.len() } else { inc }
+    println(f"{k(10)} {tag}")
+}
