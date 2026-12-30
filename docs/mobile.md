@@ -204,12 +204,17 @@ tests call from threads of their own, with `Thread.detachNewThread`.
 A program owns its process; a library shares one. In both library
 modes the runtime:
 
-- does not set `SIGPIPE` to ignored (`deox_os_posix.c` does today) but
-  asks each socket not to raise it (`MSG_NOSIGNAL` on Linux and
-  Android, `SO_NOSIGPIPE` on Darwin);
-- installs no handler for a signal the program did not ask for. For
-  one it asks for with `os.notify`, its handler replaces the host's,
-  an app's own crash reporter included, and does not chain to it
+- does not set `SIGPIPE` to ignored (a program does, `dx_os_init` in
+  `deox_os_posix.c`) but asks each socket not to raise it
+  (`MSG_NOSIGNAL` on Linux and Android, `SO_NOSIGPIPE` on Darwin);
+- installs no handler for a signal the program did not ask for, but
+  the task dump's: `SIGQUIT`, at the first call (`dx_prof_init` in
+  `deox.c`, from `dx_lib_start`), replacing the host's, ART's own
+  included, which takes it for its thread dumps; only
+  `DEOX_TASKDUMP=0`, which an app never sets, leaves it alone, and a
+  library that leaves `SIGQUIT` to its host is not done yet. For one
+  it asks for with `os.notify`, its handler replaces the host's, an
+  app's own crash reporter included, and does not chain to it
   (`dx_rt_signal_notify` in `deox_os_posix.c` keeps no previous
   action; not done, step 2), and nothing puts the host's back. It
   installs none for `SIGSEGV`, which Android's runtime takes for its
