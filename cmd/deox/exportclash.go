@@ -17,6 +17,30 @@ var (
 	macroNoteRe = regexp.MustCompile(`^(\S+\.h:\d+):\d+: note: expanded from macro '([A-Za-z_]\w*)'`)
 )
 
+// preprocessArgs is a unit's compile command, argv, as its
+// preprocessor's -E -dM: less -c and -o FILE, and less what writes a
+// dependency file (-M, -MM, -MD, -MMD, -MG, -MP, and -MF, -MT, -MQ with
+// their value, joined or apart), which DEOX_CFLAGS may carry and the
+// rerun would write again (gpu's review of #2338).
+func preprocessArgs(argv []string) []string {
+	var pp []string
+	for i := 0; i < len(argv); i++ {
+		a := argv[i]
+		switch a {
+		case "-c", "-M", "-MM", "-MD", "-MMD", "-MG", "-MP":
+			continue
+		case "-o", "-MF", "-MT", "-MQ":
+			i++
+			continue
+		}
+		if i > 0 && (strings.HasPrefix(a, "-MF") || strings.HasPrefix(a, "-MT") || strings.HasPrefix(a, "-MQ")) {
+			continue
+		}
+		pp = append(pp, a)
+	}
+	return append(pp, "-E", "-dM")
+}
+
 // ccMacros runs a failed unit's compile, argv in dir, as its
 // preprocessor's -E -dM: the names the compiler's headers define as
 // macros, for that target, as it saw them. A name defined as itself
@@ -26,18 +50,7 @@ func ccMacros(argv []string, dir string) map[string]bool {
 	if len(argv) == 0 {
 		return nil
 	}
-	var pp []string
-	for i := 0; i < len(argv); i++ {
-		switch argv[i] {
-		case "-c":
-			continue
-		case "-o":
-			i++
-			continue
-		}
-		pp = append(pp, argv[i])
-	}
-	pp = append(pp, "-E", "-dM")
+	pp := preprocessArgs(argv)
 	cmd := exec.Command(pp[0], pp[1:]...)
 	cmd.Dir = dir
 	out, err := cmd.Output()

@@ -338,7 +338,7 @@ func TestCleanTreeLeft(t *testing.T) {
 			t.Errorf("taken: %s", l)
 		}
 	}
-	if !strings.Contains(taken[0], "1 error generated.") {
+	if len(taken) > 0 && !strings.Contains(taken[0], "1 error generated.") {
 		t.Errorf("the import's message is not read as one entry: %q", taken[0])
 	}
 	want := []string{"deox fix: examples/other.dx:3:5:", "deox fix: examples/net.dx:1:1:", "deox fix: examples/net.dx:4:9:"}
