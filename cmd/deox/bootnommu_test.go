@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,65 +87,58 @@ func TestBootWithoutMMU(t *testing.T) {
 			if err := os.WriteFile(blob, []byte{4, 0, 0, 0, 0, 0, 0, 0, 'd', 'e', 'o', 'x'}, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			log := filepath.Join(dir, "qemu.log")
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			// qemu writes its -d log to its standard error when no -D
+			// names a file, and the test reads it there, through a pipe:
+			// nothing is written to the disk. The faulting kernel has no
+			// handler for it yet and goes on taking exceptions, a few
+			// lines each, megabytes a second; the test keeps only the
+			// lines of the exception it is reading and the first 64 KiB
+			// for a failure's message, and kills qemu as soon as it has
+			// the first exception that is not a semihosting call (16,
+			// which the host's output may be). A booted kernel takes a
+			// second or two to fault, and qemu runs no longer than that
+			// and the kill, or 20 s at most. A kernel that does not fault
+			// ends, and qemu with it, which ends the read too.
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			var serial strings.Builder
 			cmd := exec.CommandContext(ctx, "qemu-system-aarch64", "-m", "128", "-display", "none", "-serial", "stdio", "-monitor", "none", "-no-reboot",
 				"-M", "virt", "-cpu", "cortex-a57", "-semihosting-config", "enable=on,target=native",
-				"-kernel", kernel, "-device", "loader,file="+blob+",addr=0x44000000,force-raw=on", "-d", "int", "-D", log)
+				"-kernel", kernel, "-device", "loader,file="+blob+",addr=0x44000000,force-raw=on", "-d", "int")
 			cmd.Stdout = &serial
+			stderr, err := cmd.StderrPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
-			// The faulting kernel has no handler for it yet, and goes on
-			// taking exceptions, each a few lines of the log, which grows
-			// by megabytes a second: its head is read, and qemu is
-			// stopped as soon as the first exception not a semihosting
-			// call (16, which the host's output may be) is there, with
-			// its ESR a few lines on. A kernel that does not fault ends,
-			// and qemu with it, which ends the wait too.
-			first := regexp.MustCompile(`Taking exception (\d+) \[([^\]]+)\][^\n]*\n(?:\.\.\.[^\n]*\n)*?\.\.\.with ESR 0x[0-9a-f]+/0x([0-9a-f]+)\n`)
-			abort := func(b []byte) []string {
-				for _, m := range first.FindAllStringSubmatch(string(b), -1) {
-					if m[1] != "16" {
-						return m
-					}
+			taking := regexp.MustCompile(`^Taking exception (\d+) \[([^\]]+)\]`)
+			withESR := regexp.MustCompile(`^\.\.\.with ESR 0x[0-9a-f]+/0x([0-9a-f]+)$`)
+			var head strings.Builder
+			var m []string // the exception: its number, its name, its ESR
+			var cur []string
+			lines := bufio.NewScanner(stderr)
+			for m == nil && lines.Scan() {
+				line := lines.Text()
+				if head.Len() < 64<<10 {
+					head.WriteString(line + "\n")
 				}
-				return nil
-			}
-			head := func() []byte {
-				f, err := os.Open(log)
-				if err != nil {
-					return nil
+				if e := taking.FindStringSubmatch(line); e != nil {
+					cur = e[1:]
+				} else if e := withESR.FindStringSubmatch(line); e != nil && cur != nil && cur[0] != "16" {
+					m = append(cur, e[1])
 				}
-				defer f.Close()
-				b := make([]byte, 64<<10)
-				n, _ := f.Read(b)
-				return b[:n]
 			}
-			ended := make(chan error, 1)
-			go func() { ended <- cmd.Wait() }()
-			var m []string
-			done := false
-			for !done && m == nil {
-				select {
-				case <-ended:
-					done = true
-				case <-time.After(100 * time.Millisecond):
-				}
-				m = abort(head())
-			}
-			cancel()
-			if !done {
-				<-ended
-			}
+			cmd.Process.Kill()
+			io.Copy(io.Discard, stderr)
+			cmd.Wait()
 			if m == nil {
-				t.Fatalf("no data abort with the MMU off before qemu ended or a minute passed; the serial port said:\n%s\nthe head of qemu's log:\n%s", serial.String(), head())
+				t.Fatalf("no data abort with the MMU off before qemu ended or 20 s passed; the serial port said:\n%s\nthe head of qemu's log:\n%s", serial.String(), head.String())
 			}
-			esr, _ := strconv.ParseUint(m[3], 16, 64)
-			if ec, dfsc := esr>>26, esr&0x3f; m[1] != "4" || ec != 0x25 || dfsc != 0x21 {
-				t.Errorf("the first exception is %s (%s), ESR %#x: class %#x, status %#x; want a data abort at EL1 (0x25) for an alignment fault (0x21)", m[2], m[1], esr, ec, dfsc)
+			esr, _ := strconv.ParseUint(m[2], 16, 64)
+			if ec, dfsc := esr>>26, esr&0x3f; m[0] != "4" || ec != 0x25 || dfsc != 0x21 {
+				t.Errorf("the first exception is %s (%s), ESR %#x: class %#x, status %#x; want a data abort at EL1 (0x25) for an alignment fault (0x21)", m[1], m[0], esr, ec, dfsc)
 			}
 			if strings.Contains(serial.String(), "initrd:") {
 				t.Errorf("the kernel printed before it faulted:\n%s", serial.String())
