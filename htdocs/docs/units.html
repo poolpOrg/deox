@@ -255,8 +255,8 @@ once, whatever units it is called with: the instance key
 odd exponent has no square root and is refused.</li>
 </ul>
 <p>A number with a unit is <strong>not</strong> <code>numeric</code>. Today a named number is:
-<code>fn mean[T: numeric](xs: []T) -&gt; T</code> accepts a list of <code>Meters</code>. But
-<code>fn square[T: numeric](x: T) -&gt; T { return x * x }</code> would then claim
+<code>pub fn mean[T: numeric](xs: []T) -&gt; T</code> accepts a list of <code>Meters</code>. But
+<code>pub fn square[T: numeric](x: T) -&gt; T { return x * x }</code> would then claim
 that a square metre is a metre, and the body, checked once, cannot
 know. Generic code over dimensions uses a unit parameter, which is
 what lets the checker see the product.</p>
