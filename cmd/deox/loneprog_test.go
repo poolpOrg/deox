@@ -38,9 +38,15 @@ func TestLoneConditionedPrograms(t *testing.T) {
 	if code == 0 || !strings.Contains(errs, "d_wasi.dx:2:") || strings.Contains(errs, "c.dx") || !strings.Contains(out, "skip  progs/c.dx (not built for wasi/wasm32)") {
 		t.Errorf("deox check -target wasi/wasm32 ./progs/...: exit %d, want d_wasi.dx's error, and c.dx passed over with words\n%s%s", code, out, errs)
 	}
-	// deox fix reads it too: the error has no fix, and is said.
-	if out, errs, code := cli(t, cache, root, "", "fix", "-n", "-target", "linux/amd64", "./progs/..."); code != 1 || !strings.Contains(errs, "c.dx:4:") {
-		t.Errorf("deox fix -n -target linux/amd64 ./progs/...: exit %d, want c.dx's error said\n%s%s", code, out, errs)
+	// deox fix reads it too: the error has no fix, and is said, on the
+	// target its condition admits alone. A single target's fix passes
+	// over a program not for it, as -target all does (syntax's review:
+	// the host's fix of docs' code/ said web_fetch_wasi.dx's errors).
+	if out, errs, code := cli(t, cache, root, "", "fix", "-n", "-target", "linux/amd64", "./progs/..."); code != 1 || !strings.Contains(errs, "c.dx:4:") || strings.Contains(errs, "d_wasi.dx") {
+		t.Errorf("deox fix -n -target linux/amd64 ./progs/...: exit %d, want c.dx's error said, and nothing of d_wasi.dx\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, root, "", "fix", "-n", "-target", "wasi/wasm32", "./progs/..."); code != 1 || !strings.Contains(errs, "d_wasi.dx:2:") || strings.Contains(errs, "c.dx") {
+		t.Errorf("deox fix -n -target wasi/wasm32 ./progs/...: exit %d, want d_wasi.dx's error said, and nothing of c.dx\n%s%s", code, out, errs)
 	}
 	// One program split by system stays one package, on both systems.
 	for _, tg := range []string{"linux/amd64", "windows/amd64"} {
