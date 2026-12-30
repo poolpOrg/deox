@@ -159,7 +159,7 @@ func docsFails(root string) (map[string]bool, error) {
 // "PATH (as deox)" too; a package's result; the count of its errors
 // before its FAIL; and the last line.
 var (
-	checkTreeLine    = regexp.MustCompile(`^(.+?):\d+:\d+: (.*)$`)
+	checkTreeLine    = regexp.MustCompile(`^(.+?):(\d+):\d+: (.*)$`)
 	checkTreePackage = regexp.MustCompile(`^(ok|FAIL) +(\S+)$`)
 	checkTreeSkip    = regexp.MustCompile(`^skip  (\S+) \(not built for (\S+)\)$`)
 	checkTreeCount   = regexp.MustCompile(`^(\d+) error\(s\)$`)
@@ -171,8 +171,11 @@ var (
 // error of a file that fails= names (or of a file inside a directory
 // it names); every error of a package whose module is not in this
 // host's cache; in a file whose own import of a C header failed on
-// this host, the import and each error that names the header's binding
-// (the base of its name: llama for llama.h, SDL for SDL3/SDL.h); an
+// this host (headerCascade), the import and what follows from it: each
+// error that names the header's binding (the base of its name: llama
+// for llama.h, SDL for SDL3/SDL.h), names the invalid type the
+// failed names became, or is on a line of the file that names the
+// binding; an
 // error of a C header outside root, read for a target other than this
 // host (its layout is the host's); treeNotFor's files for their
 // targets; and treeSkips' packages for theirs. Refused: any other
@@ -185,7 +188,10 @@ var (
 // (1 for "FAIL: N of M", 0 for "ok:"), or a FAIL summary whose N is
 // not the count of FAIL lines read.
 func checkTreesLeft(output, root, tree, tg string, code int, fails map[string]bool) (passed, refused []string) {
-	type entry struct{ file, msg, text string }
+	type entry struct {
+		file, msg, text string
+		line            int
+	}
 	var entries []entry // the errors of the package being read
 	counted := -1       // what its "N error(s)" line said, if it came
 	failsFile := func(f string) bool {
@@ -237,7 +243,7 @@ func checkTreesLeft(output, root, tree, tg string, code int, fails map[string]bo
 				pass(e.file, fmt.Sprintf("%s: passed over: a docs program that must not check (fails=)", e.file))
 			case strings.Contains(e.msg, " is not in the module cache"):
 				pass(e.file, fmt.Sprintf("%s: passed over for %s: a module it needs is not in this host's cache", e.file, tg))
-			case ok && (missingHeader.MatchString(e.msg) || regexp.MustCompile(`\b`+regexp.QuoteMeta(h[1])+`\b`).MatchString(e.msg)):
+			case ok && (missingHeader.MatchString(e.msg) || headerCascade(root, e.file, e.line, e.msg, h[1])):
 				pass(e.file, fmt.Sprintf("%s: passed over for %s: %s is not on this host", e.file, tg, h[0]))
 			case strings.HasSuffix(e.file, ".h (as deox)") && strings.HasPrefix(e.file, "/") && tg != target.Host().String():
 				pass(e.file, fmt.Sprintf("%s: passed over for %s: this host's C header, whose layout is the host's", strings.TrimSuffix(e.file, " (as deox)"), tg))
@@ -259,7 +265,8 @@ func checkTreesLeft(output, root, tree, tg string, code int, fails map[string]bo
 			if rel, err := filepath.Rel(root, file); err == nil && !strings.HasPrefix(rel, "..") {
 				file = filepath.ToSlash(rel)
 			}
-			entries = append(entries, entry{file, m[2], line})
+			n, _ := strconv.Atoi(m[2])
+			entries = append(entries, entry{file, m[3], line, n})
 			continue
 		}
 		if len(entries) > 0 && counted < 0 && (strings.HasPrefix(line, " ") || line == "1 error generated.") {
@@ -321,6 +328,30 @@ func checkTreesLeft(output, root, tree, tg string, code int, fails map[string]bo
 	}
 	sort.Strings(passed)
 	return passed, refused
+}
+
+// headerCascade says whether an error at file:line, in a file whose own
+// import of a C header failed on this host, follows from that import,
+// binding being the name the header would have had (#2370's red: CI's
+// runner has no SDL3). It does when it names the binding, as llamacpp's
+// "undefined: llama" do; when it names the invalid type, which every
+// name the header would have given becomes (grid's "cannot use a value
+// of type (invalid, invalid)", "invalid has no method key"): the
+// checker writes the word for that type alone; or when the line it is
+// on names the binding (grid's "expected a type argument" in
+// ffi.as_ptr[SDL.SDL_KeyboardEvent]). Any other error of the file is
+// its own, and refused.
+func headerCascade(root, file string, line int, msg, binding string) bool {
+	word := regexp.MustCompile(`\b` + regexp.QuoteMeta(binding) + `\b`)
+	if word.MatchString(msg) || regexp.MustCompile(`\binvalid\b`).MatchString(msg) {
+		return true
+	}
+	src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
+	if err != nil {
+		return false
+	}
+	lines := strings.Split(string(src), "\n")
+	return line >= 1 && line <= len(lines) && word.MatchString(lines[line-1])
 }
 
 // treeSkipFor is treeSkips' reason pkg is not built for tg, if it pins
@@ -421,6 +452,35 @@ func TestCheckTreesLeft(t *testing.T) {
 	}
 	if _, refused := checkTreesLeft("/r/examples/chat.dx:1:1: bad\n1 error(s)\nFAIL  ./examples\nFAIL: 1 of 1 packages failed for linux/arm, 0 not built\n", root, "examples", "linux/arm", 1, nil); len(refused) != 2 {
 		t.Errorf("examples/chat.dx on linux/arm: refused %q, want it and clap's pinned skip", refused)
+	}
+	// grid on a host with no SDL3 (#2370's red, CI's lines at
+	// eb76af937), read against the tree's examples/grid/main.dx: the
+	// errors that follow from the failed import pass, by the binding in
+	// the message (59), by the invalid type (82, 156, 157) or by a line
+	// that names SDL (101, 105); a real error of the file on a line that
+	// does not (50) is still refused.
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid := strings.Join([]string{
+		repo + `/examples/grid/main.dx:14:1: cannot import "SDL3/SDL.h": no header SDL3/SDL.h, beside the package or where clang looks: <stdin>:1:10: fatal error: 'SDL3/SDL.h' file not found`,
+		repo + `/examples/grid/main.dx:59:34: undefined SDL`,
+		repo + `/examples/grid/main.dx:82:16: cannot use a value of type (invalid, invalid) as (*mut invalid, *mut invalid) in return`,
+		repo + `/examples/grid/main.dx:101:60: expected a type argument`,
+		repo + `/examples/grid/main.dx:105:100: invalid has no method key`,
+		repo + `/examples/grid/main.dx:157:15: invalid has no method down`,
+		repo + `/examples/grid/main.dx:50:13: undefined: exitt`,
+		`7 error(s)`,
+		`FAIL  examples/grid`,
+		`FAIL: 1 of 1 packages failed for linux/amd64, 0 not built`,
+	}, "\n") + "\n"
+	passed, refused = checkTreesLeft(grid, repo, "examples", "linux/amd64", 1, nil)
+	if strings.Join(passed, "\n") != "examples/grid/main.dx: passed over for linux/amd64: SDL3/SDL.h is not on this host" {
+		t.Errorf("grid with no SDL3: passed %q", passed)
+	}
+	if strings.Join(refused, "\n") != repo+"/examples/grid/main.dx:50:13: undefined: exitt" {
+		t.Errorf("grid with no SDL3: refused %q, want the line-50 error alone", refused)
 	}
 	// The last line closes the run (rename's and the leader's reviews):
 	// a driver killed after llamacpp's FAIL, which is passed over, and
