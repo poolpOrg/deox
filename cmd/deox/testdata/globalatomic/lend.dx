@@ -2,23 +2,36 @@
 // stores to it (#2189): the callee reaches it through a plain pointer
 // for the call, and the other task's store is a data race in the C
 // sense, as SPEC §11.18 says. ThreadSanitizer reports it.
+//
+// The two accesses are made to meet on every run. The callee writes
+// through the pointer, says so (inside), and waits until the other task
+// has stored (stored) before it writes again. The flags are package-
+// level let muts too, read and written atomically with no ordering,
+// so they order nothing for the sanitizer, and a task that spins on one
+// takes no lock and switches to no other task meanwhile: nothing orders
+// the other task's store before the callee's second write. A run that
+// left it to timing could find a lock of the scheduler's between them
+// and report nothing (main's ci, 2026-12-30).
 import "task"
 
 let mut n = 0
+let mut inside = false
+let mut stored = false
 
 fn bump(v: mut int) {
-    for _ in 0..20000 {
-        v += 1
-    }
+    v += 1
+    inside = true
+    while !stored { }
+    v += 1
 }
 
 fn main() {
     let g = task.group()
     g.start(fn() { bump(&n) })
     g.start(fn() {
-        for i in 0..20000 {
-            n = i
-        }
+        while !inside { }
+        n = 5
+        stored = true
     })
     g.wait()
     println("done")
