@@ -52,10 +52,9 @@ func TestStdSortsForNone(t *testing.T) {
 			wasiStd = append(wasiStd, p)
 		}
 	}
-	// runtime is built for none, for the contexts of a program that
-	// switches its own stacks (#1057), and not for WASI, whose stacks
-	// are the runtime's tasks'.
-	wasiStd = append(wasiStd, "runtime")
+	// runtime is built for WASI too, for collect_cycles and live_boxes
+	// alone (cycles.dx, #2254); for none it has the contexts of a
+	// program that switches its own stacks (#1057).
 	// The ready-made switch has entries for the Cortex-M33 and riscv32
 	// alone (#1455): no file for any other target.
 	wasiStd = append(wasiStd, "runtime/switch")
