@@ -195,12 +195,15 @@ on with whatever else is yours.
   `.github/workflows/*`, `.github/actions/*`, `scripts/ci-*.sh` and the
   `ci-job` part of `scripts/test.sh`. A worker who needs a change there
   sends `CI ...` and works around it.
-- **A stale shard weight is not a red main.** When main's run is red
-  only on the driver job's "The shard weights against this shard's
-  times" step (scripts/test.sh's stale_weights: its last lines say the
-  tests passed), merges go on. The leader sends the CI optimizer the
-  line, and it measures driver_weights again in a one-file PR. With four
-  shards near 54 % of their timeout, a stale weight is no emergency.
+- **A shard near its timeout is the weights step's only red.** The
+  driver job's "The shard weights against this shard's times" step
+  (scripts/test.sh's stale_weights) is red when a shard's go test took
+  three quarters of its timeout or more (#2319's shard timed out at
+  1800 s). A test off its weight is a warning annotation, on a pull
+  request's run too, never a red. When main's run is red on that step
+  alone (its last lines say whether the tests passed), merges go on;
+  the leader sends the CI optimizer the line, and it rebalances
+  driver_weights, or adds a shard, in a PR of its own.
 - **macOS runners.** At most five macOS jobs run at once, and main's
   Safari job, which holds main's ci verdict and its concurrency group,
   needs one of them. Main's apple run takes three, for 18 to 30
@@ -217,6 +220,13 @@ on with whatever else is yours.
   leader's tick reads both with one call, `gh issue list --state open
   --search 'in:title "is red"' --json number,title,updatedAt,url`:
   empty when neither is red, and a changed `updatedAt` is a new red.
+  ci.yml's report also keeps "the driver's shard weights need a
+  refresh: TestX…" open while the same test drifts from driver_weights
+  on two main runs in a row, and closes it on a run where none does.
+  It is no red, and its title has no "is red", so the first query
+  misses it; a second one finds it, `gh issue list --state open
+  --search 'in:title "need a refresh"' --json number,title,updatedAt,url`.
+  Its fix is the CI optimizer's refresh of driver_weights.
 - **Commits** follow CONTRIBUTING.md: `area: what is now true`, lower
   case, under 72 characters, no full stop, and a body that says why.
   End each commit with the attribution trailer your session was given.
