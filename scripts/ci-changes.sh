@@ -124,11 +124,12 @@ std_built() {
 	grep -q '^[-+].*@build(' <<< "$(git diff "$before" "$after" -- "$1" 2> /dev/null)"
 }
 
-# platform_line PATH: PATH's line of scripts/std-platforms.txt, the
-# platform targets a build for which takes the std file (go run
+# platform_line PATH [before]: PATH's line of scripts/std-platforms.txt,
+# the platform targets a build for which takes the std file (go run
 # ./internal/lists writes it, from the checker's reading of its name
-# and @build lines). A file the change removed is read in the list as it
-# was before the change. Empty: the list has no line for it.
+# and @build lines), in the list after the change, or before it with
+# "before" (empty when the list did not have it then). A file the
+# change removed is read before the change. Empty: no line.
 platforms_after=
 platforms_before=
 platforms_read=0
@@ -140,24 +141,35 @@ platform_line() {
 		fi
 		platforms_read=1
 	fi
-	if [ -e "$1" ]; then
+	if [ -e "$1" ] && [ "${2:-}" != before ]; then
 		awk -v f="$1" '$1 == f' <<< "$platforms_after"
 	else
 		awk -v f="$1" '$1 == f' <<< "$platforms_before"
 	fi
 }
 
-# platform_differs TARGET PATH: whether a build for TARGET takes the std
-# file at PATH and one for linux/amd64, the quick tier's host, does
-# not, or the other way round: what the host's tests see of the file is
-# not what TARGET's job would. A negated condition (os != "linux")
-# counts as the checker reads it.
+# builds LINE TARGET: whether the list's LINE names TARGET.
+builds() {
+	[[ " $1 " == *" $2 "* ]]
+}
+
+# platform_differs TARGET PATH: whether TARGET's job sees the std file
+# at PATH otherwise than the host's tests do: a build for TARGET takes
+# it and one for linux/amd64, the quick tier's host, does not, or the
+# other way round, before the change or after it; or the change made
+# TARGET take it or leave it, the host aside (a file newly built for
+# arm64 beside another that defines the same name, as #2266's was for
+# wasi). A negated condition (os != "linux") counts as the checker
+# reads it.
 platform_differs() {
-	local line host=0 here=0
-	line=" $(platform_line "$2") "
-	[[ $line == *" linux/amd64 "* ]] && host=1
-	[[ $line == *" $1 "* ]] && here=1
-	[ "$host" != "$here" ]
+	local now was
+	now=$(platform_line "$2")
+	was=$(platform_line "$2" before)
+	if builds "$now" linux/amd64; then builds "$now" "$1" || return 0; else builds "$now" "$1" && return 0; fi
+	[ -n "$was" ] || return 1
+	if builds "$was" linux/amd64; then builds "$was" "$1" || return 0; else builds "$was" "$1" && return 0; fi
+	if builds "$was" "$1"; then builds "$now" "$1" || return 0; else builds "$now" "$1" && return 0; fi
+	return 1
 }
 
 # job_target JOB: the target scripts/std-platforms.txt names for the
