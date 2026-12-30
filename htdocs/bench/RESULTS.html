@@ -44,6 +44,37 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-30-a-pages-budget-a-collections-walks-on-a-deep-chain-2264"><a href="#2026-12-30-a-pages-budget-a-collections-walks-on-a-deep-chain-2264">2026-12-30, a page's budget: a collection's walks on a deep chain (#2264)</a></h2>
+<p>#2264 (#2270) sends each of the cycle collector's five walks through a
+list the collecting thread drains, where the stack is low or, on
+WebAssembly, past DX_DROP_DEPTH levels, so that a chain as long as a
+program likes no longer exhausts the stack: natively a small task
+stack, under wasmtime the engine's (a segmentation fault, and "call
+stack exhausted", on main). A page that has cycle candidates links the
+collection, and with it the list, its drainer and the depth count.
+TestWebPageBudget's figures in CI, gzipped: main's after #2262, as the
+leader read them, against #2270's ready run 52668044167 (the wasm
+exceptions job, web-2), a merge of c83c1b712 with main:</p>
+<table>
+<thead>
+<tr><th>page</th><th style="text-align:right">main, after #2262</th><th style="text-align:right">#2270</th></tr>
+</thead>
+<tbody>
+<tr><td>uibench page</td><td style="text-align:right">109,385</td><td style="text-align:right">109,878 (+493)</td></tr>
+<tr><td>uibench page, with JSPI</td><td style="text-align:right">70,522</td><td style="text-align:right">70,864 (+342)</td></tr>
+<tr><td>examples/todo's module</td><td style="text-align:right">133,164</td><td style="text-align:right">133,624 (+460)</td></tr>
+<tr><td>examples/todo's module, with JSPI</td><td style="text-align:right">77,411</td><td style="text-align:right">77,755 (+344)</td></tr>
+</tbody>
+</table>
+<p>Locally the growth was +339 to +515. What was tried to cut it: the
+walk's step out of line on WebAssembly, as dx_drop_out is, was worse in
+total (+48, +44, -10, -22 bytes against inline); the walks taking
+(box, ctx) themselves, with no wrapper a step, saved 3 to 17 bytes a
+page and is taken. Sharing the drops' own list is not safe: a
+collection may run inside a drop's drain, and its steps would wait
+behind it. The budgets are #2270's figures times 1.01, rounded up to
+the hundred, the leader's grant for a fix of a crash: 111,000, 71,600,
+135,000 and 78,600.</p>
 <h2 id="2026-12-28-a-pages-budget-a-panicked-collections-drain-2121"><a href="#2026-12-28-a-pages-budget-a-panicked-collections-drain-2121">2026-12-28, a page's budget: a panicked collection's drain (#2121)</a></h2>
 <p>#2121 (#2123) drains a cycle collection's members after one member's
 drop panics, through a pad of the collection's own (SPEC §11.14). A
