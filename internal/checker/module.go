@@ -746,10 +746,12 @@ func FileSelectedFor(t target.Target, name string) bool {
 // TestFileSelectedFor reports whether name is a test file of a test
 // build for t: it ends in _test.dx, and what stands before _test
 // selects it as it would any other file, so x_windows_test.dx is a
-// test for Windows alone.
+// test for Windows alone. A target of the system none has no test
+// build, as deox test cannot run there: no test file is selected for
+// it (#2344), and the package's other files are checked alone.
 func TestFileSelectedFor(t target.Target, name string) bool {
 	base, ok := strings.CutSuffix(name, "_test.dx")
-	return ok && FileSelectedFor(t, base+".dx")
+	return ok && !t.Resolve().IsFreestanding() && FileSelectedFor(t, base+".dx")
 }
 
 func (c *Checker) buildSelected(f *ast.File) bool {
