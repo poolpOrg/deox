@@ -750,8 +750,16 @@ func FileSelectedFor(t target.Target, name string) bool {
 // build, as deox test cannot run there: no test file is selected for
 // it (#2344), and the package's other files are checked alone.
 func TestFileSelectedFor(t target.Target, name string) bool {
+	return !t.Resolve().IsFreestanding() && testFileNamedFor(t, name)
+}
+
+// testFileNamedFor reports whether name is a test file whose name
+// selects it for t, whatever t's system: what a test build for a
+// freestanding target reads when a Go test asks for one
+// (Config.FreestandingTests).
+func testFileNamedFor(t target.Target, name string) bool {
 	base, ok := strings.CutSuffix(name, "_test.dx")
-	return ok && !t.Resolve().IsFreestanding() && FileSelectedFor(t, base+".dx")
+	return ok && FileSelectedFor(t, base+".dx")
 }
 
 func (c *Checker) buildSelected(f *ast.File) bool {
