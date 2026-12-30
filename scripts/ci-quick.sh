@@ -793,7 +793,7 @@ eval "$(grep -E '^skips_(fast|sde|driver|cgen|cross)=' scripts/test.sh)"
 # The tests test.sh hands to a job of their own, out of their package's:
 # the mingw-w64 ones to windows-cross, the NDK's and Xcode's to the
 # android and ios jobs, all three main's.
-eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
+eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"
 # secret-scan's tests, which the heavy part leaves to it.
 eval "$(grep -E '^secret_tests=' scripts/test.sh)"
 # The fast job's tests that main's arm64 job leaves out (job_fast's -skip).
@@ -855,7 +855,7 @@ cross_test() {
 # shellcheck disable=SC2154 # set by the eval of test.sh's lists above
 device_test() {
 	[ "${1#./}" = cmd/deox ] || return 1
-	matches_run "$driver_android|$driver_ios" "$2"
+	matches_run "$driver_android|$driver_android_device|$driver_ios" "$2"
 }
 
 # toolset PKG [TEST]: the full-tier job whose tools a test of PKG needs:

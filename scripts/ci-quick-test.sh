@@ -569,26 +569,26 @@ grep -q 'ran: .*TestBlocks' <<< "$got" || { echo "FAIL: edited_first did not run
 # alone stays the driver's; the android and ios jobs' tests are left out
 # of the edited run and named in an annotation as main's.
 # shellcheck disable=SC2034,SC2154,SC2317 # read by, set by or called from what is eval'd from ci-quick.sh and test.sh
-got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
+got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"
 	eval "$(sed -n '/^matches_run()/,/^}/p; /^cross_test()/,/^}/p; /^device_test()/,/^}/p; /^toolset()/,/^}/p' scripts/ci-quick.sh)"
 	for t in './cmd/deox TestWindowsStdTests' './cmd/deox TestWindowsExamples/grid' './cmd/deox TestCrossObjects/windows_amd64' './cmd/deox TestCrossObjects' './cmd/deox TestCrossObjects/linux_arm64' './cmd/deox TestBuild' './internal/cgen TestWindowsRuntimeWarnings' './internal/cgen TestPrograms' './internal/x TestWindowsY'; do
 		read -r p n <<< "$t"
 		echo "$n=$(toolset "$p" "$n")"
 	done
-	for t in TestAndroidExamples TestAndroidExamples/greet TestIOSExamples TestWindowsStdTests; do
+	for t in TestAndroidExamples TestAndroidExamples/greet TestAndroidLibrary TestIOSExamples TestWindowsStdTests; do
 		device_test ./cmd/deox "$t" && echo "$t=device"
 	done
 	device_test ./internal/cgen TestAndroidExamples && echo cgen=device) | paste -sd' ')
-# matches_run splits a pattern at every "|": none of the four lists
+# matches_run splits a pattern at every "|": none of the five lists
 # may group an alternation, which it would misread.
 # shellcheck disable=SC2154 # set by the eval of test.sh's lines
-for v in $(eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"; printf '%s\n' "$driver_cross" "$cgen_cross" "$driver_android" "$driver_ios"); do
+for v in $(eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"; printf '%s\n' "$driver_cross" "$cgen_cross" "$driver_android" "$driver_android_device" "$driver_ios"); do
 	case "$v" in *'('*) echo "FAIL: test.sh's list '$v' groups an alternation, which ci-quick.sh's matches_run splits at every |" >&2; status=1 ;; esac
 done
-want='TestWindowsStdTests=windows TestWindowsExamples/grid=windows TestCrossObjects/windows_amd64=windows TestCrossObjects=driver TestCrossObjects/linux_arm64=driver TestBuild=driver TestWindowsRuntimeWarnings=windows TestPrograms=cgen TestWindowsY=fast TestAndroidExamples=device TestAndroidExamples/greet=device TestIOSExamples=device'
+want='TestWindowsStdTests=windows TestWindowsExamples/grid=windows TestCrossObjects/windows_amd64=windows TestCrossObjects=driver TestCrossObjects/linux_arm64=driver TestBuild=driver TestWindowsRuntimeWarnings=windows TestPrograms=cgen TestWindowsY=fast TestAndroidExamples=device TestAndroidExamples/greet=device TestAndroidLibrary=device TestIOSExamples=device'
 [ "$got" = "$want" ] || { echo "FAIL: toolset and device_test by test:" >&2; echo "  got:  $got" >&2; echo "  want: $want" >&2; status=1; }
 # shellcheck disable=SC2034,SC2154,SC2317 # read by, set by or called from what is eval'd from ci-quick.sh and test.sh
-got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
+got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"
 	eval "$(sed -n '/^matches_run()/,/^}/p; /^device_test()/,/^}/p; /^edited()/,/^}/p; /^edited_all()/,/^}/p; /^device_edited()/,/^}/p' scripts/ci-quick.sh)"
 	edited_kinds() { printf '%s own\n' TestAndroidExamples TestBuild TestIOSExamples; }
 	left_test() { return 1; }
@@ -609,7 +609,7 @@ grep -qF 'TestBuild' <<< "$(grep '^::warning' <<< "$got")" && { echo "FAIL: devi
 # nowhere on the pull request.
 # shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from ci-quick.sh
 left_rows() { (eval "$(sed -n '/^matches_run()/,/^}/p; /^device_test()/,/^}/p; /^edited()/,/^}/p; /^left_test()/,/^}/p; /^left_edited()/,/^}/p' scripts/ci-quick.sh)"
-	eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
+	eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"
 	edited_budget=28 arm64=$1 GITHUB_STEP_SUMMARY=
 	edited_kinds() { printf '%s\n' 'TestOwnBig own' 'TestOwnSmall own' 'TestReachedBig reached' 'TestReachedSmall reached' 'TestReachedHuge reached'; }
 	cd "$tmp/left" || exit 1

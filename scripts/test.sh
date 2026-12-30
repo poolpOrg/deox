@@ -77,6 +77,9 @@ cgen_cross='^TestWindowsRuntimeWarnings$'
 # as the Windows ones do in theirs.
 driver_android='^TestAndroidExamples$'
 driver_ios='^TestIOSExamples$'
+# The c-shared libraries run on the emulator through adb
+# (TestAndroidLibrary), in the android-emulator job and nowhere else.
+driver_android_device='^TestAndroidLibrary$'
 # TestFixCleanTree, `deox fix -n -target all` over std and the
 # examples on every target: 439 s on a runner, a third of a driver
 # shard by itself, and the cross-targets job's kind of check, so it
@@ -480,7 +483,7 @@ job_driver() {
 	# the last three (GitHub's runners varying by a quarter), and timed
 	# out at 20 minutes on 41a5709b6. A stopgap: the shards' balance
 	# (driver_weights, 13 December) is its own change.
-	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 30m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
+	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 30m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_android_device|$driver_ios|$driver_fix"
 	warn_weights "test-driver${part:+-$k}.log" "$driver_weights"
 }
 
@@ -675,6 +678,7 @@ job_android_emulator() {
 		"$driver" test $v -target android/amd64 "$dir" || status=1
 	done
 	SELFTEST_RUN=scripts/adb-run.sh scripts/selftests.sh "$driver" -target android/amd64 2>&1 | tee selftests-android.log || status=1
+	run_tests android-library '' ./cmd/deox -timeout 15m -run "$driver_android_device" || status=1
 	return $status
 }
 
