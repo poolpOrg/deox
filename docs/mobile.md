@@ -210,7 +210,14 @@ modes the runtime:
 - installs no handler for a signal the program did not ask for, and
   chains to the previous handler for one it did. Android's runtime
   takes `SIGSEGV` for its own null checks; `libsigchain` puts a native
-  library's handler behind ART's, so chaining is enough;
+  library's handler behind ART's, so chaining is enough. What the
+  runtime does install, and when: the task dump's handler only when
+  `DEOX_TASKDUMP` names a signal (a program arms it on `SIGQUIT` by
+  default, a library does not, #2375); `SIGPROF` only while a CPU
+  profile runs or a dump is taken; `os.notify`'s handler for the
+  signals the code subscribes to; and none at start. A host's actions
+  are the same after its first calls as before (TestLibrarySignals, and
+  TestAndroidLibrary on the emulator);
 - reads its `DEOX_*` variables as a program does, which an app never
   sets.
 

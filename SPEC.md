@@ -6501,7 +6501,9 @@ docs/mobile.md's later steps.
   with its stack. `runtime.dump_tasks()` does the same from inside.
   `DEOX_TASKDUMP` names another signal (`USR1`, `USR2`, a number) or
   `0` for none; a program that subscribes to the signal itself with
-  `os.notify` takes it over. The workers are stopped for the instant
+  `os.notify` takes it over. A library (§9) arms the dump only when
+  `DEOX_TASKDUMP` names a signal: its signals are its host's, and
+  SIGQUIT is Android's thread dump and a JVM's (#2375). The workers are stopped for the instant
   the stacks are copied. Without frame pointers a parked task's stack
   is read for return addresses instead, which finds every live frame
   and now and then one that has already returned; the dump says when
