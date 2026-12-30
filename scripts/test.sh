@@ -194,6 +194,29 @@ shard_pattern() {
 			END { print "^(" out ")$" }'
 }
 
+# test_times LOG: each top-level test of a go test -v log and the
+# seconds it held its shard, a line each. A test whose subtests run in
+# parallel (t.Parallel) reports about 0 s on its own line, since go test
+# leaves the wait for them out of it: TestCheckTrees read 0.04 s while
+# its 23 subtests held shard 2 for 185 s, 717 s of work on 4 CPUs
+# (run 52783184926). Its seconds are then its leaf subtests' sum over
+# the number go test runs at once (-parallel, GOMAXPROCS by default:
+# the CPUs), when that is more: 179 s there. A test with serial
+# subtests keeps its own time, which their sum does not pass.
+# WEIGHTS_PARALLEL sets the number (ci-quick-test.sh).
+test_times() {
+	local par=${WEIGHTS_PARALLEL:-${GOMAXPROCS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 1)}}
+	sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/T \2 \3/p; s/^[[:space:]]+--- (PASS|FAIL): (Test[A-Za-z0-9_]+\/[^ ]+) \(([0-9.]+)s\)$/S \2 \3/p' "$1" |
+		awk -v par="$par" '
+			$1 == "T" { name[++n] = $2; own[$2] = $3; next }
+			{ subs[$2] = $3; p = $2; sub(/\/[^\/]*$/, "", p); parent[p] = 1 }
+			END {
+				for (s in subs) if (!(s in parent)) { top = s; sub(/\/.*/, "", top); leaves[top] += subs[s] }
+				if (par < 1) par = 1
+				for (i = 1; i <= n; i++) { t = own[name[i]]; l = leaves[name[i]] / par; print name[i], (l > t ? l : t) }
+			}'
+}
+
 # warn_weights LOG WEIGHTS: a warning, never a failure, for each test of
 # a go test -v log whose time WEIGHTS no longer says: one it does not
 # name that took over 20 seconds, or one it names that took more than
@@ -202,7 +225,7 @@ shard_pattern() {
 warn_weights() {
 	local log=$1 weights=$2 out
 	[ -f "$log" ] || return 0
-	out=$(sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/\2 \3/p' "$log" |
+	out=$(test_times "$log" |
 		awk -v w="$weights" '
 			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
 			!($1 in weight) && $2 > 20 { printf "%s took %.0fs and has no weight\n", $1, $2 }
@@ -464,11 +487,16 @@ job_frontend() {
 # evenly (shard_pattern); the others count three (they average two).
 # The ones of 13 December had gone stale (TestWebJSPI weighed 23 and
 # took 263) and left one shard of three at 1599 to 1670 of its 1800 s,
-# until it timed out on 439686914 (#2319). These weights, unweighted
+# until it timed out on 439686914 (#2319). TestCheckTrees, whose 23
+# subtests run in parallel, is its RUN-to-PASS span in main's run
+# 52783184926 (185 s; its own line reads 0.04 s, test_times), and
+# four more whose subtests run in parallel read there by test_times
+# (TestCrossObjects 32, TestLibInitCallsBack 22, TestReproducibleBuilds
+# 14, TestSimStdNet 10), until then dealt at 3. These weights, unweighted
 # tests at three, deal main's tree at 56e09bba0 into four shards of
 # 1026, 1023, 1023 and 1023 s. stale_weights fails the
 # driver's job when one is off by twice or more again.
-driver_weights='TestWebJSPI=263 TestFreestanding=198 TestThreadSanitizerSeesTasks=180 TestBackendsAgreeOnExamples=153 TestCycleDropPhases=109 TestCrossBuildRuns=105 TestCheckTrees=84 TestHostTargetIsIdentical=80 TestCortexMBlink=79 TestClosureSharesUnderSanitizers=73 TestWebJSPIBrowser=67 TestUIRouteBrowser=66 TestWasmExamples=64 TestWeb=55 TestUIBrowser=54 TestWebBrowser=50 TestDeadlock=48 TestDropPanicOnce=48 TestParallelUnits=48 TestUITodoServedBrowser=46 TestUIInputsBrowser=45 TestTodoBrowser=44 TestUIOpsBrowser=43 TestMutexPoison=40 TestUILinkBrowser=40 TestUIOrderBrowser=39 TestUIEventsBrowser=38 TestUIHydrateBrowser=38 TestWebSocketBrowser=38 TestUIDefaultsBrowser=37 TestUIFocusBrowser=37 TestUISVGBrowser=37 TestUIFloodBrowser=36 TestUILiveBrowser=36 TestUIBurstBrowser=35 TestCWords=32 TestUIDropBrowser=29 TestWebSocket=29 TestWasmTests=27 TestWasmTasks=26 TestWasmPageNoPrintf=25 TestOptionOrder=24 TestWebPageLoadsItsJS=24 TestJupyter=23 TestUIHydrateBench=23 TestAllocFailure=22 TestBoot=22 TestAllocSites=21 TestUINestedBrowser=21 TestAllocSiteRows=20 TestHandoffStress=20 TestRV32VirtBlink=20 TestBackendsAgree=19 TestFreeAsm=19 TestSimQuic=19 TestUnusedTablesAreDropped=19 TestWasmSim=19 TestCacheIsPerTarget=18 TestPanicKeepsHolds=18 TestUIBench=18 TestWasmEndCollect=18 TestWebPageBudget=18 TestBuildCover=17 TestStreamNamedFields=16 TestCoverLLVMBuild=15 TestGlobalsAtomic=15 TestHTTPSender=15 TestLandingPads=15 TestSimdWasm=15 TestWasmTraceNames=14 TestFastCache=13 TestSchedStatsThreadSanitizer=13 TestTypedJSON=13 TestWebJSComments=13 TestAllocSiteRowsSim=12 TestCArchiveMainThread=12 TestConstHeap=12 TestVersion=12 TestBuildValues=11 TestCPUProfileTasks=11 TestDebugCache=11 TestDeepCollectWasi=11 TestParkDropNative=11 TestWebTests=11 TestAudit=10 TestCPUProfileHotFunction=10'
+driver_weights='TestWebJSPI=263 TestFreestanding=198 TestCheckTrees=185 TestThreadSanitizerSeesTasks=180 TestBackendsAgreeOnExamples=153 TestCycleDropPhases=109 TestCrossBuildRuns=105 TestHostTargetIsIdentical=80 TestCortexMBlink=79 TestClosureSharesUnderSanitizers=73 TestWebJSPIBrowser=67 TestUIRouteBrowser=66 TestWasmExamples=64 TestWeb=55 TestUIBrowser=54 TestWebBrowser=50 TestDeadlock=48 TestDropPanicOnce=48 TestParallelUnits=48 TestUITodoServedBrowser=46 TestUIInputsBrowser=45 TestTodoBrowser=44 TestUIOpsBrowser=43 TestMutexPoison=40 TestUILinkBrowser=40 TestUIOrderBrowser=39 TestUIEventsBrowser=38 TestUIHydrateBrowser=38 TestWebSocketBrowser=38 TestUIDefaultsBrowser=37 TestUIFocusBrowser=37 TestUISVGBrowser=37 TestUIFloodBrowser=36 TestUILiveBrowser=36 TestUIBurstBrowser=35 TestCWords=32 TestCrossObjects=32 TestUIDropBrowser=29 TestWebSocket=29 TestWasmTests=27 TestWasmTasks=26 TestWasmPageNoPrintf=25 TestOptionOrder=24 TestWebPageLoadsItsJS=24 TestJupyter=23 TestUIHydrateBench=23 TestAllocFailure=22 TestBoot=22 TestLibInitCallsBack=22 TestAllocSites=21 TestUINestedBrowser=21 TestAllocSiteRows=20 TestHandoffStress=20 TestRV32VirtBlink=20 TestBackendsAgree=19 TestFreeAsm=19 TestSimQuic=19 TestUnusedTablesAreDropped=19 TestWasmSim=19 TestCacheIsPerTarget=18 TestPanicKeepsHolds=18 TestUIBench=18 TestWasmEndCollect=18 TestWebPageBudget=18 TestBuildCover=17 TestStreamNamedFields=16 TestCoverLLVMBuild=15 TestGlobalsAtomic=15 TestHTTPSender=15 TestLandingPads=15 TestSimdWasm=15 TestWasmTraceNames=14 TestReproducibleBuilds=14 TestFastCache=13 TestSchedStatsThreadSanitizer=13 TestTypedJSON=13 TestWebJSComments=13 TestAllocSiteRowsSim=12 TestCArchiveMainThread=12 TestConstHeap=12 TestVersion=12 TestBuildValues=11 TestCPUProfileTasks=11 TestDebugCache=11 TestDeepCollectWasi=11 TestParkDropNative=11 TestWebTests=11 TestAudit=10 TestCPUProfileHotFunction=10 TestSimStdNet=10'
 job_driver() {
 	local part run=() k n
 	part=$(shard_part)
@@ -488,8 +516,9 @@ job_driver() {
 }
 
 # stale_weights LOG WEIGHTS: fails, with an error annotation and the
-# job's last lines naming each, when a test of a go test -v log has no
-# weight in WEIGHTS and took 30 s or more, or is off its weight by
+# job's last lines naming each, when a test of a go test -v log (its
+# seconds test_times', its parallel subtests' share for a parent of
+# them) has no weight in WEIGHTS and took 30 s or more, or is off its weight by
 # twice or more and by 30 s or more, either way (the larger of the two
 # 30 s or more: a heavy weight on a test that got fast counts as a
 # light one on a test that got slow). The shards are then dealt on
@@ -514,7 +543,7 @@ stale_weights() {
 		echo "stale_weights: no log $log (the tests step left none)" >&2
 		return 1
 	fi
-	out=$(sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/\2 \3/p' "$log" |
+	out=$(test_times "$log" |
 		awk -v w="$weights" '
 			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
 			{ name[NR] = $1; took[NR] = $2 }
@@ -564,7 +593,9 @@ stale_weights() {
 	echo "$tests"
 	echo "The fix is one file: set driver_weights in scripts/test.sh to each cmd/deox test's"
 	echo "median over main's last three green runs, every test of 10 s or more, heaviest first,"
-	echo "from their \"--- PASS: TestX (Ns)\" lines in the test ./cmd/deox jobs (#2319 did it so)."
+	echo "from their \"--- PASS: TestX (Ns)\" lines in the test ./cmd/deox jobs (#2319 did it so);"
+	echo "a test whose subtests run in parallel reads about 0 s there: take the sum of its leaf"
+	echo "subtests over the runner's CPUs (test_times), or its RUN-to-PASS span in the job log."
 	echo "A main red from this step alone holds no merge (PROTOCOL.md)."
 	return "$status"
 }
