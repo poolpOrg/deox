@@ -634,7 +634,7 @@ grep -qE '::warning.*(TestOwnBig|TestOwnSmall|TestReachedSmall)' <<< "$got" && {
 # its own change changed driver_weights or added the test it names.
 printf -- '--- PASS: TestSlow (70.00s)\n--- PASS: TestFast (20.00s)\n--- PASS: TestNew (31.00s)\n--- PASS: TestOK (25.00s)\n--- PASS: TestNear (43.00s)\n--- PASS: TestP1 (40.00s)\n--- PASS: TestP2 (40.00s)\n--- PASS: TestP3 (40.00s)\n--- PASS: TestP4 (40.00s)\n--- PASS: TestP5 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 # shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from test.sh
-sw() { (eval "$(sed -n '/^stale_weights() {/,/^}/p; /^weights_own() {/,/^}/p' scripts/test.sh)"
+sw() { (eval "$(sed -n '/^test_times() {/,/^}/p; /^stale_weights() {/,/^}/p; /^weights_own() {/,/^}/p' scripts/test.sh)"
 	weights_diff() { printf '%s' "${diff:-}"; }
 	GITHUB_EVENT_NAME=$1 diff=$2 stale_weights "$tmp/weights.log" "$3" > "$tmp/sw.out" 2>&1; echo "rc=$?"; cat "$tmp/sw.out"); }
 w='TestSlow=30 TestFast=263 TestOK=24 TestNear=21 TestP1=40 TestP2=40 TestP3=40 TestP4=40 TestP5=40'
@@ -681,6 +681,20 @@ got=$(sw merge_group '+func TestNew(t *testing.T) {' "$w")
 { grep -qx 'rc=1' <<< "$got" && grep -q '^::error title=' <<< "$got"; } || { echo "FAIL: stale_weights off main, the change adding TestNew, does not fail: $got" >&2; status=1; }
 got=$(sw merge_group "+driver_weights='TestSlow=30'" "$w")
 grep -qx 'rc=1' <<< "$got" || { echo "FAIL: stale_weights off main, the change editing driver_weights, does not fail: $got" >&2; status=1; }
+# A test whose subtests run in parallel reads about 0 s on its own line
+# (TestCheckTrees, 0.04 s, #2389): it counts its leaf subtests' sum over
+# the tests run at once, 160 s over 4 here, so at its weight of 40 it
+# passes, and weighted 100 it fails as 40 s against it. A test with
+# serial subtests keeps its own time (TestSerial, 50 s, its subtests'
+# sum of 48 over 4 being less), and a parent's own subtest that has
+# subtests is not counted beside them.
+printf -- '=== RUN   TestTrees\n--- PASS: TestTrees (0.04s)\n    --- PASS: TestTrees/a (40.00s)\n    --- PASS: TestTrees/b (40.00s)\n    --- PASS: TestTrees/c (40.00s)\n    --- PASS: TestTrees/d (20.00s)\n        --- PASS: TestTrees/d/x (20.00s)\n        --- PASS: TestTrees/d/y (20.00s)\n--- PASS: TestSerial (50.00s)\n    --- PASS: TestSerial/a (48.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(WEIGHTS_PARALLEL=4 sw push '' 'TestTrees=40 TestSerial=50 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -qx 'rc=0' <<< "$got" || { echo "FAIL: stale_weights fails a parallel parent at its subtests' share (160 s over 4, weighted 40): $got" >&2; status=1; }
+got=$(WEIGHTS_PARALLEL=4 sw push '' 'TestTrees=100 TestSerial=50 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -q 'TestTrees took 40 s, weighted 100' <<< "$got" || { echo "FAIL: stale_weights does not read a parallel parent as its subtests' share: $got" >&2; status=1; }
+got=$(WEIGHTS_PARALLEL=4 sw push '' 'TestTrees=40 TestSerial=200 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -q 'TestSerial took 50 s, weighted 200' <<< "$got" || { echo "FAIL: stale_weights does not keep a serial parent's own time: $got" >&2; status=1; }
 
 # scripts/ci-stale-base.sh: a run whose merge is on main's tip passes; one
 # behind it passes with a warning when no file is in common, and fails
