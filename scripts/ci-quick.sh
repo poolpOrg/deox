@@ -1132,7 +1132,12 @@ checker_trees() {
 	for tree in docs bench tools internal/refeval; do
 		rc=0
 		out=$("$deox" check "./$tree/..." 2>&1) || rc=$?
-		n=$(grep -cE '^(ok|skip|FAIL) ' <<< "$out")
+		# A lone program a directory of programs passes over has a skip
+		# line of its own, naming its .dx file ("skip  docs/chapters/code/
+		# web_fetch_wasi.dx (not built for linux/amd64)", #2366), before
+		# its directory's line: not a package, and the summary does not
+		# count it.
+		n=$(grep -E '^(ok|skip|FAIL) ' <<< "$out" | grep -cvE '^skip +[^ ]+\.dx ')
 		# The count deox check's last line gives (cmd/deox/checkall.go
 		# always writes it: "ok: N packages …, M not built", N built and
 		# M skipped, or "FAIL: K of N packages failed …, M not built", N

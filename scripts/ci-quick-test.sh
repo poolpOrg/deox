@@ -471,6 +471,11 @@ got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scrip
 printf '#!/bin/sh\ncase "$2" in ./docs/...) echo "ok    z"; echo "skip  w (not built for linux/amd64)"; echo "docs/chapters/code/arenas_outside.dx:3:1: refused"; echo "FAIL  docs/chapters/code"; echo "FAIL: 1 of 3 packages failed for linux/amd64, 1 not built"; exit 1 ;; esac\necho "ok    y"\necho "ok: 1 packages for linux/amd64, 0 not built"\n' > "$tmp/trees/deox-quick"
 got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"; QUICK_DEOX=$tmp/trees/deox-quick checker_trees > /dev/null 2>&1; echo $?)
 [ "$got" = 0 ] || { echo "FAIL: checker_trees miscounted a failing tree with a skipped package" >&2; status=1; }
+# A lone program passed over in a directory of programs has a skip line
+# naming its .dx file (#2366): not a package, so 2 of 2, not 3.
+printf '#!/bin/sh\necho "ok    z"\necho "skip  docs/chapters/code/web_fetch_wasi.dx (not built for linux/amd64)"\necho "ok    docs/chapters/code"\necho "ok: 2 packages for linux/amd64, 0 not built"\n' > "$tmp/trees/deox-quick"
+got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"; QUICK_DEOX=$tmp/trees/deox-quick checker_trees > /dev/null 2>&1; echo $?)
+[ "$got" = 0 ] || { echo "FAIL: checker_trees counted a lone program's skip line as a package" >&2; status=1; }
 # A package that fails with no file named (an import cycle) fails.
 printf '#!/bin/sh\necho "ok    a"\necho "import cycle"\necho "FAIL  docs/x/code"\necho "FAIL: 1 of 2 packages failed for linux/amd64, 0 not built"\nexit 1\n' > "$tmp/trees/deox-quick"
 got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"; QUICK_DEOX=$tmp/trees/deox-quick checker_trees > /dev/null 2>&1; echo $?)
