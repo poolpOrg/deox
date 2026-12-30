@@ -1893,9 +1893,10 @@ operators, conversions and constants in full.
 - C's own integer types (`c_int`, `c_long`, `c_char`, `c_ssize_t`, ...) exist
   only under C names in the FFI package, so a foreign signature reads like
   its header. `c_size_t`, `c_ssize_t`, `c_ptrdiff_t`, `c_intptr_t` and
-  `c_uintptr_t` are the pointer's width: `u64` and `i64` on a 64-bit
-  target, `u32` and `i32` on wasm32, as `c_long` is 32 bits on Windows
-  and wasm32. A binding is written against them, and an `int` passed to
+  `c_uintptr_t` are the pointer's width: `int` on a 64-bit target,
+  `u32` and `i32` on a 32-bit one (wasm32, armv7 and i686 Linux,
+  Cortex-M, rv32), as `c_long` is 32 bits on Windows and on every
+  32-bit target, and `c_char` has the target's sign. A binding is written against them, and an `int` passed to
   C is converted with `as`, which traps where it does not fit. There is no signed-size type in safe code: a call that returns
   a count or fails returns a `Result`, not minus one.
 
@@ -5501,8 +5502,12 @@ from its deox signature under a private name bound to the real
 symbol with an assembler label, so it can never clash with a header the
 runtime includes; `@c` structs are emitted with their fields in order,
 which is C's layout since every field type has C's representation; the
-`ffi` package holds C's types as distinct typedefs, with platform files
-for the ones whose width differs, C strings, and `string_data` and
+`ffi` package holds C's types as distinct typedefs, with platform files,
+by architecture and by system, for the ones whose width or sign
+differs (char is unsigned on Linux's arm64, arm and RISC-V, signed on
+x86 and on Apple's and Windows's arm64; long and the pointer-width
+types are 32 bits on every 32-bit target), held to each target's C
+compiler by `TestFfiTypesMatchC`, C strings, and `string_data` and
 `string_from` to pass a string's bytes to C and to take a buffer's
 back; `link` directives become `-l` flags, collected from the
 packages a program imports and from no others.

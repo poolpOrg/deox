@@ -1,0 +1,8 @@
+@build(os != "windows" && arch != "wasm32" && arch != "arm" && arch != "riscv32" && arch != "386")
+
+// C's long on the LP64 systems: 64 bits, as the pointer is.
+
+/// C's `long`: 64 bits here, as on every 64-bit system but Windows.
+pub type c_long = i64
+/// C's `unsigned long`: 64 bits here.
+pub type c_ulong = u64

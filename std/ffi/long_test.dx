@@ -1,5 +1,5 @@
-@build(os != "windows" && os != "wasi")
+@build(os != "windows" && arch != "wasm32" && arch != "arm" && arch != "riscv32" && arch != "386")
 
 @test fn c_long_is_64_bits() {
-    assert((1 << 40) as c_long as int == 1 << 40, "long is 64 bits on every system but Windows and wasm32")
+    assert((1 << 40) as c_long as int == 1 << 40, "long is 64 bits on every 64-bit system but Windows")
 }
