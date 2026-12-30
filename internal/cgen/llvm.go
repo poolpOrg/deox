@@ -888,6 +888,13 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 			cParams = append(cParams, fmt.Sprintf("%s *%s", ct, cname))
 			irParams = append(irParams, "ptr")
 			cArgs = append(cArgs, cname)
+		case !l.isScalar(p.Type) && l.g.byPtr(inst, p):
+			// Taken by address (conv.go): the pointer handed on, no
+			// copy in this frame, which may lie above the callee's
+			// scrub (#2395).
+			cParams = append(cParams, fmt.Sprintf("%s const *%s", ct, cname))
+			irParams = append(irParams, "ptr")
+			cArgs = append(cArgs, fmt.Sprintf("(%s *)%s", ct, cname))
 		case !l.isScalar(p.Type):
 			cParams = append(cParams, fmt.Sprintf("%s const *%s", ct, cname))
 			irParams = append(irParams, "ptr")
@@ -1485,6 +1492,10 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 		ct := l.g.cType(p.Type)
 		switch {
 		case p.Mode == ast.Mut:
+			irParams = append(irParams, fmt.Sprintf("%s *%s", ct, name))
+			args = append(args, name)
+		case !l.isScalar(p.Type) && l.g.byPtr(inst, p):
+			// The C face takes it by address too (conv.go): handed on.
 			irParams = append(irParams, fmt.Sprintf("%s *%s", ct, name))
 			args = append(args, name)
 		case !l.isScalar(p.Type):

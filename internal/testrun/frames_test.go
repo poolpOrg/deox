@@ -18,8 +18,9 @@ import (
 // 64, 255, 511, 1400 and 16384 bytes, a seal and a forged open of each,
 // called from a function that holds no secret, so that each call is
 // scrubbed on its way back (docs/secrets.md, step 11): how many 16-byte
-// pieces of the round keys, of H's powers and of the plaintext it finds
-// in the 64 KiB below, and how deep. The test cannot see the backend or
+// pieces of the round keys, of H's powers, of the plaintext and of the
+// Cipher's own bytes, its AES schedule among them, it finds in the 64
+// KiB below, and how deep. The test cannot see the backend or
 // the build mode it runs in; this runs it in each, on the 512-bit
 // kernels and on the 256-bit ones where the machine has them.
 //
@@ -33,10 +34,11 @@ import (
 // reach from 0 to 32 KiB below the test's frame. Under LLVM the helper
 // once inlined clear_below's 64 KiB array, the seal and the open ran
 // below the read, and every row was clean for it (#2395). Read again,
-// LLVM's seal and forged open on the AES instructions' kernels leave 3
-// or 4 pieces of H's powers about 600 bytes below the call: those rows
-// are #2395's known red, logged and not held until its fix
-// (2026-12-30).
+// LLVM's seal and forged open on the AES instructions' kernels left 3
+// or 4 pieces of H's powers about 600 bytes below the call: the C
+// bridge to the Cipher's methods copied the Cipher, its powers in it,
+// into its own frame, above the scrub, until a bridged build passed a
+// large borrowed parameter by address (#2395).
 func TestAesGcmFrames(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds std/crypto/aesgcm's tests eight times")
@@ -73,7 +75,7 @@ func TestAesGcmFrames(t *testing.T) {
 	}
 	t.Setenv("CC", hostCC())
 	t.Setenv("DEOX_TCC", "")
-	row := regexp.MustCompile(`FRAMES n=(\d+) (seal|open): keys (\d+) powers (\d+) plaintext (\d+) reach (-?\d+) deepest (\d+)`)
+	row := regexp.MustCompile(`FRAMES n=(\d+) (seal|open): keys (\d+) powers (\d+) plaintext (\d+) cipher (\d+) reach (-?\d+) deepest (\d+)`)
 	for _, mask := range masks {
 		for _, backend := range []string{"c", "llvm"} {
 			for _, mode := range []string{"fast", "release"} {
@@ -95,7 +97,7 @@ func TestAesGcmFrames(t *testing.T) {
 						t.Fatalf("%d rows, want 10:\n%s", len(rows), out.String())
 					}
 					for _, r := range rows {
-						if reach, _ := strconv.Atoi(r[6]); reach < 0 || reach > 32768 {
+						if reach, _ := strconv.Atoi(r[7]); reach < 0 || reach > 32768 {
 							t.Errorf("the read does not cover the call's own calls (#2395): %s", r[0])
 						}
 					}
@@ -109,11 +111,8 @@ func TestAesGcmFrames(t *testing.T) {
 						k, _ := strconv.Atoi(r[3])
 						p, _ := strconv.Atoi(r[4])
 						x, _ := strconv.Atoi(r[5])
-						if k+p+x == 0 {
-							continue
-						}
-						if backend == "llvm" && mask != "none" && !arm64 && k+x == 0 {
-							t.Logf("#2395's known red, not held (2026-12-30): %s", r[0])
+						w, _ := strconv.Atoi(r[6])
+						if k+p+x+w == 0 {
 							continue
 						}
 						t.Errorf("left below the call: %s", r[0])
