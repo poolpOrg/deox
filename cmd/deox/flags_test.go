@@ -28,6 +28,9 @@ func flagSample(t *testing.T, name string) []string {
 		return []string{"-with", "blas"}
 	case "-cpu":
 		return []string{"-cpu", "x86-64-v3"}
+	case "-buildmode":
+		// deox check's: exe, c-archive or c-shared (#2391).
+		return []string{"-buildmode", "c-archive"}
 	case "-coverpkg=":
 		return []string{"-coverpkg=./..."}
 	case "-coverprofile=":

@@ -308,7 +308,7 @@ func TestSimForeignThread(t *testing.T) {
 			// on the call's task's stack, not the thread's.
 			"ok   cycle_on_low_c_stack (",
 			"FAIL wait_on_c_thread (",
-			"     panic: a callback from C cannot wait: no channel, timer or socket operation inside it\n",
+			"     panic: a callback from C cannot wait: no channel, timer, socket, mutex or task group wait inside it, a mutex the call that made the callback holds among them\n",
 			"FAIL offered_to_c_thread (",
 			"FAIL start_on_c_thread (",
 			"ok   foreign_call_on_c_thread (",

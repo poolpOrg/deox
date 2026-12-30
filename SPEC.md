@@ -5523,6 +5523,19 @@ Calling C is a first-class, zero-marshalling operation:
   `.text.boot`: a Mach-O object names a section by its segment too, so
   `@section` is an error when the target is darwin (or iOS). A value placed or exported is in the object
   with its value, which is a constant.
+  A library's exports (`-buildmode=c-archive` or `c-shared`, which
+  `deox check` takes too) are what its C header declares, so each
+  parameter, result and exported value must be a type that header can
+  spell: a number, a bool, a raw pointer to one, an `extern "c"` fn or
+  a non-generic `@c` struct of those (arrays as fields). An Option, a
+  Result, an array by value, `i128` and `u128`, a tuple, an enum and a
+  struct that is not `@c` are refused at check, in the build's words
+  (#2391). A program's exports are its own C's or assembly's, which
+  read deox's representation, and keep only the rule every check has,
+  a value C can hold without dropping it: std's freestanding runtime
+  exports `runtime_switch_contexts`, an array its assembly reads, and
+  an export may take a `u128` or an array of secrets from C built into
+  the same program. The language server checks a package as a program.
   An export's name is the program's C symbol for every object linked
   with it, so it must not be one C already gives a meaning:
   - **Refused at check:** the runtime's own names (those starting
@@ -5831,7 +5844,12 @@ waits for good, with no message, is the
 initialisers waiting on a channel such a task would send on, a thread
 of C's they start and join that calls the library back, and a task
 started by such a task rather than by the group they join (#2293). A
-panic in a library aborts the process, as in a program. A library
+panic in a library aborts the process, as in a program. A panic in an
+export that C called from inside a callback the library made, an
+export reached through another, runs the cleanups of the library's
+frames further out as well, the outer export's, across the host's C
+frames between them, which never resume; then the process aborts
+(#2391). A library
 leaves the process's signals to its host: it does not ignore
 `SIGPIPE` as a program does, and a write to a closed pipe or socket on
 its threads, which block the signal (and on Darwin, where a socket's

@@ -107,6 +107,34 @@ func TestErrors(t *testing.T) {
 	}
 }
 
+// TestLibraryErrors runs every program under testdata/lib twice: checked
+// as a library (Config.Library, -buildmode=c-archive or c-shared), its
+// `// ERROR` comments are held as TestErrors holds them; checked as a
+// program, it has no error at all. A library's header must spell an
+// export's types; a program's exports are its own C's or assembly's,
+// which read deox's types (#2391).
+func TestLibraryErrors(t *testing.T) {
+	files, _ := filepath.Glob("testdata/lib/*.dx")
+	if len(files) == 0 {
+		t.Fatal("no library test files")
+	}
+	for _, name := range files {
+		t.Run(filepath.Base(name), func(t *testing.T) {
+			src, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			matchErrors(t, name, string(src), func() []*Error {
+				_, errs := Check(Config{StdRoot: stdRoot, Library: true}, name, src)
+				return errs
+			}())
+			if _, errs := Check(Config{StdRoot: stdRoot}, name, src); len(errs) > 0 {
+				t.Errorf("checked as a program: %v, want no error", errs)
+			}
+		})
+	}
+}
+
 // matchErrors holds the errors of the file name, whose source is src, to
 // its `// ERROR "substring"` comments: every error expected, and every
 // expectation met. An error in another file is one too many.
