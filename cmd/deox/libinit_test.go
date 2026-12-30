@@ -147,8 +147,11 @@ func TestLibInitCallsBack(t *testing.T) {
 						t.Fatalf("the host hung, as it did when the start and the task it waited for waited for each other:\n%s", out)
 					case err == nil:
 						t.Errorf("the host ended well, where it should panic:\n%s", out)
-					case !strings.Contains(string(out), want):
-						t.Errorf("the host's output does not say %q:\n%s", want, out)
+					case strings.Count(string(out), want) != 1:
+						// Once: the drop of a group on the way out of the
+						// panicking wait meets the same wait, and is not to
+						// say it again (#2334).
+						t.Errorf("the host's output says %q %d times, want once:\n%s", want, strings.Count(string(out), want), out)
 					case strings.Contains(string(out), "WARNING: ThreadSanitizer"):
 						t.Errorf("ThreadSanitizer reports:\n%s", out)
 					}

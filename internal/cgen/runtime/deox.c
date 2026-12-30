@@ -758,6 +758,8 @@ void dx_init(int argc, char **argv) {
 
 static void dx_unwind(const char *msg, size_t len);
 static void dx_backtrace(void);
+static bool dx_panic_again(const char *msg);
+__attribute__((noreturn)) static void dx_panic_wait(const char *msg);
 
 /* The profiler and the task dump live in their own section at the end of
  * this file; these are its hooks in the rest of the runtime. */
@@ -811,17 +813,26 @@ static void dx_panic_log(const char *msg, int len) {
 static void dx_sched_report_if(void);
 #endif
 
-__attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
+static void dx_panic_note_wait(const char *msg);
+
+/* wait: msg refuses a wait (dx_panic_wait). */
+__attribute__((noreturn)) static void dx_panic_at(const char *msg, bool wait) {
 	DX_FX_CHECK(4, "panics");
 	DX_FX_PANICKING();
 	fflush(stdout);
-	fprintf(stderr, "panic: %s\n", msg);
-	dx_panic_log(msg, (int)strlen(msg));
-	fflush(stderr);
-	dx_backtrace();
+	/* A refused wait met again by a cleanup of its own unwind: said
+	 * once, and the cleanups left run as the first panic's would have. */
+	bool again = dx_panic_again(msg);
+	if (wait && !again) dx_panic_note_wait(msg);
+	if (!again) {
+		fprintf(stderr, "panic: %s\n", msg);
+		dx_panic_log(msg, (int)strlen(msg));
+		fflush(stderr);
+		dx_backtrace();
 #ifdef DX_SIM
-	dx_sim_report();
+		dx_sim_report();
 #endif
+	}
 	dx_unwind(msg, strlen(msg));
 	fflush(stdout);
 	dx_cov_flush();
@@ -831,6 +842,8 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 #endif
 	abort();
 }
+
+__attribute__((noreturn)) void dx_panic_cstr(const char *msg) { dx_panic_at(msg, false); }
 
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
 	DX_FX_CHECK(4, "panics");
@@ -1160,6 +1173,11 @@ struct dx_task {
 	/* gpu.cpu(): the group of a kernel's invocation the task runs, or
 	 * NULL (dx_gpu_group_run). */
 	struct dx_gpu_group *gpu;
+	/* The wait the task's panic refused (dx_panic_wait), or NULL: a
+	 * cleanup of that panic's unwind that meets the same refusal again,
+	 * a group's drop joining the group whose wait panicked, ends the
+	 * same way without saying it a second time (#2334). */
+	const char *panicked;
 #ifdef DX_SIM
 	int sim_host; /* the simulated host it runs as (sim.host), 0 for 127.0.0.1 */
 #endif
@@ -2492,6 +2510,30 @@ static void dx_unwind(const char *msg, size_t len) {
 	}
 }
 
+/* Whether msg is the refusal of a wait that the running task's panic
+ * already said (dx_panic_wait), met again by one of the cleanups its
+ * unwind runs: a group's drop that joins the group whose wait panicked,
+ * in a library's initialisers (DX_LIB_WAITED) or in a callback from C
+ * (dx_callback_no_wait). Any other panic of a cleanup is said, the same
+ * text or not: a second lock poisoned is a second panic (#2334). */
+static bool dx_panic_again(const char *msg) {
+	dx_worker *w = dx_worker_now();
+	if (w == NULL || w->current == NULL) return false;
+	dx_task *t = w->current;
+	return t->panicked != NULL && strcmp(t->panicked, msg) == 0;
+}
+
+/* msg noted on the running task as the wait its panic refused. */
+static void dx_panic_note_wait(const char *msg) {
+	dx_worker *w = dx_worker_now();
+	if (w != NULL && w->current != NULL && w->current->panicked == NULL) w->current->panicked = msg;
+}
+
+/* A wait refused: the panic, the refusal noted on the task, so that
+ * the same refusal met again by the unwind's cleanups is not said
+ * again. */
+__attribute__((noreturn)) static void dx_panic_wait(const char *msg) { dx_panic_at(msg, true); }
+
 /* t is the running task. Most tasks end with no root: one load. */
 static inline void dx_collect_at_end(dx_task *t) {
 	if (t->gc.nroots > 0) dx_collect_rounds(&t->gc);
@@ -3222,7 +3264,7 @@ static void dx_callback_no_wait(dx_task *t, pthread_mutex_t **unlock, int n) {
 	if (t->callback == 0) return;
 	for (int i = 0; i < n; i++)
 		if (unlock[i] != NULL) pthread_mutex_unlock(unlock[i]);
-	dx_panic_cstr("a callback from C cannot wait: no channel, timer or socket operation inside it");
+	dx_panic_wait("a callback from C cannot wait: no channel, timer or socket operation inside it");
 }
 
 /* dx_park switches to the worker; the worker releases the given mutexes
@@ -4119,13 +4161,13 @@ static void dx_lib_join(struct dx_wg *w) {
 	if (dx_lib_overflowed) {
 		pthread_mutex_unlock(&dx_lib_mu);
 		pthread_mutex_unlock(&w->mu);
-		dx_panic_cstr(DX_LIB_OVERFLOWED);
+		dx_panic_wait(DX_LIB_OVERFLOWED);
 	}
 	for (int i = 0; i < dx_lib_nblocked; i++) {
 		if (dx_lib_blocked[i]->counted_in == w) {
 			pthread_mutex_unlock(&dx_lib_mu);
 			pthread_mutex_unlock(&w->mu);
-			dx_panic_cstr(DX_LIB_WAITED);
+			dx_panic_wait(DX_LIB_WAITED);
 		}
 	}
 	dx_lib_init_wait = w;
@@ -5801,7 +5843,7 @@ static void dx_poll_unregister(int fd, int events, dx_pollwait *w) {
  * other descriptor, a pipe or a terminal, would wait for ever, and is
  * refused where it begins, with the reason. */
 __attribute__((noreturn)) static void dx_sim_no_wait(void) {
-	dx_panic_cstr("cannot wait on a descriptor under simulation: only sockets are simulated, and a pipe or a terminal is not one; run this test without -sched");
+	dx_panic_wait("cannot wait on a descriptor under simulation: only sockets are simulated, and a pipe or a terminal is not one; run this test without -sched");
 }
 
 /* A simulated socket's descriptor is DX_SIM_FD0 or more, far above

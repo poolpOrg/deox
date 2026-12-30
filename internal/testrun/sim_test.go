@@ -322,9 +322,10 @@ func TestSimForeignThread(t *testing.T) {
 				"ok   busy_c_thread (", "     C's thread: 1999 from C, a case of true\n     the parked task got 9\n",
 				"ok   clock_on_c_thread (", "     C's thread read the clock: true\n     joined\n")
 			passed += 3
-			// A guest starts its task; its wait, then its group's drop
-			// in the cleanup, are a callback's, refused.
-			waits += 2
+			// A guest starts its task; its wait is a callback's, refused,
+			// and its group's drop in the cleanup meets the same refusal,
+			// which is not said again (#2334).
+			waits++
 		} else {
 			// The simulator's queue and clock are its thread's alone.
 			want = append(want,
