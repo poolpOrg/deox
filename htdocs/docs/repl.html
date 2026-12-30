@@ -149,7 +149,11 @@ earlier input, as an inner block does (SPEC §11.4), and two
 declarations of one name in one input are refused, as in one block.
 <code>let x = x + 1</code> in a later input is allowed. A hidden value lives
 until the session ends, as a hidden local lives until its block
-ends.</li>
+ends. A stored closure that changes its copy of a variable is refused
+as in <code>main</code> (SPEC §2.9) when an input reads the variable after it:
+in the closure's input, or in a later one, which is then the input
+refused, at its read. The session passing the variable on to the
+next input is not such a read.</li>
 <li>**<code>main</code>** is <code>fn main() -&gt; Result[(), Error]</code>, as a script's, so
 <code>?</code> works on any error. An input that ends through an error prints
 <code>error:</code> and the message, as a <code>main</code> would (SPEC §11.15), and is
