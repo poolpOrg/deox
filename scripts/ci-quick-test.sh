@@ -711,6 +711,9 @@ got=$(sw merge_group '+func TestNew(t *testing.T) {' "$w" 30m)
 { grep -qx 'rc=1' <<< "$got" && grep -q '^::error title=the driver.s shard nears its timeout' <<< "$got"; } || { echo "FAIL: stale_weights off main, the change adding TestNew, does not fail: $got" >&2; status=1; }
 got=$(sw merge_group "+driver_weights='TestSlow=30'" "$w" 30m)
 grep -qx 'rc=1' <<< "$got" || { echo "FAIL: stale_weights off main, the change editing driver_weights, does not fail: $got" >&2; status=1; }
+# A timeout it cannot read is refused, not a shard left unchecked.
+got=$(sw push '' "$w" 1h30m)
+{ grep -qx 'rc=1' <<< "$got" && grep -q "cannot read the timeout '1h30m'" <<< "$got"; } || { echo "FAIL: stale_weights passes a timeout it cannot read: $got" >&2; status=1; }
 # A test whose subtests run in parallel reads about 0 s on its own line
 # (TestCheckTrees, 0.04 s, #2389): it counts its leaf subtests' sum over
 # the tests run at once, 160 s over 4 here, so at its weight of 40 it

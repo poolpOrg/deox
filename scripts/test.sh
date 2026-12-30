@@ -595,7 +595,15 @@ stale_weights() {
 	# three quarters of TIMEOUT.
 	took=$(sed -nE 's/^(ok  |FAIL)	[^	]+	([0-9.]+)s.*$/\2/p' "$log" | head -n 1)
 	limit=$(awk -v t="$timeout" 'BEGIN { n = t + 0; u = substr(t, length(n "") + 1); if (u == "h") n *= 3600; else if (u == "m") n *= 60; else if (u != "s" && u != "") n = 0; print n * 3 / 4 }')
-	[ -n "$took" ] && [ "${limit%.*}" -gt 0 ] && awk -v t="$took" -v l="$limit" 'BEGIN { exit !(t >= l) }' || return 0
+	# A TIMEOUT it cannot read (1h30m, a typo) is refused, never a shard
+	# left unchecked; none given (ci-quick-test.sh's drift rows) checks
+	# the drift alone.
+	[ -n "$timeout" ] || return 0
+	if [ "${limit%.*}" -le 0 ]; then
+		echo "::error title=the driver's shard nears its timeout::stale_weights cannot read the timeout '$timeout' (N followed by s, m or h): the shard's time is not checked. Fix: driver_timeout in scripts/test.sh."
+		return 1
+	fi
+	[ -n "$took" ] && awk -v t="$took" -v l="$limit" 'BEGIN { exit !(t >= l) }' || return 0
 	local level=error status=1 why=""
 	if [ "${GITHUB_EVENT_NAME:-push}" != push ] && ! weights_own "$out"; then
 		level=warning status=0 why=" A warning here, not a failure: the drift is main's, not this change's."

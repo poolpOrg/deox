@@ -233,6 +233,9 @@ def red_began(history, failed):
 # of in this run (job_tests fills it from the logs it reads).
 DRIVER_JOB = "test ./cmd/deox ("
 DRIFT = set()
+# Whether this run has a driver job that finished: without one, no
+# drift is no news, and the weights issue stays as it is.
+DRIVER_SEEN = []
 
 
 def drift_in(log):
@@ -284,6 +287,7 @@ def job_tests():
         if not log:
             continue
         if j["name"].startswith(DRIVER_JOB):
+            DRIVER_SEEN.append(j["name"])
             DRIFT.update(drift_in(log))
         pend = []
         subs = {}
@@ -432,7 +436,7 @@ def report_weights(history):
     """The weights issue (STALE): open, or commented on, while a test
     drifts in this run and in the finished run before it; closed on a
     run where none does. Lines for the summary."""
-    if not history:
+    if not history or not DRIVER_SEEN:
         return []
     prev = history[0]
     url = f"https://github.com/{REPO}/actions/runs/{RUN}"
@@ -446,7 +450,12 @@ def report_weights(history):
                 "is the refresh of driver_weights in scripts/test.sh; this closes on the first main run where "
                 "no test drifts twice.")
         if issue:
-            post("api", "-X", "POST", f"repos/{REPO}/issues/{issue['number']}/comments", "-f", f"body={body}")
+            # Once per set of tests: a run that finds the same tests as
+            # the issue's last word adds nothing to it.
+            n = issue.get("comments", 0)
+            last = (api(f"repos/{REPO}/issues/{issue['number']}/comments?per_page=1&page={n}") or [{}])[-1].get("body", "") if n else issue.get("body", "")
+            if not last.startswith(f"{', '.join(twice)} drifted"):
+                post("api", "-X", "POST", f"repos/{REPO}/issues/{issue['number']}/comments", "-f", f"body={body}")
         else:
             post("api", "-X", "POST", f"repos/{REPO}/issues", "-f", f"title={STALE}: {', '.join(twice)}", "-f", f"body={body}")
         return [f"\nThe driver's weights drift twice running: {', '.join(twice)} ({'#' + str(issue['number']) if issue else 'a new issue'})."]
