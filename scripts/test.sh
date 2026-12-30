@@ -455,13 +455,12 @@ job_frontend() {
 # runner (each the median of three green runs of main, 30 December:
 # 52679555288, 52694894356, 52695471626), which spread its shards
 # evenly (shard_pattern); the others count three (they average two).
-# The old ones (13 December) had gone stale: TestWebJSPI weighed 23 and
-# took 263, TestCycleDropPhases 16 and 109, and four tests of 40 to 73
-# s had no weight. That left shard 3 at 1599 to 1670 of its 1800 s on
-# those runs, against 932 to 1397 for the others, and it timed out on
-# 439686914 (run 52703310353). With these weights the three shards'
-# medians sum to 1250, 1323 and 1293 s. warn_weights says when they go
-# stale again.
+# The ones of 13 December had gone stale (TestWebJSPI weighed 23 and
+# took 263) and left one shard of three at 1599 to 1670 of its 1800 s,
+# until it timed out on 439686914 (#2319). These weights, unweighted
+# tests at three, deal main's tree at 56e09bba0 into four shards of
+# 1026, 1023, 1023 and 1023 s. stale_weights fails the
+# driver's job when one is off by twice or more again.
 driver_weights='TestWebJSPI=263 TestFreestanding=198 TestThreadSanitizerSeesTasks=180 TestBackendsAgreeOnExamples=153 TestCycleDropPhases=109 TestCrossBuildRuns=105 TestHostTargetIsIdentical=80 TestCortexMBlink=79 TestClosureSharesUnderSanitizers=73 TestWebJSPIBrowser=67 TestUIRouteBrowser=66 TestWasmExamples=64 TestWeb=55 TestUIBrowser=54 TestWebBrowser=50 TestDeadlock=48 TestDropPanicOnce=48 TestParallelUnits=48 TestUITodoServedBrowser=46 TestUIInputsBrowser=45 TestTodoBrowser=44 TestUIOpsBrowser=43 TestMutexPoison=40 TestUILinkBrowser=40 TestUIOrderBrowser=39 TestUIEventsBrowser=38 TestUIHydrateBrowser=38 TestWebSocketBrowser=38 TestUIDefaultsBrowser=37 TestUIFocusBrowser=37 TestUISVGBrowser=37 TestUIFloodBrowser=36 TestUILiveBrowser=36 TestUIBurstBrowser=35 TestCWords=32 TestUIDropBrowser=29 TestWebSocket=29 TestWasmTests=27 TestWasmTasks=26 TestWasmPageNoPrintf=25 TestOptionOrder=24 TestWebPageLoadsItsJS=24 TestJupyter=23 TestUIHydrateBench=23 TestAllocFailure=22 TestBoot=22 TestAllocSites=21 TestUINestedBrowser=21 TestAllocSiteRows=20 TestHandoffStress=20 TestRV32VirtBlink=20 TestBackendsAgree=19 TestFreeAsm=19 TestSimQuic=19 TestUnusedTablesAreDropped=19 TestWasmSim=19 TestCacheIsPerTarget=18 TestPanicKeepsHolds=18 TestUIBench=18 TestWasmEndCollect=18 TestWebPageBudget=18 TestBuildCover=17 TestStreamNamedFields=16 TestCoverLLVMBuild=15 TestGlobalsAtomic=15 TestHTTPSender=15 TestLandingPads=15 TestSimdWasm=15 TestWasmTraceNames=14 TestFastCache=13 TestSchedStatsThreadSanitizer=13 TestTypedJSON=13 TestWebJSComments=13 TestAllocSiteRowsSim=12 TestCArchiveMainThread=12 TestConstHeap=12 TestVersion=12 TestBuildValues=11 TestCPUProfileTasks=11 TestDebugCache=11 TestDeepCollectWasi=11 TestParkDropNative=11 TestWebTests=11 TestAudit=10 TestCPUProfileHotFunction=10'
 job_driver() {
 	local part run=() k n
@@ -479,6 +478,34 @@ job_driver() {
 	# (driver_weights, 13 December) is its own change.
 	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 30m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
 	warn_weights "test-driver${part:+-$k}.log" "$driver_weights"
+}
+
+# stale_weights LOG WEIGHTS: fails, with an error annotation for each,
+# when a test of a go test -v log took 30 s or more and WEIGHTS gives
+# it no weight, or one it is off by twice or more and by 30 s or more,
+# either way: the shards are then dealt on figures that are no longer
+# true. The 30 s keeps a slow runner's day from failing it: with fresh
+# weights, 56e09bba0's run had TestUINestedBrowser at 43 s against 21. ci.yml's driver job
+# runs it after the tests, as a step of its own (test.sh
+# driver-weights). warn_weights warned of TestWebJSPI's 263 s on every
+# run for a week before its shard timed out (#2319): a failure is read.
+stale_weights() {
+	local log=$1 weights=$2 out
+	if [ ! -f "$log" ]; then
+		echo "stale_weights: no log $log" >&2
+		return 1
+	fi
+	out=$(sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/\2 \3/p' "$log" |
+		awk -v w="$weights" '
+			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
+			$2 < 30 { next }
+			!($1 in weight) { printf "%s took %.0f s and has no weight\n", $1, $2; next }
+			($2 >= 2 * weight[$1] || $2 <= weight[$1] / 2) && ($2 - weight[$1] >= 30 || weight[$1] - $2 >= 30) { printf "%s took %.0f s, weighted %s\n", $1, $2, weight[$1] }')
+	[ -n "$out" ] || return 0
+	printf '%s\n' "$out" | while IFS= read -r line; do
+		echo "::error title=the driver's shard weights are stale::$line: measure driver_weights in scripts/test.sh again"
+	done
+	return 1
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
@@ -1752,6 +1779,11 @@ pkg)
 	;;
 check-htdocs)
 	check_htdocs
+	;;
+driver-weights)
+	# The driver job's log, after its tests (ci.yml): stale_weights.
+	[ "$#" -eq 2 ] || usage
+	stale_weights "$2" "$driver_weights"
 	;;
 dry-run)
 	dry_run
