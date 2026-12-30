@@ -81,6 +81,22 @@ func TestAndroidExamples(t *testing.T) {
 				built.Add(1)
 			})
 		}
+		// The mitigations docs/hardening.md says a Linux target gets,
+		// Android's included, under both backends (#2355): a PIE with
+		// RELRO and BIND_NOW, a stack that is not executable, and the
+		// stack canaries, ___stack_chk_fail from bionic.
+		t.Run(tg+"/hardened", func(t *testing.T) {
+			t.Parallel()
+			src, _ := filepath.Abs("../../examples/hello/hello.dx")
+			for _, b := range []string{"c", "llvm"} {
+				out := filepath.Join(t.TempDir(), "hello-"+b)
+				build(t, "-backend="+b, "-target", tg, "-o", out, src)
+				checkAndroidELF(t, out, machine, elf.ET_DYN, true)
+				if got := elfMitigations(t, out); !got.pie || !got.relro || !got.now || got.execStack || !got.canary {
+					t.Errorf("-backend=%s: %+v, want a PIE with RELRO, BIND_NOW, a stack that is not executable and __stack_chk_fail", b, got)
+				}
+			}
+		})
 		t.Run(tg+"/libraries", func(t *testing.T) {
 			t.Parallel()
 			pkg, _ := filepath.Abs("testdata/carchive/greet")

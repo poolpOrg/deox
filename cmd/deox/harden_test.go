@@ -2,6 +2,7 @@ package main
 
 import (
 	"debug/elf"
+	"debug/macho"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,6 +82,76 @@ func elfMitigations(t *testing.T, path string) mitigations {
 	}
 	syms, _ := f.DynamicSymbols()
 	m.canary = slices.ContainsFunc(syms, func(s elf.Symbol) bool { return s.Name == "__stack_chk_fail" })
+	return m
+}
+
+// TestHardenedMachO checks, on macOS, that a program built for this
+// machine, for iOS and for its simulator has the stack canaries
+// docs/hardening.md says every target but Windows gets, under both
+// backends (#2355): it imports ___stack_chk_fail, which only a
+// function compiled with the stack protector calls. It also checks
+// what the platform gives the executable: position-independent
+// (MH_PIE) and a stack that is not executable (no
+// MH_ALLOW_STACK_EXECUTION). This machine's program is run; iOS's are
+// built and read. The iOS SDK and clang are the macOS runners', so
+// neither is a skip there.
+func TestHardenedMachO(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("reads Mach-O executables built on macOS")
+	}
+	t.Parallel()
+	if _, err := llvmClang(); err != nil {
+		t.Fatalf("the LLVM backend's clang: %v", err)
+	}
+	cache, dir := sharedCache(t), t.TempDir()
+	src, _ := filepath.Abs("../../examples/hello/hello.dx")
+	for _, tg := range []string{"", "ios/arm64", "iossimulator/arm64"} {
+		for _, b := range []string{"c", "llvm"} {
+			name := tg
+			if name == "" {
+				name = "host"
+			}
+			t.Run(name+"/"+b, func(t *testing.T) {
+				t.Parallel()
+				bin := filepath.Join(dir, strings.ReplaceAll(name, "/", "-")+"-"+b)
+				args := []string{"build", "-backend=" + b, "-o", bin}
+				if tg != "" {
+					args = append(args, "-target", tg)
+				}
+				if out, err := deox(t, cache, []string{"CC="}, append(args, src)...); err != nil {
+					t.Fatalf("deox %s: %v\n%s", strings.Join(args, " "), err, firstLines(out, 30))
+				}
+				if tg == "" {
+					if out, err := exec.Command(bin).Output(); err != nil || string(out) != "hello, world\n" {
+						t.Fatalf("the program printed %q, %v", out, err)
+					}
+				}
+				got := machoMitigations(t, bin)
+				if !got.pie || got.execStack || !got.canary {
+					t.Errorf("%+v, want a PIE, a stack that is not executable and ___stack_chk_fail", got)
+				}
+			})
+		}
+	}
+}
+
+// machoMitigations reads what TestHardenedMachO checks from a Mach-O
+// executable: its header's MH_PIE and MH_ALLOW_STACK_EXECUTION flags,
+// and whether it imports ___stack_chk_fail (C's __stack_chk_fail, with
+// Mach-O's leading underscore).
+func machoMitigations(t *testing.T, path string) mitigations {
+	t.Helper()
+	f, err := macho.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	m := mitigations{pie: f.Flags&macho.FlagPIE != 0, execStack: f.Flags&macho.FlagAllowStackExecution != 0}
+	syms, err := f.ImportedSymbols()
+	if err != nil {
+		t.Fatalf("%s: the imported symbols: %v", path, err)
+	}
+	m.canary = slices.Contains(syms, "___stack_chk_fail")
 	return m
 }
 
