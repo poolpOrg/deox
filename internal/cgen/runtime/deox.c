@@ -3450,8 +3450,11 @@ static int dx_mon_thread(pthread_t *th, const pthread_attr_t *attr, void *(*fn)(
 /* Gives a proc the monitor took to a thread: a spare, or a new one.
  * False when there is neither, and the proc is left pending. A thread
  * refused for want of memory or by the system is no limit: the proc is
- * left pending, the monitor tries again at its next look, and the run
- * says once why its tasks wait (#2320). A thread in a foreign call may
+ * left pending, the monitor tries again, less often each time
+ * (DX_MON_REFUSED_MAX_NS), and the run says once why its tasks wait
+ * (#2320). A thread that is never started leaves the proc to the first
+ * thread whose call returns, and the tasks wait until then, however
+ * long. A thread in a foreign call may
  * return at any time and give the proc its thread, so this is not a
  * deadlock the runtime can call one, and a panic here could end a
  * program that was only slow. */
@@ -3535,6 +3538,13 @@ static bool dx_mon_hand(dx_proc *p) {
  * where it gives way to what waits. It then pays the requeueing once in
  * that many scans, and only while something waits. */
 #define DX_MON_STREAK 4
+/* The longest wait between two tries at a refused thread (#2320): the
+ * first comes DX_MON_SLOW_NS after the refusal and each later one twice
+ * as long after the last, up to this, so a system that keeps refusing
+ * is asked some fifteen times a second, not a thousand. A thread whose
+ * foreign call returns takes the pending proc meanwhile (dx_spare_wait),
+ * whatever the wait. */
+#define DX_MON_REFUSED_MAX_NS 64000000
 
 static bool dx_dump_active(void);
 
@@ -3557,7 +3567,15 @@ static int64_t dx_mon_scan(void) {
 		dx_mon.pending = again->pending;
 	}
 	pthread_mutex_unlock(&dx_mon.mu);
-	if (again != NULL && !dx_mon_hand(again)) return DX_MON_SLOW_NS;
+	static int64_t backoff; /* the wait before the next try, or 0 */
+	if (again != NULL) {
+		if (!dx_mon_hand(again)) {
+			backoff = backoff == 0 ? DX_MON_SLOW_NS : backoff * 2;
+			if (backoff > DX_MON_REFUSED_MAX_NS) backoff = DX_MON_REFUSED_MAX_NS;
+			return backoff;
+		}
+		backoff = 0;
+	}
 	int n = dx_sched.nworkers, nforeign = 0;
 	bool demand = !dx_global_seems_empty();
 	dx_proc *take = NULL;
@@ -12275,7 +12293,10 @@ bool dx_asite_refused(dx_asite *s) {
 	}
 	if (hits < dx_asite_from || (dx_asite_only && hits != dx_asite_from) || strcmp(s->func, dx_asite_func) != 0) return false;
 	if (dx_asite_line != 0 && s->line != dx_asite_line) return false;
-	if (hits == dx_asite_from) dx_asite_say("refused", s, hits);
+	/* Its 1st, 2nd, 4th... refusal, so that a run can tell how often a
+	 * refused site was tried again (#2320) without a line for each. */
+	int nth = hits - dx_asite_from + 1;
+	if ((nth & (nth - 1)) == 0) dx_asite_say("refused", s, hits);
 	return true;
 }
 #endif

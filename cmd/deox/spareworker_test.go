@@ -24,7 +24,9 @@ const spareRefused = "no thread could be started to run tasks while the others a
 // again and the second task still runs beside the call, and the run
 // says once why. Before, the proc waited for the call to return and the
 // limit on threads came down for good, with nothing said, which in a
-// library whose every thread waits in a foreign call was a hang.
+// library whose every thread waits in a foreign call was a hang. With
+// every start refused, the second task waits for the call to return,
+// said once, and the tries come less often each time.
 func TestSpareWorkerRefused(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" {
@@ -50,6 +52,30 @@ func TestSpareWorkerRefused(t *testing.T) {
 			if strings.Count(got, spareRefused) != 1 {
 				t.Errorf("%s, %s: want the run to say once %q:\n%s", backend, site, spareRefused, got)
 			}
+		}
+		// Every start refused: the second task waits for the call to
+		// return and its thread to take the proc, the run says so once
+		// for all the tries, and the tries, less often each time, keep
+		// the process off the processor while it waits.
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		cmd := exec.CommandContext(ctx, bin)
+		cmd.Env = append(os.Environ(), "DEOX_WORKERS=1", "DEOX_TEST_ALLOC_SITE=dx_mon_thread")
+		out, err := cmd.CombinedOutput()
+		cancel()
+		got := string(out)
+		a, b, c := strings.Index(got, "sleeping\n"), strings.Index(got, "ran beside it\n"), strings.Index(got, "slept\n")
+		if err != nil || a < 0 || b < a || c < a {
+			t.Errorf("%s, every start refused: %v, want both tasks to end once the call returns:\n%s", backend, err, got)
+		}
+		if n := strings.Count(got, spareRefused); n != 1 {
+			t.Errorf("%s, every start refused: said %d times, want once:\n%s", backend, n, got)
+		}
+		// The site says its 1st, 2nd, 4th... refusal. Over the 600 ms
+		// call, tries at 1, 3, 7... ms and then every 64 ms are some
+		// fifteen, five lines; a try at every look, each millisecond,
+		// would be some six hundred, ten lines.
+		if n := strings.Count(got, "dx-asite refused dx_mon_thread "); n < 1 || n > 6 {
+			t.Errorf("%s, every start refused: %d refusal lines (the 1st, 2nd, 4th... said), want 1 to 6, the tries spaced out:\n%s", backend, n, got)
 		}
 	}
 }

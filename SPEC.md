@@ -3151,9 +3151,12 @@ computes in C for a long time is given up like one that sleeps, so a
 program can run more threads than it has workers for a while; the limit
 is what bounds it. A thread the system refuses, or that there is no
 memory for, is no limit: the call's proc waits, the runtime tries again
-at each look until a thread starts, and the run says once on standard
-error why its tasks wait (#2320), since a call may return at any time
-and a panic there could end a program that was only slow.
+a millisecond on and then twice as long after each refusal, up to 64
+ms, and the run says once on standard error why its tasks wait (#2320).
+If no thread is ever started, the proc goes to the first thread whose
+foreign call returns, and until then the tasks wait, with no bound and
+no panic: the runtime cannot tell a call that will return from one that
+never will, and a panic there could end a program that was only slow.
 
 What a task may assume about threads: one thread from one park to the
 next. A task runs on whichever thread took it from a queue, and may be
