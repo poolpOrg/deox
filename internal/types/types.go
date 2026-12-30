@@ -261,6 +261,66 @@ func EffectsString(e uint8) string {
 	return sb.String()
 }
 
+// FnFlagsCover reports whether a value of type have may stand where
+// want is wanted as far as Plain goes: at each function type in want
+// marked Plain, the value's has no environment either (Plain, or a C
+// function pointer). Identical ignores Plain; a join of two branches
+// takes the type that covers the other, so that a closure with
+// captures is never given the type of one without, which is copied as
+// a plain struct (SPEC §2.9, #2249). want and have are Identical but
+// for the marks.
+func FnFlagsCover(want, have Type) bool {
+	switch w := want.(type) {
+	case *Signature:
+		h, ok := have.(*Signature)
+		if !ok {
+			return true
+		}
+		if w.Plain && !h.Plain && h.Extern == "" {
+			return false
+		}
+		if w.Result != nil && h.Result != nil {
+			return FnFlagsCover(w.Result, h.Result)
+		}
+		return true
+	case *Tuple:
+		h, ok := have.(*Tuple)
+		if !ok || len(h.Elems) != len(w.Elems) {
+			return true
+		}
+		for i := range w.Elems {
+			if !FnFlagsCover(w.Elems[i], h.Elems[i]) {
+				return false
+			}
+		}
+		return true
+	case *Array:
+		if h, ok := have.(*Array); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Ref:
+		if h, ok := have.(*Ref); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Chan:
+		if h, ok := have.(*Chan); ok {
+			return FnFlagsCover(w.Elem, h.Elem)
+		}
+	case *Named:
+		h, ok := have.(*Named)
+		if !ok || len(h.Args) != len(w.Args) {
+			return true
+		}
+		for i := range w.Args {
+			if !FnFlagsCover(w.Args[i], h.Args[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return true
+}
+
 // AsPlain is the signature marked Plain.
 func (s *Signature) AsPlain() *Signature {
 	c := *s
@@ -578,7 +638,11 @@ func (n *Named) Instantiate(args []Type) *Named {
 	if len(args) == 0 {
 		return o
 	}
-	key := keyList(args, true)
+	// Plain is not part of a type's key, nor of Identical; an instance's
+	// arguments keep it all the same, so that Box[F] of a closure with
+	// captures is not the instance of one without, whose F a join, a
+	// copy and an assignment read (#2249, main's review of #2257).
+	key := keyList(args, true) + fnMarkKey(args)
 	if o.instances == nil {
 		o.instances = map[string]*Named{}
 	}
@@ -795,6 +859,52 @@ func keyList(ts []Type, units bool) string {
 		parts[i] = keyString(t, units)
 	}
 	return strings.Join(parts, ",")
+}
+
+// fnMarkKey tells apart, for an instance's key, arguments that differ
+// only in the Plain marks of the function types they hold: a mark for
+// each function type, in order, and "" when none is marked.
+func fnMarkKey(args []Type) string {
+	var sb strings.Builder
+	var walk func(t Type, seen map[*Named]bool)
+	walk = func(t Type, seen map[*Named]bool) {
+		switch x := t.(type) {
+		case *Signature:
+			if x.Plain {
+				sb.WriteByte('P')
+			} else {
+				sb.WriteByte('-')
+			}
+			if x.Result != nil {
+				walk(x.Result, seen)
+			}
+		case *Tuple:
+			for _, e := range x.Elems {
+				walk(e, seen)
+			}
+		case *Array:
+			walk(x.Elem, seen)
+		case *Ref:
+			walk(x.Elem, seen)
+		case *Chan:
+			walk(x.Elem, seen)
+		case *Named:
+			if seen[x] {
+				return
+			}
+			seen[x] = true
+			for _, a := range x.Args {
+				walk(a, seen)
+			}
+		}
+	}
+	for _, a := range args {
+		walk(a, map[*Named]bool{})
+	}
+	if !strings.Contains(sb.String(), "P") {
+		return ""
+	}
+	return "|" + sb.String()
 }
 
 // keyString is KeyString, and with units set it tells types apart by
