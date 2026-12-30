@@ -2636,10 +2636,10 @@ copying, which is what a tracing collector would be needed for.
 - **Default reservation is 256 KiB per task**, with a program-wide
   default (`DEOX_STACK`, in bytes, rounded up to a power of two and
   never below 128 KiB). The last 64 KiB are the margin of the check
-  below, so a function with trivial frames recurses four to six
-  thousand deep in the default, by backend, and three in a debug build.
-  A task's usable stack is its size less the margin: no frame may
-  reach into it, and a chain of frames that would ends in the `stack
+  below, so a task's frames have the 192 KiB above it, and a function
+  with trivial frames recurses four to six thousand deep in the
+  default, by backend, and three in a debug build. No frame may reach
+  into the margin, and a chain of frames that would ends in the `stack
   overflow` panic. Before #2358 a large frame was checked at its top
   and could run into the margin, so a chain that used 192 to 256 KiB of
   a 256 KiB stack ran; it now panics, and `DEOX_STACK` or

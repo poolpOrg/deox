@@ -68,6 +68,7 @@ fn frame_snapshot(derived: bool, key: string, msg: string) -> SecretOutput {
 
 @noinline
 fn frame_call(derived: bool, kind: int, key: string, msg: string) -> string {
+    frames.calls()
     if kind == 0 {
         if derived { return derive_key("deox BLAKE3 frame test", msg) }
         return keyed(key, msg) or panic("keyed hash")

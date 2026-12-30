@@ -4,7 +4,10 @@
 // zeroed (clear) and read (take), the 16-byte pieces of a key, a keyed
 // state or a plaintext found there and how deep (pieces), a row of them
 // printed for testrun to collect (row), and a control that the read sees
-// both the first bytes under the test's frame and the deep end (control).
+// both the first bytes under the test's frame and the deep end (control),
+// and how far below the test's frame the calls its helper makes begin
+// (calls, reach): a read that does not reach them proves nothing
+// (#2395).
 //
 // The read copies into a static array by a loop, so that nothing but
 // take's own frame and, in a fast build, the calls its loop makes, is
@@ -40,9 +43,37 @@ pub fn clear() {
     subtle.wipe(&z)
 }
 
+/// Where the frames of the calls a test's helper makes begin, as calls
+/// recorded it, 0 for none since the last take; and what take made of
+/// it, reach's answer.
+let mut calls_from: int = 0
+let mut calls_reach: int = -1
+
+/// Records, called first in a frame test's helper, where the frames of
+/// the calls the helper makes begin: take measures it against what it
+/// reads (reach). AES-GCM's helper once inlined a 64 KiB array on the
+/// LLVM backend, its frame filled the read, and the seal and the open
+/// ran below it, unread, every row clean (#2395).
+@noinline
+pub fn calls() {
+    let mut a = [16]u8{}
+    a[0] = 1
+    let mut at: int = 0
+    unsafe { at = ffi.address[u8](&a[0]) }
+    calls_from = at + 16
+}
+
+/// How far below at, as take read last, the helper's calls began: from
+/// 0 to the 64 KiB take reads, the read covers their first frames; -1
+/// when no helper recorded it since the take before; -2 when it was on
+/// another stack (a task's) than the one read.
+pub fn reach() -> int => calls_reach
+
 /// Reads the 64 KiB below at into the static array, the deep end first.
 @noinline
 pub fn take(at: int) {
+    calls_reach = if calls_from == 0 { -1 } else if calls_from > at || at - calls_from > 65536 { -2 } else { at - calls_from }
+    calls_from = 0
     for i in 0..8192 { unsafe { snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
 }
 
@@ -81,8 +112,9 @@ fn zero(s: string) -> bool {
     return true
 }
 
-/// Prints one row for testrun: `FRAMES op: name n name n ... deepest d`,
-/// the pieces of each of whats found in left, under its name.
+/// Prints one row for testrun: `FRAMES op: name n name n ... reach r
+/// deepest d`, the pieces of each of whats found in left, under its
+/// name, and reach's answer for the take that read left.
 pub fn row(op: string, left: string, names: List[string], whats: List[string]) {
     let mut line = f"FRAMES {op}:"
     let mut deepest = 0
@@ -91,7 +123,7 @@ pub fn row(op: string, left: string, names: List[string], whats: List[string]) {
         line.push(f" {names[k]} {n}")
         if d > deepest { deepest = d }
     }
-    println(f"{line} deepest {deepest}")
+    println(f"{line} reach {calls_reach} deepest {deepest}")
 }
 
 /// n bytes of noise from seed, the same for the same seed.

@@ -23,6 +23,7 @@ import "strings"
 
 @noinline
 fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
     let sk = private_from_scalar(Curve.P256, key) or panic("key")
     let peer = private_from_scalar(Curve.P256, msg) or panic("peer")
     return sk.agree(peer.public_key() or panic("public")) or panic("agree")

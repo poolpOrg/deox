@@ -997,8 +997,9 @@ scans the 64 KiB below an AES-GCM seal or forged open for its keys, H's
 powers and the plaintext, under every CPU mask, on both backends in
 fast and release builds, and TestAesGcmHeap (internal/cgen) looks for
 the plaintext in freed heap blocks. Found on 2026-12-30 (#2395): its
-LLVM rows do not yet cover the calls they scan (the test's helper inlines
-a 64 KiB array), until #2395's first PR keeps that array out of line.
+LLVM rows did not cover the calls they scanned (the test's helper
+inlined a 64 KiB array) until #2395's first PR kept that array out of
+line, and since its second each row searches the cipher's own bytes too.
 
 | flow | scalar | trivial aggregate | with a drop | Option / Result |
 |---|---|---|---|---|
@@ -1886,17 +1887,27 @@ Each step stands alone, with its own test:
    - *AES-GCM below a call (#1520).* `seal512`, `open512` and the
      256-bit kernels lie deeper under their callers than the slack, so
      they hold a byte of secret storage (`Held`): they mark the stack,
-     and the scrub reaches their frames. Every build of both backends
-     leaves no key material and no plaintext below a call, on every
-     kernel, under gcc and, since #1752 (below), under clang as cc,
-     but for one case found on 2026-12-30 and not yet fixed (#2395): on
-     amd64, on the LLVM backend with the hardware kernels, a seal or a
-     forged open leaves 48 to 64 bytes of H's powers 584 to 600 bytes
-     below the call. The test's LLVM rows do not yet cover the call
-     they scan, until #2395's first PR; with a window shown to cover
-     it, the C backend and `DEOX_CPU=none` leave none, and no key or
-     plaintext bytes were found. arm64 has not been measured with a
-     covering window: its clean rows are unproven, not known leaky.
+     and the scrub reaches their frames. Every build of both backends,
+     on amd64 and on macOS arm64, leaves no key material, no plaintext
+     and none of the cipher's own bytes below a call, on every kernel,
+     under gcc and, since #1752 (below), under clang as cc. The LLVM
+     backend's did not until #2395's fix (found 2026-12-30): a seal or
+     a forged open left a copy of the whole cipher, on amd64 50 or 51
+     of its sixteen-byte pieces with the hardware kernels (the AES key
+     schedule, the secret h fields and H's powers) and 49 with
+     `DEOX_CPU=none` (the schedule and the h fields), and on macOS
+     arm64 pieces of H's powers (CI run 52821526163), as the bridge
+     from LLVM-built code into the C entry of `Cipher.seal` and
+     `Cipher.open_to` copied the cipher by value above the entry's
+     scrub. In a build with the LLVM backend the C functions now take
+     a large borrowed parameter by address, as the C backend's do, and
+     `TestBridgeCopies` (internal/cgen) holds the bridges of std's
+     crypto packages and `net/quic` to no copy of a secret from a
+     caller that does not scrub. No plaintext was found. Until #2395
+     the test's LLVM rows did not cover the call they scanned, and the
+     keys it searched for were not the portable schedule's. Linux
+     arm64 has not been measured with a covering window: its rows are
+     logged, not held.
      The C backend's fast build on the 512-bit kernels was the
      exception, from the tail kernel, which read the schedule and the
      powers through their box and so made no mark, until reading a
@@ -1937,9 +1948,8 @@ Each step stands alone, with its own test:
      `ctrle512`, and arm64's `ctrle_ce`); Poly1305's `poly4`, `poly8`,
      `poly16` and `sum8`; and POLYVAL's `blocks256`, `blocks512` and
      `powers_wide`. `TestAesGcmFrames` now passes under clang 23 and
-     gcc 16, on both backends, fast and release, on every path, though
-     its LLVM rows do not yet cover the call they scan (found 2026-12-30,
-     #2395, above).
+     gcc 16, on both backends, fast and release, on every path, its
+     LLVM rows covering the call since #2395 (above).
      `TestCryptoFrames` adds scans through the other keyed packages
      (#1760), extended by #1823 to the operations listed in
      [Cryptographic frame probes](crypto-frames.md). These are scans

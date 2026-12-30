@@ -200,8 +200,8 @@ reaches `centred` and `encode` only where the kept z is packed).
 | `crypto/mlkem` | encapsulation | `EncapsulationKey768.encapsulate` | `encryption_takes_the_same_time_whatever_the_message` | `Ek.encrypt` | `m` | `reveal` (declassify); `.update_secret` (timed in: crypto/sha3); `.update_bytes` (timed in: crypto/sha3); `.sum_secret_into` (timed in: crypto/sha3) |
 | `crypto/mlkem` | decapsulation | `DecapsulationKey768.decapsulate` | `decapsulation_takes_the_same_time`, `decapsulation_takes_the_same_time_whatever_the_key` | `Dk.decapsulate`, `Dk.decaps` | `c`, `dk` |  |
 | `crypto/mlkem` | reading a key from its expanded bytes | `decapsulation_key768_expanded` | `reading_an_expanded_key_takes_the_same_time` | `from_expanded` | `b` |  |
-| `crypto/mldsa` | key generation | `generate65` | `constructing_a_key_takes_the_same_time`, `bounded_takes_the_same_time_whatever_the_value` | `make_key`, `bounded` | `key`, `b` | `.update_secret` (timed in: crypto/sha3); `.update_bytes` (timed in: crypto/sha3); `.xof` (timed in: crypto/sha3); `.read_secret` (timed in: crypto/sha3); `.squeeze` (timed in: crypto/internal/keccak4); `crypto/internal/keccak4` (timed in: crypto/internal/keccak4); `rejected` (declassify) |
-| `crypto/mldsa` | signing | `PrivateKey65.sign` | `an_attempt_takes_the_same_time` | `Sk.attempt` | `sk` | `Sk.private_seed` (timed in, with what it calls: crypto/sha3); `accepted` (declassify, with what it calls); `pack_hint` (declassify); `reveal` (declassify); `centred` (public by design, with what it calls); `encode` (public by design) |
+| `crypto/mldsa` | key generation | `generate65` | `constructing_a_key_takes_the_same_time`, `bounded_takes_the_same_time_whatever_the_value`, `wiping_a_workspace_takes_the_same_time` | `make_key`, `bounded`, `Work.wipe` | `key`, `b`, `w` | `.update_secret` (timed in: crypto/sha3); `.update_bytes` (timed in: crypto/sha3); `.xof` (timed in: crypto/sha3); `.read_secret` (timed in: crypto/sha3); `.squeeze` (timed in: crypto/internal/keccak4); `crypto/internal/keccak4` (timed in: crypto/internal/keccak4); `rejected` (declassify) |
+| `crypto/mldsa` | signing | `PrivateKey65.sign` | `an_attempt_takes_the_same_time`, `wiping_a_workspace_takes_the_same_time` | `Sk.attempt`, `Work.wipe` | `sk`, `w` | `Sk.private_seed` (timed in, with what it calls: crypto/sha3); `accepted` (declassify, with what it calls); `pack_hint` (declassify); `reveal` (declassify); `centred` (public by design, with what it calls); `encode` (public by design) |
 | `crypto/mldsa` | reading a key from its expanded bytes | `private_key65_expanded` | `reading_an_expanded_key_takes_the_same_time` | `from_expanded` | `b` |  |
 | `crypto/slhdsa` | key generation | `generate` | `keygen_takes_the_same_time_whatever_the_seed` | `keygen` | `sk_seed` |  |
 | `crypto/slhdsa` | signing | `PrivateKey.sign` | `fors_takes_the_same_time_whatever_the_seed`, `xmss_sign_takes_the_same_time_whatever_the_seed`, `prf_msg_takes_the_same_time_whatever_the_key` | `Ctx.fors_sign`, `Ctx.xmss_sign`, `Ctx.prf_msg` | `c`, `c`, `c` | `Ctx.h_msg` (public parts only, with what it calls: it hashes R, which the signature reveals, with PK.seed, PK.root and the message, and reads neither SK.seed nor SK.prf); `Ctx.fors_pk_from_sig` (public parts only, with what it calls: it hashes the FORS signature just made, which the signature reveals, under PK.seed and the addresses); `Ctx.xmss_pk_from_sig` (public parts only, with what it calls: it hashes the WOTS+ signature and authentication path just made, which the signature reveals, under PK.seed and the addresses); `public_digest` (declassify); `reveal` (declassify); `crypto/rand` (public parts only: sign gives rand.bytes n, the set's public parameter) |
@@ -394,10 +394,10 @@ By promise, the timing tests in the table. Beyond them, by kind:
   its frame and theirs, stays until that function returns. AES-GCM's
   main kernels (`seal512`, `open512`, `seal256`, `open256`) are the
   exception: the dispatch that calls them holds no secret, so their
-  frames are zeroed after each call whoever holds the cipher (#1520),
-  though on amd64 under the LLVM backend a seal or a forged open still
-  leaves pieces of H's powers below the call (found 2026-12-30, #2395,
-  below).
+  frames are zeroed after each call whoever holds the cipher (#1520).
+  Under the LLVM backend a seal or a forged open left a copy of the
+  whole cipher, its key schedule included, above that scrub, until
+  #2395's fix (found 2026-12-30, below).
   The tail kernel (`tail512`, a message's last 1 to 511 bytes) is not:
   its dispatch holds a secret, so its frame waits, as the cipher
   methods' do, for the holder's return.
@@ -541,36 +541,52 @@ By promise, the timing tests in the table. Beyond them, by kind:
   (`setge`, or a shift), which is not one. Each rounding bit now goes
   through `subtle.barrier`, and the guard knows `cinc`, `cinv` and `cneg`,
   with a planted conditional negate every build must report.
-- **AES-GCM's key material below a call (#1520), closed except on the
-  LLVM backend's hardware kernels (#2395).**
+- **AES-GCM's key material below a call (#1520), closed: on the LLVM
+  backend since #2395's fix.**
   Measured from a caller that holds the cipher in a `sync.Frozen`, as
   QUIC does, so that each call is scrubbed, at 64, 255, 511, 1400 and
   16384 bytes, on every kernel a CPU can run: the 512-bit ones, the
   256-bit ones (VAES without AVX-512), the four-block one (AES-NI
-  alone) and the portable code. Every build of both backends leaves
-  none of the round keys, of H's powers or of the plaintext. The C
+  alone) and the portable code. Every build of both backends, on amd64
+  and on macOS arm64, leaves none of the round keys, of H's powers, of
+  the plaintext or of the cipher's own bytes; the LLVM backend's left
+  the whole cipher until #2395's fix (below). The C
   backend's fast build on the 512-bit kernels was the exception, from
   the tail kernel, which held the schedule only through its box and so
   made no mark, until a function that reads a `@secret` field, through
   a handle or a `sync.Frozen`'s `get()`, counted as one that holds a
   secret (#608 step 12, part 9): every kernel now marks the stack, and
   the scrub reaches its frame.
-  `TestAesGcmFrames` (internal/testrun) holds every build to this on
-  amd64 and macOS arm64, but its LLVM rows do not yet cover the call
-  (#2395, below); Linux arm64 still logs its rows.
-  Found on 2026-12-30 (#2395), not yet fixed: on amd64, on the LLVM
-  backend with the hardware kernels (`DEOX_CPU` unset, `-avx512`,
-  `-vaes,-vclmul`), a seal or a forged open leaves 48 to 64 bytes of
-  H's powers about 600 bytes below the call in the fast build and 584
-  in the release build, at every size class. The test's LLVM rows do
-  not yet cover the call they scan: its helper inlines a 64 KiB array,
-  so the seal and the open run below the scanned window, until #2395's
-  first PR keeps that array out of line. With it out of line, the C
-  backend and LLVM with `DEOX_CPU=none` leave none, and no key or
-  plaintext bytes were found. arm64 has not been measured with a
-  covering window: its clean rows, macOS arm64's held ones included,
-  are unproven until #2395's first PR runs there, not known leaky and
-  not known clean.
+  `TestAesGcmFrames` (internal/testrun) holds every build of both
+  backends to this on amd64 and macOS arm64, each row with a read shown
+  to cover the call (its reach) and the cipher's own bytes searched as
+  well (#2395); Linux arm64 still logs its rows, not measured with a
+  covering window.
+  Found on 2026-12-30 and fixed by #2395's second PR: on the LLVM
+  backend a seal or a forged open left a copy of the whole cipher on
+  the stack, at every size class, fast and release. On amd64 that was
+  50 or 51 of the 1,240-byte object's sixteen-byte pieces with the
+  hardware kernels (`DEOX_CPU` unset, `-avx512`, `-vaes,-vclmul`), its
+  AES key schedule, its secret h fields and H's powers, and 49 with
+  `DEOX_CPU=none`, the schedule and the h fields; on macOS arm64 the
+  rows found pieces of H's powers (CI run 52821526163), and the C
+  backend's rows, held there, none (CI run 52827610461). The bridge
+  from LLVM-built code into the C entry of `Cipher.seal` and
+  `Cipher.open_to` copied the cipher by value, above the entry's scrub:
+  in a build with the LLVM backend the C functions took a large
+  borrowed parameter by value. They take it by address now, as the C
+  backend's do, and a bridge hands its pointer on; `TestBridgeCopies`
+  (internal/cgen) holds the bridges of std's crypto packages and
+  `net/quic` to no copy of a secret from a caller that does not scrub.
+  The C backend left none, and no plaintext was found. The test had
+  not seen it: its LLVM rows did not cover the call they scanned (its
+  helper inlined a 64 KiB array, so the seal and the open ran below the
+  scanned window, until #2395's first PR kept that array out of line),
+  and the keys it searched for were the hardware round keys or the raw
+  key, which the portable schedule does not contain. With the fix,
+  every row of both backends is held and clean on amd64 and on macOS
+  arm64 (CI run 52831265587), the cipher's own bytes among what is
+  searched.
   With clang 23.1 as the C compiler, the C backend's fast build, which
   `deox test` and `deox run` make, left 1 piece of the round keys, 4 of
   H's powers and 4 to 5 of the plaintext about 11 KB down after a seal
@@ -579,8 +595,8 @@ By promise, the timing tests in the table. Beyond them, by kind:
   public lane types, `gcm128` first, made no mark, and their frames
   lay below the scrub's reach. They hold a secret now and mark their
   own depth (#1761), and `TestAesGcmFrames` passes under clang 23 and
-  gcc 16 on both backends, fast and release, though its LLVM rows do
-  not yet cover the call they scan (found 2026-12-30, #2395, above). The
+  gcc 16 on both backends, fast and release, its LLVM rows covering
+  the call since #2395 (above). The
   macOS port also
   measures Apple clang 21, and CI has a clang-as-C-compiler leg.
   `TestCryptoFrames` scans Poly1305 and AES-GCM-SIV operations too;

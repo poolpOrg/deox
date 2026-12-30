@@ -81,11 +81,11 @@ driver_ios='^TestIOSExamples$'
 # (TestAndroidLibrary), in the android-emulator job and nowhere else.
 driver_android_device='^TestAndroidLibrary$'
 # The tests that read what only a Mac builds (Mach-O executables, the
-# iOS SDK's) run in apple.yml's macOS job, which names them in a -run of
+# iOS SDK's, a framework's link) run in apple.yml's macOS job, which names them in a -run of
 # its own (ci-quick-test.sh holds the two equal), and skip anywhere
 # else: the driver leaves them out, as it does the device jobs' tests,
 # and the quick tier names them as main's (#2386).
-driver_macos='^TestHardenedMachO$'
+driver_macos='^TestHardenedMachO$|^TestLinkFramework$'
 # TestFixCleanTree, `deox fix -n -target all` over std and the
 # examples on every target: 439 s on a runner, a third of a driver
 # shard by itself, and the cross-targets job's kind of check, so it
@@ -118,7 +118,7 @@ skips_fast="$skips_fast|$skips_sde"
 # wasmtime, a WASI sysroot, binaryen and node. No job installs zig, which
 # TestBuildWithoutCC builds with when it is there, and frameworks are
 # macOS's.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^TestLinkFramework: frameworks are macOS|^Test(WebBrowser|UI[A-Za-z]*Browser|TodoBrowser|WebSocketBrowser)/safari: Safari runs where DEOX_SAFARI_DRIVER'
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^Test(WebBrowser|UI[A-Za-z]*Browser|TodoBrowser|WebSocketBrowser)/safari: Safari runs where DEOX_SAFARI_DRIVER'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
@@ -479,9 +479,10 @@ job_frontend() {
 # four more whose subtests run in parallel read there by test_times
 # (TestCrossObjects 32, TestLibInitCallsBack 22, TestReproducibleBuilds
 # 14, TestSimStdNet 10), until then dealt at 3. These weights, unweighted
-# tests at three, deal main's tree at 56e09bba0 into four shards of
-# 1026, 1023, 1023 and 1023 s. stale_weights warns when one is off by
-# twice or more again, and fails when a shard nears driver_timeout.
+# tests at three, deal main's tree at 6ad3f7622 into five shards of 882,
+# 882, 879, 879 and 881 s (ci.yml's driver job says why five).
+# stale_weights warns when one is off by twice or more again, and fails
+# when a shard nears driver_timeout.
 driver_weights='TestWebJSPI=263 TestFreestanding=198 TestCheckTrees=185 TestThreadSanitizerSeesTasks=180 TestBackendsAgreeOnExamples=153 TestCycleDropPhases=109 TestCrossBuildRuns=105 TestHostTargetIsIdentical=80 TestCortexMBlink=79 TestClosureSharesUnderSanitizers=73 TestWebJSPIBrowser=67 TestUIRouteBrowser=66 TestWasmExamples=64 TestWeb=55 TestUIBrowser=54 TestWebBrowser=50 TestDeadlock=48 TestDropPanicOnce=48 TestParallelUnits=48 TestUITodoServedBrowser=46 TestUIInputsBrowser=45 TestTodoBrowser=44 TestUIOpsBrowser=43 TestMutexPoison=40 TestUILinkBrowser=40 TestUIOrderBrowser=39 TestUIEventsBrowser=38 TestUIHydrateBrowser=38 TestWebSocketBrowser=38 TestUIDefaultsBrowser=37 TestUIFocusBrowser=37 TestUISVGBrowser=37 TestUIFloodBrowser=36 TestUILiveBrowser=36 TestUIBurstBrowser=35 TestCWords=32 TestCrossObjects=32 TestUIDropBrowser=29 TestWebSocket=29 TestWasmTests=27 TestWasmTasks=26 TestWasmPageNoPrintf=25 TestOptionOrder=24 TestWebPageLoadsItsJS=24 TestJupyter=23 TestUIHydrateBench=23 TestAllocFailure=22 TestBoot=22 TestLibInitCallsBack=22 TestAllocSites=21 TestUINestedBrowser=21 TestAllocSiteRows=20 TestHandoffStress=20 TestRV32VirtBlink=20 TestBackendsAgree=19 TestFreeAsm=19 TestSimQuic=19 TestUnusedTablesAreDropped=19 TestWasmSim=19 TestCacheIsPerTarget=18 TestPanicKeepsHolds=18 TestUIBench=18 TestWasmEndCollect=18 TestWebPageBudget=18 TestBuildCover=17 TestStreamNamedFields=16 TestCoverLLVMBuild=15 TestGlobalsAtomic=15 TestHTTPSender=15 TestLandingPads=15 TestSimdWasm=15 TestWasmTraceNames=14 TestReproducibleBuilds=14 TestFastCache=13 TestSchedStatsThreadSanitizer=13 TestTypedJSON=13 TestWebJSComments=13 TestAllocSiteRowsSim=12 TestCArchiveMainThread=12 TestConstHeap=12 TestVersion=12 TestBuildValues=11 TestCPUProfileTasks=11 TestDebugCache=11 TestDeepCollectWasi=11 TestParkDropNative=11 TestWebTests=11 TestAudit=10 TestCPUProfileHotFunction=10 TestSimStdNet=10'
 # The driver's go test -timeout, which stale_weights measures each
 # shard's time against.
@@ -862,7 +863,7 @@ secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|T
 # ct-3 (TestCtBodies, std's timing tests at -O2 under both, #1896, a
 # third of its packages each: ct_part). With none, all of it, one after
 # another, TestCtBodies whole.
-secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap TestLLVMFrameReuse TestKernelSecretArgumentRefused TestKernelNoSecretAsserts'
+secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap TestMLDSAHeap TestLLVMFrameReuse TestKernelSecretArgumentRefused TestKernelNoSecretAsserts'
 job_secret_scan() {
 	local part=${SECRET_PART:-all} status=0 out n
 	case "$part" in
@@ -1398,7 +1399,7 @@ secret_c_min=10
 # #1752: AES-GCM's frames and heap under clang, c/fast; TestCryptoFrames,
 # the other crypto packages', asserting since #1773). internal/cgen's
 # go in scrub_c_tests, internal/testrun's in frames_c_tests.
-scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap'
+scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap TestMLDSAHeap'
 frames_c_tests='TestAesGcmFrames TestCryptoFrames TestConnectionTaskFrames TestConnectionLifetimeFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 # secret_c_clang [FRAMES [frames]]: FRAMES, internal/testrun's frame

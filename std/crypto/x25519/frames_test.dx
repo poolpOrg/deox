@@ -24,4 +24,7 @@ import "strings"
 
 // An agreement, from a function that holds no secret.
 @noinline
-fn call(secret: string, peer: string) -> string => agree(secret, peer) or panic("agree")
+fn call(secret: string, peer: string) -> string {
+    frames.calls()
+    return agree(secret, peer) or panic("agree")
+}

@@ -71,8 +71,11 @@
 //
 // A private key keeps its vectors in `List`s, which are wiped when
 // they are dropped, and does not keep the matrix Â, which is expanded
-// from ρ an entry at a time where it is used, so that signing with
-// ML-DSA-87 fits in a task's stack. The strings a key leaves as are
+// from ρ a row at a time where it is used. Key generation, signing and
+// verification keep their vectors and the row of Â they are at in one
+// workspace on the heap, wiped before they return, and hold a few
+// polynomials at a time on the stack: each fits in a task's stack with
+// room, in a fast build too (#2405). The strings a key leaves as are
 // not wiped.
 //
 // This is portable code with no SIMD; the field elements are u32 in
@@ -314,17 +317,16 @@ fn take_ntt(b: [168]u8, f: mut [256]u32, n: mut int) {
     }
 }
 
-// Row i of Â, its L entries Â[i][j] = RejNTTPoly(ρ ‖ j ‖ i), four at a
-// time from four SHAKE128 streams squeezed together
+// Row i of Â into out[0..l], its l entries Â[i][j] = RejNTTPoly(ρ ‖ j ‖
+// i), four at a time from four SHAKE128 streams squeezed together
 // (crypto/internal/keccak4). Signing makes the rows again for each
 // attempt rather than keep the matrix.
-fn row[L: int](rho: [32]u8, i: int) -> [L][256]u32 {
+fn row(rho: [32]u8, i: int, l: int, out: mut [][256]u32) {
     let mut seed = [32]Secret[u8]{}
     for k in 0..32 as int { seed[k] = rho[k] }
-    let mut out = [L][256]u32{}
     let mut j: int = 0
-    while j < L {
-        let mut count: int = L - j
+    while j < l {
+        let mut count: int = l - j
         if count > 4 { count = 4 }
         let mut idx = [4][2]u8{}
         for k in 0..count {
@@ -345,7 +347,6 @@ fn row[L: int](rho: [32]u8, i: int) -> [L][256]u32 {
         }
         j += count
     }
-    return out
 }
 
 // Algorithm 31, RejBoundedPoly: a polynomial with coefficients in
@@ -390,10 +391,9 @@ fn take_bounded(buf: [168]Secret[u8], f: mut Poly, n: mut int, eta: u32) {
     }
 }
 
-// sample_bounded(seed, r, eta) for r in 0..count, at most 15, four
-// counters at once.
-fn sample_boundeds(seed: [64]Secret[u8], count: int, eta: u32) -> [15]Poly {
-    let mut out = [15]Poly{}
+// sample_bounded(seed, r, eta) for r in 0..count into out[0..count],
+// four counters at once.
+fn sample_boundeds(seed: [64]Secret[u8], count: int, eta: u32, out: mut []Poly) {
     let mut g: int = 0
     while g < count {
         let mut num: int = count - g
@@ -417,7 +417,6 @@ fn sample_boundeds(seed: [64]Secret[u8], count: int, eta: u32) -> [15]Poly {
         }
         g += num
     }
-    return out
 }
 
 // CoeffFromHalfByte (Algorithm 15) of a half-byte that was kept: eta - b,
@@ -526,17 +525,17 @@ fn sample_in_ball_public(ct: string, tau: int) -> Poly {
 }
 
 // Algorithm 34, ExpandMask: the vector y with coefficients in
-// (-γ1, γ1], from SHAKE256 of ρ'' and the counter kappa, four of its
-// L polynomials at a time. Each takes 32 bits bytes of its stream, at
-// most 640, five blocks.
-fn expand_mask[L: int](rhopp: [64]Secret[u8], kappa: int, bits: int) -> [L]Poly {
-    let mut y = [L]Poly{}
+// (-γ1, γ1], from SHAKE256 of ρ'' and the counter kappa, into y, four
+// of its polynomials at a time. Each takes 32 bits bytes of its stream,
+// at most 640, five blocks.
+fn expand_mask(rhopp: [64]Secret[u8], kappa: int, bits: int, y: mut []Poly) {
+    let l = y.len()
     let gamma1: u32 = 1 << (bits - 1) as u32
     let want = 32 * bits
     let blocks = (want + 135) / 136
     let mut r: int = 0
-    while r < L {
-        let mut count: int = L - r
+    while r < l {
+        let mut count: int = l - r
         if count > 4 { count = 4 }
         let mut idx = [4][2]u8{}
         for k in 0..4 as int {
@@ -559,7 +558,6 @@ fn expand_mask[L: int](rhopp: [64]Secret[u8], kappa: int, bits: int) -> [L]Poly 
         }
         r += count
     }
-    return y
 }
 
 // --- Rounding ----------------------------------------------------------
@@ -775,12 +773,48 @@ fn parse_pk[K: int, L: int](b: string) -> Pk[K, L]! {
 // t1 of the bytes, made public: it is half of the public key.
 fn public_t1(t1: Secret[u32]) -> u32 => declassify(t1)
 
-// t = NTT^-1(Â ∘ ŝ1) + s2, of s1 and s2 in plain form: the row i.
-fn t_row[K: int, L: int](rho: [32]u8, s1: [L]Poly, i: int, s2: Poly) -> Poly {
+// The heap workspace of one operation (#2405): its polynomials, p, and
+// the row of Â it is at, a. Key generation, signing and verification
+// each make one, fill it as they go and wipe it before they return, so
+// that the stack holds a few polynomials at a time: in a fast build,
+// where nothing shares a stack slot, the vectors and Â's row, 7 KiB
+// each for ML-DSA-87, took a default task's stack past what it can hold.
+// p is made to its full size before a secret goes in, so the buffer it
+// leaves is the only one, and wipe reaches all of it. a is public.
+struct Work {
+    p: List[Poly]
+    a: List[[256]u32]
+}
+
+fn work(polys: int, l: int) -> Work {
+    let mut w = Work{ p: List[Poly].with_capacity(polys), a: List[[256]u32].with_capacity(l) }
+    for _ in 0..polys { w.p.push(zero()) }
+    for _ in 0..l { w.a.push([256]u32{}) }
+    return w
+}
+
+// Zeroes the workspace's polynomials, which hold secrets.
+fn (w: mut Work) wipe() {
+    if !subtle.wipe_list(&w.p) { panic("mldsa: a copy of a workspace's polynomials is still held, so its wipe cannot reach it") }
+}
+
+// Where make_key finds and leaves its polynomials in a workspace of
+// key_polys: s1 and s2 as sampled or read from p[0..L+K], ŝ1 in the NTT
+// and Montgomery forms from s1m, and t0 from t0_at.
+fn key_polys(k: int, l: int) -> int => 2 * (k + l)
+
+fn s1m_at(k: int, l: int) -> int => k + l
+
+fn t0_at(k: int, l: int) -> int => k + 2 * l
+
+// t = NTT^-1(Â ∘ ŝ1) + s2 of the workspace's ŝ1 and plain s2: the row i.
+fn t_row[K: int, L: int](rho: [32]u8, ws: mut Work, i: int) -> Poly {
     let mut acc = zero()
-    let a = row[L](rho, i)
-    for j in 0..L { mul_acc_public(&acc, a[j], s1[j]) }
+    row(rho, i, L, &ws.a[..])
+    let s1m = s1m_at(K, L)
+    for j in 0..L { mul_acc_public(&acc, ws.a[j], ws.p[s1m + j]) }
     inverse_ntt(&acc)
+    let s2 = ws.p[L + i]
     for c in 0..256 as int { acc.c[c] = field_add(acc.c[c], s2.c[c]) }
     return acc
 }
@@ -793,49 +827,70 @@ fn ntt_montgomery(f: Poly) -> Poly {
     return g
 }
 
-// The key of s1, s2, ρ, K: what key generation computes from them,
-// and what reading an expanded key checks against. t0 is the one the
-// expanded key holds, compared to the one computed where it is read.
-fn make_key[K: int, L: int](rho: [32]u8, key: []Secret[u8], s1: [L]Poly, s2: [K]Poly) -> (Sk[K, L], [K]Poly) {
-    let mut s1m = [L]Poly{}
-    for j in 0..L { s1m[j] = ntt_montgomery(s1[j]) }
-    let mut t0 = [K]Poly{}
+// p[to] = ntt_montgomery(p[from]).
+fn set_ntt_montgomery(p: mut List[Poly], from: int, to: int) {
+    p[to] = p[from]
+    to_montgomery(&p[to])
+    ntt(&p[to])
+}
+
+// The key of s1, s2, ρ, K, s1 and s2 in the workspace (key_polys): what
+// key generation computes from them, and what reading an expanded key
+// checks against. t0 is left in the workspace, for reading an expanded
+// key to compare with the one it holds.
+fn make_key[K: int, L: int](rho: [32]u8, key: []Secret[u8], ws: mut Work) -> Sk[K, L] {
+    let s1m = s1m_at(K, L)
+    let t0 = t0_at(K, L)
+    for j in 0..L { set_ntt_montgomery(&ws.p, j, s1m + j) }
     let mut pk = ""
+    pk.reserve(pk_size(K))
     pk.push_bytes(rho[..])
-    let mut acc: u32 = 0
-    let mut held: int = 0
-    for i in 0..K {
-        let t = t_row[K, L](rho, s1m, i, s2[i])
-        for c in 0..256 as int {
-            let (t1, low) = power2round(t.c[c])
-            t0[i].c[c] = low
-            acc = acc | (public_t1(t1) << held as u32)
-            held += 10
-            while held >= 8 {
-                pk.push_byte(u8.truncate(acc))
-                acc = acc >> 8
-                held -= 8
-            }
-        }
-    }
+    for i in 0..K { key_row[K, L](rho, &ws, i, &pk) }
     let pkb = pk
     let tr = shake256_64(pkb)
-    let mut enc = [Secret[u8]][]
+    let mut enc = List[Secret[u8]].with_capacity(sk_size(K, L))
     for i in 0..32 as int { enc.push(rho[i]) }
     for i in 0..32 as int { enc.push(key[i]) }
     for i in 0..64 as int { enc.push(tr[i]) }
-    let e = eta(K)
-    for j in 0..L { encode(centred(s1[j], e), eta_bits(K), &enc) }
-    for i in 0..K { encode(centred(s2[i], e), eta_bits(K), &enc) }
-    for i in 0..K { encode(centred(t0[i], 4096), 13, &enc) }
+    for j in 0..L + K { encode_centred(ws.p[j], eta(K), eta_bits(K), &enc) }
+    for i in 0..K { encode_centred(ws.p[t0 + i], 4096, 13, &enc) }
     let mut sk = Sk[K, L]{
-        enc: enc, s1: [Poly][], s2: [Poly][], t0: [Poly][],
-        pk: Pk[K, L]{ rho: rho, tr: tr, enc: pkb }, xi: [Secret[u8]][],
+        enc: enc, s1: List[Poly].with_capacity(L), s2: List[Poly].with_capacity(K), t0: List[Poly].with_capacity(K),
+        pk: Pk[K, L]{ rho: rho, tr: tr, enc: pkb }, xi: List[Secret[u8]].with_capacity(32),
     }
-    for j in 0..L { sk.s1.push(s1m[j]) }
-    for i in 0..K { sk.s2.push(ntt_montgomery(s2[i])) }
-    for i in 0..K { sk.t0.push(ntt_montgomery(t0[i])) }
-    return (sk, t0)
+    for j in 0..L { sk.s1.push(ws.p[s1m + j]) }
+    for i in 0..K { push_ntt_montgomery(ws.p[L + i], &sk.s2) }
+    for i in 0..K { push_ntt_montgomery(ws.p[t0 + i], &sk.t0) }
+    return sk
+}
+
+// f centred on b, encoded in d bits a coefficient, appended to out.
+fn encode_centred(f: Poly, b: u32, d: int, out: mut List[Secret[u8]]) {
+    encode(centred(f, b), d, &out)
+}
+
+// f in the NTT and Montgomery forms, appended to out.
+fn push_ntt_montgomery(f: Poly, out: mut List[Poly]) => out.push(ntt_montgomery(f))
+
+// Row i of t, split by Power2Round: t1 onto the public key's bytes pk,
+// 320 of them, and t0 into the workspace.
+fn key_row[K: int, L: int](rho: [32]u8, ws: mut Work, i: int, pk: mut string) {
+    let t = t_row[K, L](rho, &ws, i)
+    let mut low = zero()
+    let mut acc: u32 = 0
+    let mut held: int = 0
+    for c in 0..256 as int {
+        let (t1, l0) = power2round(t.c[c])
+        low.c[c] = l0
+        acc = acc | (public_t1(t1) << held as u32)
+        held += 10
+        while held >= 8 {
+            pk.push_byte(u8.truncate(acc))
+            acc = acc >> 8
+            held -= 8
+        }
+    }
+    ws.p[t0_at(K, L) + i] = low
 }
 
 // b - f, coefficient by coefficient: how the expanded key writes a
@@ -848,6 +903,12 @@ fn centred(f: Poly, b: u32) -> Poly {
 
 // Algorithm 6, ML-DSA.KeyGen_internal.
 fn keygen[K: int, L: int](xi: [32]Secret[u8]) -> Sk[K, L] {
+    let mut ws = work(key_polys(K, L), L)
+    return keygen_in[K, L](xi, &ws)
+}
+
+// keygen in the workspace ws, wiped before it returns.
+fn keygen_in[K: int, L: int](xi: [32]Secret[u8], ws: mut Work) -> Sk[K, L] {
     let mut x = sha3.new_shake256()
     x.update_secret(xi[..])
     let kl: [2]u8 = [u8.truncate(K), u8.truncate(L)]
@@ -860,15 +921,11 @@ fn keygen[K: int, L: int](xi: [32]Secret[u8]) -> Sk[K, L] {
     for i in 0..32 as int { rho[i] = declassify(seeds[i]) }
     let mut rhop = [64]Secret[u8]{}
     for i in 0..64 as int { rhop[i] = seeds[32 + i] }
-    let s = sample_boundeds(rhop, L + K, eta(K))
-    let mut s1 = [L]Poly{}
-    for j in 0..L { s1[j] = s[j] }
-    let mut s2 = [K]Poly{}
-    for i in 0..K { s2[i] = s[L + i] }
-    let (sk, _) = make_key[K, L](rho, seeds[96..128], s1, s2)
-    let mut out = sk
-    for i in 0..32 as int { out.xi.push(xi[i]) }
-    return out
+    sample_boundeds(rhop, L + K, eta(K), &ws.p[0..L + K])
+    let mut sk = make_key[K, L](rho, seeds[96..128], &ws)
+    ws.wipe()
+    for i in 0..32 as int { sk.xi.push(xi[i]) }
+    return sk
 }
 
 // Whether an expanded key is one key generation makes, made public.
@@ -878,6 +935,12 @@ fn consistent(m: Secret[u32]) -> bool => declassify(subtle.barrier(m)) == 0
 // tr those that ρ, s1 and s2 give.
 fn from_expanded[K: int, L: int](b: string) -> Sk[K, L]! {
     if b.len() != sk_size(K, L) { return Err(KeyLength(want: sk_size(K, L), got: b.len())) }
+    let mut ws = work(key_polys(K, L), L)
+    return from_expanded_in[K, L](b, &ws)
+}
+
+// from_expanded in the workspace ws, wiped before it returns.
+fn from_expanded_in[K: int, L: int](b: string, ws: mut Work) -> Sk[K, L]! {
     let all = secret_bytes(b, 0, b.len())
     let mut rho = [32]u8{}
     for i in 0..32 as int { rho[i] = b[i] }
@@ -885,27 +948,23 @@ fn from_expanded[K: int, L: int](b: string) -> Sk[K, L]! {
     let eb = eta_bits(K)
     let mut bad: Secret[u32] = 0
     let mut at: int = 128
-    let mut s1 = [L]Poly{}
-    for j in 0..L {
+    // s1 then s2, as make_key wants them.
+    for j in 0..L + K {
         let v = decode_secret(all[at..at + 32 * eb], eb)
         for c in 0..256 as int { bad = bad | (v.c[c] > 2 * e) }
-        s1[j] = centred(v, e)
+        ws.p[j] = centred(v, e)
         at += 32 * eb
     }
-    let mut s2 = [K]Poly{}
-    for i in 0..K {
-        let v = decode_secret(all[at..at + 32 * eb], eb)
-        for c in 0..256 as int { bad = bad | (v.c[c] > 2 * e) }
-        s2[i] = centred(v, e)
-        at += 32 * eb
-    }
-    let (sk, t0) = make_key[K, L](rho, all[32..64], s1, s2)
+    let sk = make_key[K, L](rho, all[32..64], &ws)
+    let t0 = t0_at(K, L)
     for i in 0..K {
         let v = decode_secret(all[at..at + 32 * 13], 13)
         let given = centred(v, 4096)
-        for c in 0..256 as int { bad = bad | ~(given.c[c] == t0[i].c[c]) }
+        let made = ws.p[t0 + i]
+        for c in 0..256 as int { bad = bad | ~(given.c[c] == made.c[c]) }
         at += 32 * 13
     }
+    ws.wipe()
     if !consistent(bad) { return Err(PrivateKey) }
     for i in 0..64 as int {
         if b[64 + i] != sk.pk.tr[i] { return Err(PrivateKey) }
@@ -962,20 +1021,21 @@ fn message_hash(tr: [64]u8, mp: string) -> [64]u8 {
 fn accepted(m: Secret[u32]) -> bool => declassify(subtle.barrier(m)) != 0
 
 // The hint, made public with the signature it is part of, packed as
-// HintBitPack (Algorithm 20) appended to sb.
-fn pack_hint(h: []Secret[u32], k: int, omega: int, sb: mut string) {
+// HintBitPack (Algorithm 20) appended to sb: its row i is h[i], a
+// polynomial of zeros and ones.
+fn pack_hint(h: []Poly, omega: int, sb: mut string) {
     let mut pos = [u8][]
     let mut ends = [u8][]
-    for i in 0..k {
+    for i in 0..h.len() {
         for j in 0..256 as int {
-            if declassify(h[256 * i + j]) != 0 { pos.push(u8.truncate(j)) }
+            if declassify(h[i].c[j]) != 0 { pos.push(u8.truncate(j)) }
         }
         ends.push(u8.truncate(pos.len()))
     }
     for i in 0..omega {
         if i < pos.len() { sb.push_byte(pos[i]) } else { sb.push_byte(0) }
     }
-    for i in 0..k { sb.push_byte(ends[i]) }
+    for i in 0..h.len() { sb.push_byte(ends[i]) }
 }
 
 // Algorithm 7, ML-DSA.Sign_internal, of M' with the 32 bytes rnd.
@@ -986,30 +1046,41 @@ fn (sk: Sk[K, L]) sign_internal(mp: string, rnd: [32]Secret[u8]) -> string {
 // Algorithm 7 from its step 6, the message hash μ given: what the
 // external μ form computes, which the tests reach.
 fn (sk: Sk[K, L]) sign_mu(mu: [64]u8, rnd: [32]Secret[u8]) -> string {
+    let mut ws = work(sign_polys(K, L), L)
+    return sk.sign_mu_in(mu, rnd, &ws)
+}
+
+// Where an attempt keeps its polynomials in a workspace of sign_polys:
+// y from 0, ŷ from L, w from 2L, z from z_at and the hint from h_at,
+// a row of zeros and ones a polynomial.
+fn sign_polys(k: int, l: int) -> int => 3 * l + 2 * k
+
+fn z_at(k: int, l: int) -> int => 2 * l + k
+
+fn h_at(k: int, l: int) -> int => 3 * l + k
+
+// sign_mu in the workspace ws, wiped before it returns.
+fn (sk: Sk[K, L]) sign_mu_in(mu: [64]u8, rnd: [32]Secret[u8], ws: mut Work) -> string {
     let rhopp = sk.private_seed(mu, rnd)
-    let mut cand = Candidate[L]{ ct: [64]Secret[u8]{}, z: [L]Poly{}, h: [2048]Secret[u32]{} }
+    let mut ct = [64]Secret[u8]{}
     let mut kappa: int = 0
     loop {
-        let bad = sk.attempt(mu, rhopp, kappa, &cand)
+        let bad = sk.attempt(mu, rhopp, kappa, &ws, &ct)
         kappa += L
         if accepted(bad == 0) {
-            let mut sig = [Secret[u8]][]
-            for i in 0..ct_size(K) { sig.push(cand.ct[i]) }
-            for j in 0..L { encode(centred(cand.z[j], gamma1(K)), z_bits(K), &sig) }
+            let mut sig = List[Secret[u8]].with_capacity(sig_size(K, L))
+            for i in 0..ct_size(K) { sig.push(ct[i]) }
+            let z = z_at(K, L)
+            for j in 0..L { encode(centred(ws.p[z + j], gamma1(K)), z_bits(K), &sig) }
             let mut sb = ""
             sb.reserve(sig_size(K, L))
             sb.push(reveal(sig[..]))
-            pack_hint(cand.h[0..256 * K], K, omega(K), &sb)
+            let h = h_at(K, L)
+            pack_hint(ws.p[h..h + K], omega(K), &sb)
+            ws.wipe()
             return sb
         }
     }
-}
-
-// What an attempt at a signature computes: c̃, z and the hint.
-struct Candidate[L: int] {
-    ct: [64]Secret[u8]
-    z: [L]Poly
-    h: [2048]Secret[u32]
 }
 
 // ρ'' of Algorithm 7, step 7: H(K || rnd || μ, 64).
@@ -1025,60 +1096,83 @@ fn (sk: Sk[K, L]) private_seed(mu: [64]u8, rnd: [32]Secret[u8]) -> [64]Secret[u8
 }
 
 // One round of Algorithm 7's loop, steps 11 to 28, the candidate left
-// in out: a mask that is zero when the candidate is kept. Nothing in it
-// depends on a secret but by masks, which @ct_test holds it to; that
-// it may be rejected, and the loop go round again, is public.
-fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: int, out: mut Candidate[L]) -> Secret[u32] {
-    let g1 = gamma1(K)
-    let g2 = gamma2(K)
-    let b = beta(K)
-    let y = expand_mask[L](rhopp, kappa, z_bits(K))
-    let mut yh = [L]Poly{}
-    for j in 0..L { yh[j] = ntt_montgomery(y[j]) }
-    let mut w = [K]Poly{}
-    let mut w1 = [Secret[u8]][]
-    for i in 0..K {
-        let mut acc = zero()
-        let a = row[L](sk.pk.rho, i)
-        for j in 0..L { mul_acc_public(&acc, a[j], yh[j]) }
-        inverse_ntt(&acc)
-        let mut hi = zero()
-        for c in 0..256 as int { hi.c[c] = high_bits(acc.c[c], g2) }
-        encode(hi, w1_bits(K), &w1)
-        w[i] = acc
-    }
+// in ct and the workspace (sign_polys): c̃, z and the hint. It returns a
+// mask that is zero when the candidate is kept. Nothing in it depends
+// on a secret but by masks, which @ct_test holds it to; that it may be
+// rejected, and the loop go round again, is public. Each row is a call
+// of its own, so that a fast build's frame holds one row's polynomials.
+fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: int, ws: mut Work, ct: mut [64]Secret[u8]) -> Secret[u32] {
+    expand_mask(rhopp, kappa, z_bits(K), &ws.p[0..L])
+    for j in 0..L { set_ntt_montgomery(&ws.p, j, L + j) }
+    let mut w1 = List[Secret[u8]].with_capacity(32 * K * w1_bits(K))
+    for i in 0..K { sk.attempt_w(&ws, i, &w1) }
     let mut hc = sha3.new_shake256()
     hc.update_bytes(mu[..])
     hc.update_secret(w1[..])
     let mut ho = hc.xof()
-    ho.read_secret(&out.ct[0..ct_size(K)])
-    let mut ch = sample_in_ball(out.ct[0..ct_size(K)], tau(K))
+    ho.read_secret(&ct[0..ct_size(K)])
+    let mut ch = sample_in_ball(ct[0..ct_size(K)], tau(K))
     ntt(&ch)
     // Each check is a mask; the four of them are made public once.
     let mut bad: Secret[u32] = 0
-    for j in 0..L {
-        let cs1 = product(ch, sk.s1[j])
-        for c in 0..256 as int {
-            out.z[j].c[c] = field_add(y[j].c[c], cs1.c[c])
-            bad = bad | at_least(out.z[j].c[c], g1 - b)
-        }
-    }
+    for j in 0..L { bad = bad | sk.attempt_z(ch, &ws, j) }
     let mut count: Secret[u32] = 0
-    for i in 0..K {
-        let cs2 = product(ch, sk.s2[i])
-        let ct0 = product(ch, sk.t0[i])
-        for c in 0..256 as int {
-            let r = field_sub(w[i].c[c], cs2.c[c])
-            let r1 = high_bits(r, g2)
-            bad = bad | at_least(low_bits(r, r1, g2), g2 - b)
-            bad = bad | at_least(ct0.c[c], g2)
-            // MakeHint(-ct0, r + ct0), Algorithm 39.
-            let moved = ~(high_bits(field_add(r, ct0.c[c]), g2) == r1) & 1
-            out.h[256 * i + c] = moved
-            count = u32.wrapping_add(count, moved)
-        }
-    }
+    for i in 0..K { bad = bad | sk.attempt_h(ch, &ws, i, &count) }
     bad = bad | (count > omega(K) as u32)
+    return bad
+}
+
+// Row i of w = NTT^-1(Â ∘ ŷ), into the workspace, and its high bits w1
+// encoded onto w1.
+fn (sk: Sk[K, L]) attempt_w(ws: mut Work, i: int, w1: mut List[Secret[u8]]) {
+    let g2 = gamma2(K)
+    let mut acc = zero()
+    row(sk.pk.rho, i, L, &ws.a[..])
+    for j in 0..L { mul_acc_public(&acc, ws.a[j], ws.p[L + j]) }
+    inverse_ntt(&acc)
+    let mut hi = zero()
+    for c in 0..256 as int { hi.c[c] = high_bits(acc.c[c], g2) }
+    encode(hi, w1_bits(K), &w1)
+    ws.p[2 * L + i] = acc
+}
+
+// z's polynomial j, y + c s1, into the workspace: the mask of its
+// coefficients of γ1 - β or more.
+fn (sk: Sk[K, L]) attempt_z(ch: Poly, ws: mut Work, j: int) -> Secret[u32] {
+    let limit = gamma1(K) - beta(K)
+    let cs1 = product(ch, sk.s1[j])
+    let y = ws.p[j]
+    let mut z = zero()
+    let mut bad: Secret[u32] = 0
+    for c in 0..256 as int {
+        z.c[c] = field_add(y.c[c], cs1.c[c])
+        bad = bad | at_least(z.c[c], limit)
+    }
+    ws.p[z_at(K, L) + j] = z
+    return bad
+}
+
+// The hint's row i into the workspace, its ones added to count: the
+// mask of the checks of r0 and of c t0.
+fn (sk: Sk[K, L]) attempt_h(ch: Poly, ws: mut Work, i: int, count: mut Secret[u32]) -> Secret[u32] {
+    let g2 = gamma2(K)
+    let b = beta(K)
+    let cs2 = product(ch, sk.s2[i])
+    let ct0 = product(ch, sk.t0[i])
+    let w = ws.p[2 * L + i]
+    let mut hint = zero()
+    let mut bad: Secret[u32] = 0
+    for c in 0..256 as int {
+        let r = field_sub(w.c[c], cs2.c[c])
+        let r1 = high_bits(r, g2)
+        bad = bad | at_least(low_bits(r, r1, g2), g2 - b)
+        bad = bad | at_least(ct0.c[c], g2)
+        // MakeHint(-ct0, r + ct0), Algorithm 39.
+        let moved = ~(high_bits(field_add(r, ct0.c[c]), g2) == r1) & 1
+        hint.c[c] = moved
+        count = u32.wrapping_add(count, moved)
+    }
+    ws.p[h_at(K, L) + i] = hint
     return bad
 }
 
@@ -1113,41 +1207,25 @@ fn (pk: Pk[K, L]) verify_internal(mp: string, sig: string) -> bool {
 // Algorithm 8 with μ given, as sign_mu.
 fn (pk: Pk[K, L]) verify_mu(mu: [64]u8, sig: string) -> bool {
     if sig.len() != sig_size(K, L) { return false }
+    let h = unpack_hint(sig, ct_size(K) + 32 * L * z_bits(K), K, omega(K)) or return false
+    let mut ws = work(L, L)
+    let ok = pk.verify_in(mu, sig, h, &ws)
+    ws.wipe()
+    return ok
+}
+
+// verify_mu of a signature of the right length and a well-formed hint,
+// in the workspace ws: ẑ in its polynomials, a row of Â in a.
+fn (pk: Pk[K, L]) verify_in(mu: [64]u8, sig: string, h: List[bool], ws: mut Work) -> bool {
     let cs = ct_size(K)
-    let zb = z_bits(K)
-    let g1 = gamma1(K)
-    let g2 = gamma2(K)
-    let h = unpack_hint(sig, cs + 32 * L * zb, K, omega(K)) or return false
-    let mut zh = [L]Poly{}
     for j in 0..L {
-        let v = decode(sig, cs + 32 * zb * j, zb)
-        let mut z = zero()
-        for c in 0..256 as int {
-            // z = γ1 - v is public, and so is its norm.
-            let n = if v[c] <= g1 { g1 - v[c] } else { v[c] - g1 }
-            if n >= g1 - beta(K) { return false }
-            z.c[c] = field_sub(g1, v[c])
-        }
-        zh[j] = ntt_montgomery(z)
+        if !verify_z[K, L](sig, &ws, j) { return false }
     }
     let ct = secret_bytes(sig, 0, cs)
     let mut ch = sample_in_ball_public(sig[0..cs], tau(K))
     ntt(&ch)
-    let mut w1 = [Secret[u8]][]
-    for i in 0..K {
-        let mut acc = zero()
-        let a = row[L](pk.rho, i)
-        for j in 0..L { mul_acc_public(&acc, a[j], zh[j]) }
-        let t1 = decode(pk.enc, 32 + 320 * i, 10)
-        let mut t = zero()
-        for c in 0..256 as int { t.c[c] = t1[c] << 13 }
-        let th = ntt_montgomery(t)
-        for c in 0..256 as int { acc.c[c] = field_sub(acc.c[c], field_mul(ch.c[c], th.c[c])) }
-        inverse_ntt(&acc)
-        let mut hi = zero()
-        for c in 0..256 as int { hi.c[c] = use_hint(acc.c[c], h[256 * i + c], g2) }
-        encode(hi, w1_bits(K), &w1)
-    }
+    let mut w1 = List[Secret[u8]].with_capacity(32 * K * w1_bits(K))
+    for i in 0..K { pk.verify_row(ch, h, &ws, i, &w1) }
     let mut hc = sha3.new_shake256()
     hc.update_bytes(mu[..])
     hc.update_secret(w1[..])
@@ -1155,6 +1233,43 @@ fn (pk: Pk[K, L]) verify_mu(mu: [64]u8, sig: string) -> bool {
     let mut again = [64]Secret[u8]{}
     ho.read_secret(&again[0..cs])
     return declassify(subtle.equal_secrets(ct[..], again[0..cs])) != 0
+}
+
+// z's polynomial j, read from the signature, into the workspace in the
+// NTT and Montgomery forms: false where it is past γ1 - β.
+fn verify_z[K: int, L: int](sig: string, ws: mut Work, j: int) -> bool {
+    let zb = z_bits(K)
+    let g1 = gamma1(K)
+    let v = decode(sig, ct_size(K) + 32 * zb * j, zb)
+    let mut z = zero()
+    for c in 0..256 as int {
+        // z = γ1 - v is public, and so is its norm.
+        let n = if v[c] <= g1 { g1 - v[c] } else { v[c] - g1 }
+        if n >= g1 - beta(K) { return false }
+        z.c[c] = field_sub(g1, v[c])
+    }
+    to_montgomery(&z)
+    ntt(&z)
+    ws.p[j] = z
+    return true
+}
+
+// Row i of w1' = UseHint(h, NTT^-1(Â ∘ ẑ - ĉ ∘ t̂1 2^d)), encoded onto w1.
+fn (pk: Pk[K, L]) verify_row(ch: Poly, h: List[bool], ws: mut Work, i: int, w1: mut List[Secret[u8]]) {
+    let g2 = gamma2(K)
+    let mut acc = zero()
+    row(pk.rho, i, L, &ws.a[..])
+    for j in 0..L { mul_acc_public(&acc, ws.a[j], ws.p[j]) }
+    let t1 = decode(pk.enc, 32 + 320 * i, 10)
+    let mut t = zero()
+    for c in 0..256 as int { t.c[c] = t1[c] << 13 }
+    to_montgomery(&t)
+    ntt(&t)
+    for c in 0..256 as int { acc.c[c] = field_sub(acc.c[c], field_mul(ch.c[c], t.c[c])) }
+    inverse_ntt(&acc)
+    let mut hi = zero()
+    for c in 0..256 as int { hi.c[c] = use_hint(acc.c[c], h[256 * i + c], g2) }
+    encode(hi, w1_bits(K), &w1)
 }
 
 fn (sk: Sk[K, L]) sign_with(msg: string, ctx: string, rnd: [32]Secret[u8]) -> string! {

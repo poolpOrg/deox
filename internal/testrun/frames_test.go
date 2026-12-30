@@ -18,8 +18,9 @@ import (
 // 64, 255, 511, 1400 and 16384 bytes, a seal and a forged open of each,
 // called from a function that holds no secret, so that each call is
 // scrubbed on its way back (docs/secrets.md, step 11): how many 16-byte
-// pieces of the round keys, of H's powers and of the plaintext it finds
-// in the 64 KiB below, and how deep. The test cannot see the backend or
+// pieces of the round keys, of H's powers, of the plaintext and of the
+// Cipher's own bytes, its AES schedule among them, it finds in the 64
+// KiB below, and how deep. The test cannot see the backend or
 // the build mode it runs in; this runs it in each, on the 512-bit
 // kernels and on the 256-bit ones where the machine has them.
 //
@@ -28,6 +29,18 @@ import (
 // made no mark, until a read of a @secret field through a handle or a
 // sync.Frozen's get() counted as holding a secret (#608 step 12, part
 // 9; docs/threat-model.md).
+//
+// Every row must also have read where the call's own calls began: a
+// reach from 0 to 32 KiB below the test's frame. Under LLVM the helper
+// once inlined clear_below's 64 KiB array, the seal and the open ran
+// below the read, and every row was clean for it (#2395). Read again,
+// LLVM's seal and forged open on the AES instructions' kernels left 3
+// or 4 pieces of H's powers about 600 bytes below the call on amd64,
+// and 2 on macOS arm64 (the frames run of #2398): the C bridge to the
+// Cipher's methods copied the Cipher into its own frame, above the
+// scrub, its powers and its AES schedule in it, on every CPU path,
+// until a bridged build passed a large borrowed parameter by address
+// (#2395). Each row now counts the Cipher's own bytes too.
 func TestAesGcmFrames(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds std/crypto/aesgcm's tests eight times")
@@ -64,7 +77,14 @@ func TestAesGcmFrames(t *testing.T) {
 	}
 	t.Setenv("CC", hostCC())
 	t.Setenv("DEOX_TCC", "")
-	row := regexp.MustCompile(`FRAMES n=(\d+) (seal|open): keys (\d+) powers (\d+) plaintext (\d+) deepest (\d+)`)
+	row := regexp.MustCompile(`FRAMES n=(\d+) (seal|open): keys (\d+) powers (\d+) plaintext (\d+) cipher (\d+) reach (-?\d+) deepest (\d+)`)
+	// Every row that found something, with its subtest (each is held):
+	// logged once more as the test's last line, which is the one line
+	// the macOS frames job's summary prints of a test
+	// (scripts/ci-macos-frames.sh). That line was a row's alone, and
+	// whether its backend was C or LLVM could not be told from it
+	// (run 52821526163).
+	var left []string
 	for _, mask := range masks {
 		for _, backend := range []string{"c", "llvm"} {
 			for _, mode := range []string{"fast", "release"} {
@@ -85,22 +105,14 @@ func TestAesGcmFrames(t *testing.T) {
 					if len(rows) != 10 {
 						t.Fatalf("%d rows, want 10:\n%s", len(rows), out.String())
 					}
+					for _, r := range rows {
+						if reach, _ := strconv.Atoi(r[7]); reach < 0 || reach > 32768 {
+							t.Errorf("the read does not cover the call's own calls (#2395): %s", r[0])
+						}
+					}
 					if arm64 && runtime.GOOS != "darwin" {
 						for _, r := range rows {
 							t.Logf("arm64, not asserted: %s", r[0])
-						}
-						return
-					}
-					if backend == "llvm" {
-						// Logged, not held, since 2026-12-30 (#2395): on LLVM
-						// the test's helper held clear_below's 64 KiB array,
-						// so the seal ran below the scanned window and these
-						// rows read zero without seeing it. Split since
-						// #2358, the helper is lean, and the rows find pieces
-						// of H's powers left by the clmul paths. The C rows
-						// saw the seal all along and stay held.
-						for _, r := range rows {
-							t.Logf("llvm, not asserted until #2395: %s", r[0])
 						}
 						return
 					}
@@ -108,14 +120,23 @@ func TestAesGcmFrames(t *testing.T) {
 						k, _ := strconv.Atoi(r[3])
 						p, _ := strconv.Atoi(r[4])
 						x, _ := strconv.Atoi(r[5])
-						if k+p+x == 0 {
+						w, _ := strconv.Atoi(r[6])
+						if k+p+x+w == 0 {
 							continue
 						}
 						t.Errorf("left below the call: %s", r[0])
+						left = append(left, name+" HELD "+strings.TrimPrefix(r[0], "FRAMES "))
 					}
 				})
 			}
 		}
+	}
+	if len(left) > 0 {
+		shown := left
+		if len(shown) > 40 {
+			shown = shown[:40]
+		}
+		t.Logf("rows that found something, %d (the first %d): %s", len(left), len(shown), strings.Join(shown, "; "))
 	}
 }
 

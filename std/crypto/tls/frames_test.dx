@@ -41,12 +41,14 @@ import "task"
 
 @noinline
 fn frame_private_scalar(pem: string) -> string {
+    frames.calls()
     let key = pkey.private_from_pem(pem, "") or panic("private key")
     return key.scalar() or panic("private scalar")
 }
 
 @noinline
 fn frame_exchange(l: Listener, n: int) -> string {
+    frames.calls()
     let mut c = l.accept() or panic("accept")
     c.handshake() or panic("handshake")
     let msg = recv_exactly(&c, n) or panic("recv")
