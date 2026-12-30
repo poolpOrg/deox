@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -107,5 +109,34 @@ func TestDanglingCalls(t *testing.T) {
 		if refused != c.refused || (!c.refused && len(errs) != 0) {
 			t.Errorf("%s: refused %v, want %v\n%s\n%s", c.name, refused, c.refused, strings.Join(got, "\n"), c.body)
 		}
+	}
+}
+
+// TestDanglingAcrossPackages: a callee in another package is read by
+// its summary, which its package's check made before this one's (asm's
+// review of #2345): a.pass(c.ptr()) of a local, returned, is refused;
+// of a borrowed parameter's pointer, it is not.
+func TestDanglingAcrossPackages(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, src string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("deox.mod", "module example.com/m\n")
+	write("a/a.dx", "import \"ffi\"\n\npub fn pass(p: *ffi.c_char) -> *ffi.c_char => p\n")
+	write("main.dx", "import \"ffi\"\nimport \"example.com/m/a\"\n\nfn local(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    return a.pass(c.ptr())\n}\n\nfn borrowed(p: *ffi.c_char) -> *ffi.c_char => a.pass(p)\n\nfn main() {\n    discard local(\"x\")\n}\n")
+	_, errs := CheckDir(Config{StdRoot: stdRoot}, root)
+	var got []string
+	for _, e := range errs {
+		got = append(got, e.Pos.String()+": "+e.Msg)
+	}
+	want := "6:18: c is a local of this function, dropped as it returns, so the pointer the call gives back would dangle"
+	if len(got) != 1 || !strings.HasPrefix(got[0], want) {
+		t.Errorf("got %q\nwant one error starting %q", got, want)
 	}
 }

@@ -165,11 +165,13 @@ func TestDanglingFamily(t *testing.T) {
 
 // TestDanglingNotSeen holds the shapes SPEC §9 names as the program's
 // to get right, beside the family's closure captures, to what the
-// checker does with them today: accepted. What is left is a C
-// function's result, the one call with no body whose pointer is not
-// taken to carry its operands (#2333, the leader's ruling on #2345). A
-// row that turns refused is a gap closed: move it into the family, and
-// out of SPEC's list.
+// checker does with them today: accepted: a C function's result, the
+// one call with no body whose pointer is not taken to carry its
+// operands; a callee that stores a pointer into another operand into
+// its mut parameter or receiver, which a summary of stores would see
+// (#2357); and a pointer made inside unsafe from ffi.address, unsafe's
+// claim. A row that turns refused is a gap closed: move it into the
+// family, and out of SPEC's list.
 func TestDanglingNotSeen(t *testing.T) {
 	for _, c := range []struct{ name, src string }{
 		{"a C function that gives back a pointer into its argument", `import "ffi"
@@ -180,6 +182,46 @@ fn mk() -> *ffi.c_char {
     let c = ffi.to_cstring("a:b")
     unsafe {
         return strchr(c.ptr(), 58 as ffi.c_int)
+    }
+}
+`},
+		{"a callee that stores a pointer into another operand into its mut parameter (syntax's a_callee_store)", `import "ffi"
+
+fn stash(out: mut List[*ffi.c_char], c: ffi.cstring) {
+    out.push(c.ptr())
+}
+
+fn mk(s: string) -> List[*ffi.c_char] {
+    let c = ffi.to_cstring(s)
+    let mut l: List[*ffi.c_char] = []
+    stash(&l, c)
+    return l
+}
+`},
+		{"a mut-receiver method that stores a pointer into its argument (syntax's j_method_mut_recv_store)", `import "ffi"
+
+struct Bag {
+    items: List[*ffi.c_char]
+}
+
+fn (b: mut Bag) add(c: ffi.cstring) {
+    b.items.push(c.ptr())
+}
+
+fn mk(s: string) -> Bag {
+    let c = ffi.to_cstring(s)
+    let mut b = Bag{ items: [] }
+    b.add(c)
+    return b
+}
+`},
+		{"a pointer made inside unsafe from ffi.address of a local (syntax's k_address)", `import "ffi"
+
+fn mk() -> *int {
+    let mut n = 41
+    n += 1
+    unsafe {
+        return ffi.ptr_at[int](ffi.address(&n))
     }
 }
 `},

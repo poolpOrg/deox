@@ -5569,7 +5569,10 @@ map's `get`, `copy`, carries what its receiver holds, never a pointer
 into it; `ffi.as_ptr` and `ffi.as_void` carry what they are given. These are the program's to get right: a C
 function's result (C's `strchr` of `c.ptr()`), a pointer a closure
 returns into what it captured, its own copy, kept past the closure
-(`let p = mk()()`), and one a C function keeps (`BIO_new_mem_buf`);
+(`let p = mk()()`), one a callee stores into a `mut` parameter or
+receiver from another of its operands (`stash(&l, c)` pushing
+`c.ptr()` into `l`, #2357), one made through `ffi.address`, inside
+`unsafe`, and one a C function keeps (`BIO_new_mem_buf`);
 `ffi.c_strdup(s)` is the copy C keeps, in
 the C library's memory for C to free, and is not in a build for
 `none`, which has no C library; `link` directives become `-l` flags, collected from the
