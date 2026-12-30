@@ -208,10 +208,20 @@ jobs:
         # Homebrew's SDL3, which the tests find under its prefix. Here
         # the window is a real Cocoa one, which AppKit takes on the
         # first thread only (docs/games.md).
+        #
+        # And examples/grid, which imports SDL3/SDL.h, through the
+        # driver as a user runs it: deox check, and deox fix -n, which
+        # finds nothing to change. This is the one job with SDL3's
+        # headers on every main run (ci.yml's sdl job runs on the ci
+        # branch alone), and TestFixCleanTree, which sweeps the
+        # examples, runs where there are none, so it passes grid over
+        # (#2344). Under Homebrew's prefix, which clang does not search.
         if: ${{ !cancelled() }}
         run: |
           brew install sdl3
           scripts/test.sh ci-job sdl
+          CPATH="$(brew --prefix)/include${CPATH:+:$CPATH}" ./deox check examples/grid
+          CPATH="$(brew --prefix)/include${CPATH:+:$CPATH}" ./deox fix -n examples/grid
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
