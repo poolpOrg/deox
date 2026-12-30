@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -19,13 +22,13 @@ var sweptTrees = []string{"examples", "docs", "bench"}
 
 // treeNotFor are the programs of the swept trees that do not check for
 // some targets the sweep names, each with its reason (#2344). A program
-// in a directory of its own says so by an @build line instead; these
-// are files of a directory of programs (examples/), where a condition
-// would take the file out of every check (checker.ProgramFiles, #2366:
-// once a lone conditioned program is checked as one, they take a
-// constraint instead), docs'
-// code files, which a page shows whole, and examples/grid, which reads
-// the host's SDL3 header.
+// in a directory of its own says so by an @build line instead (see
+// treeSkips); these are files of a directory of programs (examples/),
+// where a condition would take the file out of every check
+// (checker.ProgramFiles, #2366: once a lone conditioned program is
+// checked as one, they take a constraint instead), docs' code files,
+// which a page shows whole, and examples/grid, which reads the host's
+// SDL3 header.
 var treeNotFor = []struct {
 	file    string
 	targets []string
@@ -42,16 +45,41 @@ var treeNotFor = []struct {
 	{"docs/chapters/code/kernels_saxpy.dx", []string{"linux/arm", "linux/386", "wasi/wasm32"}, "std/gpu is built for 64-bit hosted targets only"},
 }
 
+// thirtyTwo are the 32-bit targets TestCheckTrees sweeps.
+var thirtyTwo = []string{"linux/arm", "linux/386", "wasi/wasm32"}
+
+// treeSkips pin the packages of the swept trees that deox check says
+// are not built for a target ("skip  PKG (not built for T)"), each
+// with the targets (nil: all of them) and the reason its conditions
+// give (#2344). A skip not pinned here, a wrong @build taking a program
+// off a target it is meant for, fails TestCheckTrees, and so does a
+// pinned one that is checked after all.
+var treeSkips = []struct {
+	pkg     string
+	targets []string
+	reason  string
+}{
+	{"bench/micro", nil, "a test file alone, which deox test -bench runs"},
+	{"bench/matmul/gpu", thirtyTwo, "std/gpu's condition: 64-bit hosted targets"},
+	{"bench/quantum", thirtyTwo, "std/gpu's condition: 64-bit hosted targets"},
+	{"bench/train", thirtyTwo, "std/gpu's condition: 64-bit hosted targets"},
+	{"bench/reap", []string{"wasi/wasm32"}, "it runs processes, which wasi has not"},
+	{"examples/clap", thirtyTwo, "its @size and @offset figures are a 64-bit target's"},
+	{"examples/mobile/greet", []string{"wasi/wasm32"}, "an export is JavaScript's there and may not park, as total's scope does"},
+}
+
 // TestCheckTrees checks the examples, the docs' programs and the
 // benchmarks for every hosted target and wasi/wasm32 (#2344): a program
 // that stops checking for a target it is meant for is seen. The none
 // targets are not swept: these are hosted programs, and the programs
-// written for none live in cmd/deox's testdata and boot tests. What is
-// passed over is said, a line each (checkTreesLeft): the docs' programs
-// that must not check (their pages' fails= blocks, which
-// internal/tutorial holds them to), a program whose C header or module
-// this host does not have, a host's C header read for another target,
-// and treeNotFor's programs. Anything else fails the test.
+// written for none live in cmd/deox's testdata and boot tests. Every
+// line deox check prints is read (checkTreesLeft), its standard output
+// and error in one stream, in the order written; what is passed over
+// is said, a line each: the docs' programs that must not check (their
+// pages' fails= blocks, which internal/tutorial holds them to), a
+// program whose C header or module this host does not have, a host's C
+// header read for another target, treeNotFor's programs and treeSkips'
+// packages. Anything else fails the test.
 func TestCheckTrees(t *testing.T) {
 	if testing.Short() {
 		t.Skip("checks the trees for every target")
@@ -72,16 +100,23 @@ func TestCheckTrees(t *testing.T) {
 		t.Run(tg.String(), func(t *testing.T) {
 			t.Parallel()
 			for _, tree := range sweptTrees {
-				_, errs, code := cli(t, cache, root, "", "check", "-target", tg.String(), "./"+tree+"/...")
-				passed, refused := checkTreesLeft(errs, root, tg.String(), fails)
+				cmd := exec.Command(driver(t), "check", "-target", tg.String(), "./"+tree+"/...")
+				cmd.Dir = root
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache)
+				// One writer: os/exec then keeps the order of the two
+				// streams, each package's errors before its FAIL line.
+				var both bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &both, &both
+				err := cmd.Run()
+				if _, ok := err.(*exec.ExitError); err != nil && !ok {
+					t.Fatalf("deox check -target %s ./%s/...: %v", tg, tree, err)
+				}
+				passed, refused := checkTreesLeft(both.String(), root, tree, tg.String(), fails)
 				for _, l := range passed {
 					t.Log(l)
 				}
 				for _, l := range refused {
 					t.Errorf("deox check -target %s ./%s/...:\n%s", tg, tree, l)
-				}
-				if code != 0 && len(passed) == 0 && len(refused) == 0 {
-					t.Errorf("deox check -target %s ./%s/...: exit %d with nothing left to say:\n%s", tg, tree, code, errs)
 				}
 			}
 		})
@@ -114,35 +149,36 @@ func docsFails(root string) (map[string]bool, error) {
 	return fails, err
 }
 
-// checkTreeLine is a deox check error line: FILE:LINE:COL: message,
-// FILE being a C header's "PATH (as deox)" too.
-var checkTreeLine = regexp.MustCompile(`^(.+?):\d+:\d+: (.*)$`)
+// The lines of deox check's output, besides the indented lines that
+// continue an error (a C compiler's words) and "1 error generated.":
+// an error, FILE:LINE:COL: message, FILE being a C header's
+// "PATH (as deox)" too; a package's result; the count of its errors
+// before its FAIL; and the last line.
+var (
+	checkTreeLine    = regexp.MustCompile(`^(.+?):\d+:\d+: (.*)$`)
+	checkTreePackage = regexp.MustCompile(`^(ok|FAIL) +(\S+)$`)
+	checkTreeSkip    = regexp.MustCompile(`^skip  (\S+) \(not built for (\S+)\)$`)
+	checkTreeCount   = regexp.MustCompile(`^(\d+) error\(s\)$`)
+	checkTreeSummary = regexp.MustCompile(`^(ok: \d+ packages for \S+|FAIL: \d+ of \d+ packages failed for \S+), \d+ not built$`)
+)
 
-// checkTreesLeft sorts what deox check -target tg said on stderr, an
-// entry for each error line and the indented lines that continue it (a
-// C compiler's words), its file made relative to root. Passed over,
-// with the reason: a file that fails= names (or one inside a directory
-// it names); every entry of a package whose module is not in this
+// checkTreesLeft reads what deox check -target tg ./tree/... printed,
+// both streams in order, and sorts it. Passed over, with the reason: an
+// error of a file that fails= names (or of a file inside a directory
+// it names); every error of a package whose module is not in this
 // host's cache; in a file whose own import of a C header failed on
-// this host, the import and each entry that names the header's binding
+// this host, the import and each error that names the header's binding
 // (the base of its name: llama for llama.h, SDL for SDL3/SDL.h); an
-// entry of a C header outside root, read for a target other than this
-// host (its layout is the host's); and treeNotFor's files for their
-// targets. The rest are refused.
-func checkTreesLeft(errs, root, tg string, fails map[string]bool) (passed, refused []string) {
+// error of a C header outside root, read for a target other than this
+// host (its layout is the host's); treeNotFor's files for their
+// targets; and treeSkips' packages for theirs. Refused: any other
+// error; a line of no form deox check prints; a FAIL with no error of
+// its own, or one whose count says more errors than were read; a skip
+// treeSkips does not pin; and one it pins that did not come.
+func checkTreesLeft(output, root, tree, tg string, fails map[string]bool) (passed, refused []string) {
 	type entry struct{ file, msg, text string }
-	var entries []entry
-	for _, line := range strings.Split(strings.TrimRight(errs, "\n"), "\n") {
-		if m := checkTreeLine.FindStringSubmatch(line); m != nil {
-			file := m[1]
-			if rel, err := filepath.Rel(root, file); err == nil && !strings.HasPrefix(rel, "..") {
-				file = filepath.ToSlash(rel)
-			}
-			entries = append(entries, entry{file, m[2], line})
-		} else if len(entries) > 0 && (strings.HasPrefix(line, " ") || line == "1 error generated.") {
-			entries[len(entries)-1].text += "\n" + line
-		}
-	}
+	var entries []entry // the errors of the package being read
+	counted := -1       // what its "N error(s)" line said, if it came
 	failsFile := func(f string) bool {
 		for p := f; p != "." && p != "/" && p != ""; p = filepath.ToSlash(filepath.Dir(p)) {
 			if fails[p] {
@@ -150,14 +186,6 @@ func checkTreesLeft(errs, root, tg string, fails map[string]bool) (passed, refus
 			}
 		}
 		return false
-	}
-	// The header a file could not import, and its binding.
-	headers := map[string][2]string{}
-	missingHeader := regexp.MustCompile(`^cannot import "([^"]+\.h)": no header `)
-	for _, e := range entries {
-		if m := missingHeader.FindStringSubmatch(e.msg); m != nil {
-			headers[e.file] = [2]string{m[1], strings.TrimSuffix(filepath.Base(m[1]), ".h")}
-		}
 	}
 	notFor := func(f string) string {
 		for _, n := range treeNotFor {
@@ -179,33 +207,118 @@ func checkTreesLeft(errs, root, tg string, fails map[string]bool) (passed, refus
 			passed = append(passed, words)
 		}
 	}
-	for _, e := range entries {
-		switch h, ok := headers[e.file]; {
-		case failsFile(e.file):
-			pass(e.file, fmt.Sprintf("%s: passed over: a docs program that must not check (fails=)", e.file))
-		case strings.Contains(e.msg, " is not in the module cache"):
-			pass(e.file, fmt.Sprintf("%s: passed over for %s: a module it needs is not in this host's cache", e.file, tg))
-		case ok && (missingHeader.MatchString(e.msg) || regexp.MustCompile(`\b`+regexp.QuoteMeta(h[1])+`\b`).MatchString(e.msg)):
-			pass(e.file, fmt.Sprintf("%s: passed over for %s: %s is not on this host", e.file, tg, h[0]))
-		case strings.HasSuffix(e.file, ".h (as deox)") && strings.HasPrefix(e.file, "/") && tg != target.Host().String():
-			pass(e.file, fmt.Sprintf("%s: passed over for %s: this host's C header, whose layout is the host's", strings.TrimSuffix(e.file, " (as deox)"), tg))
-		case notFor(e.file) != "":
-			pass(e.file, fmt.Sprintf("%s: passed over for %s: %s", e.file, tg, notFor(e.file)))
-		default:
-			refused = append(refused, e.text)
+	missingHeader := regexp.MustCompile(`^cannot import "([^"]+\.h)": no header `)
+	// closePackage sorts the errors read since the last package line.
+	closePackage := func(result, pkg string) {
+		if result == "FAIL" && len(entries) == 0 {
+			refused = append(refused, fmt.Sprintf("FAIL  %s, with no error of its own", pkg))
+		}
+		if counted >= 0 && counted != len(entries) {
+			refused = append(refused, fmt.Sprintf("%s: %d error(s) said, %d read", pkg, counted, len(entries)))
+		}
+		headers := map[string][2]string{}
+		for _, e := range entries {
+			if m := missingHeader.FindStringSubmatch(e.msg); m != nil {
+				headers[e.file] = [2]string{m[1], strings.TrimSuffix(filepath.Base(m[1]), ".h")}
+			}
+		}
+		for _, e := range entries {
+			switch h, ok := headers[e.file]; {
+			case failsFile(e.file):
+				pass(e.file, fmt.Sprintf("%s: passed over: a docs program that must not check (fails=)", e.file))
+			case strings.Contains(e.msg, " is not in the module cache"):
+				pass(e.file, fmt.Sprintf("%s: passed over for %s: a module it needs is not in this host's cache", e.file, tg))
+			case ok && (missingHeader.MatchString(e.msg) || regexp.MustCompile(`\b`+regexp.QuoteMeta(h[1])+`\b`).MatchString(e.msg)):
+				pass(e.file, fmt.Sprintf("%s: passed over for %s: %s is not on this host", e.file, tg, h[0]))
+			case strings.HasSuffix(e.file, ".h (as deox)") && strings.HasPrefix(e.file, "/") && tg != target.Host().String():
+				pass(e.file, fmt.Sprintf("%s: passed over for %s: this host's C header, whose layout is the host's", strings.TrimSuffix(e.file, " (as deox)"), tg))
+			case notFor(e.file) != "":
+				pass(e.file, fmt.Sprintf("%s: passed over for %s: %s", e.file, tg, notFor(e.file)))
+			default:
+				refused = append(refused, e.text)
+			}
+		}
+		entries, counted = nil, -1
+	}
+	skipped := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimRight(output, "\n"), "\n") {
+		if m := checkTreeLine.FindStringSubmatch(line); m != nil {
+			file := m[1]
+			if rel, err := filepath.Rel(root, file); err == nil && !strings.HasPrefix(rel, "..") {
+				file = filepath.ToSlash(rel)
+			}
+			entries = append(entries, entry{file, m[2], line})
+			continue
+		}
+		if len(entries) > 0 && counted < 0 && (strings.HasPrefix(line, " ") || line == "1 error generated.") {
+			entries[len(entries)-1].text += "\n" + line
+			continue
+		}
+		if m := checkTreeCount.FindStringSubmatch(line); m != nil && counted < 0 {
+			counted, _ = strconv.Atoi(m[1])
+			continue
+		}
+		if m := checkTreePackage.FindStringSubmatch(line); m != nil {
+			closePackage(m[1], strings.TrimPrefix(m[2], "./"))
+			continue
+		}
+		if m := checkTreeSkip.FindStringSubmatch(line); m != nil && m[2] == tg {
+			pkg := strings.TrimPrefix(m[1], "./")
+			skipped[pkg] = true
+			if r, ok := treeSkipFor(pkg, tg); ok {
+				pass("skip "+pkg, fmt.Sprintf("%s: not built for %s: %s", pkg, tg, r))
+			} else {
+				refused = append(refused, fmt.Sprintf("%s is not built for %s, and treeSkips does not say it may not be", pkg, tg))
+			}
+			continue
+		}
+		if line == "" || checkTreeSummary.MatchString(line) {
+			continue
+		}
+		refused = append(refused, "a line deox check does not print: "+line)
+	}
+	if len(entries) > 0 {
+		closePackage("", "the last package")
+	}
+	for _, s := range treeSkips {
+		if _, ok := treeSkipFor(s.pkg, tg); ok && strings.HasPrefix(s.pkg, tree+"/") && !skipped[s.pkg] {
+			refused = append(refused, fmt.Sprintf("%s: treeSkips says it is not built for %s, and it was checked", s.pkg, tg))
 		}
 	}
 	sort.Strings(passed)
 	return passed, refused
 }
 
-// TestCheckTreesLeft: what TestCheckTrees passes over, and that a real
-// error beside one it passes over is still refused (#2344): llamacpp's
-// missing llama.h passes its own import and every line naming llama,
-// and not an error of the same file that names something else.
+// treeSkipFor is treeSkips' reason pkg is not built for tg, if it pins
+// that.
+func treeSkipFor(pkg, tg string) (string, bool) {
+	for _, s := range treeSkips {
+		if s.pkg != pkg {
+			continue
+		}
+		if s.targets == nil {
+			return s.reason, true
+		}
+		for _, x := range s.targets {
+			if x == tg {
+				return s.reason, true
+			}
+		}
+	}
+	return "", false
+}
+
+// TestCheckTreesLeft: what TestCheckTrees passes over, and that each
+// way a failure could go unseen is refused (#2344): a real error beside
+// llamacpp's missing llama.h (syntax's and rename's reviews: an error
+// that names something else), a FAIL with no error of its own, a line
+// of no form deox check prints (a directory that cannot be read), a
+// count that says more errors than were read, a skip treeSkips does
+// not pin (a wrong @build), and a pinned skip that did not come.
 func TestCheckTreesLeft(t *testing.T) {
 	root := "/r"
-	errs := strings.Join([]string{
+	output := strings.Join([]string{
+		`ok    examples/todo`,
 		`/r/examples/llamacpp/main.dx:21:1: cannot import "llama.h": no header llama.h, beside the package or where clang looks: <stdin>:1:10: fatal error: 'llama.h' file not found`,
 		`    1 | #include <llama.h>`,
 		`      |          ^~~~~~~~~`,
@@ -213,40 +326,65 @@ func TestCheckTreesLeft(t *testing.T) {
 		`/r/examples/llamacpp/main.dx:27:15: undefined llama`,
 		`/r/examples/llamacpp/main.dx:32:27: undefined: llama`,
 		`/r/examples/llamacpp/main.dx:40:9: undefined: lama_typo`,
-		`1 error(s)`,
+		`4 error(s)`,
 		`FAIL  examples/llamacpp`,
 		`/r/examples/gtk:0:0: github.com/poolpOrg/deox-gtk at commit 90fc9a2e2 is not in the module cache (/c/mod/x): run deox get`,
-		`/r/docs/reference/code/mistakes/m1.dx:3:5: cannot assign to x`,
-		`/r/docs/course/code/11_relay/relay.dx:4:1: undefined: y`,
+		`1 error(s)`,
+		`FAIL  examples/gtk`,
 		`/usr/include/SDL3/SDL.h (as deox):1060:4: SDL_alignment_test is 8 bytes as C lays it out, and @size(16) says 16`,
+		`/r/examples/grid/main.dx:53:12: package runtime has no exported main_thread`,
+		`2 error(s)`,
+		`FAIL  examples/grid`,
 		`/r/examples/chat.dx:227:30: package net has no exported type Conn`,
 		`/r/examples/sum.dx:3:3: undefined: z`,
-		`ok    examples/todo`,
-		`FAIL: 3 of 12 packages failed for wasi/wasm32, 0 not built`,
+		`2 error(s)`,
+		`FAIL  ./examples`,
+		`skip  examples/mobile/greet (not built for wasi/wasm32)`,
+		`skip  examples/wrong (not built for wasi/wasm32)`,
+		`examples/foo: reading the directory: permission denied`,
+		`FAIL  examples/foo`,
+		`/r/examples/bar/bar.dx:1:1: undefined: q`,
+		`3 error(s)`,
+		`FAIL  examples/bar`,
+		`FAIL: 6 of 12 packages failed for wasi/wasm32, 2 not built`,
 	}, "\n") + "\n"
-	fails := map[string]bool{"docs/reference/code/mistakes/m1.dx": true, "docs/course/code/11_relay": true}
-	passed, refused := checkTreesLeft(errs, root, "wasi/wasm32", fails)
+	passed, refused := checkTreesLeft(output, root, "examples", "wasi/wasm32", nil)
 	wantPassed := []string{
 		"/usr/include/SDL3/SDL.h: passed over for wasi/wasm32: this host's C header, whose layout is the host's",
-		"docs/course/code/11_relay/relay.dx: passed over: a docs program that must not check (fails=)",
-		"docs/reference/code/mistakes/m1.dx: passed over: a docs program that must not check (fails=)",
 		"examples/chat.dx: passed over for wasi/wasm32: std/net is not built for wasi",
+		"examples/grid/main.dx: passed over for wasi/wasm32: SDL3 and runtime.main_thread are not on wasi",
 		"examples/gtk: passed over for wasi/wasm32: a module it needs is not in this host's cache",
 		"examples/llamacpp/main.dx: passed over for wasi/wasm32: llama.h is not on this host",
+		"examples/mobile/greet: not built for wasi/wasm32: an export is JavaScript's there and may not park, as total's scope does",
 	}
 	if strings.Join(passed, "\n") != strings.Join(wantPassed, "\n") {
 		t.Errorf("passed:\n%s\nwant:\n%s", strings.Join(passed, "\n"), strings.Join(wantPassed, "\n"))
 	}
-	wantRefused := []string{"/r/examples/llamacpp/main.dx:40:9: undefined: lama_typo", "/r/examples/sum.dx:3:3: undefined: z"}
+	wantRefused := []string{
+		"/r/examples/llamacpp/main.dx:40:9: undefined: lama_typo",
+		"/r/examples/sum.dx:3:3: undefined: z",
+		"examples/wrong is not built for wasi/wasm32, and treeSkips does not say it may not be",
+		"a line deox check does not print: examples/foo: reading the directory: permission denied",
+		"FAIL  examples/foo, with no error of its own",
+		"examples/bar: 3 error(s) said, 1 read",
+		"/r/examples/bar/bar.dx:1:1: undefined: q",
+		"examples/clap: treeSkips says it is not built for wasi/wasm32, and it was checked",
+	}
 	if strings.Join(refused, "\n") != strings.Join(wantRefused, "\n") {
 		t.Errorf("refused:\n%s\nwant:\n%s", strings.Join(refused, "\n"), strings.Join(wantRefused, "\n"))
 	}
+	// The docs' fails= programs, a file and a directory of them.
+	fails := map[string]bool{"docs/reference/code/mistakes/m1.dx": true, "docs/course/code/11_relay": true}
+	passed, refused = checkTreesLeft("/r/docs/reference/code/mistakes/m1.dx:3:5: cannot assign to x\n/r/docs/course/code/11_relay/relay.dx:4:1: undefined: y\n2 error(s)\nFAIL  docs/x\n", root, "docs", "linux/amd64", fails)
+	if len(passed) != 2 || len(refused) != 0 {
+		t.Errorf("the docs' fails= programs: passed %q, refused %q", passed, refused)
+	}
 	// The host's own target reads its header as it is: an error there
 	// is refused, and a treeNotFor file is refused on another target.
-	if _, refused := checkTreesLeft(`/usr/include/SDL3/SDL.h (as deox):1:1: bad`+"\n", root, target.Host().String(), nil); len(refused) != 1 {
-		t.Errorf("the host's header read for the host: refused %q, want it", refused)
+	if _, refused := checkTreesLeft("/usr/include/SDL3/SDL.h (as deox):1:1: bad\n1 error(s)\nFAIL  examples/grid\n", root, "examples", target.Host().String(), nil); len(refused) != 1 {
+		t.Errorf("the host's header read for the host: refused %q, want it alone", refused)
 	}
-	if _, refused := checkTreesLeft(`/r/examples/chat.dx:1:1: bad`+"\n", root, "linux/arm", nil); len(refused) != 1 {
-		t.Errorf("examples/chat.dx on linux/arm: refused %q, want it", refused)
+	if _, refused := checkTreesLeft("/r/examples/chat.dx:1:1: bad\n1 error(s)\nFAIL  ./examples\n", root, "examples", "linux/arm", nil); len(refused) != 2 {
+		t.Errorf("examples/chat.dx on linux/arm: refused %q, want it and clap's pinned skip", refused)
 	}
 }
