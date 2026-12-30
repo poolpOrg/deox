@@ -54,6 +54,7 @@ library cmd/deox/harden_test.go TestLandingPads
 left cmd/deox/ios_test.go TestIOSExamples
 library cmd/deox/layout32_test.go TestLayout32
 library cmd/deox/layout32_test.go TestLayout386
+library cmd/deox/libinit_test.go TestLibInitCallsBack
 library cmd/deox/llvmsan_test.go TestLLVMBackendIsSanitized
 library cmd/deox/main_test.go buildProgram
 library cmd/deox/main_test.go TestStdPackageInPlace
