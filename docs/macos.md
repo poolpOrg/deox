@@ -85,18 +85,14 @@ moves out of the function (`f.cold.1`); a trace names the function.
 
 ## What is tested
 
-When `main` is pushed to the branch `platforms` (not on every push:
-runner minutes are billed), a macOS machine (Apple silicon) builds the driver,
-builds and runs hello, type-checks the library and the examples, runs
-the tests of every standard package and the selftest of every
-example; the job fails the workflow when it fails. Weekly, and on
-pushes to the `platforms` branch, the driver's Go tests and the
-backends' program suite under both backends run there too, reporting
-without failing anything until they have been green; each job prints
-what failed and uploads its log.
-
-Actions is billed for this repository and starts no job at the moment,
-so `scripts/test.sh full` on a Mac is the check: on 2026-11-20 every
-job of it passed on macOS 27.2 (Apple silicon, Apple clang 21,
-Homebrew's OpenSSL 3 and 4), the Windows builds skipped for want of a
-C compiler for Windows.
+For every push to `main`, though not for a pull request (macOS
+runner minutes are scarce), the `macos` job of `.github/workflows/apple.yml`
+runs on a macOS machine (Apple silicon). It builds the driver, builds
+and runs hello, and type-checks the library and the examples. It runs
+the tests of the standard packages (`go test ./internal/testrun`, but
+for `TestCtMsan` and the frame tests), the driver's tests of
+the library modes, and the selftest of every example. The job fails
+its workflow when it fails. The driver's other Go tests and the
+backends' program suite do not run on a Mac: `platforms.yml`'s weekly
+`macos-suite` is gated off, and its own comment says it has never
+run on a GitHub macOS runner.

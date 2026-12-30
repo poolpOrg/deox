@@ -196,8 +196,8 @@ a task that is bound to a thread, which the scheduler does not have.
 The calling thread blocks for the call's length either way. Calling a
 library function that does network I/O from iOS's main thread freezes
 the interface, as it would in C; Swift's `Task.detached` or a
-background `DispatchQueue` is the answer there, and the sample apps
-show it.
+background `DispatchQueue` is the answer there. The sample app's
+tests call from threads of their own, with `Thread.detachNewThread`.
 
 ### What a library must not do to its host
 
@@ -499,8 +499,9 @@ Each step stands alone, with its own test:
    job of `ci.yml` runs that test with the runner's NDK, starts an
    x86-64 emulator of API 29 from its SDK, and runs std's tests and the
    examples' selftests there (`scripts/test.sh ci-job android`, then
-   `ci-job android-emulator`); it reports without failing the workflow
-   until it has been seen to pass. Its first runs had every example
+   `ci-job android-emulator`). It reported without failing the workflow
+   until it had been seen to pass; since 8 December its failure fails
+   "all checks". Its first runs had every example
    built for both targets, every example's selftest and 91 of std's
    107 packages pass in the emulator; of the others, those that link
    OpenSSL or SQLite (no Android build of either), make hard links
@@ -594,8 +595,9 @@ Each step stands alone, with its own test:
    libraries. `scripts/test.sh ci-job ios-app` and `ci-job
    android-app` run the library's own tests and each app's
    `build.sh test`, at the end of the `ios` and `android` jobs of
-   ci.yml, after the simulator's and the emulator's std tests; both
-   jobs still report without failing the workflow. Tested by the apps'
+   ci.yml, after the simulator's and the emulator's std tests; the
+   `ios` job still reports without failing the workflow, and the
+   `android` job fails it. Tested by the apps'
    tests, five each, which call every export from the test's thread
    and from eight threads of their own, and on Android through the
    activity on the main thread as well; by `TestMobileLibrary` (cmd/deox), whose C host calls
