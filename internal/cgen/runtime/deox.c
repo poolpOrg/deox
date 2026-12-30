@@ -5294,7 +5294,7 @@ static char *dx_cstr(dx_string s); /* below, with the other file operations */
  * its slave itself and asks for it with TIOCSCTTY. 0 where there is no
  * such flag. */
 #ifdef O_NOCTTY
-#define DX_NOCTTY O_NOCTTY
+#define DX_NOCTTY 0
 #else
 #define DX_NOCTTY 0
 #endif
