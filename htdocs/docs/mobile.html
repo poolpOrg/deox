@@ -210,18 +210,20 @@ modes the runtime:</p>
 <li>does not set <code>SIGPIPE</code> to ignored (a program does, <code>dx_os_init</code> in
 <code>deox_os_posix.c</code>) but asks each socket not to raise it
 (<code>MSG_NOSIGNAL</code> on Linux and Android, <code>SO_NOSIGPIPE</code> on Darwin);</li>
-<li>installs no handler for a signal the program did not ask for, but
-the task dump's: <code>SIGQUIT</code>, at the first call (<code>dx_prof_init</code> in
-<code>deox.c</code>, from <code>dx_lib_start</code>), replacing the host's, ART's own
-included, which takes it for its thread dumps; only <code>DEOX_TASKDUMP</code>
-(0 or off, or another signal for the dump), which an app never sets,
-leaves it alone, and a library that leaves <code>SIGQUIT</code> to its host is
-not done yet. For one it asks for with <code>os.notify</code>, its handler
-replaces the host's, an app's own crash reporter included, and does
-not chain to it (<code>dx_rt_signal_notify</code> in <code>deox_os_posix.c</code> keeps no
-previous action; not done, step 2), and nothing puts the host's
-back. It installs none for <code>SIGSEGV</code>, which Android's runtime takes
-for its own null checks;</li>
+<li>installs no handler for a signal the program did not ask for. In a
+library the task dump's is armed only when <code>DEOX_TASKDUMP</code> names a
+signal (#2375), so the host's <code>SIGQUIT</code>, ART's thread dumps
+included, stays the host's; a program arms it on <code>SIGQUIT</code> by
+default. <code>SIGPROF</code>'s is installed when a CPU profile is started or a
+dump is taken, both asked for, and stays installed after. For a
+signal it asks for with <code>os.notify</code>, its handler replaces the
+host's, an app's own crash reporter included, and does not chain to
+it (<code>dx_rt_signal_notify</code> in <code>deox_os_posix.c</code> keeps no previous
+action; not done, step 2), and nothing puts the host's back. It
+installs none for <code>SIGSEGV</code>, which Android's runtime takes for its
+own null checks, and none at start: a host's actions are the same
+after its first calls as before (TestLibrarySignals, and
+TestAndroidLibrary on the emulator);</li>
 <li>reads its <code>DEOX_*</code> variables as a program does, which an app never
 sets.</li>
 </ul>
