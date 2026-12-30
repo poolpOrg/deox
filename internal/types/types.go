@@ -638,7 +638,11 @@ func (n *Named) Instantiate(args []Type) *Named {
 	if len(args) == 0 {
 		return o
 	}
-	key := keyList(args, true)
+	// Plain is not part of a type's key, nor of Identical; an instance's
+	// arguments keep it all the same, so that Box[F] of a closure with
+	// captures is not the instance of one without, whose F a join, a
+	// copy and an assignment read (#2249, main's review of #2257).
+	key := keyList(args, true) + fnMarkKey(args)
 	if o.instances == nil {
 		o.instances = map[string]*Named{}
 	}
@@ -855,6 +859,52 @@ func keyList(ts []Type, units bool) string {
 		parts[i] = keyString(t, units)
 	}
 	return strings.Join(parts, ",")
+}
+
+// fnMarkKey tells apart, for an instance's key, arguments that differ
+// only in the Plain marks of the function types they hold: a mark for
+// each function type, in order, and "" when none is marked.
+func fnMarkKey(args []Type) string {
+	var sb strings.Builder
+	var walk func(t Type, seen map[*Named]bool)
+	walk = func(t Type, seen map[*Named]bool) {
+		switch x := t.(type) {
+		case *Signature:
+			if x.Plain {
+				sb.WriteByte('P')
+			} else {
+				sb.WriteByte('-')
+			}
+			if x.Result != nil {
+				walk(x.Result, seen)
+			}
+		case *Tuple:
+			for _, e := range x.Elems {
+				walk(e, seen)
+			}
+		case *Array:
+			walk(x.Elem, seen)
+		case *Ref:
+			walk(x.Elem, seen)
+		case *Chan:
+			walk(x.Elem, seen)
+		case *Named:
+			if seen[x] {
+				return
+			}
+			seen[x] = true
+			for _, a := range x.Args {
+				walk(a, seen)
+			}
+		}
+	}
+	for _, a := range args {
+		walk(a, map[*Named]bool{})
+	}
+	if !strings.Contains(sb.String(), "P") {
+		return ""
+	}
+	return "|" + sb.String()
 }
 
 // keyString is KeyString, and with units set it tells types apart by
