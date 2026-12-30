@@ -863,7 +863,7 @@ secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|T
 # ct-3 (TestCtBodies, std's timing tests at -O2 under both, #1896, a
 # third of its packages each: ct_part). With none, all of it, one after
 # another, TestCtBodies whole.
-secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap TestLLVMFrameReuse TestKernelSecretArgumentRefused TestKernelNoSecretAsserts'
+secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap TestMLDSAHeap TestLLVMFrameReuse TestKernelSecretArgumentRefused TestKernelNoSecretAsserts'
 job_secret_scan() {
 	local part=${SECRET_PART:-all} status=0 out n
 	case "$part" in
@@ -1399,7 +1399,7 @@ secret_c_min=10
 # #1752: AES-GCM's frames and heap under clang, c/fast; TestCryptoFrames,
 # the other crypto packages', asserting since #1773). internal/cgen's
 # go in scrub_c_tests, internal/testrun's in frames_c_tests.
-scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap'
+scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap TestMLDSAHeap'
 frames_c_tests='TestAesGcmFrames TestCryptoFrames TestConnectionTaskFrames TestConnectionLifetimeFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 # secret_c_clang [FRAMES [frames]]: FRAMES, internal/testrun's frame

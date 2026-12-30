@@ -2,6 +2,21 @@
 // followed immediately by the shared 64 KiB snapshot. The planted control
 // must see both ends of a plain frame. TestCryptoFrames records each build
 // and CPU mask before clean observations become assertions.
+//
+// Beside the seed and the message, the row looks for the polynomials
+// themselves, in the form memory holds them (#2405): s1, s2 and t0 as
+// the expanded key gives them, ŝ1 as signing takes it, and y, the mask
+// of the first attempt, and ŷ, its NTT, under names of letters alone, as
+// TestCryptoFrames reads a row's fields: secret, error, low, secretntt,
+// mask and maskntt. They are
+// what key generation and signing keep in their workspace and pass a
+// row at a time through their frames, and a seed or a message never
+// matches a piece of them. A coefficient of s1 or s2 is 0, 1, 2 or q
+// less one of those, and a 16-byte piece of small ones matches the ints
+// and counters of any frame: only the pieces that hold two coefficients
+// near q are looked for (strong). A copy of ŝ1[0] and of s1[0] left on
+// purpose in a frame nothing scrubs shows in secret, error and
+// secretntt, on both backends, fast and release.
 
 import "internal/frames"
 import "os"
@@ -12,12 +27,25 @@ import "strings"
     let at = frames.here()
     let key = frames.noise(0x1823, 32)
     let msg = frames.noise(0x1824, 64)
+    let polys = frame_polys(key, msg)
     frames.clear()
     let result = frame_call(key, msg)
     frames.take(at)
     let left = frames.taken()
     assert(result.len() > 0, "the operation returned a result")
-    frames.row("mldsa44 keygen and sign", left, ["key", "message"], [key, msg])
+    frames.row(
+        "mldsa44 keygen and sign", left, [
+            "key",
+            "message",
+            "secret",
+            "error",
+            "low",
+            "secretntt",
+            "mask",
+            "maskntt",
+        ],
+        [key, msg, polys[0], polys[1], polys[2], polys[3], polys[4], polys[5]],
+    )
     frames.check(at)
 }
 
@@ -26,4 +54,70 @@ fn frame_call(key: string, msg: string) -> string {
     frames.calls()
     let sk = private_key44(key) or panic("key")
     return sk.sign_deterministic(msg, "") or panic("sign")
+}
+
+// The polynomials of the key of seed key and of the first attempt at
+// signing msg, each vector's bytes as memory holds them: s1, s2, t0,
+// ŝ1, y and ŷ. Made before the stack below is cleared, so that nothing
+// this leaves there is taken for the operation's.
+@noinline
+fn frame_polys(key: string, msg: string) -> List[string] {
+    let sk = private_key44(key) or panic("key")
+    let b = sk.bytes()
+    let all = secret_bytes(b, 0, b.len())
+    let eb = eta_bits(4)
+    let mut at: int = 128
+    let mut s1 = ""
+    let mut s2 = ""
+    let mut s1hat = ""
+    for j in 0..8 as int {
+        let p = centred(decode_secret(all[at..at + 32 * eb], eb), eta(4))
+        if j < 4 {
+            push_poly(p, &s1)
+            push_poly(ntt_montgomery(p), &s1hat)
+        } else {
+            push_poly(p, &s2)
+        }
+        at += 32 * eb
+    }
+    let mut t0 = ""
+    for _ in 0..4 as int {
+        push_poly(centred(decode_secret(all[at..at + 32 * 13], 13), 4096), &t0)
+        at += 32 * 13
+    }
+    let mu = message_hash(sk.k.pk.tr, formatted(msg, "") or panic("context"))
+    let mut y = work(4, 0)
+    expand_mask(sk.k.private_seed(mu, no_rnd), 0, z_bits(4), &y.p[..])
+    let mut ys = ""
+    let mut yhats = ""
+    for j in 0..4 as int {
+        push_poly(y.p[j], &ys)
+        push_poly(ntt_montgomery(y.p[j]), &yhats)
+    }
+    return [strong(s1), strong(s2), t0, s1hat, ys, yhats]
+}
+
+// v with each 16-byte piece of fewer than two coefficients of 2^20 or
+// more zeroed, which frames.pieces does not look for: (1, 0, 2, 0) is
+// two ints of 1 and 2 as much as four coefficients.
+fn strong(v: string) -> string {
+    let mut out = ""
+    let mut i = 0
+    while i + 16 <= v.len() {
+        let mut big = 0
+        for k in 0..4 as int {
+            if v[i + 4 * k + 2] >= 16 || v[i + 4 * k + 3] != 0 { big += 1 }
+        }
+        for k in 0..16 as int { out.push_byte(if big >= 2 { v[i + k] } else { 0 }) }
+        i += 16
+    }
+    return out
+}
+
+// The 1024 bytes of p, little-endian, appended to out.
+fn push_poly(p: Poly, out: mut string) {
+    for c in 0..256 as int {
+        let v = open(p.c[c])
+        for k in 0..4 as int { out.push_byte(u8.truncate(v >> (8 * k) as u32)) }
+    }
 }

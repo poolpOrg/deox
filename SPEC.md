@@ -2636,8 +2636,9 @@ copying, which is what a tracing collector would be needed for.
 - **Default reservation is 256 KiB per task**, with a program-wide
   default (`DEOX_STACK`, in bytes, rounded up to a power of two and
   never below 128 KiB). The last 64 KiB are the margin of the check
-  below, so a function with trivial frames recurses four to six
-  thousand deep in the default, by backend, and three in a debug build.
+  below, so a task's frames have the 192 KiB above it, and a function
+  with trivial frames recurses four to six thousand deep in the
+  default, by backend, and three in a debug build.
 - **The main task reserves 8 MiB**, what a C program's main thread
   has, since a program that starts no task does all its work there,
   recursion included. `DEOX_MAIN_STACK` (in bytes) sets it, up or down

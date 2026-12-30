@@ -170,13 +170,21 @@ is. `MakeHint` is over secrets, and the hints become public with the
 signature they are part of.
 
 A private key of ML-DSA-87 holds `s1`, `s2` and `t0` in NTT form, some
-23 KiB, and the matrix `A` is 56 KiB more. A task's stack is 256 KiB
-(SPEC §6.1) and a key is a value that is passed and copied, so the key
-keeps its vectors in `List`s, which `Secret[T]`'s step 4 wipes when
-they are dropped, and `A` is not stored at all: it is expanded from
-`ρ` an entry at a time where it is used, as the reference's low-memory
-forms do. That keeps signing within a few tens of KiB of stack. The
-cost is SHAKE128 over `ρ` on every signature, which Go also pays.
+23 KiB, and the matrix `A` is 56 KiB more. A task's stack is 256 KiB,
+192 KiB of it above the overflow check's margin (SPEC §6.1), and a key
+is a value that is passed and copied, so the key keeps its vectors in
+`List`s, which `Secret[T]`'s step 4 wipes when they are dropped, and
+`A` is not stored at all: it is expanded from `ρ` a row at a time
+where it is used, as the reference's low-memory forms do. The cost is
+SHAKE128 over `ρ` on every signature, which Go also pays. Key
+generation, signing and verification keep their own vectors, and the
+row of `A` they are at, in one workspace on the heap, made to its full
+size first and wiped before they return, and each row of their work
+is a call of its own (#2405). A fast build, which gives every
+temporary a stack slot of its own, held up to 200 KiB of them on the
+stack before, past a task's 192 KiB with clang; now each operation
+goes under 64 KiB deep at every set, with gcc or clang, which
+cmd/deox's TestCryptoStackDepth holds, and a release build less.
 
 ### SHA-3 over secrets
 

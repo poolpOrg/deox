@@ -193,6 +193,18 @@ jobs:
         # runner took internal/testrun's tests in about 0.43 of Linux's
         # time: with the test binary's build, two to three minutes.
         run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestCShared|^TestCArchive|^TestLibInitCallsBack$|^TestExportHeaderName$|^TestLibrarySignals$|^TestLibraryBoundary$|^TestCheckBuildmode$'
+      - name: go test ./cmd/deox, the crypto operations' stack depth
+        if: ${{ !cancelled() }}
+        env:
+          CI_TEST_LOG: test-macos-stack.log
+        # The deepest stack byte of 13 crypto operations in a fresh task
+        # under DEOX_STACK=1 MiB (TestCryptoStackDepth): ML-DSA's under
+        # 64 KiB, ML-KEM-1024's and SLH-DSA's under 128 KiB, a -fast
+        # build with gcc and with clang as cc, both Apple's clang here.
+        # Apple clang's frames are the larger ones: #2396's
+        # signing_in_a_task overflowed on macOS arm64 alone (#2405).
+        # No skip is allowed. About 45 s of work on Linux.
+        run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestCryptoStackDepth$'
       - name: go test ./cmd/deox, the panic trace
         if: ${{ !cancelled() }}
         env:
@@ -264,6 +276,7 @@ jobs:
           path: |
             test-macos.log
             test-macos-effects.log
+            test-macos-stack.log
             test-macos-harden.log
             test-sdl.log
             selftests-macos.log

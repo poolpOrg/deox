@@ -36,6 +36,7 @@ library cmd/deox/cli_test.go sanitizerKnowsTheTaskStacks
 data cmd/deox/cli_test.go TestCommandListInSync
 library cmd/deox/cover_test.go coverRun
 library cmd/deox/crossobj_test.go TestCrossObjects
+library cmd/deox/cryptostack_test.go TestCryptoStackDepth
 library cmd/deox/cshared_test.go buildShared
 library cmd/deox/cshared_test.go TestCSharedRefused
 library cmd/deox/cycledrop_test.go TestCycleDropPhases
@@ -216,6 +217,7 @@ library internal/cgen/llvmplain_test.go TestLLVMPlainLocals
 library internal/cgen/llvmtag_test.go TestLLVMTagStore
 library internal/cgen/matmulrows_test.go TestMatmulRowsUnchecked
 library internal/cgen/memops_test.go TestMemOpsCode
+library internal/cgen/mldsa_heap_test.go TestMLDSAHeap
 library internal/cgen/mmio_test.go TestMmioCode
 library internal/cgen/narrow_test.go TestNarrowNeedsNo128
 library internal/cgen/negindex_test.go TestNegativeIndices
