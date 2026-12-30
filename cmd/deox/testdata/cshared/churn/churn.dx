@@ -1,0 +1,24 @@
+// The library of TestCSharedUnload (#2272): its one export makes
+// strings and cycles of closures, and parks on nothing. Its first call
+// starts the runtime's workers and timer, which go on running when the
+// call returns.
+struct Node {
+    n: int
+    f: Option[fn() -> int]
+}
+
+@export("churn_run")
+fn run(n: int) -> int {
+    let mut total = 0
+    for i in 0..n {
+        let s = f"item {i}"
+        let a = shared Node{ n: i, f: None }
+        let b = shared Node{ n: s.len(), f: None }
+        let ac = a.copy()
+        b.f = Some(fn() -> int { return ac.n })
+        let bc = b.copy()
+        a.f = Some(fn() -> int { return bc.n })
+        total += s.len()
+    }
+    return total
+}
