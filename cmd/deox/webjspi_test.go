@@ -40,7 +40,7 @@ try {
 const windowOut = "T received\nwaited\nchain 40\n"
 
 // TestWebJSPI builds programs with tasks for a page both ways, with
-// Asyncify and with -jspi, on both backends, and runs each under node
+// -asyncify and with -jspi, on both backends, and runs each under node
 // with the page's host (deox_host.js): the same output and code either
 // way, the -jspi module run through JSPI and the other not, a task's
 // panic ending the page with 134, and a -jspi page in an engine without
@@ -169,10 +169,13 @@ func TestWebJSPI(t *testing.T) {
 		for _, backend := range wasmBackends {
 			for _, jspi := range []bool{false, true} {
 				name := strings.TrimSuffix(filepath.Base(c.prog), ".dx") + "/" + backend
-				args := []string{"web", "-backend=" + backend}
+				// One module a row: -asyncify builds app.wasm alone, the
+				// module node runs, where deox web with neither flag would
+				// build app.jspi.wasm beside it, never loaded here (#2321).
+				args := []string{"web", "-backend=" + backend, "-asyncify"}
 				if jspi {
 					name += "/jspi"
-					args = append(args, "-jspi")
+					args = []string{"web", "-backend=" + backend, "-jspi"}
 				}
 				t.Run(name, func(t *testing.T) {
 					out := filepath.Join(t.TempDir(), "web")
