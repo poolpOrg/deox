@@ -350,6 +350,46 @@ const (
 	carryInto
 )
 
+// selfKey is where a summary says its result points into itself: the
+// owner returned whole beside its pointer, Named{ c: c, p: c.ptr() } or
+// (c, c.ptr()) (gpu's ok_ownerpair on #2345). A caller's local that
+// holds such a result is the pointer's owner.
+const selfKey = -2
+
+// runsAtDrop says whether dropping a value of type t runs code that may
+// read what it holds: a type with a drop of its own, a task's group or
+// scope, whose drop waits for its tasks (gpu's g_task on #2345), or a
+// struct or tuple holding one.
+func runsAtDrop(t types.Type, seen map[types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	if n, ok := t.(*types.Named); ok {
+		if hasDestructor(n) {
+			return true
+		}
+		if n.Obj != nil && n.Obj.Pkg != nil && n.Obj.Pkg.Path == "task" && (n.Obj.Name() == "Group" || n.Obj.Name() == "Scope") {
+			return true
+		}
+	}
+	switch x := types.Underlying(t).(type) {
+	case *types.Struct:
+		for _, f := range x.Fields {
+			if runsAtDrop(f.Type, seen) {
+				return true
+			}
+		}
+	case *types.Tuple:
+		for _, el := range x.Elems {
+			if runsAtDrop(el, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // captureKey is where a closure's summary keys its captured variables:
 // captureKey-i for the i-th of ClosureInfo.Captures (rename's
 // n_capture on #2345).
@@ -666,6 +706,14 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 	}
 	own := map[*types.Var]bool{}
 	holds := map[*types.Var]held{}
+	// partOf are the bindings that are a part of a local of the body:
+	// a match arm's, an if let's, a for loop's or a pattern's over it
+	// (gpu's g_enumbind, g_forret and their kin on #2345). ptr() of such
+	// a binding points into the local.
+	partOf := map[*types.Var]*types.Var{}
+	// selfOwner stands for "the value this call gives back", a result
+	// whose summary says it points into itself, until a let names it.
+	selfOwner := types.NewVar("", token.Pos{}, nil)
 	// A summary's parameters are owners, and each holds itself: what a
 	// return carries of them is what the body gives back.
 	if sum != nil {
@@ -694,6 +742,9 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 		carry, known := c.callSummary(call, ci, closureOf)
 		if !known {
 			return held{}, false
+		}
+		if carry[selfKey] != 0 {
+			return held{owner: selfOwner, call: true}, true
 		}
 		// A closure's captures it gives back: what they hold here.
 		if lit := c.calledLit(call, closureOf); lit != nil {
@@ -742,6 +793,17 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 		return held{}, false
 	}
 	ownerOf = func(e ast.Expr) (held, bool) {
+		if lit, ok := unparen(e).(*ast.FuncLit); ok {
+			// A closure carries what its captures hold (g_task).
+			if cl := c.info.Closures[lit]; cl != nil {
+				for _, v := range cl.Captures {
+					if h, ok := holds[v]; ok {
+						return h, true
+					}
+				}
+			}
+			return held{}, false
+		}
 		switch x := unparen(e).(type) {
 		case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr:
 			// A local that holds such a pointer, or a part of one that
@@ -791,6 +853,9 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 			return held{}, false
 		}
 		v, ok := c.info.Uses[id].(*types.Var)
+		if ok && partOf[v] != nil {
+			v = partOf[v]
+		}
 		if !ok || !own[v] {
 			return held{}, false
 		}
@@ -858,10 +923,24 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 		return "ffi.string_data gives"
 	}
 	returned := func(value ast.Expr) {
+		// The locals the value takes whole: an owner returned beside
+		// its pointer goes with it (ok_ownerpair).
+		moved := map[*types.Var]bool{}
+		c.keptLeaves(value, func(leaf ast.Expr) {
+			if id, ok := unparen(leaf).(*ast.Ident); ok {
+				if v, ok := c.info.Uses[id].(*types.Var); ok && own[v] && !types.IsTrivial(v.Type) {
+					moved[v] = true
+				}
+			}
+		})
 		if sum != nil {
 			// A return gives back what it carries of the parameters.
 			c.keptLeaves(value, func(leaf ast.Expr) {
 				if h, ok := ownerOf(leaf); ok {
+					if _, param := sum.params[h.owner]; !param && moved[h.owner] {
+						sum.out[selfKey] |= carryInto
+						return
+					}
 					if i, in := sum.params[h.owner]; in {
 						if h.self {
 							sum.out[i] |= carryThrough
@@ -876,7 +955,16 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 		kept(value)
 		c.keptLeaves(value, func(leaf ast.Expr) {
 			h, ok := ownerOf(leaf)
-			if !ok || shown[leaf] {
+			if !ok || shown[leaf] || moved[h.owner] {
+				return
+			}
+			if h.owner == selfOwner {
+				// The result of a call that points into itself: whole, it
+				// goes back with its owner; a part of it would outlive it.
+				if _, whole := unparen(leaf).(*ast.CallExpr); !whole {
+					shown[leaf] = true
+					report(leaf.Pos(), "this value is a temporary, dropped at the end of the statement, and the pointer the call gives back may point into it: keep it in a let while the pointer is used (SPEC §2.9)")
+				}
 				return
 			}
 			shown[leaf] = true
@@ -927,9 +1015,37 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 	// an if let's and a loop's (H1 and H5).
 	taint := func(binds []*types.Var, from ast.Expr) {
 		c.keptLeaves(from, func(leaf ast.Expr) {
+			if id := placeRoot(leaf); id != nil {
+				if r, _ := c.info.Uses[id].(*types.Var); r != nil {
+					if partOf[r] != nil {
+						r = partOf[r]
+					}
+					if own[r] {
+						for _, w := range binds {
+							if w != r {
+								partOf[w] = r
+							}
+						}
+					}
+				}
+			}
 			h, ok := ownerOf(leaf)
 			if !ok {
 				return
+			}
+			if h.owner == selfOwner {
+				// let (c, p) = pair(s): p points into c, the binding that
+				// owns memory (g_tuple).
+				h.owner = nil
+				for _, w := range binds {
+					if !types.IsTrivial(w.Type) && !holdsPointer(w.Type, map[types.Type]bool{}, true) {
+						h.owner = w
+						break
+					}
+				}
+				if h.owner == nil {
+					return
+				}
 			}
 			for _, v := range binds {
 				if mayHoldPointer(v.Type, map[types.Type]bool{}) {
@@ -944,6 +1060,20 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 	}
 	if result != nil {
 		roots = append(roots, result)
+	}
+	// The body's lets, all of them, first: a block's value may name a
+	// local its own block declares after the let it is the value of
+	// (gpu's g_blockexpr).
+	for _, root := range roots {
+		walkAST(reflect.ValueOf(root), func(n any) {
+			if s, ok := n.(*ast.LetStmt); ok && !inLit(s.At.Offset) {
+				for _, v := range c.patternBinds(s.Pattern) {
+					if !v.Borrowed && v.Root == nil {
+						own[v] = true
+					}
+				}
+			}
+		})
 	}
 	// First the lets and the assignments, in the order written, then
 	// the returns, which a let inside a match arm's block may feed.
@@ -970,9 +1100,32 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 						closureOf[v] = lit
 					}
 					c.keptLeaves(s.Value, func(leaf ast.Expr) {
-						if h, ok := ownerOf(leaf); ok {
-							holds[v] = h
+						h, ok := ownerOf(leaf)
+						if !ok {
+							return
 						}
+						if h.owner == selfOwner {
+							// A result that points into itself: v owns
+							// it whole (g_fieldread's n); a part of it
+							// would outlive it.
+							if _, whole := unparen(leaf).(*ast.CallExpr); !whole {
+								if !shown[leaf] {
+									shown[leaf] = true
+									report(leaf.Pos(), "this value is a temporary, dropped at the end of the statement, and the pointer the call gives back may point into it: keep it in a let while the pointer is used (SPEC §2.9)")
+								}
+								return
+							}
+							h.owner = v
+						} else if b := blockOf(h.owner.Pos().Offset); v.Pos().Offset < b.from || v.Pos().Offset > b.to {
+							// A block's value, a pointer into a local of
+							// a block that ends first (g_blockexpr).
+							if !shown[leaf] {
+								shown[leaf] = true
+								report(leaf.Pos(), "%s is dropped at the end of the block it is declared in, and %s, declared outside that block, would keep the pointer %s past it: declare %s where %s is, so that it lives as long, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), v.Name(), giver(h), h.owner.Name(), v.Name())
+							}
+							return
+						}
+						holds[v] = h
 					})
 					return
 				}
@@ -1013,6 +1166,29 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 				ci := c.info.Calls[s]
 				if inLit(s.At.Offset) || !followsCall(ci) || ci.Sig == nil {
 					return
+				}
+				// A pointer handed to a call on a receiver declared before
+				// its owner, around the owner's block, whose drop runs code
+				// that may read it: a task's group, g.start(fn() { ... p
+				// ... }) (gpu's g_task).
+				if ci.Recv != nil {
+					if id := placeRoot(ci.Recv); id != nil {
+						if g, _ := c.info.Uses[id].(*types.Var); g != nil && g.Depth > 0 && runsAtDrop(g.Type, map[types.Type]bool{}) {
+							for _, a := range ci.Args {
+								c.keptLeaves(a, func(l ast.Expr) {
+									h, ok := ownerOf(l)
+									if !ok || shown[l] || h.owner == selfOwner {
+										return
+									}
+									gb, ob := blockOf(g.Pos().Offset), blockOf(h.owner.Pos().Offset)
+									if g.Pos().Offset < h.owner.Pos().Offset && ob.from >= gb.from && ob.to <= gb.to {
+										shown[l] = true
+										report(l.Pos(), "%s, declared before %s, is dropped after it, and its drop runs code that may read the pointer %s: declare %s after %s (SPEC §2.9)", g.Name(), h.owner.Name(), giver(h), g.Name(), h.owner.Name())
+									}
+								})
+							}
+						}
+					}
 				}
 				var targets []ast.Expr
 				if ci.Recv != nil && ci.Sig.Recv != nil && ci.Sig.Recv.Mode == ast.Mut {
