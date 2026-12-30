@@ -22,24 +22,16 @@ var sweptTrees = []string{"examples", "docs", "bench"}
 
 // treeNotFor are the programs of the swept trees that do not check for
 // some targets the sweep names, each with its reason (#2344). A program
-// in a directory of its own says so by an @build line instead (see
-// treeSkips); these are files of a directory of programs (examples/),
-// where a condition would take the file out of every check
-// (checker.ProgramFiles, #2366: once a lone conditioned program is
-// checked as one, they take a constraint instead), docs' code files,
-// which a page shows whole, and examples/grid, which reads the host's
-// SDL3 header.
+// says so by an @build line instead, a program in a directory of its
+// own or a file of a directory of programs alike (see treeSkips; the
+// latter since #2366, which made checker.ProgramFiles keep a lone
+// conditioned program); these are docs' code files, which a page shows
+// whole, and examples/grid, which reads the host's SDL3 header.
 var treeNotFor = []struct {
 	file    string
 	targets []string
 	reason  string
 }{
-	{"examples/chat.dx", []string{"wasi/wasm32"}, "std/net is not built for wasi"},
-	{"examples/kv.dx", []string{"wasi/wasm32"}, "std/net is not built for wasi"},
-	{"examples/fetch.dx", []string{"wasi/wasm32"}, "std/net/http is not built for wasi"},
-	{"examples/http.dx", []string{"wasi/wasm32"}, "std/net/http is not built for wasi"},
-	{"examples/mk.dx", []string{"wasi/wasm32"}, "std/os/process is not built for wasi"},
-	{"examples/tone.dx", []string{"wasi/wasm32"}, "std/audio is not built for wasi"},
 	{"examples/grid/main.dx", []string{"wasi/wasm32"}, "SDL3 and runtime.main_thread are not on wasi"},
 	{"docs/tutorial/code/14_urlcheck.dx", []string{"wasi/wasm32"}, "std/net/http is not built for wasi"},
 	{"docs/chapters/code/kernels_saxpy.dx", []string{"linux/arm", "linux/386", "wasi/wasm32"}, "std/gpu is built for 64-bit hosted targets only"},
@@ -47,6 +39,18 @@ var treeNotFor = []struct {
 
 // thirtyTwo are the 32-bit targets TestCheckTrees sweeps.
 var thirtyTwo = []string{"linux/arm", "linux/386", "wasi/wasm32"}
+
+// notWasi are the targets TestCheckTrees sweeps but wasi/wasm32: every
+// hosted one.
+var notWasi = func() []string {
+	var out []string
+	for _, tg := range target.All() {
+		if !tg.IsFreestanding() && !tg.IsWasm() {
+			out = append(out, tg.String())
+		}
+	}
+	return out
+}()
 
 // treeSkips pin the packages of the swept trees that deox check says
 // are not built for a target ("skip  PKG (not built for T)"), each
@@ -66,6 +70,19 @@ var treeSkips = []struct {
 	{"bench/reap", []string{"wasi/wasm32"}, "it runs processes, which wasi has not"},
 	{"examples/clap", thirtyTwo, "its @size and @offset figures are a 64-bit target's"},
 	{"examples/mobile/greet", []string{"wasi/wasm32"}, "an export is JavaScript's there and may not park, as total's scope does"},
+	// Files of examples/, a directory of programs, each a program of
+	// its own with its condition (#2366).
+	{"examples/chat.dx", []string{"wasi/wasm32"}, "std/net is not built for wasi"},
+	{"examples/kv.dx", []string{"wasi/wasm32"}, "std/net is not built for wasi"},
+	{"examples/fetch.dx", []string{"wasi/wasm32"}, "std/net/http is not built for wasi"},
+	{"examples/http.dx", []string{"wasi/wasm32"}, "std/net/http is not built for wasi"},
+	{"examples/mk.dx", []string{"wasi/wasm32"}, "std/os/process is not built for wasi"},
+	{"examples/tone.dx", []string{"wasi/wasm32"}, "std/audio is not built for wasi"},
+	// The web chapter's two programs for wasi, in docs' directory of
+	// programs, named for it (#2366: read on wasi alone now, where
+	// before on no target).
+	{"docs/chapters/code/web_fetch_wasi.dx", notWasi, "a program for wasi, by its name"},
+	{"docs/chapters/code/web_page_wasi.dx", notWasi, "a program for wasi, by its name"},
 }
 
 // TestCheckTrees checks the examples, the docs' programs and the
@@ -409,9 +426,14 @@ func TestCheckTreesLeft(t *testing.T) {
 		`/r/examples/grid/main.dx:53:12: package runtime has no exported main_thread`,
 		`2 error(s)`,
 		`FAIL  examples/grid`,
-		`/r/examples/chat.dx:227:30: package net has no exported type Conn`,
+		`skip  examples/chat.dx (not built for wasi/wasm32)`,
+		`skip  examples/fetch.dx (not built for wasi/wasm32)`,
+		`skip  examples/http.dx (not built for wasi/wasm32)`,
+		`skip  examples/kv.dx (not built for wasi/wasm32)`,
+		`skip  examples/mk.dx (not built for wasi/wasm32)`,
+		`skip  examples/tone.dx (not built for wasi/wasm32)`,
 		`/r/examples/sum.dx:3:3: undefined: z`,
-		`2 error(s)`,
+		`1 error(s)`,
 		`FAIL  ./examples`,
 		`skip  examples/mobile/greet (not built for wasi/wasm32)`,
 		`skip  examples/wrong (not built for wasi/wasm32)`,
@@ -425,11 +447,16 @@ func TestCheckTreesLeft(t *testing.T) {
 	passed, refused := checkTreesLeft(output, root, "examples", "wasi/wasm32", 1, nil)
 	wantPassed := []string{
 		"/usr/include/SDL3/SDL.h: passed over for wasi/wasm32: this host's C header, whose layout is the host's",
-		"examples/chat.dx: passed over for wasi/wasm32: std/net is not built for wasi",
+		"examples/chat.dx: not built for wasi/wasm32: std/net is not built for wasi",
+		"examples/fetch.dx: not built for wasi/wasm32: std/net/http is not built for wasi",
 		"examples/grid/main.dx: passed over for wasi/wasm32: SDL3 and runtime.main_thread are not on wasi",
 		"examples/gtk: passed over for wasi/wasm32: a module it needs is not in this host's cache",
+		"examples/http.dx: not built for wasi/wasm32: std/net/http is not built for wasi",
+		"examples/kv.dx: not built for wasi/wasm32: std/net is not built for wasi",
 		"examples/llamacpp/main.dx: passed over for wasi/wasm32: llama.h is not on this host",
+		"examples/mk.dx: not built for wasi/wasm32: std/os/process is not built for wasi",
 		"examples/mobile/greet: not built for wasi/wasm32: an export is JavaScript's there and may not park, as total's scope does",
+		"examples/tone.dx: not built for wasi/wasm32: std/audio is not built for wasi",
 	}
 	if strings.Join(passed, "\n") != strings.Join(wantPassed, "\n") {
 		t.Errorf("passed:\n%s\nwant:\n%s", strings.Join(passed, "\n"), strings.Join(wantPassed, "\n"))
@@ -447,9 +474,10 @@ func TestCheckTreesLeft(t *testing.T) {
 	if strings.Join(refused, "\n") != strings.Join(wantRefused, "\n") {
 		t.Errorf("refused:\n%s\nwant:\n%s", strings.Join(refused, "\n"), strings.Join(wantRefused, "\n"))
 	}
-	// The docs' fails= programs, a file and a directory of them.
+	// The docs' fails= programs, a file and a directory of them, on wasi,
+	// where treeSkips pins no docs program.
 	fails := map[string]bool{"docs/reference/code/mistakes/m1.dx": true, "docs/course/code/11_relay": true}
-	passed, refused = checkTreesLeft("/r/docs/reference/code/mistakes/m1.dx:3:5: cannot assign to x\n/r/docs/course/code/11_relay/relay.dx:4:1: undefined: y\n2 error(s)\nFAIL  docs/x\nFAIL: 1 of 1 packages failed for linux/amd64, 0 not built\n", root, "docs", "linux/amd64", 1, fails)
+	passed, refused = checkTreesLeft("/r/docs/reference/code/mistakes/m1.dx:3:5: cannot assign to x\n/r/docs/course/code/11_relay/relay.dx:4:1: undefined: y\n2 error(s)\nFAIL  docs/x\nFAIL: 1 of 1 packages failed for wasi/wasm32, 0 not built\n", root, "docs", "wasi/wasm32", 1, fails)
 	if len(passed) != 2 || len(refused) != 0 {
 		t.Errorf("the docs' fails= programs: passed %q, refused %q", passed, refused)
 	}

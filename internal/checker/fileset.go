@@ -47,18 +47,25 @@ func FileBuiltFor(t target.Target, path string, src []byte) bool {
 
 // ProgramFiles reports the files of dir that are programs of their own,
 // when dir is a directory of programs, as examples/ is: two files or
-// more each with its own main (a fn main, or a script's statements),
-// built for every target. Such files are checked and fixed one by one:
-// as one package their declarations would collide. A package may have a
-// main for each system, main_linux.dx and main_windows.dx, or under
-// @build conditions: those are one program, and are not counted. A
-// directory that is one package gives nil.
+// more each with its own main (a fn main, or a script's statements)
+// and built for every target. Such files are checked and fixed one by
+// one: as one package their declarations would collide. A package may
+// have a main for each system, main_linux.dx and main_windows.dx, or
+// under @build conditions: those are one program, so a main with a
+// condition does not count towards the two, and a directory with fewer
+// is one package and gives nil. In a directory of programs, though, a
+// main with a condition is a program too, and is among those returned:
+// each file is checked alone there, so a program split by system is
+// each of its files on the targets they are for, and a lone one, a
+// program for some targets only, is read on those (#2366; before, every
+// conditioned main was left out, and so checked on no target at all).
 func ProgramFiles(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
 	var mains []string
+	plain := 0 // the mains with no condition
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, ".dx") || strings.HasSuffix(name, "_test.dx") {
@@ -73,11 +80,15 @@ func ProgramFiles(dir string) []string {
 		if err != nil || f == nil {
 			continue
 		}
-		if hasMain(f) && !forSomeTargets(name, f) {
-			mains = append(mains, p)
+		if !hasMain(f) {
+			continue
+		}
+		mains = append(mains, p)
+		if !forSomeTargets(name, f) {
+			plain++
 		}
 	}
-	if len(mains) < 2 {
+	if plain < 2 {
 		return nil
 	}
 	sort.Strings(mains)

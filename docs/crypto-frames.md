@@ -94,7 +94,14 @@ amd64 and arm64 targets. Its hosted frame probe is excluded there because
 it reads environment variables; the instruction inspection still runs.
 AES-GCM's forged-open regression uses this same scanner and distributed
 control, including on Android, with its plaintext checks retained for
-CPUs that provide the 512-bit kernels.
+CPUs that provide the 512-bit kernels. Found on 2026-12-30 (#2395):
+its LLVM rows do not yet cover the call they scan (the test's helper
+inlines a 64 KiB array), until #2395's first PR keeps that array out
+of line. A window that does cover it finds that, on amd64 under the
+LLVM backend with the hardware kernels, a seal or a forged open leaves
+48 to 64 bytes of H's powers 584 to 600 bytes below the call; the C
+backend and `DEOX_CPU=none` leave none, and no key or plaintext bytes
+were found. arm64 has not been measured with a covering window.
 
 
 ### Reused QUIC task stacks

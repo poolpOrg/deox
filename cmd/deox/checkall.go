@@ -34,6 +34,9 @@ func checkTree(root string, stdout, stderr io.Writer) int {
 	type result struct {
 		infos []*checker.Info
 		errs  []*checker.Error
+		// skips are a directory of programs' files that are not for
+		// the target, a condition of their own leaving them out (#2366).
+		skips []string
 	}
 	results := make([]result, len(dirs))
 	next := make(chan int)
@@ -51,12 +54,17 @@ func checkTree(root string, stdout, stderr io.Writer) int {
 					if programs := checker.ProgramFiles(abs); programs != nil {
 						// A directory of programs, as examples/ is:
 						// each is checked alone, as deox check FILE
-						// does (#1511).
+						// does (#1511), on the targets its own
+						// condition admits (#2366).
 						var r result
 						for _, p := range programs {
 							src, err := os.ReadFile(p)
 							if err != nil {
 								r.errs = append(r.errs, &checker.Error{File: p, Msg: err.Error()})
+								continue
+							}
+							if !checker.FileBuiltFor(tgt, p, src) {
+								r.skips = append(r.skips, filepath.Join(dirs[i], filepath.Base(p)))
 								continue
 							}
 							info, errs := checker.Check(cfg, p, src)
@@ -68,7 +76,7 @@ func checkTree(root string, stdout, stderr io.Writer) int {
 					}
 				}
 				info, errs := checker.CheckDir(cfg, dirs[i])
-				results[i] = result{[]*checker.Info{info}, errs}
+				results[i] = result{infos: []*checker.Info{info}, errs: errs}
 			}
 		}()
 	}
@@ -80,6 +88,9 @@ func checkTree(root string, stdout, stderr io.Writer) int {
 	failed, skipped := 0, 0
 	for i, dir := range dirs {
 		infos, errs := results[i].infos, results[i].errs
+		for _, f := range results[i].skips {
+			fmt.Fprintf(stdout, "skip  %s (not built for %s)\n", f, tgt)
+		}
 		if notBuilt(dir, errs) {
 			skipped++
 			fmt.Fprintf(stdout, "skip  %s (not built for %s)\n", dir, tgt)
