@@ -1,0 +1,250 @@
+package framesplit
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestParse reads both compilers' lines: gcc's file:line:col:name and
+// clang's file:line:name, with their qualifiers.
+func TestParse(t *testing.T) {
+	data := "prog.c:12:5:dxe_main_f_big\t131088\tstatic\n" +
+		"prog.c:20:dxe_main_f_small\t48\tstatic\n" +
+		"deox.c:3:dx_rt_stat\t320\tdynamic,bounded\n" +
+		"prog.c:40:7:dxh_drop_crypto_aes_Cipher\t64\tdynamic\n"
+	got, err := Parse([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Frame{
+		{Func: "dxe_main_f_big", Where: "prog.c:12:5", Bytes: 131088},
+		{Func: "dxe_main_f_small", Where: "prog.c:20", Bytes: 48},
+		{Func: "dx_rt_stat", Where: "deox.c:3", Bytes: 320, Dynamic: true, Bounded: true},
+		{Func: "dxh_drop_crypto_aes_Cipher", Where: "prog.c:40:7", Bytes: 64, Dynamic: true},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d frames, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("frame %d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if _, err := Parse([]byte("no tabs here\n")); err == nil {
+		t.Error("a line without three fields was read")
+	}
+}
+
+// TestCheck: a function that is not split is held to the threshold, a
+// split body to its frame and the margin, a scrub entry's frame counts
+// its pad, and dx_scrub_below is exempt.
+func TestCheck(t *testing.T) {
+	frames := []Frame{
+		{Func: "small", Bytes: 1000},
+		{Func: "big", Bytes: 40000},
+		{Func: "big" + BodySuffix, Bytes: 140000},
+		{Func: "grew" + BodySuffix, Bytes: 300000},
+		{Func: "entry", Bytes: 32500, Dynamic: true},
+		{Func: "dx_scrub_below", Bytes: 64, Dynamic: true},
+	}
+	bodies := map[string]int64{"big" + BodySuffix: 131072, "grew" + BodySuffix: 131072}
+	over := Check(frames, 32768, 65536, bodies)
+	var names []string
+	for _, o := range over {
+		names = append(names, o.Func)
+	}
+	if got, want := strings.Join(names, " "), "big entry grew"+BodySuffix; got != want {
+		t.Errorf("over: %q, want %q", got, want)
+	}
+}
+
+const unit = `#include <stdint.h>
+typedef int64_t dx_int;
+typedef struct { dx_int a[4096]; } dxt_arr4096_int;
+static dx_int dxe_main_f_big(dx_int p_k, dxt_arr4096_int *restrict p_x);
+static void dxe_main_f_fill(dx_int p_k);
+
+static dx_int dxe_main_f_big(dx_int p_k, dxt_arr4096_int *restrict p_x) {
+	DX_STACK_CHECK();
+	dxt_arr4096_int a_1 = *p_x;
+	a_1.a[p_k & 4095] = p_k;
+	return a_1.a[(p_k + 1) & 4095];
+}
+
+static void dxe_main_f_fill(dx_int p_k) {
+	DX_STACK_CHECK();
+	volatile dxt_arr4096_int a_1;
+	a_1.a[p_k & 4095] = p_k;
+	(void)a_1.a[0];
+}
+
+dx_int use(dx_int k, dxt_arr4096_int *x) { dxe_main_f_fill(k); return dxe_main_f_big(k, x); }
+void dxb_1_first(dxt_arr4096_int *out, dxt_arr4096_int const *a0) { if (a0->a[0]) { *out = *a0; } }
+void dxc_c3(dx_int a0) { dxe_main_f_fill(a0); }
+`
+
+// TestSplitC splits a function that returns a value and one that does
+// not: the wrapper keeps the name and signature and calls the body
+// through its parameters; the body is new, and the output compiles.
+func TestSplitC(t *testing.T) {
+	got, bodies, err := SplitC(unit, map[string]int64{"dxe_main_f_big": 32800, "dxe_main_f_fill": 32800, "dxb_1_first": 32800, "dxc_c3": 32800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"static DX_FRAME_BODY dx_int dxe_main_f_big" + BodySuffix + "(dx_int p_k, dxt_arr4096_int *restrict p_x) {\n\tDX_STACK_CHECK();",
+		"static dx_int dxe_main_f_big(dx_int p_k, dxt_arr4096_int *restrict p_x) {\n\tDX_FRAME_NEED(32800);\n\treturn dxe_main_f_big" + BodySuffix + "(p_k, p_x);\n}\n",
+		"static void dxe_main_f_fill(dx_int p_k) {\n\tDX_FRAME_NEED(32800);\n\tdxe_main_f_fill" + BodySuffix + "(p_k);\n}\n",
+		// The one-line definitions of the LLVM backend's bridges and
+		// thunks; the call of dxe_main_f_fill in dxc_c3 is not its header.
+		"static DX_FRAME_BODY void dxb_1_first" + BodySuffix + "(dxt_arr4096_int *out, dxt_arr4096_int const *a0) { if (a0->a[0]) { *out = *a0; } }\n",
+		"void dxb_1_first(dxt_arr4096_int *out, dxt_arr4096_int const *a0) {\n\tDX_FRAME_NEED(32800);\n\tdxb_1_first" + BodySuffix + "(out, a0);\n}\n",
+		"static DX_FRAME_BODY void dxc_c3" + BodySuffix + "(dx_int a0) { dxe_main_f_fill(a0); }\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the split unit lacks\n%s\nin\n%s", want, got)
+		}
+	}
+	if len(bodies) != 4 || bodies["dxe_main_f_big"+BodySuffix] != 32800 {
+		t.Errorf("bodies: %v", bodies)
+	}
+	if _, _, err := SplitC(unit, map[string]int64{"dxe_main_f_missing": 1}); err == nil {
+		t.Error("a function the unit does not define was split")
+	}
+	cc, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("no cc to compile the split unit")
+	}
+	src := filepath.Join(t.TempDir(), "u.c")
+	defs := "#define DX_STACK_CHECK() ((void)0)\n#define DX_FRAME_NEED(n) ((void)(n))\n#define DX_FRAME_BODY __attribute__((noinline))\n"
+	if err := os.WriteFile(src, []byte(defs+got), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(cc, "-std=c11", "-Wall", "-Werror", "-c", "-o", src+".o", src).CombinedOutput(); err != nil {
+		t.Errorf("the split unit does not compile: %v\n%s", err, out)
+	}
+}
+
+// irModule is a module as the LLVM backend writes one: a function with a
+// large frame, taking and returning values with attributes, and a void
+// one, both called by a third.
+const irModule = `target triple = "x86_64-unknown-linux-gnu"
+
+define internal fastcc noundef i64 @big(ptr noundef %p, i64 %n) #0 {
+entry:
+  %a = alloca [40000 x i8], align 16
+  call void @llvm.memset.p0.i64(ptr %a, i8 1, i64 40000, i1 false)
+  call void @sink(ptr %a)
+  %q = getelementptr i8, ptr %a, i64 %n
+  %v = load i8, ptr %q
+  store i8 %v, ptr %p
+  %r = zext i8 %v to i64
+  ret i64 %r
+}
+
+define void @bigvoid() #0 {
+entry:
+  %a = alloca [40000 x i8], align 16
+  call void @llvm.memset.p0.i64(ptr %a, i8 2, i64 40000, i1 false)
+  call void @sink(ptr %a)
+  ret void
+}
+
+define i64 @caller(ptr %p) {
+entry:
+  %r = call fastcc i64 @big(ptr %p, i64 3)
+  call void @bigvoid()
+  ret i64 %r
+}
+
+declare void @sink(ptr)
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+
+attributes #0 = { nounwind }
+`
+
+// TestSplitIR splits two functions of an IR module, in the hosted and
+// the freestanding forms: each keeps its name, linkage and signature as
+// the wrapper, its body is internal and noinline, and clang compiles the
+// module, where it is on the path.
+func TestSplitIR(t *testing.T) {
+	for _, free := range []bool{false, true} {
+		out, bodies, err := SplitIR(irModule, map[string]int64{"big": 40016, "bigvoid": 40016}, "i64", 64*1024, free)
+		if err != nil {
+			t.Fatalf("free=%v: %v", free, err)
+		}
+		if len(bodies) != 2 || bodies["big"+BodySuffix] != 40016 || bodies["bigvoid"+BodySuffix] != 40016 {
+			t.Errorf("free=%v: bodies %v", free, bodies)
+		}
+		for _, want := range []string{
+			"define internal fastcc noundef i64 @big(ptr noundef %p, i64 %n) #0 {",
+			"define internal noundef i64 @big__dxbody(ptr noundef %p, i64 %n) #0 noinline {",
+			"call noundef i64 @big__dxbody(ptr noundef %p, i64 %n)",
+			"ret i64 %fs.r",
+			"define void @bigvoid() #0 {",
+			"define internal void @bigvoid__dxbody() #0 noinline {",
+			"call void @bigvoid__dxbody()\n\tret void",
+			"call void @dx_stack_overflow()",
+			"sub i64 %fs.spi, 40016",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("free=%v: no %q in\n%s", free, want, out)
+			}
+		}
+		hosted := []string{"@dx_stack_mask = external hidden global i64", "declare i32 @dx_stack_need_strip(i64)", "icmp slt i64 %fs.d, 65536"}
+		freeOnly := []string{"@dx_stack_limit = external hidden global i64", "@dx_stack_margin = external hidden constant i64", "icmp ne i64 %fs.lim, 0"}
+		has, hasNot := hosted, freeOnly
+		if free {
+			has, hasNot = freeOnly, hosted
+		}
+		for _, s := range has {
+			if !strings.Contains(out, s) {
+				t.Errorf("free=%v: no %q", free, s)
+			}
+		}
+		for _, s := range hasNot {
+			if strings.Contains(out, s) {
+				t.Errorf("free=%v: %q, of the other form", free, s)
+			}
+		}
+		clang, err := exec.LookPath("clang")
+		if err != nil {
+			continue
+		}
+		dir := t.TempDir()
+		src := filepath.Join(dir, "m.ll")
+		if err := os.WriteFile(src, []byte(out), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if msg, err := exec.Command(clang, "-O2", "-c", "-Wno-override-module", "-fstack-usage", "-o", filepath.Join(dir, "m.o"), src).CombinedOutput(); err != nil {
+			t.Fatalf("free=%v: clang refuses the split module: %v\n%s\n%s", free, err, msg, out)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "m.su"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		frames, err := Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The wrappers' frames are small, the bodies' are what was split
+		// for: neither body was inlined into its wrapper or the caller.
+		got := map[string]int64{}
+		for _, f := range frames {
+			got[f.Func] = f.Bytes
+		}
+		for _, w := range []string{"big", "bigvoid", "caller"} {
+			if b, ok := got[w]; ok && b > 32*1024 {
+				t.Errorf("free=%v: %s has a frame of %d bytes after the split", free, w, b)
+			}
+		}
+		for _, b := range []string{"big" + BodySuffix, "bigvoid" + BodySuffix} {
+			if got[b] < 40000 {
+				t.Errorf("free=%v: %s's frame is %d bytes, or it is not there (%v)", free, b, got[b], got)
+			}
+		}
+	}
+}

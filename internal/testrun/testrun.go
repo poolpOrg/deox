@@ -22,6 +22,7 @@ import (
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/cover"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/irharden"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/types"
@@ -432,14 +433,23 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		if err := irharden.Missing(clang, opts.CFlags, attrs); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(src, []byte(cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)), 0o644); err != nil {
-			return nil, err
-		}
-		irArgs := append(append([]string{optLevel(opts)}, irharden.IRFlags(opts.CFlags)...), "-c", "-Wno-override-module", "-o", obj, src)
-		if irOut, err := exec.Command(clang, irArgs...).CombinedOutput(); err != nil {
+		// Every IR frame measured and a function too large for the
+		// prologue check split (#2358, internal/framesplit).
+		irFlags := append(append([]string{optLevel(opts)}, irharden.IRFlags(opts.CFlags)...), "-fstack-usage")
+		ip := fmt.Sprintf("i%d", target.Host().PointerBits())
+		measured, irOut, err := framesplit.Measure(func(text string) string {
+			sum := sha256.Sum256([]byte(strings.Join(irFlags, "\x00") + "\x00" + text))
+			return strings.TrimSuffix(obj, ".o") + fmt.Sprintf("-%x.o", sum[:8])
+		}, src, cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags), framesplit.HostedMargin, func(out string) (string, error) {
+			o, err := exec.Command(clang, append(append([]string{}, irFlags...), "-c", "-Wno-override-module", "-o", out, src)...).CombinedOutput()
+			return string(o), err
+		}, func(text string, fns map[string]int64) (string, map[string]int64, error) {
+			return framesplit.SplitIR(text, fns, ip, framesplit.HostedMargin, false)
+		})
+		if err != nil {
 			return nil, fmt.Errorf("compiling the IR failed:\n%s", irOut)
 		}
-		irObj = obj
+		irObj = measured
 	}
 	host := target.Host()
 	level := optLevel(opts)
@@ -475,18 +485,27 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			inputs = fastInputs(opts, level, args, tmp, name, h, rt, out)
 		}
 		if inputs == nil {
-			runtime := runtimeObject(cc, args, tmp, h, rt)
+			runtime, rerr := runtimeObjectErr(cc, append(append([]string{}, args...), "-fstack-usage"), tmp, h, rt)
+			if rerr != nil && strings.HasPrefix(rerr.Error(), "internal: frame estimate") {
+				return "", rerr
+			}
 			if runtime == "" {
 				runtime = filepath.Join(tmp, "deox.c")
 			}
-			prog := filepath.Join(tmp, "prog.c")
-			if flags := cgen.AsmFlags(host, c); len(flags) > 0 {
-				obj := filepath.Join(tmp, name+"-prog_asm.o")
-				cargs := append(append(append([]string{}, args...), flags...), "-c", "-I", tmp, "-o", obj, prog)
-				if ccOut, err := exec.Command(cc, cargs...).CombinedOutput(); err != nil {
-					return "", fmt.Errorf("C compilation failed:\n%s", ccOut)
-				}
-				prog = obj
+			// The program compiled on its own, every frame measured and a
+			// function too large for the prologue check split (#2358,
+			// internal/framesplit), with the flags it is linked with.
+			mflags := append(append(append([]string{}, args...), cgen.AsmFlags(host, c)...), "-fstack-usage")
+			prog, ccOut, err := framesplit.Measure(func(text string) string {
+				sum := sha256.Sum256([]byte(strings.Join(mflags, "\x00") + "\x00" + text))
+				return filepath.Join(tmp, fmt.Sprintf("%s-prog-%x.o", name, sum[:8]))
+			}, filepath.Join(tmp, name+"-prog.c"), c, framesplit.HostedMargin, func(obj string) (string, error) {
+				cargs := append(append([]string{}, mflags...), "-c", "-I", tmp, "-o", obj, filepath.Join(tmp, name+"-prog.c"))
+				o, err := exec.Command(cc, cargs...).CombinedOutput()
+				return string(o), err
+			}, framesplit.SplitC)
+			if err != nil {
+				return "", fmt.Errorf("C compilation failed:\n%s", ccOut)
 			}
 			inputs = []string{prog, runtime}
 		}
@@ -1219,6 +1238,22 @@ func fuzz(opts Options, dir string, info *checker.Info, out io.Writer) (*Result,
 	for _, u := range units {
 		obj := filepath.Join(tmp, strings.TrimSuffix(u.src, ".c")+".o")
 		args := append(append(append(append([]string{}, base...), sanitize...), u.flags...), "-c", "-o", obj, filepath.Join(tmp, u.src))
+		if u.src == "prog.c" {
+			// Measured, as in Run (#2358, internal/framesplit).
+			flags := append(append(append(append([]string{}, base...), sanitize...), u.flags...), "-fstack-usage")
+			measured, ccOut, err := framesplit.Measure(func(text string) string {
+				sum := sha256.Sum256([]byte(strings.Join(flags, "\x00") + "\x00" + text))
+				return filepath.Join(tmp, fmt.Sprintf("prog-%x.o", sum[:8]))
+			}, filepath.Join(tmp, u.src), c, framesplit.HostedMargin, func(o string) (string, error) {
+				b, err := exec.Command(cc, append(append([]string{}, flags...), "-c", "-o", o, filepath.Join(tmp, u.src))...).CombinedOutput()
+				return string(b), err
+			}, framesplit.SplitC)
+			if err != nil {
+				return nil, fmt.Errorf("compiling %s for fuzzing failed:\n%s", u.src, ccOut)
+			}
+			objs = append(objs, measured)
+			continue
+		}
 		if ccOut, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("compiling %s for fuzzing failed:\n%s", u.src, ccOut)
 		}

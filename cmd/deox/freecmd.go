@@ -2,16 +2,19 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/board"
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/espimage"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
 )
@@ -95,6 +98,11 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		flags = append(flags, "-ffunction-sections", "-fdata-sections")
 	}
 	flags = append(flags, strings.Fields(os.Getenv("DEOX_CFLAGS"))...)
+	// Every frame measured: a function whose frame is over half the
+	// margin split, its check made before its frame exists, and the
+	// runtime's frames within that half (#2358, internal/framesplit).
+	margin := freeStackMargin(flags)
+	flags = append(flags, "-fstack-usage")
 	var objs []string
 	for _, unit := range []string{"prog", "deox_rt"} {
 		obj := filepath.Join(tmp, unit+".o")
@@ -102,16 +110,34 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		if unit == "prog" {
 			// The dialect of its inline assembly (cgen.AsmFlags).
 			args = append(args, cgen.AsmFlags(tgt, c)...)
+			src := filepath.Join(tmp, "prog.c")
+			measured, o, err := framesplit.Measure(func(text string) string {
+				sum := sha256.Sum256([]byte(text))
+				return filepath.Join(tmp, fmt.Sprintf("prog-%x.o", sum[:8]))
+			}, src, c, margin, func(out string) (string, error) {
+				b, err := exec.Command(cc[0], append(append([]string{}, args...), "-c", src, "-o", out)...).CombinedOutput()
+				return string(b), err
+			}, framesplit.SplitC)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "compiling %s for %s failed:\n%s%s", unit, tgt, o, freestandingCCHint([]byte(o)))
+				quit(1)
+			}
+			objs = append(objs, measured)
+			continue
 		}
 		args = append(args, "-c", filepath.Join(tmp, unit+".c"), "-o", obj)
 		if o, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "compiling %s for %s failed:\n%s%s", unit, tgt, o, freestandingCCHint(o))
 			quit(1)
 		}
+		if err := framesplit.CheckObject(obj, margin/2); err != nil {
+			fmt.Fprintf(os.Stderr, "compiling %s for %s: %v\n", unit, tgt, err)
+			quit(1)
+		}
 		objs = append(objs, obj)
 	}
 	if ll != "" {
-		objs = append(objs, freestandingIR(ll, tmp, level, debug))
+		objs = append(objs, freestandingIR(ll, tmp, level, debug, margin))
 	}
 	joiner := append(append([]string{cc[0]}, cc[1:]...), "-r", "-nostdlib", "-o", out)
 	if len(cc) > 1 && strings.HasPrefix(cc[1], "--target=") {
@@ -224,7 +250,7 @@ func freestandingLibgcc(t target.Target) string {
 // the machine's flags the C units have (target.ArchFlags) and those of
 // $DEOX_CFLAGS (a kernel's -mgeneral-regs-only), and a frame pointer in
 // every function, as -fno-omit-frame-pointer gives the C units.
-func freestandingIR(ll, tmp, level string, debug bool) string {
+func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 	clang := os.Getenv("DEOX_CLANG")
 	if clang == "" {
 		clang = "clang"
@@ -246,15 +272,38 @@ func freestandingIR(ll, tmp, level string, debug bool) string {
 	// panic unwinds by the pad stack, never by tables, and arm's EHABI
 	// would otherwise name a personality routine no host links.
 	text := cgen.FunctionAttrs(cgen.FramePointers(ll), []string{"nounwind"})
-	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
-		fatal(err)
-	}
-	args = append(args, "-c", src, "-o", obj)
-	if o, err := exec.Command(clang, args...).CombinedOutput(); err != nil {
+	// Measured and split as the C is (#2358).
+	args = append(args, "-fstack-usage")
+	ip := fmt.Sprintf("i%d", tgt.PointerBits())
+	measured, o, err := framesplit.Measure(func(t string) string {
+		sum := sha256.Sum256([]byte(t))
+		return strings.TrimSuffix(obj, ".o") + fmt.Sprintf("-%x.o", sum[:8])
+	}, src, text, margin, func(out string) (string, error) {
+		b, err := exec.Command(clang, append(append([]string{}, args...), "-c", src, "-o", out)...).CombinedOutput()
+		return string(b), err
+	}, func(t string, fns map[string]int64) (string, map[string]int64, error) {
+		return framesplit.SplitIR(t, fns, ip, margin, true)
+	})
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "compiling the IR unit for %s failed:\n%s", tgt, o)
 		quit(1)
 	}
-	return obj
+	return measured
+}
+
+// freeStackMargin is DX_STACK_MARGIN of the freestanding runtime as the
+// C is compiled: 8 KiB (deox_free.h), or what -DDX_STACK_MARGIN=N among
+// flags, the host's $DEOX_CFLAGS, sets.
+func freeStackMargin(flags []string) int64 {
+	margin := int64(8 * 1024)
+	for _, f := range flags {
+		if v, ok := strings.CutPrefix(f, "-DDX_STACK_MARGIN="); ok {
+			if n, err := strconv.ParseInt(v, 0, 64); err == nil {
+				margin = n
+			}
+		}
+	}
+	return margin
 }
 
 // freestandingCCHint is what a freestanding build adds when the C

@@ -60,6 +60,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,6 +77,7 @@ import (
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/cover"
 	"github.com/poolpOrg/deox/internal/doc"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/irharden"
 	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/lsp"
@@ -654,7 +656,13 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if tccRT != "" {
 		rtObj = tccRT
 	} else {
-		spawn(func() { rtObj, rtOut, rtErr = runtimeObject(tc, cflags, dir, h, rt) })
+		rflags := cflags
+		if !tc.target.FreeRuntime() {
+			// Every frame of the runtime measured (#2358): it is never
+			// split, so each is within half the margin or the build stops.
+			rflags = append(append([]string{}, cflags...), "-fstack-usage")
+		}
+		spawn(func() { rtObj, rtOut, rtErr = runtimeObject(tc, rflags, dir, h, rt) })
 	}
 	unitObjs := make([]string, len(units))
 	unitOuts := make([]string, len(units))
@@ -700,6 +708,27 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					warnTCC(fmt.Errorf("package %s: %w", u.Pkg.Path, err))
 					obj = filepath.Join(cache, "obj", objectKey(tc.target, cc, cflags, h, u.C)+".o")
 				}
+			}
+			viaTCC := ucc != cc && !asm && obj == filepath.Join(cache, "obj", objectKey(tc.target, ucc, uflags, h, u.C)+".o")
+			if !viaTCC && !tc.target.FreeRuntime() {
+				// Every frame measured, and a function too large for the
+				// prologue check split (#2358, internal/framesplit).
+				mflags := append(append([]string{}, cflags...), "-fstack-usage")
+				src := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
+				written, cmdDir := src, ""
+				if debug {
+					// Compiled by the name its #line directives use, in
+					// the debug directory, where a split unit is written.
+					src, written, cmdDir = u.File, filepath.Join(dir, u.File), dir
+				}
+				unitObjs[i], unitOuts[i], unitErrs[i] = framesplit.Measure(func(c string) string {
+					return filepath.Join(cache, "obj", objectKey(tc.target, cc, mflags, h, c)+".o")
+				}, written, u.C, framesplit.HostedMargin, func(tmp string) (string, error) {
+					args := append(append([]string{cc}, mflags...), "-c", "-I", dir, "-o", tmp, src)
+					unitArgs[i], unitDirs[i] = args, cmdDir
+					return tc.runBuffered("compile", cmdDir, args)
+				}, framesplit.SplitC)
+				return
 			}
 			unitObjs[i] = obj
 			if _, err := os.Stat(obj); err == nil {
@@ -760,8 +789,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					irFlags = append(irFlags, f)
 				}
 			}
+			var bcFlags []string
 			if whole {
-				bcFlags := append(append([]string{}, irOwn...), cgen.AsmFlags(tc.target, units[0].C)...)
+				bcFlags = append(append([]string{}, irOwn...), cgen.AsmFlags(tc.target, units[0].C)...)
 				if wholeBC = unitBitcode(tc, bcFlags, dir, cache, h, units[0].C); wholeBC == "" {
 					compileUnit(0)
 				} else {
@@ -784,6 +814,60 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				attrs = append(attrs, builtinAttrs(irOwn)...)
 			}
 			text := cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)
+			if !tc.target.FreeRuntime() {
+				// Every frame measured, the IR's and on the whole path the
+				// C unit's linked in, and an IR function too large for the
+				// prologue check split (#2358, internal/framesplit).
+				mflags := append(append([]string{}, irFlags...), "-fstack-usage")
+				src := filepath.Join(dir, "u.ll")
+				ip := fmt.Sprintf("i%d", tc.target.PointerBits())
+				irObj, irOut, irErr = framesplit.Measure(func(c string) string {
+					return filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), mflags...), "", c)+".o")
+				}, src, text, framesplit.HostedMargin, func(tmp string) (string, error) {
+					args := append(append(append([]string{}, tc.ir...), mflags...), "-c", "-Wno-override-module", "-o", tmp, src)
+					return tc.runBuffered("compile", "", args)
+				}, func(c string, fns map[string]int64) (string, map[string]int64, error) {
+					// A function of the C unit linked in as bitcode is split
+					// in the C, whose bitcode is made again.
+					irFns, cFns := map[string]int64{}, map[string]int64{}
+					for name, need := range fns {
+						if framesplit.DefinesIR(c, name) {
+							irFns[name] = need
+						} else {
+							cFns[name] = need
+						}
+					}
+					made := map[string]int64{}
+					if len(cFns) > 0 {
+						if wholeBC == "" {
+							return "", nil, fmt.Errorf("no definition of @%s in the module", slices.Sorted(maps.Keys(cFns))[0])
+						}
+						// From the unit as generated, as the IR is (Measure).
+						newC, bodies, err := framesplit.SplitC(units[0].C, cFns)
+						if err != nil {
+							return "", nil, err
+						}
+						bc := unitBitcode(tc, bcFlags, dir, cache, h, newC)
+						if bc == "" {
+							return "", nil, fmt.Errorf("the C unit's bitcode, split, did not compile")
+						}
+						for i, f := range mflags {
+							if f == wholeBC {
+								mflags[i] = bc
+							}
+						}
+						wholeBC = bc
+						maps.Copy(made, bodies)
+					}
+					c, bodies, err := framesplit.SplitIR(c, irFns, ip, framesplit.HostedMargin, false)
+					if err != nil {
+						return "", nil, err
+					}
+					maps.Copy(made, bodies)
+					return c, made, nil
+				})
+				return
+			}
 			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", text)+".o")
 			if _, err := os.Stat(irObj); err == nil {
 				return
@@ -1189,10 +1273,21 @@ func runtimeObject(tc toolchain, cflags []string, dir, h, rt string) (string, st
 	if err != nil {
 		return "", out, err
 	}
+	measured := slices.Contains(cflags, "-fstack-usage")
+	if measured {
+		if err := framesplit.CheckObject(obj, framesplit.HostedMargin/2); err != nil {
+			return "", out + err.Error() + "\n", err
+		}
+	}
 	if cached != "" {
 		// Rename into place so a concurrent build never sees a partial file.
 		tmp := cached + fmt.Sprintf(".%d", os.Getpid())
 		if data, err := os.ReadFile(obj); err == nil && os.WriteFile(tmp, data, 0o644) == nil && os.Rename(tmp, cached) == nil {
+			if measured {
+				if su, err := os.ReadFile(framesplit.SU(obj)); err == nil {
+					os.WriteFile(framesplit.SU(cached), su, 0o644)
+				}
+			}
 			return cached, out, nil
 		}
 	}

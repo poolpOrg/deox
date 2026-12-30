@@ -1657,6 +1657,15 @@ __attribute__((noinline, used)) int dx_stack_strip_c(uintptr_t sp) {
 	return sp - (uintptr_t)t->stack < DX_STACK_MARGIN || sp - (uintptr_t)t->stack >= t->stack_size;
 }
 
+/* A split function's wrapper asks this when the stack pointer less its
+ * body's frame (low) falls under the margin of a stride's base
+ * (DX_STACK_NEED, #2358): the same question as dx_stack_strip_c's, for
+ * low. An ordinary call, from a frame that is small, with half the
+ * margin under it at least. */
+int dx_stack_need_strip(uintptr_t low) {
+	return dx_stack_strip_c(low);
+}
+
 static inline void dx_cpu_relax(void) {
 #if defined(__x86_64__) || defined(__i386__)
 	__asm__ volatile("pause");

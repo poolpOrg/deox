@@ -2634,6 +2634,13 @@ copying, which is what a tracing collector would be needed for.
   never below 128 KiB). The last 64 KiB are the margin of the check
   below, so a function with trivial frames recurses four to six
   thousand deep in the default, by backend, and three in a debug build.
+  A task's usable stack is its size less the margin: no frame may
+  reach into it, and a chain of frames that would ends in the `stack
+  overflow` panic. Before #2358 a large frame was checked at its top
+  and could run into the margin, so a chain that used 192 to 256 KiB of
+  a 256 KiB stack ran; it now panics, and `DEOX_STACK` or
+  `runtime.with_stack` gives it the room. Nothing in std, the examples
+  or the benches comes within the margin of a default task.
 - **The main task reserves 8 MiB**, what a C program's main thread
   has, since a program that starts no task does all its work there,
   recursion included. `DEOX_MAIN_STACK` (in bytes) sets it, up or down
@@ -2668,9 +2675,18 @@ copying, which is what a tracing collector would be needed for.
   Without guard pages, stacks come from large slabs in a handful of
   mappings, and overflow is a clean panic with a message rather than a
   segmentation fault, on a stack of any size (under WASI, see below).
-  The check masks the stack pointer with the default size and compares
-  what is left with a margin of 64 KiB, so it reads one global and no
-  per-task state. A stack of
+  The check masks the stack pointer, read once the function's frame is
+  made, with the default size and compares what is left with a margin
+  of 64 KiB, so it reads one global and no per-task state. No frame is
+  larger than half the margin: the C compiler reports each function's
+  frame (`-fstack-usage`), and the driver splits a function whose frame
+  is larger into a wrapper of its name and a body that is never
+  inlined. The wrapper checks that the body's whole frame fits above
+  the margin of the stack it runs on before the body exists, so a frame
+  larger than a stride, or than the stack, is refused before anything
+  is written (#2358). A compiler that reports no frames is not measured:
+  tcc, which a `-fast` build may use, checks each function at its stack
+  pointer only. A stack of
   the default size is aligned to its size, and the check is exact. A
   larger stack is a whole number of default-sized strides, and in it
   the same check also fires in the lowest 64 KiB of every stride; the
@@ -7372,9 +7388,10 @@ deadlocked: a daemon that only waits for a signal says so with
 `os.notify`, which also lets it end cleanly.
 
 Implementation status: in, except that closing a closed channel does
-nothing. A frame
-larger than the stack's guard margin (64 KiB) is not probed, so it
-overflows the stack without the `stack overflow` panic.
+nothing. A frame of any size ends in the `stack overflow` panic before
+it writes below the stack: one larger than half the margin is split
+and checked before it exists (§6.1), on hosted targets and on none,
+except in a unit tcc compiles, whose frames are not measured.
 
 ### 11.17 Initialisation inside a package
 
@@ -7513,7 +7530,7 @@ reports an error, never a crash or a hang, beyond what it accepts:
 | bits of an untyped constant during evaluation | 512 |
 | decimal exponent of a float literal | ±10000 |
 | frames printed by a panic | 64 |
-| frame of one function | any; a frame larger than the stack's guard margin is probed |
+| frame of one function | any; a frame larger than half the stack's margin is checked whole before it exists (§6.1) |
 | live borrows of one object through `shared` handles at once | 2,147,483,647 on a 64-bit target; 32,767 on a 32-bit one |
 
 The count of an object's live borrows (§2.9) is in its header. A

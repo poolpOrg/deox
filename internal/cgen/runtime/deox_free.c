@@ -23,11 +23,23 @@ uintptr_t dx_stack_limit;
  * compiled with the host's $DEOX_CFLAGS, the runtime is. */
 const uintptr_t dx_stack_margin = DX_STACK_MARGIN;
 
+/* A stack overflow lowers the limit by half the margin for the panic's
+ * own checked calls (dx_stack_overflow): the limit the host set, and the
+ * one it was lowered to, while it is. */
+static uintptr_t dx_overflow_from, dx_overflow_low;
+
+/* The limit the host set: under an overflow's panic, the one before it
+ * was lowered, which the scrub and a host that goes on measure against. */
+static uintptr_t dx_limit_set(void) {
+	return dx_overflow_low != 0 && dx_stack_limit == dx_overflow_low ? dx_overflow_from : dx_stack_limit;
+}
+
 /* The stack scrub's floor (deox_core.h): above the limit by room for
  * the scrub's own frames, or 0 when the host set no limit. */
 uintptr_t dx_scrub_floor(uintptr_t sp) {
 	(void)sp;
-	return dx_stack_limit == 0 ? 0 : dx_stack_limit + 1024;
+	uintptr_t limit = dx_limit_set();
+	return limit == 0 ? 0 : limit + 1024;
 }
 
 uintptr_t dx_scrub_low;
@@ -315,7 +327,7 @@ static void dx_unwind(const char *msg, size_t len) {
 	 * what they leave below this depth holds none. */
 	uintptr_t sp = DX_SP();
 	dx_panic_low = dx_scrub_low != 0 && dx_scrub_low < sp ? dx_scrub_low : sp;
-	dx_panic_limit = dx_stack_limit;
+	dx_panic_limit = dx_limit_set();
 	/* The scrub's mark, which an entry the panic left set, in a frame
 	 * that will not return: a cleanup, or a host that goes on, finds no
 	 * entry active, so a closure's entry scrubs for itself
@@ -383,7 +395,33 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	dx_host_panic(msg, __builtin_strlen(msg));
 }
 
-__attribute__((noreturn)) void dx_stack_overflow(void) { dx_panic_cstr("stack overflow"); }
+/* A frame that would reach within the margin of the limit (#2358). A
+ * function whose frame is over half the margin is split, its check made
+ * before its frame exists (internal/framesplit), so the frame that
+ * failed its check is at most half the margin below a frame that passed:
+ * the stack pointer here is at least half the margin above the limit.
+ * The limit is lowered by half the margin for the panic's way to the
+ * host, whose hook may call checked deox code (a console written by a
+ * deox function): without it that code found itself under the limit
+ * again and re-entered here until it wrote below the stack. Checked code
+ * on that way still keeps half the margin above the stack's end. A
+ * second overflow, under the lowered limit, goes to the host's panic
+ * with no check left. The scrub and a host that goes on see the limit
+ * the host set (dx_limit_set); a host that sets the limit again ends the
+ * lowering. */
+__attribute__((noreturn)) void dx_stack_overflow(void) {
+	if (dx_overflow_low != 0 && dx_stack_limit == dx_overflow_low) {
+		dx_stack_limit = 0;
+		static const char again[] = "stack overflow while panicking for a stack overflow";
+		dx_host_panic(again, sizeof again - 1);
+	}
+	if (dx_stack_limit > DX_STACK_MARGIN / 2) {
+		dx_overflow_from = dx_stack_limit;
+		dx_overflow_low = dx_stack_limit - DX_STACK_MARGIN / 2;
+		dx_stack_limit = dx_overflow_low;
+	}
+	dx_panic_cstr("stack overflow");
+}
 
 __attribute__((noreturn)) void dx_xl_panic(void) {
 	dx_panic_cstr("exclusivity violation: the object is modified through a shared handle while a borrow through another handle is live");

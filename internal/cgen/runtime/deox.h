@@ -362,10 +362,56 @@ void dx_note_c_faces(void);
 #define DX_ASAN 1
 #endif
 #endif
-#ifdef DX_ASAN
-#define DX_STACK_CHECK() do { if (__builtin_expect(((uintptr_t)__builtin_frame_address(0) & dx_stack_mask) < DX_STACK_MARGIN, 0) && DX_STACK_STRIP()) dx_stack_overflow(); } while (0)
+/* The check measures the stack pointer once the frame is made (#2358),
+ * masked to its place in its stack: a task's stacks sit aligned to their
+ * size, 32 to a slab with no guard page between them. Measuring a frame's
+ * top, or a local the compiler placed where it liked, passed a frame
+ * larger than the margin, which then wrote below the stack. The masked
+ * stack pointer is the frame's own place only because no frame is larger
+ * than half the margin: the driver splits a function whose frame is, and
+ * its wrapper checks the body's frame before it exists, against the base
+ * of the stack it runs on (DX_FRAME_NEED); a frame near a whole stack's
+ * size took the stack pointer into the neighbouring stack, above that
+ * stack's margin, where the mask alone read room. dx_stack_strip says
+ * what a low reading is, as before: a stride boundary inside the main
+ * task's larger stack, or the end. The local's address is an input of
+ * the read, so the frame exists before it, wherever the compiler puts the
+ * prologue; units with inline assembly are compiled -masm=intel, hence
+ * both dialects on x86. */
+#if defined(__TINYC__)
+/* tcc, a -fast build's compiler: no dialect alternatives in its inline
+ * assembly, and no prologue it moves. The local's address is in the
+ * frame. Its units are not measured (no -fstack-usage), so a frame of
+ * its larger than half the margin is not split (#2358). */
+#define DX_READ_SP(v, p) ((v) = (uintptr_t)(p))
+#elif defined(__x86_64__)
+#define DX_READ_SP(v, p) __asm__ volatile("{mov %%rsp, %0|mov %0, rsp}" : "=r"(v) : "r"(p))
+#elif defined(__i386__)
+#define DX_READ_SP(v, p) __asm__ volatile("{mov %%esp, %0|mov %0, esp}" : "=r"(v) : "r"(p))
+#elif defined(__aarch64__) || defined(__arm__)
+#define DX_READ_SP(v, p) __asm__ volatile("mov %0, sp" : "=r"(v) : "r"(p))
+#elif defined(__riscv)
+#define DX_READ_SP(v, p) __asm__ volatile("mv %0, sp" : "=r"(v) : "r"(p))
 #else
-#define DX_STACK_CHECK() do { char probe_; if (__builtin_expect(((uintptr_t)&probe_ & dx_stack_mask) < DX_STACK_MARGIN, 0) && DX_STACK_STRIP()) dx_stack_overflow(); } while (0)
+#define DX_READ_SP(v, p) ((v) = (uintptr_t)(p))
+#endif
+#define DX_STACK_CHECK() do { char probe_; uintptr_t sp_; DX_READ_SP(sp_, &probe_); if (__builtin_expect((sp_ & dx_stack_mask) < DX_STACK_MARGIN, 0) && DX_STACK_STRIP()) dx_stack_overflow(); } while (0)
+/* A function whose frame is larger than half the margin is split by the
+ * driver (internal/framesplit): its name, as a wrapper, checks with
+ * DX_FRAME_NEED that the body's frame, n bytes as the compiler measured
+ * it, fits below the stack pointer before the body exists, then calls
+ * the body, which is DX_FRAME_BODY: never inlined, so that its frame is
+ * never merged into a caller's unmeasured. What the compiler writes as it
+ * makes the body's frame (a spill, a stack-clash probe) then lands in the
+ * task's own stack. dx_stack_need_strip says, as dx_stack_strip does for
+ * the stack pointer, whether low is past the stack's end or only past a
+ * stride boundary of a larger stack (#2358). */
+int dx_stack_need_strip(uintptr_t low);
+#define DX_FRAME_NEED(n) do { char probe_; uintptr_t sp_; DX_READ_SP(sp_, &probe_); uintptr_t low_ = sp_ - (uintptr_t)(n); if (__builtin_expect((intptr_t)(low_ - ((uintptr_t)__builtin_frame_address(0) & ~dx_stack_mask)) < (intptr_t)DX_STACK_MARGIN, 0) && dx_stack_need_strip(low_)) dx_stack_overflow(); } while (0)
+#if defined(__clang__)
+#define DX_FRAME_BODY __attribute__((noinline))
+#else
+#define DX_FRAME_BODY __attribute__((noinline, noclone))
 #endif
 /* The bytes left on the stack the caller runs on before the prologue
  * check would stop it (runtime.stack_remaining). */
