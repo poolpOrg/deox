@@ -28,9 +28,14 @@ import (
 //     changes, its maker's, are such variables.
 //
 // Each is seen through parentheses, an if's or a match's arms and a
-// block's value, the fields of a struct literal, the elements of a
-// tuple, array or collection literal, a variant's constructor (Some,
-// Ok, Err, a user enum's), and an as, at any depth. An argument of a
+// block's value, an or's value and fallback, a ?'s value, the fields
+// of a struct literal, the elements of a tuple, array or collection
+// literal, a variant's constructor (Some, Ok, Err, a user enum's), and
+// an as, at any depth. A local comes to hold the pointer by any of
+// the language's bindings and stores: a let, a let's pattern, a match
+// arm's, an if let's or a loop's binding, an assignment, and a field
+// or index assignment, which the root holds; a part of such a local,
+// t.0, r.d, a[0], holds it where its type can. An argument of a
 // call is used inside the statement and stops the search: strlen(
 // ffi.to_cstring(s).ptr()) is what the pointer is for. A string
 // literal is never dropped; a borrowed parameter is the caller's; a
@@ -57,6 +62,16 @@ func (c *Checker) keptLeaves(e ast.Expr, leaf func(ast.Expr)) {
 		}
 	case *ast.BlockExpr:
 		c.blockLeaves(x.Block, leaf)
+	case *ast.OrExpr:
+		// x or y: x's payload, or y. A return or a panic as y gives
+		// nothing here; a return is read as a return where it is.
+		c.keptLeaves(x.X, leaf)
+		if _, control := x.Fallback.(*ast.ControlExpr); !control {
+			c.keptLeaves(x.Fallback, leaf)
+		}
+	case *ast.TryExpr:
+		// x?: x's payload.
+		c.keptLeaves(x.X, leaf)
 	case *ast.StructLit:
 		for _, f := range x.Fields {
 			c.keptLeaves(f.Value, leaf)
