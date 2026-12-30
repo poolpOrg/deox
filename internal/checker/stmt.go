@@ -76,6 +76,7 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 	c.blockIn(d.Body, scope)
 	c.checkBounds(d.Body)
 	c.closureCopyTraps(d.Body)
+	c.danglingPointers(d)
 	if sig.Result != nil && !c.terminates(d.Body) {
 		c.errorf(d.Body.End, "%s must return a %s on every path; add a return at the end", d.Name, sig.Result)
 	}

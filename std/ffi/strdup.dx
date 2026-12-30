@@ -1,0 +1,28 @@
+@build(os != "none")
+
+// A string C keeps (#2269): the copy is the C library's, so a build
+// with no C library, for none, has no c_strdup (docs/freestanding.md).
+
+extern "c" fn calloc(n: c_size_t, size: c_size_t) -> *mut c_void
+extern "c" fn memmove(dst: *c_void, src: *c_void, n: c_size_t) -> *c_void
+
+/// A NUL-terminated copy of s in memory from the C library's calloc,
+/// which C owns and frees with free(), as it would a strdup's: what an
+/// export hands C to keep, where a pointer into a string of the
+/// function's own would dangle once it returns. A NUL inside s is
+/// copied as it is, so C sees the string end there. Panics "out of
+/// memory" when calloc gives nothing, as the runtime's allocator does.
+/// On wasi/wasm32, and in a page, the memory is wasi-libc's, in the
+/// module's own.
+///
+///   @export("plib_name")
+///   fn name() -> *mut ffi.c_char => ffi.c_strdup("a name made in deox")
+pub fn c_strdup(s: string) -> *mut c_char {
+    let n = s.len()
+    unsafe {
+        let p = calloc((n + 1) as c_size_t, 1 as c_size_t)
+        if p == nil { panic("out of memory") }
+        discard memmove(as_void[c_void](p), string_data(s), n as c_size_t)
+        return as_ptr[c_char](as_void[c_void](p))
+    }
+}

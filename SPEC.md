@@ -5497,7 +5497,14 @@ which is C's layout since every field type has C's representation; the
 `ffi` package holds C's types as distinct typedefs, with platform files
 for the ones whose width differs, C strings, and `string_data` and
 `string_from` to pass a string's bytes to C and to take a buffer's
-back; `link` directives become `-l` flags, collected from the
+back, where a pointer `cstring.ptr()` or `string_data` gives is
+refused, by what is written, when it would outlive its owner: kept
+past the statement a temporary owner is dropped at, or returned when
+the owner is a local of the function (#2269), while a pointer stored
+in a field or a container, or one a C function keeps past the call, is
+the program's to get right; `ffi.c_strdup(s)` is the copy C keeps, in
+the C library's memory for C to free, and is not in a build for
+`none`, which has no C library; `link` directives become `-l` flags, collected from the
 packages a program imports and from no others.
 Callbacks are in: a top-level function with C's representation
 throughout converts to an `extern "c" fn` pointer to a trampoline that
