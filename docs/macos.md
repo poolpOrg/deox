@@ -88,14 +88,24 @@ moves out of the function (`f.cold.1`); a trace names the function.
 For every push to `main` that changes code (not for a pull request,
 unless the repository variable `CI_PLATFORMS` is on: macOS runner
 minutes are scarce), the `macos` job of `.github/workflows/apple.yml`
-runs on a macOS machine (Apple silicon). It builds the driver, builds
-and runs hello, and type-checks the library and the examples. It runs
-the tests of the standard packages (`go test ./internal/testrun`, but
-for `TestCtMsan` and the frame tests), the driver's tests of the
-library modes, `TestPrograms`' integers and workgroups kernels on
-MoltenVK, the selftest of every example, and the SDL tests in Cocoa
-windows. The job fails its workflow when it fails. Beside it,
-`macos-frames` runs the frame tests. The
-driver's other Go tests and the rest of the backends' program suite do
-not run on a Mac: `platforms.yml`'s weekly `macos-suite` is gated off,
-and its own comment says it has never run on a GitHub macOS runner.
+runs on a macOS machine (Apple silicon), and fails its workflow when
+it fails. It runs:
+
+- the driver's build, hello built and run, and the library and the
+  examples type-checked;
+- the tests of the standard packages (`go test ./internal/testrun`,
+  but for `TestCtMsan` and the frame tests);
+- the library modes, in `go test ./cmd/deox`: `TestCShared*`,
+  `TestCSharedUnload` among them, `TestCArchive*`,
+  `TestLibInitCallsBack` and `TestExportHeaderName`, through
+  `scripts/ci-test.sh`, which fails on a skip it does not allow;
+- `std/gpu`'s tests and `TestPrograms`' integers and workgroups
+  kernels on MoltenVK;
+- the selftest of every example;
+- `TestSDLMainThread` and `TestGrid` in Cocoa windows, with
+  Homebrew's SDL3, and `examples/grid` checked against its headers.
+
+Beside it, `macos-frames` runs the frame tests. The driver's other Go
+tests and the rest of the backends' program suite do not run on a
+Mac: `platforms.yml`'s weekly `macos-suite` is gated off, and its own
+comment says it has never run on a GitHub macOS runner.

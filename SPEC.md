@@ -5210,8 +5210,8 @@ calls, and leaves undefined only the hooks the host defines
 (docs/freestanding.md has them, and the part of `math` a freestanding
 build leaves to the host: sin, exp, log, pow and the rest). The
 platform is the **target** of the build, not the machine the compiler
-runs on: the two differ under `-target` (§10), and every tool that reads a package for a target selects its files the
-same way.
+runs on: the two differ under `-target` (§10), and every tool that
+reads a package for a target selects its files the same way.
 
 The build condition is `@build(...)` at the top of the file, above the
 first declaration: comparisons of `os` and `arch` with a string by `==`
