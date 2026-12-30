@@ -928,8 +928,22 @@ got=$(dm topic)
 { grep -qx 'rc=0' <<< "$got" && [ "$(git -C "$tmp/dm/clone" rev-parse HEAD^1)" = "$(git -C "$tmp/dm/src" rev-parse main)" ] && [ "$(git -C "$tmp/dm/clone" rev-parse HEAD^2)" = "$(git -C "$tmp/dm/src" rev-parse topic)" ]; } ||
 	{ echo "FAIL: ci-dispatch-merge.sh does not merge the branch into main's tip: $got" >&2; status=1; }
 got=$(dm clash)
-{ grep -qx 'rc=1' <<< "$got" && grep -q "does not merge into main's tip $(git -C "$tmp/dm/src" rev-parse --short=9 main)" <<< "$got"; } ||
+{ grep -qx 'rc=1' <<< "$got" && grep -q "does not merge into main's $(git -C "$tmp/dm/src" rev-parse --short=9 main)" <<< "$got"; } ||
 	{ echo "FAIL: ci-dispatch-merge.sh on a conflict: $got" >&2; status=1; }
+# One main for the whole run: with CI_DISPATCH_MAIN, the merge is onto
+# that sha even after main has moved on.
+old=$(git -C "$tmp/dm/src" rev-parse main)
+(cd "$tmp/dm/src" && git checkout -q main && echo later > later && git add later && git -c user.email=t@x -c user.name=t commit -qm later) > /dev/null 2>&1
+rm -rf "$tmp/dm/clone"; git clone -q --depth 1 --branch topic "file://$tmp/dm/src" "$tmp/dm/clone" 2> /dev/null
+got=$(cd "$tmp/dm/clone" && CI_DISPATCH_MAIN=$old bash "$OLDPWD/scripts/ci-dispatch-merge.sh" 2>&1; echo "rc=$?")
+{ grep -qx 'rc=0' <<< "$got" && [ "$(git -C "$tmp/dm/clone" rev-parse HEAD^1)" = "$old" ] && grep -q "(the changes job's)" <<< "$got"; } ||
+	{ echo "FAIL: ci-dispatch-merge.sh with CI_DISPATCH_MAIN does not merge onto that sha: $got" >&2; status=1; }
+# Every dispatch-merge but the changes job's merges onto the changes
+# job's main, and a quick dispatch starts no Safari or Mac job.
+got=$(awk '/^  [a-z0-9-]+:$/ { job = $1 } /uses: \.\/\.github\/actions\/dispatch-merge/ { want = (job != "changes:"); next } want { if ($0 !~ /^ *with:$/ && $0 !~ /main: \$\{\{ needs\.changes\.outputs\.dispatch_main \}\}/) print job " line " NR ": " $0; if ($0 ~ /main:/) want = 0 }' .github/workflows/ci.yml)
+[ -z "$got" ] || { echo "FAIL: a dispatch-merge that does not take the changes job's main: $got" >&2; status=1; }
+[ "$(grep -c "workflow_dispatch' && inputs.platforms && inputs.tier != 'quick')" .github/workflows/ci.yml)" = 3 ] && ! grep -q "workflow_dispatch' && inputs.platforms)" .github/workflows/ci.yml ||
+	{ echo "FAIL: a quick dispatch may start safari, macos or ios (their platforms arm lacks tier != 'quick')" >&2; status=1; }
 
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"

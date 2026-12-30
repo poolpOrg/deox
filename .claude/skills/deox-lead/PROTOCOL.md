@@ -229,7 +229,9 @@ on with whatever else is yours.
   Its fix is the CI optimizer's refresh of driver_weights.
 - **A draft verdict, on demand.** ci.yml's dispatch with `tier: quick`
   runs on a branch the jobs a ready run would, with the CI runners'
-  tools, on the branch merged into main's tip. The leader dispatches it
+  tools, on the branch merged into main's tip, one main for the whole
+  run, and never the Safari or Mac jobs (`platforms` is full's alone:
+  the Mac queue is the scarce one). The leader dispatches it
   on a lane's request (`gh workflow run ci.yml --ref BRANCH -f
   tier=quick`), one per head; a lane does not dispatch it itself. The
   request names the head and why the desk cannot show it. Its verdict is

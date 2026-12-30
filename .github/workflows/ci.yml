@@ -211,6 +211,9 @@ jobs:
       wasm_parts: ${{ steps.jobs.outputs.wasm_parts }}
       full: ${{ steps.jobs.outputs.full }}
       tested: ${{ steps.jobs.outputs.tested }}
+      # On a quick dispatch, the main its merge was made with: every
+      # other job merges onto this one sha, so the run tests one tree.
+      dispatch_main: ${{ steps.jobs.outputs.dispatch_main }}
     steps:
       - name: Is the pull request ready?
         id: ready
@@ -278,6 +281,7 @@ jobs:
           if [ "$EVENT" = workflow_dispatch ] && [ "$TIER" = quick ]; then
             EVENT=pull_request
             AFTER=$(git rev-parse HEAD)
+            echo "dispatch_main=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
           fi
           if [ "$EVENT" = pull_request ]; then
             BEFORE=$(git rev-parse -q --verify "$AFTER^1") || BEFORE=
@@ -333,6 +337,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: lint
@@ -411,6 +417,8 @@ jobs:
           # which tests the change edits (scripts/ci-quick.sh).
           fetch-depth: 2
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - name: The slow list of main's latest run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -557,6 +565,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       # A warning, never a failure: this run's merge was made with an
       # older main whose CI files have changed since (#2091's ready run
       # tested a main from before #2089's guard row).
@@ -639,6 +649,8 @@ jobs:
           # which tests the change edits (scripts/ci-quick.sh).
           fetch-depth: 2
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: quick-arm64
@@ -709,6 +721,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: secret-scan
@@ -758,6 +772,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: fast-${{ matrix.shard }}
@@ -832,6 +848,8 @@ jobs:
           # The merge commit's first parent, as in the changes job.
           fetch-depth: 2
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - id: changes
         name: Whether a path it compares changed
         env:
@@ -900,6 +918,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: site
@@ -937,6 +957,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: driver
@@ -1081,7 +1103,7 @@ jobs:
     # every TestUI*Browser, with DEOX_WEB_SITE. Each test go lists must
     # show a passing safari subtest, so none drops out unseen. A macOS
     # runner, so when the macos job runs.
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
     needs: [driver, changes]
     runs-on: macos-15
     timeout-minutes: 15
@@ -1090,6 +1112,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: safari
@@ -1180,6 +1204,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: backends
@@ -1376,6 +1402,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: backends
@@ -1538,6 +1566,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: blas
@@ -1585,6 +1615,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: ct-msan
@@ -1644,6 +1676,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: crypto-o2-${{ matrix.backend }}
@@ -1698,6 +1732,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: crypto-frames
@@ -1744,6 +1780,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: cpu-masks
@@ -1781,6 +1819,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: asan
@@ -1828,6 +1868,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - name: The changed paths
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1884,6 +1926,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: tsan-tasks
@@ -1936,6 +1980,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: cross-targets-${{ matrix.part }}
@@ -1970,6 +2016,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: wasi
@@ -1991,6 +2039,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: sdl
@@ -2044,7 +2094,7 @@ jobs:
     # the repository variable CI_PLATFORMS is `on` (billed at a multiple
     # of a Linux minute).
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
     uses: ./.github/workflows/apple.yml
     # The most apple.yml's jobs may have: GitHub checks a called
     # workflow's every job against it, run or not, and apple.yml's report
@@ -2076,6 +2126,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: windows-cross
@@ -2146,6 +2198,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: windows
@@ -2320,6 +2374,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: android
@@ -2388,7 +2444,7 @@ jobs:
     # the examples and the sample app (#780), which fails the pull
     # request; and whole everywhere once CI_PLATFORMS is `on`.
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
     uses: ./.github/workflows/apple.yml
     # The most apple.yml's jobs may have: GitHub checks a called
     # workflow's every job against it, run or not, and apple.yml's report
@@ -2423,6 +2479,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: fast-${{ matrix.shard }}
@@ -2476,6 +2534,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/apt
         with:
           name: wasm-pr
@@ -2521,6 +2581,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: driver
@@ -2639,6 +2701,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - name: The slow list the quick tier used
         env:
           GH_TOKEN: ${{ github.token }}
