@@ -576,6 +576,12 @@ got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' 
 		device_test ./cmd/deox "$t" && echo "$t=device"
 	done
 	device_test ./internal/cgen TestAndroidExamples && echo cgen=device) | paste -sd' ')
+# matches_run splits a pattern at every "|": none of the four lists
+# may group an alternation, which it would misread.
+# shellcheck disable=SC2154 # set by the eval of test.sh's lines
+for v in $(eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"; printf '%s\n' "$driver_cross" "$cgen_cross" "$driver_android" "$driver_ios"); do
+	case "$v" in *'('*) echo "FAIL: test.sh's list '$v' groups an alternation, which ci-quick.sh's matches_run splits at every |" >&2; status=1 ;; esac
+done
 want='TestWindowsStdTests=windows TestWindowsExamples/grid=windows TestCrossObjects/windows_amd64=windows TestCrossObjects=driver TestCrossObjects/linux_arm64=driver TestBuild=driver TestWindowsRuntimeWarnings=windows TestPrograms=cgen TestWindowsY=fast TestAndroidExamples=device TestAndroidExamples/greet=device TestIOSExamples=device'
 [ "$got" = "$want" ] || { echo "FAIL: toolset and device_test by test:" >&2; echo "  got:  $got" >&2; echo "  want: $want" >&2; status=1; }
 # shellcheck disable=SC2034,SC2154,SC2317 # read by, set by or called from what is eval'd from ci-quick.sh and test.sh

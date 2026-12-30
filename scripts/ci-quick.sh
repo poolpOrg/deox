@@ -741,7 +741,9 @@ edited_skips() {
 # as go test splits it, its first part over T and its second over S. An
 # alternative with a subtest part takes only those subtests, never T
 # alone: test.sh gives TestCrossObjects's windows_ subtests to
-# windows-cross and the rest of it to the driver.
+# windows-cross and the rest of it to the driver. It splits at every
+# "|", so a pattern with a grouped alternation (^Test(A|B)$) would be
+# misread: ci-quick-test.sh holds test.sh's four lists to having none.
 matches_run() {
 	local alt top sub ntop=${2%%/*} nsub=
 	[[ $2 == */* ]] && nsub=${2#*/}
