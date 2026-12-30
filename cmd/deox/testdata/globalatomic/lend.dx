@@ -12,6 +12,10 @@
 // the other task's store before the callee's second write. A run that
 // left it to timing could find a lock of the scheduler's between them
 // and report nothing (main's ci, 2026-12-30).
+//
+// It needs two workers: neither task yields while it spins, so with one
+// the other never runs and the program hangs. The test runs it with
+// DEOX_WORKERS=4.
 import "task"
 
 let mut n = 0

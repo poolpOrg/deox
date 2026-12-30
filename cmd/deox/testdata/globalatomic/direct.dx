@@ -1,7 +1,8 @@
 // Two tasks on two threads race on package-level let muts of every
 // trivially copyable shape (#2189): a scalar read, stored and changed
-// by +=, a struct's field, the struct whole, an array's element and a
-// 128-bit value. SPEC §11.18: each machine word is read and written
+// by +=, a struct's field, the struct whole, an array's element, a
+// 128-bit value, and the struct given by value to a method and to a
+// function, which take a copy made with the same atomic loads. SPEC §11.18: each machine word is read and written
 // atomically, with no ordering, and nothing is undefined.
 import "task"
 
@@ -9,6 +10,10 @@ struct P {
     x: int
     y: int
 }
+
+fn (q: P) sum() -> int => q.x + q.y
+
+fn take(q: P) -> int => q.x - q.y
 
 let mut n = 0
 let mut flag = false
@@ -36,6 +41,7 @@ fn reader() -> int {
         }
         let q = p
         seen += (n + q.x + q.y + a[i % 16] + p.y) % 2
+        seen += (p.sum() + take(p)) % 2
         if wide < 0 {
             seen += 1
         }
