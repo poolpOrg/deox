@@ -22,6 +22,7 @@ library cmd/deox/audit_test.go TestAuditJS
 library cmd/deox/audit_test.go TestAuditWeb
 library cmd/deox/browser_test.go TestWebBrowser
 library cmd/deox/carchive_test.go greetHost
+library cmd/deox/carchive_test.go TestCArchiveCTypes
 library cmd/deox/carchive_test.go TestCArchiveMainThread
 library cmd/deox/carchive_test.go TestCArchiveRefused
 library cmd/deox/checkstd_test.go TestCheckStdTree

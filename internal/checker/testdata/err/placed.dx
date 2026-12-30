@@ -1,0 +1,31 @@
+// A value @export or @section places in the object has its value there
+// before any code runs, so its initialiser is a constant: the checker
+// refuses one that is not, with the build's words, and a constant of a
+// named number type (ffi.c_int) is one (#2271).
+import "ffi"
+import "os"
+
+fn computed() -> i32 {
+    return os.args().len() as i32
+}
+
+let mut changing: i32 = 1
+let fixed: ffi.c_int = 2
+
+@export("ok_lit") let ok_lit: ffi.c_int = 0
+@export("ok_neg") let ok_neg: ffi.c_int = -3
+@export("ok_expr") let ok_expr: ffi.c_int = 2 * 3 + 1
+@export("ok_ref") let ok_ref: ffi.c_int = fixed
+@export("ok_conv") let ok_conv: ffi.c_int = 5 as ffi.c_int
+@export("ok_bool") let ok_bool: bool = true
+@export("ok_double") let ok_double: ffi.c_double = 1.5
+@export("ok_mut") let mut ok_mut: ffi.c_uint = 7
+@section(".deox_placed") let ok_section: i32 = 4
+
+@export("bad_call") let bad_call: i32 = computed()     // ERROR "bad_call is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant: write a literal, and set the rest from code"
+@export("bad_ref") let bad_ref: i32 = changing         // ERROR "bad_ref is placed for its host with @export or @section"
+@section(".deox_bad") let bad_section: ffi.c_int = computed() as ffi.c_int // ERROR "bad_section is placed for its host with @export or @section"
+
+fn main() {
+    println(f"{ok_lit} {ok_neg} {ok_expr} {ok_ref} {ok_conv} {ok_bool} {ok_double} {ok_mut} {ok_section} {bad_call} {bad_ref} {bad_section} {changing}")
+}
