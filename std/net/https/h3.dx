@@ -101,18 +101,36 @@ pub fn serve_all[H: http.Handler + shareable + copyable](l: tls.Listener, q: qui
 /// client certificates is a Config error, as for listen_quic; such a
 /// server is served by listen_and_serve, over TCP only.
 pub fn listen_and_serve_all[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: H) -> ()! {
+    let (l, q) = listen_pair(addr, config)?
+    return serve_all(l, q, h)
+}
+
+// The TCP and the UDP listener of one server at "host:port", on one
+// port: UDP takes the port TCP has, which with a port of 0 is the one
+// TCP was given.
+fn listen_pair(addr: string, config: tls.Config) -> (tls.Listener, quic.Listener)! {
+    return listen_pair_with(addr, config, fn(a: string, c: tls.Config) -> tls.Listener! { return listen(a, c) })
+}
+
+// listen_pair, its TCP listener from tcp: a test's stand-in hands it
+// one whose port's UDP is held.
+fn listen_pair_with(addr: string, config: tls.Config, tcp: fn(string, tls.Config) -> tls.Listener!) -> (tls.Listener, quic.Listener)! {
     no_client_certs(config)?
-    let l = listen(addr, config)?
     let host = match strings.last_index(addr, ":") {
         Some(i) => addr[..i]
         None    => ""
     }
-    let port = match strings.last_index(l.addr(), ":") {
-        Some(i) => l.addr()[i + 1..]
+    let l = tcp(addr, config)?
+    let q = listen_quic(f"{host}:{port_in(l.addr())}", config)?
+    return Ok((l, q))
+}
+
+// The port of "host:port", or "" when it has none.
+fn port_in(addr: string) -> string {
+    return match strings.last_index(addr, ":") {
+        Some(i) => addr[i + 1..]
         None    => ""
     }
-    let q = listen_quic(f"{host}:{port}", config)?
-    return serve_all(l, q, h)
 }
 
 // ---------------------------------------------------------------------------

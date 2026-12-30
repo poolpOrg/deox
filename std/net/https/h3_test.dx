@@ -8,6 +8,7 @@ import "net/http"
 import "net/http3"
 import "net/quic"
 import "os"
+import "strings"
 import "task"
 import "time"
 
@@ -72,6 +73,48 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     assert(r3.body == f"HTTP/3 GET localhost:{port} []" && r3.headers.get("Alt-Svc") == None, "HTTP/3 has no Alt-Svc of its own")
     cc.close()
     return Ok
+}
+
+// One server's two listeners on a free port: UDP takes the number TCP
+// was given, where another socket may sit already (#2410: on a busy
+// runner, "http3: quic: bind 127.0.0.1:49310: Address already in
+// use"). A stand-in holds the UDP side of the first port TCP is given:
+// the pair is let go and taken again on another port. A port that was
+// asked for is not moved off, and the bind's error says it was the
+// listener's.
+@test fn a_pair_moves_off_a_port_whose_udp_is_held() -> ()! {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let (first, held) = udp_held(cfg)?
+    let p = port_of(first.addr())
+    match listen_quic(f"127.0.0.1:{p}", cfg) {
+        Ok(_)  => panic(f"UDP {p} is held, and a listener bound it")
+        Err(e) => assert(strings.starts_with(e.message(), f"http3: quic: listen: bind 127.0.0.1:{p}: "), e.message())
+    }
+    let mut given = Some(first)
+    let (l, q) = listen_pair_with("127.0.0.1:0", cfg, fn(a: string, c: tls.Config) -> tls.Listener! {
+        if let Some(f) = given.take() { return Ok(f) }
+        return listen(a, c)
+    })?
+    let port = port_of(l.addr())
+    assert(port != p && port_of(q.addr()) == port, f"TCP {l.addr()} and UDP {q.addr()}, with UDP {p} held")
+    // TCP p was let go; UDP p is still held.
+    match listen_pair(f"127.0.0.1:{p}", cfg) {
+        Ok(_)  => panic(f"port {p} was asked for and its UDP is held, and a pair took it")
+        Err(e) => assert(strings.starts_with(e.message(), f"http3: quic: listen: bind 127.0.0.1:{p}: "), e.message())
+    }
+    held.close()
+    return Ok
+}
+
+// A TCP listener on a free port and a UDP socket on the same port: the
+// stand-in for another program's socket that sits on the port.
+fn udp_held(cfg: tls.Config) -> (tls.Listener, net.Udp)! {
+    for _ in 0..16 {
+        let l = listen("127.0.0.1:0", cfg)?
+        if let Ok(u) = net.bind_udp(f"127.0.0.1:{port_of(l.addr())}") { return Ok((l, u)) }
+    }
+    panic("no free port whose UDP could be held, in 16 tries")
 }
 
 // Under a policy, HTTP/3 dials only the advertised authority's
