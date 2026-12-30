@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,6 +88,51 @@ func TestCShared(t *testing.T) {
 			}
 			if out, err := exec.Command(loader, greet, tally).CombinedOutput(); err != nil || string(out) != wantTwo {
 				t.Errorf("the loader: %v\n%s\nwant\n%s", err, out, wantTwo)
+			}
+		})
+	}
+}
+
+// TestCSharedUnload: a host that opens a deox shared library, calls it,
+// closes it and goes on, three times over, as a plug-in host does on a
+// rescan (#2272). The runtime's workers and timer, started by the first
+// call, never stop (docs/mobile.md, "Stopping"), so the library stays
+// mapped once opened (-z nodelete on ELF): before, the host died of
+// SIGSEGV in the threads' unmapped text, on both backends.
+func TestCSharedUnload(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("a DLL is not built yet")
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
+			if backend == "llvm" {
+				if _, err := exec.LookPath("clang"); err != nil {
+					t.Skip("no clang for the LLVM backend")
+				}
+			}
+			dir := t.TempDir()
+			lib := buildShared(t, backend, "testdata/cshared/churn", dir, "churn")
+			host := filepath.Join(dir, "unload")
+			src, _ := filepath.Abs("testdata/cshared/unload.c")
+			args := []string{"-Wall", "-Werror", "-pedantic", "-std=c11", "-o", host, src}
+			if runtime.GOOS != "darwin" {
+				args = append(args, "-ldl")
+			}
+			if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+				t.Fatalf("linking the host: %v\n%s", err, out)
+			}
+			mapped := "yes"
+			if runtime.GOOS != "linux" {
+				mapped = "?" // no /proc/self/maps: the rounds alone say it
+			}
+			want := ""
+			for r := 1; r <= 3; r++ {
+				want += fmt.Sprintf("round %d: 7890, mapped %s\n", r, mapped)
+			}
+			if out, err := exec.Command(host, lib).CombinedOutput(); err != nil || string(out) != want {
+				t.Errorf("the host: %v\n%s\nwant\n%s", err, out, want)
 			}
 		})
 	}
