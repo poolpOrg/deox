@@ -18,10 +18,20 @@ var (
 )
 
 // preprocessArgs is a unit's compile command, argv, as its
-// preprocessor's -E -dM: less -c and -o FILE, and less what writes a
-// dependency file (-M, -MM, -MD, -MMD, -MG, -MP, and -MF, -MT, -MQ with
-// their value, joined or apart), which DEOX_CFLAGS may carry and the
-// rerun would write again (gpu's review of #2338).
+// preprocessor's -E -dM: less -c, and less -o FILE, apart or joined,
+// where -E would write the macros instead of to standard output
+// (rename's review of #2361); less what writes a dependency file (-M,
+// -MM, -MD, -MMD, -MG, -MP, and -MF, -MT, -MQ with their value, joined
+// or apart) or clang's compilation-database entry (-MJ FILE), which
+// DEOX_CFLAGS may carry and the rerun would write again (gpu's reviews
+// of #2338 and #2361).
+//
+// A joined -o is any argument that begins -o, as both compilers read
+// it: gcc 16 and clang 23 each take -openmp and -objcmt-migrate-literals
+// as an output named penmp and bjcmt-migrate-literals. clang's -object,
+// a link-time flag, is the one such argument that is not an output, and
+// is unused at -E, so dropping it too costs nothing, where gcc would
+// take it as one (bject).
 func preprocessArgs(argv []string) []string {
 	var pp []string
 	for i := 0; i < len(argv); i++ {
@@ -29,11 +39,11 @@ func preprocessArgs(argv []string) []string {
 		switch a {
 		case "-c", "-M", "-MM", "-MD", "-MMD", "-MG", "-MP":
 			continue
-		case "-o", "-MF", "-MT", "-MQ":
+		case "-o", "-MF", "-MT", "-MQ", "-MJ":
 			i++
 			continue
 		}
-		if i > 0 && (strings.HasPrefix(a, "-MF") || strings.HasPrefix(a, "-MT") || strings.HasPrefix(a, "-MQ")) {
+		if i > 0 && (strings.HasPrefix(a, "-o") || strings.HasPrefix(a, "-MF") || strings.HasPrefix(a, "-MT") || strings.HasPrefix(a, "-MQ") || strings.HasPrefix(a, "-MJ")) {
 			continue
 		}
 		pp = append(pp, a)
