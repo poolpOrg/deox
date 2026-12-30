@@ -508,12 +508,17 @@ pub struct ClientConfig {
     // only a test changes.
     suites: List[u16]
     x25519_share: bool
+    // The Unix second the handshake's tickets are taken, offered and
+    // kept at, 0 for the clock's, as a server's Handshake.now_at: only
+    // a test sets it, so that a ticket's age in the first flight is
+    // fixed (#2292).
+    now_at: int
 }
 
 /// A client's configuration for a server's name, the protocols it
 /// offers and its transport parameters, trusting the system's roots.
 pub fn client_config(name: string, alpn: List[string], params: Params) -> ClientConfig {
-    return ClientConfig{ name: name, alpn: alpn, roots: x509.system_roots(), verify_at: 0, params: params, tickets: tickets(), early_data: false, suites: suite_list(), x25519_share: true }
+    return ClientConfig{ name: name, alpn: alpn, roots: x509.system_roots(), verify_at: 0, params: params, tickets: tickets(), early_data: false, suites: suite_list(), x25519_share: true, now_at: 0 }
 }
 
 fn (h: Handshake) now() -> int => if h.now_at != 0 { h.now_at } else { time.unix() }
@@ -741,6 +746,7 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     h.verify_at = config.verify_at
     h.tickets = Some(config.tickets.copy())
     h.early_data = config.early_data
+    h.now_at = config.now_at
     // A ticket for this name, under a suite offered, of a server whose
     // chain this configuration trusts now: the store is shared, and a
     // resumption sends no certificate, so the decision a full handshake
