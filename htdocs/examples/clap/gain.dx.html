@@ -34,7 +34,9 @@
 <nav class="crumbs"><a href="../../index.html">deox</a> › examples › clap › <b>gain.dx</b></nav>
 <main>
 <p class="actions"><a class="btn btn-primary" href="../../playground.html?example=examples/clap/gain.dx">Run in the playground</a> <a class="btn" href="gain.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">// clap: a gain, as a CLAP plug-in (docs/audio.md, step 4).
+<pre class="code source" data-lang="dx">@build(arch == "amd64" || arch == "arm64" || arch == "riscv64")
+
+// clap: a gain, as a CLAP plug-in (docs/audio.md, step 4).
 //
 //   deox build -buildmode=c-shared -o gain.clap ./examples/clap
 //

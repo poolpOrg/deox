@@ -64,14 +64,14 @@
  {
   "name": "clap",
   "file": "examples/clap/clap.dx",
-  "title": "The part of CLAP's ABI the plug-in uses, written in deox bind's form from CLAP 1.2's headers (github.com/free-audio/clap, MIT), which are vendored in include/: each struct with the size and the offsets C gives it on a 64-bit target, which the checker holds the layout to.",
+  "title": "",
   "wasm": false,
   "kind": "example"
  },
  {
   "name": "gain",
   "file": "examples/clap/gain.dx",
-  "title": "A gain, as a CLAP plug-in (docs/audio.md, step 4).",
+  "title": "",
   "wasm": false,
   "kind": "example"
  },

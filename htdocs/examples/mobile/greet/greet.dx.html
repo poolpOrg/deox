@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../../../index.html">deox</a> › examples › mobile › greet › <b>greet.dx</b></nav>
 <main>
 <p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=examples/mobile/greet/greet.dx">Run in the playground</a> <a class="btn" href="greet.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">@build(os != "none")
+<pre class="code source" data-lang="dx">@build(os != "none" &amp;&amp; os != "wasi")
 
 // greet: the library under examples/mobile's two apps (docs/mobile.md,
 // step 6), the iOS app's Greet.xcframework and the Android app's
@@ -46,7 +46,9 @@
 // library as a pointer and a length, and out of it into a buffer the
 // caller gives, its length the result.
 //
-// Not built for none, which has no tasks for total's parts.
+// Not built for none, which has no tasks for total's parts, nor for
+// wasi, where an export is JavaScript's and may not park, as total's
+// scope does.
 import "ffi"
 import "strings"
 import "task"
