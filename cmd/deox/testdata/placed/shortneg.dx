@@ -1,0 +1,6 @@
+// A negative value of a named C type. Not c_char, which is unsigned
+// where C's char is (#2278).
+import "ffi"
+
+@export("v") let v: ffi.c_short = -1
+fn main() => println("ok")
