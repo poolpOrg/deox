@@ -3308,6 +3308,20 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 	// locals so that the expression machinery applies.
 	c.fn = newFuncState(nil, &types.Signature{}, p.Scope, nil)
 	op := c.expr(d.Value, want)
+	// A bare variant, None, takes its arguments from the written type,
+	// as a local let's does; with none written, it says so as a local's
+	// does, before the package-level rules see a T? (#2330).
+	c.fixOpen(op, want)
+	if want == nil && isOpen(op) {
+		kw := "let"
+		if d.Mutable {
+			kw = "let mut"
+		}
+		op.typ = c.reportOpen(d.Value.Pos(), op, "annotate the variable, "+kw+" "+d.Name+": %s = ...")
+		vd.obj.Type = types.Typ[types.Invalid]
+		c.fn = nil
+		return
+	}
 	t := c.assignTo(op, want, "initializer of "+d.Name, d.Value.Pos())
 	c.consume(op, "initialize "+d.Name)
 	if op.borrowed {
