@@ -42,9 +42,14 @@ import (
 // parameters by value: their bodies are not generated from a
 // declaration. Builtins keep them too, but for an owned one that holds
 // a secret (byPtr, builtinBody). The LLVM backend passes every aggregate by address
-// already, in its own functions and through its bridges, and in a
-// bridged build the C functions keep the by-value form the bridges
-// were written for.
+// already, in its own functions and through its bridges; in a bridged
+// build the C functions, and the C faces of the IR's (cThunkFor), take
+// the pointer form too, and a bridge hands its pointer on (bridgeFor).
+// Until #2395 they kept the by-value form, and a bridge's call copied a
+// large argument into the bridge's own frame: an IR caller that holds
+// no secret calls a scrubbing entry through one, and that copy lay
+// above the entry's scrub, AES-GCM's Cipher, H's powers in it, after
+// every seal and open.
 const ptrThreshold = types.PtrThreshold
 
 // byPtr reports whether the instance takes the parameter p (its
@@ -127,10 +132,11 @@ func (g *Gen) builtinBody(inst *fnInst) bool {
 }
 
 // ptrImpl reports whether the instance is a function generated from a
-// declaration with a body in this C unit, the only kind that takes
-// anything by address.
+// declaration with a body, the only kind that takes anything by
+// address: in this C unit, or, in a bridged build, in the IR behind
+// its C face (#2395).
 func (g *Gen) ptrImpl(inst *fnInst) bool {
-	if g.bridge || inst == nil || inst.fn == nil || inst.sig == nil {
+	if inst == nil || inst.fn == nil || inst.sig == nil {
 		return false
 	}
 	fn := inst.fn
@@ -153,8 +159,11 @@ func (g *Gen) ptrImpl(inst *fnInst) bool {
 // Like byPtr, it is the one place that says so, and the C boundary
 // keeps the C ABI: what reaches the function without seeing the call
 // goes through its by-value entry (entryV), as for byPtr.
+//
+// A bridged build keeps the result by value: its bridges and the C
+// faces of the IR's functions were written for it.
 func (g *Gen) resultByPtr(inst *fnInst) bool {
-	if !g.ptrImpl(inst) || g.repl != nil {
+	if !g.ptrImpl(inst) || g.repl != nil || g.bridge {
 		return false
 	}
 	r := inst.sig.Result
