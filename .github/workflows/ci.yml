@@ -833,7 +833,7 @@ jobs:
       - run: scripts/test.sh ci-job site
 
   driver:
-    name: test ./cmd/deox (${{ matrix.shard }}/3)
+    name: test ./cmd/deox (${{ matrix.shard }}/4)
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.full == 'true' }}
     # On GitHub's runners, for pull requests as for main, whatever
@@ -850,12 +850,15 @@ jobs:
     # job_driver) plus about 4 minutes of setup stay under this one, so
     # go test's own timeout, listing what was still running, fires first.
     timeout-minutes: 40
-    # Three shards, run at once (SHARD in scripts/test.sh): together
-    # they run the job's tests, each test in one of them.
+    # Four shards, run at once (SHARD in scripts/test.sh): together
+    # they run the job's tests, each test in one of them. Three ran at 61,
+    # 77 and 79 % of go test's 30 minutes on 56e09bba0 with fresh weights,
+    # GitHub's runners varying by a fifth (#2319); four come to
+    # about 1000 s each.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -957,11 +960,22 @@ jobs:
           key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
       - run: scripts/test.sh ci-job driver
         env:
-          SHARD: ${{ matrix.shard }}/3
+          SHARD: ${{ matrix.shard }}/4
           # TestWebBrowser copies the page it built here, and the
           # component tests theirs under ui/, for the safari job, which
           # has no WebAssembly toolchain.
           DEOX_WEB_SITE_OUT: ${{ runner.temp }}/web-site
+      # The shard's tests against driver_weights (test.sh's
+      # stale_weights): a step of its own, red when a test of 30 s or more
+      # is off its weight by twice or has none, after the tests passed.
+      - name: The shard weights against this shard's times
+        if: ${{ !cancelled() }}
+        run: scripts/test.sh driver-weights "test-driver-${{ matrix.shard }}.log"
+        env:
+          # A change not yet on main (a merge group, a pull request) is
+          # held to its own part of the drift alone (test.sh's
+          # weights_own); a push to main fails on any.
+          WEIGHTS_BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || '' }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

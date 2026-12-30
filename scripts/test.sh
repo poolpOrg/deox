@@ -455,13 +455,12 @@ job_frontend() {
 # runner (each the median of three green runs of main, 30 December:
 # 52679555288, 52694894356, 52695471626), which spread its shards
 # evenly (shard_pattern); the others count three (they average two).
-# The old ones (13 December) had gone stale: TestWebJSPI weighed 23 and
-# took 263, TestCycleDropPhases 16 and 109, and four tests of 40 to 73
-# s had no weight. That left shard 3 at 1599 to 1670 of its 1800 s on
-# those runs, against 932 to 1397 for the others, and it timed out on
-# 439686914 (run 52703310353). With these weights the three shards'
-# medians sum to 1250, 1323 and 1293 s. warn_weights says when they go
-# stale again.
+# The ones of 13 December had gone stale (TestWebJSPI weighed 23 and
+# took 263) and left one shard of three at 1599 to 1670 of its 1800 s,
+# until it timed out on 439686914 (#2319). These weights, unweighted
+# tests at three, deal main's tree at 56e09bba0 into four shards of
+# 1026, 1023, 1023 and 1023 s. stale_weights fails the
+# driver's job when one is off by twice or more again.
 driver_weights='TestWebJSPI=263 TestFreestanding=198 TestThreadSanitizerSeesTasks=180 TestBackendsAgreeOnExamples=153 TestCycleDropPhases=109 TestCrossBuildRuns=105 TestHostTargetIsIdentical=80 TestCortexMBlink=79 TestClosureSharesUnderSanitizers=73 TestWebJSPIBrowser=67 TestUIRouteBrowser=66 TestWasmExamples=64 TestWeb=55 TestUIBrowser=54 TestWebBrowser=50 TestDeadlock=48 TestDropPanicOnce=48 TestParallelUnits=48 TestUITodoServedBrowser=46 TestUIInputsBrowser=45 TestTodoBrowser=44 TestUIOpsBrowser=43 TestMutexPoison=40 TestUILinkBrowser=40 TestUIOrderBrowser=39 TestUIEventsBrowser=38 TestUIHydrateBrowser=38 TestWebSocketBrowser=38 TestUIDefaultsBrowser=37 TestUIFocusBrowser=37 TestUISVGBrowser=37 TestUIFloodBrowser=36 TestUILiveBrowser=36 TestUIBurstBrowser=35 TestCWords=32 TestUIDropBrowser=29 TestWebSocket=29 TestWasmTests=27 TestWasmTasks=26 TestWasmPageNoPrintf=25 TestOptionOrder=24 TestWebPageLoadsItsJS=24 TestJupyter=23 TestUIHydrateBench=23 TestAllocFailure=22 TestBoot=22 TestAllocSites=21 TestUINestedBrowser=21 TestAllocSiteRows=20 TestHandoffStress=20 TestRV32VirtBlink=20 TestBackendsAgree=19 TestFreeAsm=19 TestSimQuic=19 TestUnusedTablesAreDropped=19 TestWasmSim=19 TestCacheIsPerTarget=18 TestPanicKeepsHolds=18 TestUIBench=18 TestWasmEndCollect=18 TestWebPageBudget=18 TestBuildCover=17 TestStreamNamedFields=16 TestCoverLLVMBuild=15 TestGlobalsAtomic=15 TestHTTPSender=15 TestLandingPads=15 TestSimdWasm=15 TestWasmTraceNames=14 TestFastCache=13 TestSchedStatsThreadSanitizer=13 TestTypedJSON=13 TestWebJSComments=13 TestAllocSiteRowsSim=12 TestCArchiveMainThread=12 TestConstHeap=12 TestVersion=12 TestBuildValues=11 TestCPUProfileTasks=11 TestDebugCache=11 TestDeepCollectWasi=11 TestParkDropNative=11 TestWebTests=11 TestAudit=10 TestCPUProfileHotFunction=10'
 job_driver() {
 	local part run=() k n
@@ -479,6 +478,85 @@ job_driver() {
 	# (driver_weights, 13 December) is its own change.
 	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 30m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
 	warn_weights "test-driver${part:+-$k}.log" "$driver_weights"
+}
+
+# stale_weights LOG WEIGHTS: fails, with an error annotation and the
+# job's last lines naming each, when a test of a go test -v log has no
+# weight in WEIGHTS and took 30 s or more, or is off its weight by
+# twice or more and by 30 s or more, either way (the larger of the two
+# 30 s or more: a heavy weight on a test that got fast counts as a
+# light one on a test that got slow). The shards are then dealt on
+# figures that are no longer true. The 30 s keeps a slow runner's day
+# from failing it: with fresh weights, 56e09bba0's run had
+# TestUINestedBrowser at 43 s against 21. ci.yml's driver job runs it
+# after the tests, as a step of its own (test.sh driver-weights).
+# warn_weights warned of TestWebJSPI's 263 s on every run for a week
+# before its shard timed out (#2319): a failure is read. A main red
+# from this step alone holds no merge (PROTOCOL.md). A run that is not a
+# push to main only warns, unless its own change is the cause
+# (weights_own): a merge group's drift is main's.
+stale_weights() {
+	local log=$1 weights=$2 out tests
+	if [ ! -f "$log" ]; then
+		echo "stale_weights: no log $log (the tests step left none)" >&2
+		return 1
+	fi
+	out=$(sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/\2 \3/p' "$log" |
+		awk -v w="$weights" '
+			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
+			!($1 in weight) { if ($2 >= 30) printf "%s took %.0f s and has no weight\n", $1, $2; next }
+			{ big = ($2 > weight[$1]) ? $2 : weight[$1]; gap = $2 - weight[$1]; if (gap < 0) gap = -gap }
+			big >= 30 && gap >= 30 && ($2 >= 2 * weight[$1] || $2 <= weight[$1] / 2) { printf "%s took %.0f s, weighted %s\n", $1, $2, weight[$1] }')
+	[ -n "$out" ] || return 0
+	# A push (main's run, a desk's) fails. Any other run (a merge group, a
+	# run by hand) is a change not yet on main: it fails only when the
+	# change is the cause, its diff from WEIGHTS_BASE changing
+	# driver_weights or adding a test the list names; else the drift is
+	# main's, and it warns and passes.
+	local level=error status=1 why="the red is"
+	if [ "${GITHUB_EVENT_NAME:-push}" != push ] && ! weights_own "$out"; then
+		level=warning status=0 why="this is a warning, not a failure: the drift is main's, not this change's; it is"
+	fi
+	if grep -qE '^ok  	' "$log"; then
+		tests="This shard's tests passed: $why the shard weights alone."
+	else
+		tests="This shard's tests did not all pass either: see the step before."
+	fi
+	printf '%s\n' "$out" | while IFS= read -r line; do
+		echo "::$level title=the driver's shard weights are stale::$line. $tests Fix: measure driver_weights in scripts/test.sh again."
+	done
+	echo
+	echo "the driver's shard weights (scripts/test.sh, driver_weights) are stale:"
+	printf '%s\n' "$out" | sed 's/^/  /'
+	echo "$tests"
+	echo "The fix is one file: set driver_weights in scripts/test.sh to each cmd/deox test's"
+	echo "median over main's last three green runs, every test of 10 s or more, heaviest first,"
+	echo "from their \"--- PASS: TestX (Ns)\" lines in the test ./cmd/deox jobs (#2319 did it so)."
+	echo "A main red from this step alone holds no merge (PROTOCOL.md)."
+	return "$status"
+}
+
+# weights_diff: the change's diff from WEIGHTS_BASE (the merge group's or
+# pull request's base) of scripts/test.sh and cmd/deox's test files,
+# fetching the base when the checkout lacks it; nothing without one.
+weights_diff() {
+	[ -n "${WEIGHTS_BASE:-}" ] || return 0
+	git cat-file -e "$WEIGHTS_BASE^{commit}" 2> /dev/null || git fetch -q --depth=1 origin "$WEIGHTS_BASE" 2> /dev/null || return 0
+	git diff "$WEIGHTS_BASE" HEAD -- scripts/test.sh 'cmd/deox/*_test.go' 2> /dev/null
+}
+
+# weights_own LINES: whether the change itself makes stale_weights'
+# LINES true: it changed driver_weights, or added a func of a test the
+# lines name.
+weights_own() {
+	local diff name
+	diff=$(weights_diff)
+	[ -n "$diff" ] || return 1
+	grep -qE '^[-+]driver_weights=' <<< "$diff" && return 0
+	while read -r name _; do
+		grep -qE "^\+func $name\(" <<< "$diff" && return 0
+	done <<< "$1"
+	return 1
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
@@ -1752,6 +1830,11 @@ pkg)
 	;;
 check-htdocs)
 	check_htdocs
+	;;
+driver-weights)
+	# The driver job's log, after its tests (ci.yml): stale_weights.
+	[ "$#" -eq 2 ] || usage
+	stale_weights "$2" "$driver_weights"
 	;;
 dry-run)
 	dry_run
