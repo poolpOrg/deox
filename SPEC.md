@@ -3580,7 +3580,8 @@ macOS the `macos` job runs `TestPanicTrace`, `TestPanicTraceLLVM`,
 `TestPanicTraceInline` and `TestClosureTraceOnce`, which hold Darwin's
 trace to Linux's text, file and line included. Windows's `-g` trace,
 file and line, is checked by the `windows` job, which runs on the
-`platforms` branch alone; Android's and iOS's are not tested.
+`platforms` branch, or everywhere once `CI_PLATFORMS` is on; Android's
+and iOS's are not tested.
 
 ### 7.7 Scope exit
 
