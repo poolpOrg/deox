@@ -1,4 +1,4 @@
-@build(os != "windows" && os != "wasi")
+@build(os != "none" && os != "windows" && os != "wasi")
 
 // The CPU profile is taken with a signal that interrupts each thread
 // (SIGPROF), which Windows has not: there the functions say so
