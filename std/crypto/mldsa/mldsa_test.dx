@@ -67,18 +67,12 @@ fn short_key[K: int, L: int](b: string) -> Sk[K, L] {
     let all = secret_bytes(b, 0, b.len())
     let eb = eta_bits(K)
     let mut at: int = 64
-    let mut s1 = [L]Poly{}
-    for j in 0..L {
-        s1[j] = centred(decode_secret(all[at..at + 32 * eb], eb), eta(K))
+    let mut ws = work(key_polys(K, L), L)
+    for j in 0..L + K {
+        ws.p[j] = centred(decode_secret(all[at..at + 32 * eb], eb), eta(K))
         at += 32 * eb
     }
-    let mut s2 = [K]Poly{}
-    for i in 0..K {
-        s2[i] = centred(decode_secret(all[at..at + 32 * eb], eb), eta(K))
-        at += 32 * eb
-    }
-    let (sk, _) = make_key[K, L](rho, all[32..64], s1, s2)
-    return sk
+    return make_key[K, L](rho, all[32..64], &ws)
 }
 
 fn mu_of(b: string) -> [64]u8 {
@@ -500,7 +494,9 @@ fn sign_in_a_task(sk: PrivateKey87, out: chan string) {
 }
 
 // A task has the default stack, and signing with the largest set fits
-// in it: the key's vectors are in lists, and Â is not stored.
+// in it: the key's vectors are in lists, Â is not stored, and signing
+// keeps its own vectors in a workspace on the heap (#2405; how deep it
+// goes is cmd/deox's TestCryptoStackDepth).
 @test fn signing_in_a_task() {
     let sk = generate87()
     let pk = sk.public_key()
@@ -535,18 +531,14 @@ fn sign_in_a_task(sk: PrivateKey87, out: chan string) {
 // of s1 or s2. Both the zero and random classes are valid secrets.
 fn timing_key(b: string) -> Sk[6, 5] {
     let all = secret_bytes(b, 0, b.len())
-    let mut s1 = [5]Poly{}
-    for j in 0..5 as int {
-        for c in 0..256 as int { s1[j].c[c] = field_sub(4, (all[32 + 256 * j + c] & 7) as u32) }
-    }
-    let mut s2 = [6]Poly{}
-    for i in 0..6 as int {
-        for c in 0..256 as int { s2[i].c[c] = field_sub(4, (all[32 + 256 * (5 + i) + c] & 7) as u32) }
+    // s1 then s2, as make_key finds them.
+    let mut ws = work(key_polys(6, 5), 5)
+    for j in 0..11 as int {
+        for c in 0..256 as int { ws.p[j].c[c] = field_sub(4, (all[32 + 256 * j + c] & 7) as u32) }
     }
     let mut rho = [32]u8{}
     for i in 0..32 as int { rho[i] = u8.truncate(7 * i + 1) }
-    let (sk, _) = make_key[6, 5](rho, all[0..32], s1, s2)
-    return sk
+    return make_key[6, 5](rho, all[0..32], &ws)
 }
 
 @ct_test(2848)
@@ -565,8 +557,9 @@ fn an_attempt_takes_the_same_time(b: string) -> ()! {
     let mut mu = [64]u8{}
     for i in 0..64 as int { mu[i] = u8.truncate(3 * i) }
     let rhopp = sk.private_seed(mu, no_rnd)
-    let mut cand = Candidate[5]{ ct: [64]Secret[u8]{}, z: [5]Poly{}, h: [2048]Secret[u32]{} }
-    discard sk.attempt(mu, rhopp, 0, &cand)
+    let mut ws = work(sign_polys(6, 5), 5)
+    let mut ct = [64]Secret[u8]{}
+    discard sk.attempt(mu, rhopp, 0, &ws, &ct)
     return Ok
 }
 
@@ -578,29 +571,35 @@ fn an_attempt_takes_the_same_time(b: string) -> ()! {
         let mut rho = [32]u8{}
         for i in 0..32 as int { rho[i] = u8.truncate(i * 31 + t * 97 + 1) }
         for i in 0..6 as int {
-            let r = row[5](rho, i)
+            let mut r = [[256]u32][]
+            for _ in 0..5 as int { r.push([256]u32{}) }
+            row(rho, i, 5, &r[..])
             for j in 0..5 as int {
                 let want = sample_ntt(rho, j, i)
                 for c in 0..256 as int { assert(r[j][c] == want[c], f"Â[{i}][{j}] of seed {t}") }
             }
         }
-        let r7 = row[7](rho, 7)
+        let mut r7 = [[256]u32][]
+        for _ in 0..7 as int { r7.push([256]u32{}) }
+        row(rho, 7, 7, &r7[..])
         let want = sample_ntt(rho, 6, 7)
         for c in 0..256 as int { assert(r7[6][c] == want[c], f"Â[7][6] of seed {t}") }
         let mut seed = [64]Secret[u8]{}
         for i in 0..64 as int { seed[i] = u8.truncate(i * 17 + t * 5) }
         let etas: [2]u32 = [2, 4]
         for eta in etas {
-            let got = sample_boundeds(seed, 11, eta)
+            let mut got = work(11, 0)
+            sample_boundeds(seed, 11, eta, &got.p[..])
             for r in 0..11 as int {
                 let one = sample_bounded(seed, r, eta)
-                for c in 0..256 as int { assert(open(got[r].c[c]) == open(one.c[c]), f"secret {r} at eta {eta}, seed {t}") }
+                for c in 0..256 as int { assert(open(got.p[r].c[c]) == open(one.c[c]), f"secret {r} at eta {eta}, seed {t}") }
             }
         }
         let bitss: [2]int = [18, 20]
         for bits in bitss {
             let kappa = 300 * t + 7
-            let y = expand_mask[7](seed, kappa, bits)
+            let mut y = work(7, 0)
+            expand_mask(seed, kappa, bits, &y.p[..])
             for r in 0..7 as int {
                 let mut x = sha3.new_shake256()
                 x.update_secret(seed[..])
@@ -612,7 +611,7 @@ fn an_attempt_takes_the_same_time(b: string) -> ()! {
                 o.read_secret(&buf[0..32 * bits])
                 let v = decode_secret(buf[0..32 * bits], bits)
                 let g1: u32 = 1 << (bits - 1) as u32
-                for c in 0..256 as int { assert(open(y[r].c[c]) == open(field_sub(g1, v.c[c])), f"mask {r} of {bits} bits, seed {t}") }
+                for c in 0..256 as int { assert(open(y.p[r].c[c]) == open(field_sub(g1, v.c[c])), f"mask {r} of {bits} bits, seed {t}") }
             }
         }
     }
@@ -642,6 +641,18 @@ fn bounded_takes_the_same_time_whatever_the_value(b: string) {
     }
 }
 
+// Wiping a workspace takes the same time whatever it holds (#2405): key
+// generation and signing wipe theirs before they return, with what
+// they computed in it, and the time of the wipe is the length's alone.
+@ct_test(2848)
+fn wiping_a_workspace_takes_the_same_time(b: string) {
+    let mut w = work(11, 0)
+    for j in 0..11 as int {
+        for c in 0..256 as int { w.p[j].c[c] = b[256 * j + c] as u32 }
+    }
+    w.wipe()
+}
+
 // Reading a private key from its expanded bytes takes the same time
 // whatever the key holds (deox test -ct, #1888): the bytes of a key
 // made from the input with ρ fixed, so every one is valid and the
@@ -656,4 +667,37 @@ fn reading_an_expanded_key_takes_the_same_time(b: string) -> ()! {
     let bytes = timing_key(b).expanded()
     discard from_expanded[6, 5](bytes)?
     return Ok
+}
+
+// Each operation leaves its workspace wiped (#2405): key generation,
+// reading an expanded key and signing, in a workspace of the test's,
+// leave every polynomial of it zero, and the row of Â it was at, which
+// is public, in place, so the workspace was the one they worked in.
+@test fn the_workspace_is_wiped() {
+    let mut xi = [32]Secret[u8]{}
+    for i in 0..32 as int { xi[i] = u8.truncate(5 * i + 3) }
+    let mut kw = work(key_polys(8, 7), 7)
+    let sk = keygen_in[8, 7](xi, &kw)
+    assert_wiped(kw, "key generation")
+    let mut ew = work(key_polys(8, 7), 7)
+    let back = from_expanded_in[8, 7](sk.expanded(), &ew) or panic("its own expanded key")
+    assert(back.expanded() == sk.expanded(), "the expanded key read back")
+    assert_wiped(ew, "reading an expanded key")
+    let mut mu = [64]u8{}
+    for i in 0..64 as int { mu[i] = u8.truncate(7 * i) }
+    let mut sw = work(sign_polys(8, 7), 7)
+    let sig = sk.sign_mu_in(mu, no_rnd, &sw)
+    assert_wiped(sw, "signing")
+    assert(sk.pk.verify_mu(mu, sig), "the signature verifies")
+}
+
+fn assert_wiped(w: Work, what: string) {
+    for p in w.p {
+        for c in 0..256 as int { assert(open(p.c[c]) == 0, f"{what}: a coefficient of the workspace") }
+    }
+    let mut used = false
+    for a in w.a {
+        for c in 0..256 as int { used = used || a[c] != 0 }
+    }
+    assert(used, f"{what}: the row of Â is in the workspace")
 }
