@@ -207,10 +207,13 @@ modes the runtime:
 - does not set `SIGPIPE` to ignored (`deox_os_posix.c` does today) but
   asks each socket not to raise it (`MSG_NOSIGNAL` on Linux and
   Android, `SO_NOSIGPIPE` on Darwin);
-- installs no handler for a signal the program did not ask for, and
-  chains to the previous handler for one it did. Android's runtime
-  takes `SIGSEGV` for its own null checks; `libsigchain` puts a native
-  library's handler behind ART's, so chaining is enough;
+- installs no handler for a signal the program did not ask for. For
+  one it asks for with `os.notify`, its handler replaces the host's,
+  an app's own crash reporter included, and does not chain to it
+  (`dx_rt_signal_notify` in `deox_os_posix.c` keeps no previous
+  action; not done, step 2), and nothing puts the host's back. It
+  installs none for `SIGSEGV`, which Android's runtime takes for its
+  own null checks;
 - reads its `DEOX_*` variables as a program does, which an app never
   sets.
 
@@ -420,8 +423,8 @@ Each step stands alone, with its own test:
    the scheduler 100 to 130 µs, the wake-up of a worker parked on a
    condition variable and then of the caller (see "Running a parking
    call on the calling thread"). Not done: chaining to a host's handler
-   for a signal the program subscribed to (`os/signal`), which no test
-   of this step needed.
+   for a signal the program subscribed to (`os.notify`), which no test
+   of this step needed: the program's handler replaces the host's.
 3. **`-buildmode=c-shared`.** Position-independent objects, the runtime
    included, under a cache key of their own; the shared library and its
    header. Test: a C host that `dlopen`s `libgreet.so` (`.dylib` on
