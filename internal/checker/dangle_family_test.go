@@ -208,6 +208,42 @@ fn mk(out: mut List[*ffi.c_char]) {
 	}
 }
 
+// danglingTakenOut are TestDanglingTakenOut's rows: a body after its
+// prelude, and whether it is refused.
+var danglingTakenOut = []struct {
+	name, body string
+	refused    bool
+}{
+	{"a tuple pattern (H1)", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let (p, _) = (c.ptr(), 0)\n    return p\n}\n", true},
+	{"a struct pattern", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let W{ p } = W{ p: c.ptr() }\n    return p\n}\n", true},
+	{"a field assigned, the struct returned (H2)", "fn mk(n: int) -> D {\n    let s = f\"text {n}\"\n    let mut r = D{ d: ffi.string_data(\"x\"), n: 0 }\n    r.d = ffi.string_data(s)\n    return r\n}\n", true},
+	{"a field assigned, the field returned", "fn mk(n: int) -> *ffi.c_void {\n    let s = f\"text {n}\"\n    let mut r = D{ d: ffi.string_data(\"x\"), n: 0 }\n    r.d = ffi.string_data(s)\n    return r.d\n}\n", true},
+	{"a match arm's binding (H5)", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let o = Some(c.ptr())\n    match o {\n        Some(p) => return p\n        None => panic(\"none\")\n    }\n}\n", true},
+	{"an if let's binding", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let o = Some(c.ptr())\n    if let Some(p) = o {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
+	{"a loop's binding", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let a = [c.ptr()]\n    for p in a {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
+	{"an index", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let a = [c.ptr()]\n    return a[0]\n}\n", true},
+	{"a tuple's element", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let t = (c.ptr(), 1)\n    return t.0\n}\n", true},
+	{"an or's return", "fn mk(s: string, o: Option[int]) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let n = o or return c.ptr()\n    discard n\n    panic(\"none\")\n}\n", true},
+	{"a bare match arm's return of the local's own", "fn mk(s: string, k: int) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    match k {\n        0 => return c.ptr()\n        _ => panic(\"none\")\n    }\n}\n", true},
+	{"a ?'s value", "fn mk(s: string) -> Result[*ffi.c_char, string] {\n    let c = ffi.to_cstring(s)\n    let r: Result[*ffi.c_char, string] = Ok(c.ptr())\n    let p = r?\n    return Ok(p)\n}\n", true},
+	{"a while let's binding (H10)", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let mut o = Some(c.ptr())\n    while let Some(p) = o {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
+	{"a while let own's binding", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let mut o = Some(c.ptr())\n    while let Some(p) = own o {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
+	{"a while let mut's binding", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let mut o = Some(c.ptr())\n    while let Some(p) = mut o {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
+	{"an or's value, with a fallback (H8)", "fn mk(n: int) -> *ffi.c_void {\n    let s = f\"text {n}\"\n    let lit = ffi.string_data(\"x\")\n    let o = Some(ffi.string_data(s))\n    let p = o or lit\n    return p\n}\n", true},
+	{"a ?'s value of an Option (H9)", "fn mk(n: int) -> Option[*ffi.c_void] {\n    let s = f\"text {n}\"\n    let o = Some(ffi.string_data(s))\n    let p = o?\n    return Some(p)\n}\n", true},
+	{"a held tuple copied whole, a part returned (H11)", "fn mk(n: int) -> *ffi.c_void {\n    let s = f\"text {n}\"\n    let t = (ffi.string_data(s), 1)\n    let u = t\n    return u.0\n}\n", true},
+	{"a nested pattern", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let (W{ p }, _) = (W{ p: c.ptr() }, 0)\n    return p\n}\n", true},
+	{"a nested pattern in a match arm", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let o = Some((W{ p: c.ptr() }, 1))\n    match o {\n        Some((W{ p }, _)) => return p\n        None => panic(\"none\")\n    }\n}\n", true},
+	{"the int beside it, from a nested pattern", "fn mk(s: string) -> int {\n    let c = ffi.to_cstring(s)\n    let (W{ p }, n) = (W{ p: c.ptr() }, s.len())\n    discard p\n    return n\n}\n", false},
+	{"an @ pattern's whole", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let o = Some(c.ptr())\n    match o {\n        whole @ Some(_) => return whole or panic(\"none\")\n        None => panic(\"none\")\n    }\n}\n", true},
+	{"a fill loop's field", "fn mk[T: fields[*ffi.c_char]](s: string) -> T {\n    let c = ffi.to_cstring(s)\n    return T{\n        for f in fields[T] {\n            f: c.ptr()\n        }\n    }\n}\n", true},
+	{"a package-level let of a temporary's pointer", "let p: *ffi.c_char = ffi.to_cstring(\"x\").ptr()\n\nfn mk() -> *ffi.c_char => p\n", true},
+	{"a package-level closure's own local", "let f = fn() -> *ffi.c_char {\n    let c = ffi.to_cstring(\"x\")\n    return c.ptr()\n}\n", true},
+	{"the int beside it, from a pattern", "fn mk(s: string) -> int {\n    let c = ffi.to_cstring(s)\n    let (p, n) = (c.ptr(), s.len())\n    discard p\n    return n\n}\n", false},
+	{"the int beside it, from a field", "fn mk(n: int) -> int {\n    let s = f\"text {n}\"\n    let mut r = D{ d: ffi.string_data(\"x\"), n: n }\n    r.d = ffi.string_data(s)\n    return r.n\n}\n", false},
+	{"the int beside it, from a match arm", "fn mk(s: string) -> int {\n    let c = ffi.to_cstring(s)\n    let t = Some((c.ptr(), s.len()))\n    match t {\n        Some((_, n)) => return n\n        None => return 0\n    }\n}\n", false},
+}
+
 // TestDanglingTakenOut: a value that holds a pointer into a local, and
 // a part taken out of it, by a pattern, a match arm's or an if let's
 // binding, a loop's, a field read or an index (asm's review of #2304,
@@ -228,42 +264,16 @@ struct W {
 }
 
 `
-	for _, c := range []struct {
-		name, body string
-		refused    bool
-	}{
-		{"a tuple pattern (H1)", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let (p, _) = (c.ptr(), 0)\n    return p\n}\n", true},
-		{"a struct pattern", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let W{ p } = W{ p: c.ptr() }\n    return p\n}\n", true},
-		{"a field assigned, the struct returned (H2)", "fn mk(n: int) -> D {\n    let s = f\"text {n}\"\n    let mut r = D{ d: ffi.string_data(\"x\"), n: 0 }\n    r.d = ffi.string_data(s)\n    return r\n}\n", true},
-		{"a field assigned, the field returned", "fn mk(n: int) -> *ffi.c_void {\n    let s = f\"text {n}\"\n    let mut r = D{ d: ffi.string_data(\"x\"), n: 0 }\n    r.d = ffi.string_data(s)\n    return r.d\n}\n", true},
-		{"a match arm's binding (H5)", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let o = Some(c.ptr())\n    match o {\n        Some(p) => return p\n        None => panic(\"none\")\n    }\n}\n", true},
-		{"an if let's binding", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let o = Some(c.ptr())\n    if let Some(p) = o {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
-		{"a loop's binding", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let a = [c.ptr()]\n    for p in a {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
-		{"an index", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let a = [c.ptr()]\n    return a[0]\n}\n", true},
-		{"a tuple's element", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let t = (c.ptr(), 1)\n    return t.0\n}\n", true},
-		{"an or's return", "fn mk(s: string, o: Option[int]) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let n = o or return c.ptr()\n    discard n\n    panic(\"none\")\n}\n", true},
-		{"a bare match arm's return of the local's own", "fn mk(s: string, k: int) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    match k {\n        0 => return c.ptr()\n        _ => panic(\"none\")\n    }\n}\n", true},
-		{"a ?'s value", "fn mk(s: string) -> Result[*ffi.c_char, string] {\n    let c = ffi.to_cstring(s)\n    let r: Result[*ffi.c_char, string] = Ok(c.ptr())\n    let p = r?\n    return Ok(p)\n}\n", true},
-		{"a while let's binding (H10)", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let mut o = Some(c.ptr())\n    while let Some(p) = o {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
-		{"a while let own's binding", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let mut o = Some(c.ptr())\n    while let Some(p) = own o {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
-		{"a while let mut's binding", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let mut o = Some(c.ptr())\n    while let Some(p) = mut o {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
-		{"an or's value, with a fallback (H8)", "fn mk(n: int) -> *ffi.c_void {\n    let s = f\"text {n}\"\n    let lit = ffi.string_data(\"x\")\n    let o = Some(ffi.string_data(s))\n    let p = o or lit\n    return p\n}\n", true},
-		{"a ?'s value of an Option (H9)", "fn mk(n: int) -> Option[*ffi.c_void] {\n    let s = f\"text {n}\"\n    let o = Some(ffi.string_data(s))\n    let p = o?\n    return Some(p)\n}\n", true},
-		{"a held tuple copied whole, a part returned (H11)", "fn mk(n: int) -> *ffi.c_void {\n    let s = f\"text {n}\"\n    let t = (ffi.string_data(s), 1)\n    let u = t\n    return u.0\n}\n", true},
-		{"a nested pattern", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let (W{ p }, _) = (W{ p: c.ptr() }, 0)\n    return p\n}\n", true},
-		{"a nested pattern in a match arm", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let o = Some((W{ p: c.ptr() }, 1))\n    match o {\n        Some((W{ p }, _)) => return p\n        None => panic(\"none\")\n    }\n}\n", true},
-		{"the int beside it, from a nested pattern", "fn mk(s: string) -> int {\n    let c = ffi.to_cstring(s)\n    let (W{ p }, n) = (W{ p: c.ptr() }, s.len())\n    discard p\n    return n\n}\n", false},
-		{"the int beside it, from a pattern", "fn mk(s: string) -> int {\n    let c = ffi.to_cstring(s)\n    let (p, n) = (c.ptr(), s.len())\n    discard p\n    return n\n}\n", false},
-		{"the int beside it, from a field", "fn mk(n: int) -> int {\n    let s = f\"text {n}\"\n    let mut r = D{ d: ffi.string_data(\"x\"), n: n }\n    r.d = ffi.string_data(s)\n    return r.n\n}\n", false},
-		{"the int beside it, from a match arm", "fn mk(s: string) -> int {\n    let c = ffi.to_cstring(s)\n    let t = Some((c.ptr(), s.len()))\n    match t {\n        Some((_, n)) => return n\n        None => return 0\n    }\n}\n", false},
-	} {
+	for _, c := range danglingTakenOut {
 		_, errs := Check(Config{StdRoot: stdRoot}, "taken.dx", []byte(pre+c.body))
 		refused := false
 		var got []string
 		for _, e := range errs {
 			got = append(got, e.Pos.String()+": "+e.Msg)
-			if strings.Contains(e.Msg, "is a local of this function, dropped as it returns") {
-				refused = true
+			for _, r := range []string{"is a local of this function, dropped as it returns", "is a local of this closure, dropped as it returns", "is a temporary, dropped at the end of the statement", "is dropped at the end of the block it is declared in"} {
+				if strings.Contains(e.Msg, r) {
+					refused = true
+				}
 			}
 		}
 		if refused != c.refused || (!c.refused && len(errs) != 0) {
@@ -293,6 +303,9 @@ var danglingHolders = []struct {
 	}},
 	{"index assignment", func(k string) string {
 		return "    let mut a = [kp.ptr()]\n    a[0] = c.ptr()\n    let p = a[0]\n    " + k + "\n"
+	}},
+	{"while let", func(k string) string {
+		return "    let mut o = Some(c.ptr())\n    while let Some(p) = o {\n        " + k + "\n        o = None\n    }\n"
 	}},
 	{"a loop's variable", func(k string) string {
 		return "    let a = [c.ptr()]\n    for p in a {\n        " + k + "\n    }\n"
@@ -329,7 +342,7 @@ var danglingHolderSinks = []struct {
 
 // TestDanglingHolders: how a local came to hold the pointer, by every
 // binding and store the language has (no let-else: an or's value
-// stands for it), by where it goes. Each refused, and each used in
+// stands for it; while let, asm's H10), by where it goes. Each refused, and each used in
 // place accepted with no error at all. What a call returns is the one
 // gap SPEC §9 states, and is not here.
 func TestDanglingHolders(t *testing.T) {
