@@ -480,31 +480,48 @@ job_driver() {
 	warn_weights "test-driver${part:+-$k}.log" "$driver_weights"
 }
 
-# stale_weights LOG WEIGHTS: fails, with an error annotation for each,
-# when a test of a go test -v log took 30 s or more and WEIGHTS gives
-# it no weight, or one it is off by twice or more and by 30 s or more,
-# either way: the shards are then dealt on figures that are no longer
-# true. The 30 s keeps a slow runner's day from failing it: with fresh
-# weights, 56e09bba0's run had TestUINestedBrowser at 43 s against 21. ci.yml's driver job
-# runs it after the tests, as a step of its own (test.sh
-# driver-weights). warn_weights warned of TestWebJSPI's 263 s on every
-# run for a week before its shard timed out (#2319): a failure is read.
+# stale_weights LOG WEIGHTS: fails, with an error annotation and the
+# job's last lines naming each, when a test of a go test -v log has no
+# weight in WEIGHTS and took 30 s or more, or is off its weight by
+# twice or more and by 30 s or more, either way (the larger of the two
+# 30 s or more: a heavy weight on a test that got fast counts as a
+# light one on a test that got slow). The shards are then dealt on
+# figures that are no longer true. The 30 s keeps a slow runner's day
+# from failing it: with fresh weights, 56e09bba0's run had
+# TestUINestedBrowser at 43 s against 21. ci.yml's driver job runs it
+# after the tests, as a step of its own (test.sh driver-weights).
+# warn_weights warned of TestWebJSPI's 263 s on every run for a week
+# before its shard timed out (#2319): a failure is read. A main red
+# from this step alone holds no merge (PROTOCOL.md).
 stale_weights() {
-	local log=$1 weights=$2 out
+	local log=$1 weights=$2 out tests
 	if [ ! -f "$log" ]; then
-		echo "stale_weights: no log $log" >&2
+		echo "stale_weights: no log $log (the tests step left none)" >&2
 		return 1
 	fi
 	out=$(sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/\2 \3/p' "$log" |
 		awk -v w="$weights" '
 			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
-			$2 < 30 { next }
-			!($1 in weight) { printf "%s took %.0f s and has no weight\n", $1, $2; next }
-			($2 >= 2 * weight[$1] || $2 <= weight[$1] / 2) && ($2 - weight[$1] >= 30 || weight[$1] - $2 >= 30) { printf "%s took %.0f s, weighted %s\n", $1, $2, weight[$1] }')
+			!($1 in weight) { if ($2 >= 30) printf "%s took %.0f s and has no weight\n", $1, $2; next }
+			{ big = ($2 > weight[$1]) ? $2 : weight[$1]; gap = $2 - weight[$1]; if (gap < 0) gap = -gap }
+			big >= 30 && gap >= 30 && ($2 >= 2 * weight[$1] || $2 <= weight[$1] / 2) { printf "%s took %.0f s, weighted %s\n", $1, $2, weight[$1] }')
 	[ -n "$out" ] || return 0
+	if grep -qE '^ok  	' "$log"; then
+		tests="This shard's tests passed: the red is the shard weights alone."
+	else
+		tests="This shard's tests did not all pass either: see the step before."
+	fi
 	printf '%s\n' "$out" | while IFS= read -r line; do
-		echo "::error title=the driver's shard weights are stale::$line: measure driver_weights in scripts/test.sh again"
+		echo "::error title=the driver's shard weights are stale::$line. $tests Fix: measure driver_weights in scripts/test.sh again."
 	done
+	echo
+	echo "the driver's shard weights (scripts/test.sh, driver_weights) are stale:"
+	printf '%s\n' "$out" | sed 's/^/  /'
+	echo "$tests"
+	echo "The fix is one file: set driver_weights in scripts/test.sh to each cmd/deox test's"
+	echo "median over main's last three green runs, every test of 10 s or more, heaviest first,"
+	echo "from their \"--- PASS: TestX (Ns)\" lines in the test ./cmd/deox jobs (#2319 did it so)."
+	echo "A main red from this step alone holds no merge (PROTOCOL.md)."
 	return 1
 }
 
