@@ -60,3 +60,33 @@ func TestCommandTarget(t *testing.T) {
 		t.Errorf("-target plan9/mips: status %d, stderr %q", status, errs)
 	}
 }
+
+// TestCommandTargetStd documents the whole standard library for
+// targets where @build conditions, not file names, leave packages out:
+// a package that no file of is built for the target is not listed, and
+// the rest are documented (std/audio has no file for wasi/wasm32 or
+// none/*, by @build alone). Before, a test file with no condition made
+// such a directory a package, and the run stopped at it.
+func TestCommandTargetStd(t *testing.T) {
+	for _, tc := range []struct {
+		target, lacks string
+	}{
+		{"wasi/wasm32", "audio.html"},
+		{"none/amd64", "audio.html"},
+		{"none/arm", "audio.html"},
+		{"linux/arm", "gpu.html"},
+	} {
+		out := t.TempDir()
+		_, errs, status := run(t, "-target", tc.target, "-html", "-o", out, "std")
+		if status != 0 || errs != "" {
+			t.Errorf("deox doc -target %s -html std: status %d, stderr %q", tc.target, status, errs)
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(out, "ffi.html")); err != nil {
+			t.Errorf("-target %s: no page for ffi: %v", tc.target, err)
+		}
+		if _, err := os.Stat(filepath.Join(out, tc.lacks)); err == nil {
+			t.Errorf("-target %s: a page %s, for a package not built there", tc.target, tc.lacks)
+		}
+	}
+}
