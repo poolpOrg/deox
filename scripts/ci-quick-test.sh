@@ -586,8 +586,9 @@ want='TestWindowsStdTests=windows TestWindowsExamples/grid=windows TestCrossObje
 [ "$got" = "$want" ] || { echo "FAIL: toolset and device_test by test:" >&2; echo "  got:  $got" >&2; echo "  want: $want" >&2; status=1; }
 # shellcheck disable=SC2034,SC2154,SC2317 # read by, set by or called from what is eval'd from ci-quick.sh and test.sh
 got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
-	eval "$(sed -n '/^matches_run()/,/^}/p; /^device_test()/,/^}/p; /^edited()/,/^}/p; /^device_edited()/,/^}/p' scripts/ci-quick.sh)"
-	edited_all() { printf '%s\n' TestAndroidExamples TestBuild TestIOSExamples; }
+	eval "$(sed -n '/^matches_run()/,/^}/p; /^device_test()/,/^}/p; /^edited()/,/^}/p; /^edited_all()/,/^}/p; /^device_edited()/,/^}/p' scripts/ci-quick.sh)"
+	edited_kinds() { printf '%s own\n' TestAndroidExamples TestBuild TestIOSExamples; }
+	left_test() { return 1; }
 	GITHUB_STEP_SUMMARY=
 	echo "edited: $(edited ./cmd/deox | paste -sd' ')"
 	device_edited ./cmd/deox 2>&1) )
@@ -596,6 +597,33 @@ grep -qxF "::warning title=An edited test main runs alone::TestAndroidExamples (
 	{ echo "FAIL: device_edited's annotation for TestAndroidExamples: $got" >&2; status=1; }
 grep -qF 'TestIOSExamples (cmd/deox) is edited by this change and runs on main only, in the ios job' <<< "$got" || { echo "FAIL: device_edited names no ios job for TestIOSExamples: $got" >&2; status=1; }
 grep -qF 'TestBuild' <<< "$(grep '^::warning' <<< "$got")" && { echo "FAIL: device_edited annotates TestBuild: $got" >&2; status=1; }
+
+# A helper-reached edited test past its share's time is left out of the
+# edited run and named (left_test, left_edited; #2306's arm64 timeout);
+# one whose own lines changed runs whatever its time; a reached one that
+# fits runs. On arm64 the limit is half the budget, and the annotation
+# says the amd64 share runs it; past amd64's limit too, that it runs
+# nowhere on the pull request.
+# shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from ci-quick.sh
+left_rows() { (eval "$(sed -n '/^matches_run()/,/^}/p; /^device_test()/,/^}/p; /^edited()/,/^}/p; /^left_test()/,/^}/p; /^left_edited()/,/^}/p' scripts/ci-quick.sh)"
+	eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
+	edited_budget=28 arm64=$1 GITHUB_STEP_SUMMARY=
+	edited_kinds() { printf '%s\n' 'TestOwnBig own' 'TestOwnSmall own' 'TestReachedBig reached' 'TestReachedSmall reached' 'TestReachedHuge reached'; }
+	cd "$tmp/left" || exit 1
+	echo "edited: $(edited ./internal/x | paste -sd' ')"
+	left_edited ./internal/x 2>&1) }
+mkdir -p "$tmp/left/scripts"
+printf '%s\n' 'internal/x TestOwnBig 1328' 'internal/x TestOwnSmall 40' 'internal/x TestReachedBig 1328 pr' 'internal/x TestReachedSmall 300' 'internal/x TestReachedHuge 2000' > "$tmp/left/scripts/ci-slow-tests.txt"
+got=$(left_rows 0)
+grep -qx 'edited: TestOwnBig TestOwnSmall TestReachedBig TestReachedSmall' <<< "$got" || { echo "FAIL: amd64's edited run with the four kinds and a huge reached test: $got" >&2; status=1; }
+{ grep -qF 'TestReachedHuge (internal/x) reaches a helper this change edits, and at about 33 min on main' <<< "$got" && grep -qF 'It runs nowhere on this pull request: main' <<< "$got"; } ||
+	{ echo "FAIL: amd64's annotation for a reached test past its limit: $got" >&2; status=1; }
+got=$(left_rows 1)
+grep -qx 'edited: TestOwnBig TestOwnSmall TestReachedSmall' <<< "$got" || { echo "FAIL: arm64's edited run keeps a reached test past half the budget, or drops an own one: $got" >&2; status=1; }
+{ grep -qF 'TestReachedBig (internal/x) reaches a helper this change edits, and at about 22 min on main' <<< "$got" && grep -qF "It runs whole on this pull request in the amd64 quick share's edited run, and on arm64 in main's arm64 job." <<< "$got"; } ||
+	{ echo "FAIL: arm64's annotation for a reached test amd64 runs: $got" >&2; status=1; }
+grep -qE '::warning.*TestReachedHuge.*runs nowhere on this pull request' <<< "$got" || { echo "FAIL: arm64's annotation for a reached test neither runs: $got" >&2; status=1; }
+grep -qE '::warning.*(TestOwnBig|TestOwnSmall|TestReachedSmall)' <<< "$got" && { echo "FAIL: an annotation for a test that runs: $got" >&2; status=1; }
 
 # test.sh's stale_weights (the driver job's shard weights, #2327): a
 # push fails on a stale weight either way, the 30 s floor on the larger

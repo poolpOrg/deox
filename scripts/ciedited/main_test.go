@@ -181,3 +181,36 @@ func TestCtStats(t *testing.T) { _ = wrap() }
 		}
 	}
 }
+
+// -kinds: a test whose own func holds a changed line is "own"; one that
+// reaches a changed helper alone is "reached" (#2306: a hostBuilds line
+// made the whole-std tests edited, and arm64's share ran out of time).
+func TestKinds(t *testing.T) {
+	src := `package x
+
+import "testing"
+
+func TestStdPackagesEffects(t *testing.T) { hostBuilds(t) }
+
+func TestSmall(t *testing.T) {
+	hostBuilds(t)
+}
+
+func hostBuilds(t *testing.T) {
+	t.Helper()
+}
+`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "x_test.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Line 8 is in TestSmall, line 12 in hostBuilds.
+	own := editedKinds(fset, f, []int{8, 12})
+	if got := edited(fset, f, []int{8, 12}); !reflect.DeepEqual(got, []string{"TestSmall", "TestStdPackagesEffects"}) {
+		t.Fatalf("edited: %v", got)
+	}
+	if !own["TestSmall"] || own["TestStdPackagesEffects"] {
+		t.Errorf("own: %v, want TestSmall alone", own)
+	}
+}

@@ -20,6 +20,13 @@
 //
 //	ciedited FILE LINE...
 //	ciedited - LINE...    the file on standard input
+//	ciedited -kinds FILE|- LINE...
+//
+// With -kinds each line is the test and how the change reaches it:
+// "own" when a changed line is in the test's func, "reached" when only
+// a helper it calls changed, or a declaration a name cannot follow
+// (scripts/ci-quick.sh leaves a reached test whose time is past the
+// share's to main and the heavy part, #2306's TestStdPackagesEffects).
 //
 // It reads the file with go/parser, so a raw string's lines, a deox
 // program with its own } and type at column 0, are the test's that
@@ -41,11 +48,17 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: ciedited FILE|- LINE...")
+	args := os.Args[1:]
+	kinds := false
+	if len(args) > 0 && args[0] == "-kinds" {
+		kinds = true
+		args = args[1:]
+	}
+	if len(args) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: ciedited [-kinds] FILE|- LINE...")
 		os.Exit(2)
 	}
-	name := os.Args[1]
+	name := args[0]
 	var src []byte
 	var err error
 	if name == "-" {
@@ -59,7 +72,7 @@ func main() {
 		os.Exit(1)
 	}
 	var lines []int
-	for _, a := range os.Args[2:] {
+	for _, a := range args[1:] {
 		n, err := strconv.Atoi(a)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "ciedited: not a line number:", a)
@@ -75,9 +88,36 @@ func main() {
 		fmt.Fprintln(os.Stderr, "ciedited:", err)
 		os.Exit(1)
 	}
+	own := editedKinds(fset, f, lines)
 	for _, n := range edited(fset, f, lines) {
-		fmt.Println(n)
+		switch {
+		case !kinds:
+			fmt.Println(n)
+		case own[n]:
+			fmt.Println(n, "own")
+		default:
+			fmt.Println(n, "reached")
+		}
 	}
+}
+
+// editedKinds returns the tests of f that hold one of the lines in
+// their own func: the rest of what edited returns reach a change.
+func editedKinds(fset *token.FileSet, f *ast.File, lines []int) map[string]bool {
+	own := map[string]bool{}
+	for _, d := range f.Decls {
+		name, test := isTest(d)
+		if !test {
+			continue
+		}
+		from, to := fset.Position(d.Pos()).Line, fset.Position(d.End()).Line
+		for _, l := range lines {
+			if l >= from && l <= to {
+				own[name] = true
+			}
+		}
+	}
+	return own
 }
 
 // isTest reports whether d is a top-level Test or Example func that go
