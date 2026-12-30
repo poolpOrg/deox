@@ -122,7 +122,8 @@ need. This is the architecture's rule, which no test here shows:
 <li>A host whose cores all have LSE (ARMv8.1-A) adds <code>-march=armv8.1-a</code>,
 or the <code>-mcpu</code> of such a core, through <code>$DEOX_CFLAGS</code>, which reaches
 the C units and the IR unit, and the same atomics are <code>ldadd</code> and
-<code>ldset</code> (not tested, #2374).</li>
+<code>ldset</code>, with no exclusive left (<code>TestArm64LSEAtomics</code> reads both
+backends' objects for none/arm64, with the flag and without).</li>
 <li>The flag is gcc's since 10 and clang's since 12. An older compiler
 refuses it, and the build stops and says so
 (<code>TestOldCompilerOutlineAtomics</code>).</li>
@@ -693,8 +694,8 @@ thread; the mutex is a queue; a sleeper waits on a deadline list and
 the scheduler sleeps the thread until the first. A call that would
 block in a hosted build (opening, reading, writing) lets the other
 tasks run first, as a hosted one hands its processor on: a task that
-loops on reads would otherwise starve the one that writes (not
-tested, #2374). When every
+loops on reads would otherwise starve the one that writes
+(<code>TestWasmReadsLetWritersRun</code>, under wasmtime). When every
 task waits and none sleeps, the program panics with a deadlock where
 a hosted one would wait for ever: nothing outside can wake one here.
 The build links a program first without the scheduler; only one that
@@ -1194,7 +1195,9 @@ package builds on a target or is refused there whole
 check, <code>cannot import "runtime/switch": no .dx files in ... for
 none/riscv64</code> (TestSwitchOtherArch), not at the link. The
 Cortex-M0+, also <code>arm</code>, is not served: the entry is Thumb-2 with the
-FPU's registers, and its assembler refuses it (not tested, #2374).
+FPU's registers, and its assembler refuses it. Being <code>arm</code>, a program
+for it checks, and its build fails at the assembler
+(<code>TestSwitchCortexM0p</code>).
 riscv32's entry is for an integer core, rv32imac; one with F or D
 would have floating-point registers it does not save, and no target
 builds for one (the riscv32 targets are rv32imc and rv32imac,
