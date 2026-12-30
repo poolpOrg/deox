@@ -126,7 +126,11 @@ List[int] = [0, 1, 4, 9, 16]
   declarations of one name in one input are refused, as in one block.
   `let x = x + 1` in a later input is allowed. A hidden value lives
   until the session ends, as a hidden local lives until its block
-  ends.
+  ends. A stored closure that changes its copy of a variable is refused
+  as in `main` (SPEC §2.9) when an input reads the variable after it:
+  in the closure's input, or in a later one, which is then the input
+  refused, at its read. The session passing the variable on to the
+  next input is not such a read.
 - **`main`** is `fn main() -> Result[(), Error]`, as a script's, so
   `?` works on any error. An input that ends through an error prints
   `error:` and the message, as a `main` would (SPEC §11.15), and is
@@ -150,7 +154,12 @@ List[int] = [0, 1, 4, 9, 16]
   lists, arrays, tuples, structs and enums item by item, field by
   field and variant by variant, to a depth and a length past which
   `...` stands for the rest. A type with none of these is shown as
-  `<T>`.
+  `<T>`. A secret is never formatted (SPEC §4.6): a `Secret[T]`, a
+  vector of secret lanes and a field marked `@secret` are shown as
+  `…`, wherever they are held, in a list, a tuple, an `Option`, a
+  struct or a call's result, under `-json` and in a replay too, so
+  `let k: Secret[u8] = seed()` shows `k: Secret[u8] = …`. Its value
+  is seen only through `declassify`.
 - **Commands** start with `:`, which no input of the language starts
   with: `:type EXPR` (its type, nothing evaluated), `:list` (the
   session as source), `:save FILE`, `:reset` (a new session), `:help`
@@ -447,7 +456,12 @@ In order, each step shipping on its own:
    or one still borrowed when the input ends, is found the same way and
    not passed on, or passed borrowed. A value of an input that hides a
    parameter's name is read, before the input's own `let`, through a
-   borrow of the parameter under another name. A shown value is
+   borrow of the parameter under another name. A value that leaves the
+   session without leaving the host's frame, hidden by an input the
+   evaluator answered or taken by an input that failed, keeps its place
+   among the parameters, under a name no input writes, until an input
+   runs and its frame leaves it out: the next input reads the frame by
+   position (#2253). A shown value is
    formatted by `pushShown` (`internal/cgen/repl.go`) in the input's
    code and written to descriptor 4; the driver prints it after the
    type, `T = text`, or `name: T = text` for each name a `let`
@@ -487,7 +501,10 @@ In order, each step shipping on its own:
    *Done.* A host that ends, by a panic
    or a signal, leaves the session with its declarations and none of
    its values: the driver says `the session restarted:`, names the
-   values that were live, and keeps the inputs of statements it had
+   values that were live (and, for a signal other than a panic's
+   abort, which signal ended it: `the session restarted, its process
+   killed by a signal (segmentation fault):`), and keeps the inputs of
+   statements it had
    for `:replay`; the next input starts a new host, and since each
    input's unit holds the session's declarations, nothing has to be
    loaded again. The panic and its trace are the runtime's, on the

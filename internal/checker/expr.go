@@ -601,9 +601,15 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		// A type parameter bound to a plain fn type: only a value
 		// without an environment may stand in for it.
 		if os, ok := op.typ.(*types.Signature); ok && !os.Plain && os.Extern == "" {
-			c.errorf(pos, "a closure with captures cannot be %s: a function value that crosses tasks or is copied must be a named function or a closure without captures", what)
+			c.errorf(pos, "a closure with captures cannot be given in %s: a function value that crosses tasks or is copied must be a named function or a closure without captures", what)
 			return types.Typ[types.Invalid]
 		}
+	}
+	if _, isSig := want.(*types.Signature); !isSig && want != nil && op.typ != nil && types.Identical(op.typ, want) && !types.FnFlagsCover(want, c.flagsOf(op)) {
+		// A closure with captures inside the value, an Option's or a
+		// tuple's, where the wanted type says it has none (#2249).
+		c.errorf(pos, "this %s cannot be given in %s: a function value in it has captures, where %s holds only one with none, which is copied as it is (SPEC §2.9)", op.typ, what, want)
+		return types.Typ[types.Invalid]
 	}
 	if op.mode != value {
 		c.describeNonValue(op, what)
@@ -968,7 +974,9 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 		}
 	}
 	if types.Identical(op.typ, want) {
-		return true
+		// Not a closure with captures where a type says it has none
+		// (#2249): a join takes the type that covers the other.
+		return types.FnFlagsCover(want, c.flagsOf(op))
 	}
 	// A public value is taken as secret where a secret is wanted: going
 	// up loses nothing (docs/secrets.md).
@@ -6683,6 +6691,17 @@ func (c *Checker) chanExpr(e *ast.ChanExpr) *operand {
 		c.assignTo(cp, types.Typ[types.Size], "channel capacity", cp.pos)
 	}
 	return &operand{mode: value, typ: &types.Chan{Elem: elem}, pos: e.At}
+}
+
+// flagsOf is op's type as Plain goes: a named function written for a
+// value has no environment, as funcValue will record.
+func (c *Checker) flagsOf(op *operand) types.Type {
+	if op.mode == funcref {
+		if sig, ok := op.typ.(*types.Signature); ok {
+			return sig.AsPlain()
+		}
+	}
+	return op.typ
 }
 
 // ---------------------------------------------------------------------------

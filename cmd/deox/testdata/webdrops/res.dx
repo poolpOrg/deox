@@ -1,0 +1,13 @@
+// A value whose drop says it ran, and one whose drop panics too: the
+// page's report of a test that panics holding one is deox test's
+// (#2254, box 1).
+struct Res { name: string }
+
+fn (r: own Res) drop() => eprintln(f"drop {r.name}")
+
+struct Bad { name: string }
+
+fn (b: own Bad) drop() {
+    eprintln(f"drop {b.name}")
+    panic("second")
+}

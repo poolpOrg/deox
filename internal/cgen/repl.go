@@ -303,6 +303,13 @@ func (g *Gen) pushShown(sb string, t types.Type, val string, depth int) {
 		text("...")
 		return
 	}
+	if types.IsSecret(t) || types.SecretLanes(t) {
+		// A secret is never formatted (SPEC §4.6): the REPL shows that
+		// one is there, as it does a secret field, never what it holds,
+		// wherever it is held (#2261).
+		text("…")
+		return
+	}
 	items := func(n, item string) {
 		i := g.tmp("i_")
 		g.w("for (dx_size %s = 0; %s < %s; %s++) {", i, i, n, i)

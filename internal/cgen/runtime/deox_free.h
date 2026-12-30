@@ -27,7 +27,8 @@ extern uintptr_t dx_scrub_low;
  * dx_host_alloc returns size bytes aligned to align, or NULL when out
  * of memory; dx_host_free and dx_host_realloc take the size the block
  * was allocated with. dx_host_panic is given the message of a panic,
- * after every frame's cleanup has run, and does not return.
+ * after every frame's cleanup has run, and does not return; under WASI
+ * the message is said before them too (dx_host_panic_say).
  * dx_host_write is where print and eprint go, a line at a time; it may
  * drop what it cannot write. */
 void *dx_host_alloc(size_t size, size_t align);
@@ -203,6 +204,11 @@ const char *dx_rt_strerror(int code);
 #include <errno.h>
 #include <unistd.h>
 #include "deox_sys.h"
+/* A panic's message, said before any cleanup runs, as a hosted build
+ * says it (SPEC §7.6): dx_host_panic, reached after them, says only a
+ * message this did not, so a drop's panic is said after the first
+ * panic's, not in its place (#2254). */
+void dx_host_panic_say(const char *msg, size_t len);
 int64_t dx_now_ns(void);  /* monotonic */
 int64_t dx_unix_ns(void); /* wall clock */
 void dx_sleep_ns(int64_t ns);

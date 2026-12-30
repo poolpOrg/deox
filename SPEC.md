@@ -2665,9 +2665,10 @@ copying, which is what a tracing collector would be needed for.
   thousand mappings, so a hundred thousand guarded stacks cannot exist.
   Without guard pages, stacks come from large slabs in a handful of
   mappings, and overflow is a clean panic with a message rather than a
-  segmentation fault, on a stack of any size. The check masks the stack
-  pointer with the default size and compares what is left with a margin
-  of 64 KiB, so it reads one global and no per-task state. A stack of
+  segmentation fault, on a stack of any size (under WASI, see below).
+  The check masks the stack pointer with the default size and compares
+  what is left with a margin of 64 KiB, so it reads one global and no
+  per-task state. A stack of
   the default size is aligned to its size, and the check is exact. A
   larger stack is a whole number of default-sized strides, and in it
   the same check also fires in the lowest 64 KiB of every stride; the
@@ -2677,6 +2678,22 @@ copying, which is what a tracing collector would be needed for.
   the larger ones, and a larger one pays that call, a few nanoseconds,
   for each function entered while the stack pointer is in a quarter of
   its depth beyond the first 192 KiB.
+- **Under WASI the engine's own call stack may run out first.** The
+  check guards the stack in linear memory, but a WebAssembly engine
+  keeps each call's frame on a call stack of its own as well, whose
+  size is the engine's setting and which a program cannot read (512
+  KiB under wasmtime). A recursion keeps much of each frame in
+  WebAssembly's locals, which take no linear stack, so the engine's
+  stack can run out while the check sees room, and under wasmtime's
+  default it does, on both backends. The run then ends in the
+  engine's trap ("call stack exhausted" under wasmtime), with the
+  engine's message and no cleanup, as a native program that dies of a
+  signal runs none. A larger engine stack goes deeper
+  (`wasmtime run -W max-wasm-stack=N`). In a page the recursion ends as
+  "panic: stack overflow" on both backends: on the LLVM backend the
+  check fires first there and the cleanups run; on the C backend the
+  host turns the engine's error into the same panic and says that no
+  cleanup ran (docs/chapters/web.md, #1431).
 - **A leaf goes unchecked.** A function that passes its check is
   entered with at least the margin below it, 64 KiB, in which its own
   frame and the runtime's C functions run. A small function that calls
@@ -4311,7 +4328,10 @@ name); `runtime` (collect_cycles, live_boxes, with_stack and
 with_stack_get, which run a closure on a larger stack, §6.1,
 stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
-§10); `runtime/sim` (what a test sees of the simulator, §6.2:
+§10; under WASI collect_cycles and live_boxes alone: its one thread
+has no main thread to move to and no signal to profile by, and its
+recursion is bounded by the engine's call stack, §6.1, which neither
+with_stack nor stack_remaining can reach); `runtime/sim` (what a test sees of the simulator, §6.2:
 network, with the latency of its deliveries, its faults and its
 partitions, the task's host, the disk's faults, and buggify); `ffi`;
 `tls` (a binding to the system's OpenSSL: a Config, whose groups name
@@ -5697,8 +5717,11 @@ fails with an error without the host's handler seeing it.
 the same header: it makes visible its exports and nothing of the
 runtime's, so that two libraries in one process each have their own,
 and a C function it declares and does not define is the host's, found
-when the library is loaded. The targets of phones are docs/mobile.md's
-later steps.
+when the library is loaded. Its runtime's threads never stop, so on
+ELF targets it is linked so that it stays loaded once opened, whatever
+`dlclose` says; on macOS unloading a deox dylib is not supported yet,
+and crashes the host (#2272). The targets of phones are
+docs/mobile.md's later steps.
 
 ## 10. Compiler and toolchain
 
