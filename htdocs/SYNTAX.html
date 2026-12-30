@@ -1291,7 +1291,9 @@ let upper = strings.to_upper
 steps.push(shout)</pre>
 <p>A method or a generic function is passed as a closure that calls it.</p>
 <p>A named function and a closure without captures have no environment, so
-they are shareable and copyable (SPEC §6.3). A type parameter may be
+they are shareable and copyable (SPEC §6.3). A closure whose captures
+are all shareable, and which changes none of them, is shareable where it
+is written and in a <code>let</code> of it, but not copyable. A type parameter may be
 bounded by a <code>fn</code> type, with markers, to ask for one:</p>
 <pre class="code">pub fn serve_fn[F: fn(Request) -&gt; Response + shareable + copyable](l: net.Listener, f: F)</pre>
 <h2 id="16-attributes"><a href="#16-attributes">16. Attributes</a></h2>

@@ -3011,8 +3011,16 @@ neither does anything that holds one: a value is <strong>shareable</strong> if
 everything it contains is, and the compiler refuses to send or capture
 anything else. This is Rust's <code>Send</code> inference without the trait
 vocabulary.</p>
-<p>A function value is shareable when its captures are, and a <code>List[T]</code>
-or a <code>Map[K, V]</code> when what it holds is: a list of <code>shared</code> handles or
+<p>A function value is shareable when its captures are and it changes
+none of them: tasks that call it at once then only read what it holds
+(#2222). That is known where the closure is written, and kept by a <code>let</code>
+of it: a named function, a closure that captures nothing, and a closure
+whose captures are all shareable and which assigns or changes none of
+them, in place or in its own copy, are shareable there. A value of a
+written function type, a parameter <code>f: fn() -&gt; int</code>, a field, or a
+channel's or a list's element, carries no captures the compiler can
+see, and is not shareable. A <code>List[T]</code>
+or a <code>Map[K, V]</code> is shareable when what it holds is: a list of <code>shared</code> handles or
 of interface values is not shareable, and neither is a <code>Set</code> or a struct
 that holds one (#1504). A single buffer
 cannot have two count flavours, so the runtime uses **biased reference

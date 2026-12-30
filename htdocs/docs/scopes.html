@@ -229,7 +229,11 @@ each child its own output, assemble after <code>wait</code>. Generic code checks
 once, at the declaration (§3.1): a <code>T</code> captured by borrow needs
 <code>T: shareable</code> in its bound, and a function value needs
 <code>F: fn(T) -&gt; U + shareable</code>, since calling a closure from two tasks at
-once would share its environment.</p>
+once would share its environment. A named function meets that bound,
+and so does a closure written at the call, or kept in a <code>let</code> first,
+when everything it captures is shareable and it changes none of it
+(SPEC §6.3, #2222); a parameter of a written type <code>fn(T) -&gt; U</code> does
+not, since its captures are not known there.</p>
 <h2 id="cancellation-and-deadlines-carried-by-the-task"><a href="#cancellation-and-deadlines-carried-by-the-task">Cancellation and deadlines, carried by the task</a></h2>
 <p>Every task has a <strong>context</strong>: the scope it is a child of, or none. The
 main task and a task from plain <code>spawn</code> have none. The runtime keeps it
