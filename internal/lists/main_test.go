@@ -42,6 +42,39 @@ func TestListsAreCurrent(t *testing.T) {
 	}
 }
 
+// TestStdPlatformsAreCurrent: scripts/std-platforms.txt is what
+// `go run ./internal/lists` would write, on a pull request too, unlike
+// the lists of TestListsAreCurrent: ci-changes.sh chooses the pull
+// request's platform jobs by it, so a stale line would skip the job
+// the change needs. A line two pull requests both change conflicts,
+// which is the point; a file each adds is a line of its own.
+func TestStdPlatformsAreCurrent(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, s := range sections {
+		if s.name != "platforms" {
+			continue
+		}
+		text, err := os.ReadFile(filepath.Join(root, s.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		have, ok := current(text, s.name)
+		if !ok {
+			t.Fatalf("%s has no generated section %q between its markers", s.file, s.name)
+		}
+		want, err := s.make(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if have != want {
+			t.Errorf("%s is not what std's files say; run\n\n\tgo run ./internal/lists platforms\n\nfrom the repository's root and commit what it writes.\n%s",
+				s.file, firstDifference(have, want))
+		}
+		return
+	}
+	t.Fatal("no platforms section")
+}
+
 // TestListsCanBeMade holds every pull request to what the lists are made
 // from, though not to the lists themselves (TestListsAreCurrent, which
 // skips on a pull request): each sketch and package the lists would
