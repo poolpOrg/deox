@@ -124,8 +124,10 @@ skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library head
 # run on macOS, whose OpenSSL is Homebrew's. No job installs llama.cpp,
 # which examples/llama's Q8_0 model is held to when it is there
 # (docs/tensors.md, step 7) and examples/llamacpp runs on (step 8):
-# examples/llamacpp is checked by no CI job, and run by hand where
-# llama.cpp is installed (its C API moves; the leader's call, #2350).
+# no job has llama.h, so none sees past examples/llamacpp's import of
+# it, and an error elsewhere in the file is masked (TestFixCleanTree
+# passes it over); it is checked and run by hand where llama.cpp is
+# installed (its C API moves; the leader's call, #2350).
 # Ubuntu's curl has no HTTP/3, so TestHTTP3Interop's curl half has none
 # to talk to.
 skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestLlama/llama\.cpp: llama\.cpp is not installed|^TestLlamaCpp: no llama\.cpp|^TestHTTP3Interop/curl: curl with HTTP/3 is not installed|^TestCtDifferential: an audit run by hand'
