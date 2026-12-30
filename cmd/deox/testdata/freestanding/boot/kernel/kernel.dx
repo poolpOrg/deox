@@ -5,8 +5,9 @@
 // finds the initrd the boot loader loaded and sets initrd_base and
 // initrd_len before it calls dx_start. main decompresses the initrd,
 // a zstd-compressed tar archive, prints its listing to the serial
-// port, takes three timer interrupts, and then overflows a u8 on
-// purpose: the panic's message must reach the serial port too.
+// port, takes three timer interrupts, computes in floats across twenty
+// more (floats.dx), and then overflows a u8 on purpose: the panic's
+// message must reach the serial port too.
 import "archive/tar"
 import "atomic"
 import "compress/zstd"
@@ -30,10 +31,12 @@ fn count_sent() {
 let mut ticks: u64 = 0
 
 /// What each kernel's interrupt entry calls, by this name: it counts
-/// the interrupt and has the machine raise the next.
+/// the interrupt, computes in floats as a handler may (floats.dx), and
+/// has the machine raise the next.
 @export("on_timer")
 fn on_timer() {
     unsafe { discard atomic.fetch_add(&ticks, 1, atomic.Order.Relaxed) }
+    float_noise()
     timer_again()
 }
 
@@ -73,6 +76,7 @@ fn main() {
     }
     take_ticks(3)
     println("3 timer interrupts taken")
+    println(f"floats kept across 20 timer interrupts: {float_ticks(20)}")
     // One member per byte to spare: three members overflow it.
     let room: u8 = 253
     println(f"{room + members as u8}")

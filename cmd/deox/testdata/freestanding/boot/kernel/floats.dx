@@ -1,0 +1,96 @@
+// Floats across the timer's interrupts (docs/freestanding.md,
+// "Floating-point and vector registers in an entry", #2374). Each
+// kernel's interrupt entry, written in assembly in boot_ARCH.dx, saves
+// the floating-point and vector registers a function may change
+// (fxsave on amd64, q0 to q7 and q16 to q31 on arm64, ft0 to ft11 and
+// fa0 to fa7 on riscv64) before it calls on_timer, which is compiled
+// code that computes in floats too (float_noise). main's rounds hold
+// eight sums in those registers, with no call in the loop that would
+// move them to the ones a call keeps, while the interrupts land; a
+// sum the handler's floats overwrote is wrong at the round's end.
+
+import "atomic"
+
+/// What float_noise computed, kept so that it is computed.
+let mut noise: f64 = 0.0
+
+/// Floats in many registers at once: the handler's share of the
+/// registers main's rounds use. They start from the tick count, which
+/// the compiler cannot know, so that they are computed when the handler
+/// runs and not folded into one constant at the build.
+fn float_noise() {
+    let mut t: f64 = 0.0
+    unsafe { t = atomic.load(&ticks, atomic.Order.Relaxed) as f64 }
+    let mut b0: f64 = t + 1.5
+    let mut b1: f64 = t + 2.5
+    let mut b2: f64 = t + 3.5
+    let mut b3: f64 = t + 4.5
+    let mut b4: f64 = t + 5.5
+    let mut b5: f64 = t + 6.5
+    let mut b6: f64 = t + 7.5
+    let mut b7: f64 = t + 8.5
+    let mut b8: f64 = t + 9.5
+    let mut b9: f64 = t + 10.5
+    let mut b10: f64 = t + 11.5
+    let mut b11: f64 = t + 12.5
+    for k in 0..16 {
+        let f = k as f64
+        b0 = b0 * 1.25 + f
+        b1 = b1 * 1.5 - f
+        b2 = b2 * 0.75 + f
+        b3 = b3 * 1.125 - f
+        b4 = b4 * 0.5 + f
+        b5 = b5 * 1.75 - f
+        b6 = b6 * 0.25 + f
+        b7 = b7 * 1.375 - f
+        b8 = b8 * 0.625 + f
+        b9 = b9 * 1.0625 - f
+        b10 = b10 * 0.875 + f
+        b11 = b11 * 1.4375 - f
+    }
+    noise = b0 + b1 + b2 + b3 + b4 + b5 + b6 + b7 + b8 + b9 + b10 + b11
+}
+
+/// One round: eight sums of steps a double holds exactly, from a start
+/// that differs per round, checked against their values. No call in the
+/// loop, so the sums stay in the registers the entry must save.
+fn float_round(seed: int) -> bool {
+    let base = (seed & 1023) as f64
+    let mut a0 = base
+    let mut a1 = base + 1.0
+    let mut a2 = base + 2.0
+    let mut a3 = base + 3.0
+    let mut a4 = base + 4.0
+    let mut a5 = base + 5.0
+    let mut a6 = base + 6.0
+    let mut a7 = base + 7.0
+    for k in 0..256 {
+        a0 += 0.5
+        a1 += 0.25
+        a2 += 1.0
+        a3 += 0.125
+        a4 += 2.0
+        a5 += 0.75
+        a6 += 1.5
+        a7 += 0.375
+    }
+    return a0 == base + 128.0 && a1 == base + 65.0 && a2 == base + 258.0 && a3 == base + 35.0 &&
+        a4 == base + 516.0 && a5 == base + 197.0 && a6 == base + 390.0 && a7 == base + 103.0
+}
+
+/// Runs rounds until n more timer interrupts have been taken, each
+/// through the entry, and says whether every round's sums were right.
+fn float_ticks(n: u64) -> bool {
+    let mut wrong = 0
+    let mut rounds = 0
+    timer_start()
+    unsafe {
+        let until = atomic.load(&ticks, atomic.Order.Acquire) + n
+        while atomic.load(&ticks, atomic.Order.Acquire) < until {
+            rounds += 1
+            if !float_round(rounds) { wrong += 1 }
+        }
+    }
+    timer_stop()
+    return wrong == 0 && rounds > 0
+}

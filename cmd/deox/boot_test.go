@@ -79,7 +79,7 @@ func TestBoot(t *testing.T) {
 	for _, l := range lines {
 		sent += len(l) + 1
 	}
-	want := strings.Join(lines, "\n") + fmt.Sprintf("\n3 members, 1006 bytes; %d bytes sent before this line\n3 timer interrupts taken\npanic: integer overflow in +\n", sent)
+	want := strings.Join(lines, "\n") + fmt.Sprintf("\n3 members, 1006 bytes; %d bytes sent before this line\n3 timer interrupts taken\nfloats kept across 20 timer interrupts: true\npanic: integer overflow in +\n", sent)
 
 	for _, c := range []struct {
 		arch, triple, qemu, table string
