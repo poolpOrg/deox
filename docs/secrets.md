@@ -996,7 +996,9 @@ tests hold one package's code whole: TestAesGcmFrames (internal/testrun)
 scans the 64 KiB below an AES-GCM seal or forged open for its keys, H's
 powers and the plaintext, under every CPU mask, on both backends in
 fast and release builds, and TestAesGcmHeap (internal/cgen) looks for
-the plaintext in freed heap blocks.
+the plaintext in freed heap blocks. Its LLVM rows did not cover the
+calls they scan: found on 2026-12-30 (#2395), its helper's inlined
+64 KiB array put the seal and the open below the window.
 
 | flow | scalar | trivial aggregate | with a drop | Option / Result |
 |---|---|---|---|---|
@@ -1886,7 +1888,14 @@ Each step stands alone, with its own test:
      they hold a byte of secret storage (`Held`): they mark the stack,
      and the scrub reaches their frames. Every build of both backends
      leaves no key material and no plaintext below a call, on every
-     kernel, under gcc and, since #1752 (below), under clang as cc. The C backend's fast build on the 512-bit kernels was the
+     kernel, under gcc and, since #1752 (below), under clang as cc,
+     but for one case found on 2026-12-30 and not yet fixed (#2395): on
+     the LLVM backend with the hardware kernels, a forged open leaves
+     48 to 64 bytes of H's powers about 600 bytes below the call. The
+     test's LLVM rows had not covered the call; with a window shown to
+     cover it, the seal, the C backend and `DEOX_CPU=none` leave none,
+     and no key or plaintext bytes were found. The C backend's fast
+     build on the 512-bit kernels was the
      exception, from the tail kernel, which read the schedule and the
      powers through their box and so made no mark, until reading a
      `@secret` field through a handle or a `sync.Frozen`'s `get()`
@@ -1926,7 +1935,9 @@ Each step stands alone, with its own test:
      `ctrle512`, and arm64's `ctrle_ce`); Poly1305's `poly4`, `poly8`,
      `poly16` and `sum8`; and POLYVAL's `blocks256`, `blocks512` and
      `powers_wide`. `TestAesGcmFrames` now passes under clang 23 and
-     gcc 16, on both backends, fast and release, on every path.
+     gcc 16, on both backends, fast and release, on every path, though
+     its LLVM rows did not reach the call until #2395 (2026-12-30,
+     above).
      `TestCryptoFrames` adds scans through the other keyed packages
      (#1760), extended by #1823 to the operations listed in
      [Cryptographic frame probes](crypto-frames.md). These are scans
