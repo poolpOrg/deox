@@ -2665,9 +2665,10 @@ copying, which is what a tracing collector would be needed for.
   thousand mappings, so a hundred thousand guarded stacks cannot exist.
   Without guard pages, stacks come from large slabs in a handful of
   mappings, and overflow is a clean panic with a message rather than a
-  segmentation fault, on a stack of any size. The check masks the stack
-  pointer with the default size and compares what is left with a margin
-  of 64 KiB, so it reads one global and no per-task state. A stack of
+  segmentation fault, on a stack of any size (under WASI, see below).
+  The check masks the stack pointer with the default size and compares
+  what is left with a margin of 64 KiB, so it reads one global and no
+  per-task state. A stack of
   the default size is aligned to its size, and the check is exact. A
   larger stack is a whole number of default-sized strides, and in it
   the same check also fires in the lowest 64 KiB of every stride; the
@@ -2688,9 +2689,11 @@ copying, which is what a tracing collector would be needed for.
   engine's trap ("call stack exhausted" under wasmtime), with the
   engine's message and no cleanup, as a native program that dies of a
   signal runs none. A larger engine stack goes deeper
-  (`wasmtime run -W max-wasm-stack=N`). In a page, the host turns the
-  engine's error into "panic: stack overflow", saying that no cleanup
-  ran (docs/chapters/web.md, #1431).
+  (`wasmtime run -W max-wasm-stack=N`). In a page the recursion ends as
+  "panic: stack overflow" on both backends: on the LLVM backend the
+  check fires first there and the cleanups run; on the C backend the
+  host turns the engine's error into the same panic and says that no
+  cleanup ran (docs/chapters/web.md, #1431).
 - **A leaf goes unchecked.** A function that passes its check is
   entered with at least the margin below it, 64 KiB, in which its own
   frame and the runtime's C functions run. A small function that calls
