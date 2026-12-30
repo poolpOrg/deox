@@ -92,11 +92,12 @@ func testBatch(def bool) (on, reverse bool, err error) {
 //     may change and the next find changed, where each test of a
 //     process of its own finds it as the initialiser left it;
 //   - one of a package the tests import that the batch cannot set back
-//     before each test (importedRefusal): a let mut whose first value is
-//     not a constant number, bool or rune, or an array of them zeroed
-//     (cgen.BatchResets, which the test main sets back), or a let that
-//     holds state that changes (#2263). std/log's level and stamps and
-//     internal/frames' buffer are set back (TestStdBatchState).
+//     before each test to what the initialisers left in it
+//     (importedRefusal): a let mut that is no number, bool or rune or an
+//     array or struct of them, or that @export or @section gives a host
+//     (cgen.BatchResets, which the test main copies aside and back), or
+//     a let that holds state that changes (#2263). std/log's level and
+//     stamps and internal/frames' buffer are set back (TestStdBatchState).
 func batchRefusal(opts Options, info *checker.Info) string {
 	if opts.Cover {
 		return "coverage"
