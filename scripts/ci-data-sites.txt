@@ -143,6 +143,7 @@ library internal/cgen/blake2_heap_test.go TestBlake2Heap
 library internal/cgen/blake3_test.go TestBlake3Interop
 library internal/cgen/blocked_test.go TestBlockedLoopUnchecked
 library internal/cgen/boundsdiff_test.go checkTwice
+library internal/cgen/bridgecopy_test.go TestBridgeCopies
 library internal/cgen/bytes_test.go TestBytePrimitives
 library internal/cgen/bytes_test.go TestLZDecoders
 library internal/cgen/byvalue_test.go TestSecretByValue
