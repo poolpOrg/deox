@@ -140,8 +140,9 @@ above the entry's scrub, until #2395's second PR passed it by address;
 to no such copy. Each row of <code>TestAesGcmFrames</code> now counts the
 cipher's own bytes too, and every row of both backends is held and
 clean on amd64 and on macOS arm64 (CI run 52831265587). No plaintext
-was found. Linux arm64 has not been measured with a covering window:
-its rows are logged, not held.</p>
+was found. Linux arm64's rows, logged and not held until then, read
+all clean with a covering read in main's run of f9793ff61 (CI run
+52843558830), and are held there since.</p>
 <h3 id="reused-quic-task-stacks"><a href="#reused-quic-task-stacks">Reused QUIC task stacks</a></h3>
 <p><code>TestConnectionTaskFrames</code> runs the native QUIC handshake and packet
 protection core inside a task, joins it, then scans the same pooled stack
