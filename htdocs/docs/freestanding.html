@@ -98,7 +98,10 @@ runtime's own counters (<code>dx_live_boxes</code>, <code>dx_drop_grew</code>), 
 program's <code>atomic</code> calls, are the ARMv8.0-A exclusives (<code>ldxr</code>/<code>stxr</code>
 and their acquire and release forms, <code>ldaxrh</code>/<code>stlxrh</code> for the 16-bit
 flags), inline; ordered loads and stores are <code>ldar</code> and <code>stlr</code>.
-Every arm64 core has those, LSE or not. Without the flag, gcc on an
+Every arm64 core has those, LSE or not, as the architecture makes
+them part of ARMv8.0-A; the tests run them on qemu's cortex-a57, an
+ARMv8.0 core without LSE (<code>TestBoot</code>), and on qemu-aarch64's default
+CPU (<code>TestFreestanding</code>). Without the flag, gcc on an
 arm64 Linux machine, and clang there when it finds the machine's
 libgcc, call libgcc's outline helpers instead (<code>__aarch64_ldadd8_acq_rel</code>
 and the rest), which pick LSE or the exclusives by asking the C library
@@ -535,7 +538,8 @@ initrd, a tar archive made by the test and compressed by
 sent that an atomic kept, then overflows a u8: <code>panic: integer
 overflow in +</code> reaches the serial port, and qemu ends with the
 host's status for a panic. Each kernel boots and ends in a second
-or two under TCG.</p>
+or two under TCG, by hand; the test bounds each run at two minutes
+(boot_test.go) and measures no time.</p>
 </li>
 </ol>
 <h2 id="webassembly"><a href="#webassembly">WebAssembly</a></h2>
@@ -599,8 +603,9 @@ when a sysroot wants another than the LLVM backend's, against the
 sysroot of <code>-sysroot</code>, <code>$WASI_SYSROOT</code>, a system's wasi-libc package
 or the wasi-sdk), with an 8 MiB stack below the data. <code>deox test -target
 wasi/wasm32</code> runs each test in a wasmtime of its own (<code>$DEOX_WASMTIME</code>
-else wasmtime): over the standard library, 42 packages run 371 tests
-and pass, 25 are the system's and have no file there, and 15 build
+else wasmtime): over the standard library, at that step, 42 packages
+run 371 tests and pass, 25 are the system's and have no file
+there, and 15 build
 but have tests that need what WebAssembly has not been given yet (a
 file, a task, a random key), which are skipped and say so.
 <code>TestWasm</code> and <code>TestWasmTests</code> hold it.</p>
@@ -645,7 +650,8 @@ an absolute link, which WASI's sandbox refuses, and is left to the
 systems that have them. <code>TestWasmSystem</code> checks the arguments, the
 environment, the clock, sleeping, randomness and the exit status.
 <code>deox test -target wasi/wasm32 std/...</code> gives each test the package's
-directory as <code>.</code> and a fresh <code>/tmp</code>: 58 packages pass 527 tests,
+directory as <code>.</code> and a fresh <code>/tmp</code>: at that step, 58 packages pass
+527 tests,
 the system's 21 have no file, and three (ffi, which calls C, and
 json and regex, whose tests use tasks) are skipped, saying so. The
 tests of what WASI does not keep (owners, modes, directory times,
@@ -658,7 +664,8 @@ switch. Test: <code>wordcount</code> and <code>pipe</code> under wasmtime, and t
 code size and time measured against step 1.</p>
 <p><em>Done.</em> <code>runtime/deox_tasks.c</code> is a scheduler on one thread: a task
 is a 256 KiB stack of its own in linear memory, the hosted default,
-and a 64 KiB buffer for Asyncify, binaryen's pass that lets a
+and a 64 KiB buffer for Asyncify (<code>DX_WASM_STACK</code> and
+<code>DX_WASM_FRAMES</code> in <code>deox_tasks.c</code>), binaryen's pass that lets a
 function return with its frame saved and be called again to go on.
 Parking unwinds the task's frames to the scheduler, which Asyncify
 leaves alone; running it again rewinds them. The park is an import,
@@ -681,16 +688,19 @@ has tasks needs binaryen, and goes through <code>wasm-opt --asyncify</code>,
 <code>wasm-merge</code> and <code>wasm-opt -O2</code>.</p>
 <p><code>pipe</code>'s selftest prints under wasmtime what it prints natively, and
 <code>wordcount</code> counts the same files, in the order its tasks finish. The
-price, for <code>pipe</code> without the names: 105.6 KB of module without
+price, measured once as the step landed, for <code>pipe</code> without the
+names: 105.6 KB of module without
 Asyncify, which cannot run, against 157.8 KB with it, half again,
 since what can reach a park includes every indirect call. In time,
 <code>pipe -limit 300000</code> takes 0.3 s under wasmtime and 1.5 s natively:
 it is handoffs between stages, which one thread does without waking
 another, and a program that computes in parallel would go the other
 way, as WebAssembly here has one thread. Over the standard library,
-62 packages pass 561 tests under wasmtime, the 19 that are sockets,
+at that step, 62 packages pass 561 tests under wasmtime, the 19
+that are sockets,
 processes, terminals and OpenSSL have no file there, and ffi, which
-calls C, is skipped. <code>TestWasmTasks</code> holds it.</p>
+calls C, is skipped. <code>TestWasmTasks</code> holds it; the <code>wasi</code> job runs
+the standard library's tests there and pins no count.</p>
 </li>
 <li>
 <p><strong>A browser host</strong>: imports for output and fetch, and a page that
@@ -708,7 +718,8 @@ module imports. <code>std/web</code> (<code>os == "wasi"</code>) is the page's f
 run (<code>poll_oneoff</code>) and a fetch suspend the module through
 JavaScript Promise Integration (<code>WebAssembly.Suspending</code>, <code>_start</code>
 wrapped in <code>WebAssembly.promising</code>), so the page goes on meanwhile;
-without JSPI a sleep spins and a fetch fails. (Since then JSPI is
+without JSPI a sleep spun and a fetch failed then. (Since then
+JSPI is
 gone: in a page the scheduler's idle is the event loop, a fetch
 parks its task alone, and a program that sleeps gets the scheduler
 from <code>deox web</code> even without tasks, whether or not the browser
@@ -722,7 +733,9 @@ gone.) <code>deox web PATH</code> writes <code>app.wasm</code>, the host and an
 <code>TestWeb</code> runs <code>diff</code>'s selftest under node, where it prints what it
 prints under wasmtime, and a program that sleeps in tasks, reads and
 writes the page's files and fetches from a server; the same in
-Chrome, by hand. <code>pipe</code>, <code>md</code> and <code>tar</code> print the same as well, tar
+Chrome, by hand, then (<code>TestWebBrowser</code> now loads <code>examples/web</code> in
+a headless Chromium in CI). <code>pipe</code>, <code>md</code> and <code>tar</code> print the same
+as well, tar
 but for the size of one compressed archive, which carries the
 owner's ids.</p>
 <p>Tasks still switch through Asyncify. JSPI can carry them too: a task
@@ -751,8 +764,12 @@ contexts.</p>
 <p>docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an <code>extern "c"</code> function written in
 assembly, an interrupt entry an <code>extern "interrupt"</code> one, and its tests
-switch two contexts on six architectures, by a call and by a timer's
-interrupt. In every one of those tests the second context is itself
+switch two contexts by a call (asmswitch.dx: <code>TestAsmFuncSwitch</code> on the
+host's architecture, its <code>linux/386</code> and <code>linux/arm</code> builds, and the
+M33 in <code>TestCortexMBlink</code>), and by a timer's interrupt on three boards,
+qemu's mps2-an505 and micro:bit and riscv32's virt machine (irqswitch,
+<code>TestCortexMBlink</code> and <code>TestRV32VirtBlink</code>). In every one of those
+tests the second context is itself
 written in assembly. This section is about why, and about what a
 kernel's tasks, compiled deox code on stacks of their own, need from
 the runtime.</p>
@@ -814,9 +831,9 @@ what steps 2 and 4 below turn into tests.</p>
 <ul>
 <li><strong>The cleanups.</strong> main and the second context each hold a value
 whose destructor prints; main switches to the other, which takes its
-value and switches back; main then overflows a <code>u8</code>. Today the
-panic prints the other context's cleanup first, then main's: it ran
-the cleanup of a frame that is live on the other stack. Right is
+value and switches back; main then overflows a <code>u8</code>. Before step 2
+the panic printed the other context's cleanup first, then main's: it
+ran the cleanup of a frame that is live on the other stack. Right is
 main's alone.</li>
 <li><strong>The scrub's mark.</strong> main calls a function that holds a secret,
 which goes 18 KiB down through nine frames that each hold one, leaves
@@ -1169,7 +1186,9 @@ call; no test lands an interrupt there.</li>
 <p><strong>Tests.</strong> irqswitchdx and irqswitchfp are rewritten on the package,
 their own entries deleted: on the M33 and riscv32 under both backends,
 the boxes' and cells' releases cut by 600 interrupts at 26 to 52
-places each, with every answer right (checkPreempted), and on the M33
+places each in the runs of that step (the test logs the count and
+holds it to at least 16), with every answer right (checkPreempted),
+and on the M33
 the float sums right, and wrong in a copy of std whose entry has the
 saving cut. switchscrub, which switches by a call, still passes.</p>
 <p><strong>What the language does not say yet</strong>, found building it, on file in
