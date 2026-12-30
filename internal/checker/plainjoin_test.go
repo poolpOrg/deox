@@ -11,17 +11,19 @@ import (
 // a closure without captures has the Plain type, copied as a plain
 // struct (SPEC §2.9), and a join that gave a closure with captures that
 // type copied its environment, freed twice. Crossed:
-//   - the join: an if, or a match;
+//   - the join: an if, or a match; or none, seq: a value made of the
+//     first closure, then d of the second, the instance seen first;
 //   - which branch captures: the first, the second, both, or neither;
-//   - where the function type sits: bare, in an Option, in a tuple;
+//   - where the function type sits: bare, in an Option, in a tuple, in
+//     a generic struct's field (main's review of #2257: an instance
+//     was shared by Box[F] of a closure with captures and one without);
 //   - what is done with the value: copied (let e = d, both called), put
 //     twice in a list, or called once.
 //
 // testdata/plainjoin.golden holds the outcomes main's checker gave
 // (DEOX_UPDATE_PLAINJOIN=1 writes it, at the merge base it was made
 // from). A value is copied, or put twice, only when no branch
-// captures and it is not an Option, which main moves; a call is
-// accepted in every cell. The cells main accepted
+// captures; a call is accepted in every cell. The cells main accepted
 // and that are refused now are the unsafe ones: logged, and listed in
 // the pull request.
 
@@ -29,7 +31,7 @@ const plainJoinGolden = "testdata/plainjoin.golden"
 
 type plainJoinCell struct {
 	name, src string
-	captures  bool // a branch captures
+	captures  bool // a branch captures (for seq, d's own closure)
 	use       string
 	where     string
 }
@@ -37,19 +39,27 @@ type plainJoinCell struct {
 func plainJoinCells() []plainJoinCell {
 	const prelude = `fn cb(f: fn() -> int) -> int => f()
 
-fn co(o: Option[fn() -> int]) -> int {
+// Generic, as cs is: a written Option[fn() -> int] would make the
+// instance first, without the mark, before any literal does.
+fn co[F: fn() -> int](o: Option[F]) -> int {
     match o {
         Some(f) => return f()
-        None => return 0
+        None    => return 0
     }
 }
 
 fn ct(t: (fn() -> int, int)) -> int => t.0() + t.1
+
+struct Box[F] {
+    f: F
+}
+
+fn cs[F: fn() -> int](b: Box[F]) -> int => (b.f)()
 `
 	plain := "fn() -> int { return 3 }"
 	capt := "fn() -> int { return s.len() }"
 	var cells []plainJoinCell
-	for _, join := range []string{"if", "match"} {
+	for _, join := range []string{"if", "match", "seq"} {
 		for _, which := range []string{"first", "second", "both", "neither"} {
 			a, b := plain, plain
 			switch which {
@@ -64,13 +74,20 @@ fn ct(t: (fn() -> int, int)) -> int => t.0() + t.1
 				{"bare", "%s", "cb"},
 				{"option", "Some(%s)", "co"},
 				{"tuple", "(%s, 1)", "ct"},
+				{"struct", "Box{ f: %s }", "cs"},
 			} {
 				wa := strings.Replace(where.wrap, "%s", a, 1)
 				wb := strings.Replace(where.wrap, "%s", b, 1)
 				var d string
-				if join == "if" {
+				switch join {
+				case "if":
 					d = "let d = if k < 9 { " + wa + " } else { " + wb + " }"
-				} else {
+				case "seq":
+					// No join: the instance made first, by a, and d after
+					// it, of the second closure (the leader's ask on #2257:
+					// which closure the instance saw first).
+					d = "let a = " + wa + "\n    discard a\n    let d = " + wb
+				default:
 					d = "let d = match k {\n        0 => " + wa + "\n        _ => " + wb + "\n    }"
 				}
 				for _, use := range []struct{ name, body string }{
@@ -82,7 +99,7 @@ fn ct(t: (fn() -> int, int)) -> int => t.0() + t.1
 					cells = append(cells, plainJoinCell{
 						name:     join + " " + which + " " + where.name + " " + use.name,
 						src:      src,
-						captures: which != "neither",
+						captures: which != "neither" && (join != "seq" || which != "first"),
 						use:      use.name,
 						where:    where.name,
 					})
@@ -133,7 +150,7 @@ func TestPlainJoin(t *testing.T) {
 	if len(main) != len(cells) {
 		t.Errorf("%s has %d cells, the table %d", plainJoinGolden, len(main), len(cells))
 	}
-	unsafe := 0
+	unsafe, newly := 0, 0
 	for _, c := range cells {
 		m, ok := main[c.name]
 		if !ok {
@@ -142,9 +159,10 @@ func TestPlainJoin(t *testing.T) {
 		}
 		got := plainJoinOutcome(t, c.src)
 		// An Option of a function is moved, not copied, on main even
-		// when no branch captures (Some(f) does not keep the mark),
-		// and is still: only the call is accepted there.
-		want := c.use == "called" || (!c.captures && c.where != "option")
+		// when no branch captures: Some(f) shared one instance with
+		// Some of a closure with captures. With an instance of its own
+		// it is copied, as a bare one is: newly accepted, and safe.
+		want := c.use == "called" || !c.captures
 		switch {
 		case want && got != "ok":
 			t.Errorf("%s: want it accepted, got %s\n%s", c.name, got, c.src)
@@ -153,9 +171,12 @@ func TestPlainJoin(t *testing.T) {
 		case m == "ok" && got != "ok":
 			unsafe++
 			t.Logf("refused, unsafe on main: %s (now %s)", c.name, got)
+		case m != "ok" && got == "ok" && !c.captures:
+			newly++
+			t.Logf("newly accepted, no branch captures: %s (main: %s)", c.name, m)
 		case m != "ok" && got == "ok":
 			t.Errorf("%s: main refused it (%s), and it is accepted now\n%s", c.name, m, c.src)
 		}
 	}
-	t.Logf("%d cells, %d unsafe on main and refused now", len(cells), unsafe)
+	t.Logf("%d cells, %d unsafe on main and refused now, %d newly accepted with no captures", len(cells), unsafe, newly)
 }

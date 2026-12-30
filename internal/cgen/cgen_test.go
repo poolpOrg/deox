@@ -428,7 +428,7 @@ func TestPrograms(t *testing.T) {
 			// captures in either, moved with captures in one, its
 			// environment freed once (#2249).
 			file:    "plainjoin.dx",
-			wantOut: "4 4 52 54\n",
+			wantOut: "4 4 52 54 6 6 52\n",
 		},
 		{
 			// Type arguments after an expression written as in an

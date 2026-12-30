@@ -7,6 +7,17 @@ fn cb(f: fn() -> int) -> int => f()
 
 fn ct(t: (fn() -> int, int)) -> int => t.0() + t.1
 
+fn co(o: Option[fn() -> int]) -> int {
+    match o {
+        Some(f) => return f()
+        None    => return 0
+    }
+}
+
+struct Box[F] {
+    f: F
+}
+
 fn main() {
     let s = "a string long enough to live on the heap, not inline"
     let k = s.len()
@@ -18,5 +29,10 @@ fn main() {
         _ => (fn() -> int { return s.len() }, 2)
     }
     let l = [b]
-    println(f"{cb(a)} {cb(a2)} {cb(l[0])} {ct(c)}")
+    // An Option and a generic struct of closures with no captures are
+    // copied; of one with captures, moved (main's review of #2257).
+    let o = if k < 9 { Some(fn() -> int { return 5 }) } else { Some(fn() -> int { return 6 }) }
+    let o2 = o
+    let x = if k < 9 { Box{ f: fn() -> int { return 7 } } } else { Box{ f: fn() -> int { return s.len() } } }
+    println(f"{cb(a)} {cb(a2)} {cb(l[0])} {ct(c)} {co(o)} {co(o2)} {(x.f)()}")
 }
