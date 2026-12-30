@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -55,7 +56,8 @@ func TestAndroidLibrary(t *testing.T) {
 	t.Cleanup(func() { _ = exec.Command(adb, "shell", "rm -rf "+remote).Run() })
 	cache := sharedCache(t)
 	std, _ := filepath.Abs("../../std")
-	// Not parallel: the panic rows read the one logcat of the device.
+	// Not parallel: the rows share the device, and the panic rows its
+	// one logcat, each finding its own line by its token.
 	for _, backend := range []string{"c", "llvm"} {
 		t.Run(backend, func(t *testing.T) {
 			dir := t.TempDir()
@@ -119,9 +121,10 @@ func TestAndroidLibrary(t *testing.T) {
 					t.Fatal(err)
 				}
 				token := n.Int64() + 1
-				if out, err := exec.Command(adb, "logcat", "-c").CombinedOutput(); err != nil {
-					t.Fatalf("adb logcat -c: %v\n%s", err, out)
-				}
+				// No logcat -c first: clearing a buffer being written fails
+				// at times ("failed to clear the 'main' log", #2380's ready
+				// run), and the token, new for each backend's row and each
+				// run, is what tells this panic's line from an earlier one.
 				out, status := run(fmt.Sprintf("./panic ./libpanicky.so %d", token))
 				words := fmt.Sprintf("panic: panicky token %d", token)
 				switch {
@@ -138,7 +141,8 @@ func TestAndroidLibrary(t *testing.T) {
 				if err != nil {
 					t.Fatalf("adb logcat -d: %v\n%s", err, log)
 				}
-				if !strings.Contains(string(log), words) {
+				// The whole line's end: token 12 is not 123's prefix.
+				if !regexp.MustCompile(`(?m)` + regexp.QuoteMeta(words) + `\r?$`).Match(log) {
 					t.Errorf("logcat's deox lines lack %q:\n%s", words, log)
 				}
 			})
