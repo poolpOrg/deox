@@ -5495,11 +5495,12 @@ Calling C is a first-class, zero-marshalling operation:
     with `dx`, `main`, and its allocator `malloc`, `calloc`,
     `realloc` and `free`, which its headers define as macros), and the
     name of an `extern "c"` function any package of the program
-    declares, std's included, since the export would take over the
-    program's own calls (#2277).
+    declares, std's included, whether or not anything calls it, since
+    the export would take over the program's own calls of it (#2277).
   - **Refused at the build, in deox's words:** a name the C library's
-    headers declare, which the generated C includes (`read`, `write`,
-    `printf`), where the C compiler refuses the export's C face.
+    headers declare, which the generated C includes, a function's
+    (`read`, `write`, `printf`) or a value's (`stdout`, `errno`), where
+    the C compiler refuses the export's C face.
   - **Not detected:** a name the C library defines and nothing in the
     program declares (`inet_pton`). Such an export takes the C
     library's function for the whole program, the host's calls

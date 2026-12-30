@@ -1,5 +1,5 @@
 // An export takes its C name for the whole program, so it may not be
-// one the program itself calls through extern "c", in its own package
+// one the program itself declares through extern "c", in its own package
 // or in std's, nor one the runtime's headers define (#2277).
 import "ffi"
 import "database/sqlite"
@@ -7,9 +7,9 @@ import "database/sqlite"
 extern "c" fn my_helper(x: ffi.c_int) -> ffi.c_int
 extern "c" fn my_count() -> ffi.c_int
 
-@export("my_helper") fn mine(x: ffi.c_int) -> ffi.c_int => x            // ERROR "the program itself calls C's my_helper, declared extern in main, and an export of that name would take it over for the whole program; choose another name (SPEC §9)"
-@export("my_count") let counted: ffi.c_int = 0                         // ERROR "the program itself calls C's my_count, declared extern in main"
-@export("sqlite3_libversion") fn version() -> ffi.c_int => 3 as ffi.c_int // ERROR "the program itself calls C's sqlite3_libversion, declared extern in database/sqlite"
+@export("my_helper") fn mine(x: ffi.c_int) -> ffi.c_int => x            // ERROR "the program itself declares C's my_helper, extern in main, and an export of that name would take it over for the whole program; choose another name (SPEC §9)"
+@export("my_count") let counted: ffi.c_int = 0                         // ERROR "the program itself declares C's my_count, extern in main"
+@export("sqlite3_libversion") fn version() -> ffi.c_int => 3 as ffi.c_int // ERROR "the program itself declares C's sqlite3_libversion, extern in database/sqlite"
 @export("malloc") fn alloc(n: int) -> int => n                          // ERROR "would take a name the runtime's headers define: the runtime's allocator, malloc, calloc, realloc and free, is C's for the whole program; choose another"
 @export("free") fn release(p: *ffi.c_void) -> int => 0                  // ERROR "would take a name the runtime's headers define"
 @export("my_own") fn mine_too() -> ffi.c_int => 1 as ffi.c_int

@@ -193,7 +193,7 @@ func (c *Checker) checkExportsTakeNoExtern() {
 		}
 		e := c.cExports[name]
 		c.file = e.file
-		c.chapterf(chapterLayout, e.at, "@export(%q): the program itself calls C's %s, declared extern in %s, and an export of that name would take it over for the whole program; choose another name (SPEC §9)", name, name, path)
+		c.chapterf(chapterLayout, e.at, "@export(%q): the program itself declares C's %s, extern in %s, and an export of that name would take it over for the whole program; choose another name (SPEC §9)", name, name, path)
 	}
 }
 

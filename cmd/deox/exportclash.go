@@ -17,7 +17,7 @@ var (
 // exportNameClash reads a failed compile of the unit whose C text is
 // unit for an error at an @export's own C face: one the compiler puts
 // on the export's C name where the generated code declares or defines
-// it, whatever its words (gcc's "conflicting types for 'read'", clang's
+// it, a function or a value, whatever its words (gcc's "conflicting types for 'read'", clang's
 // "at most one overload for a given name may lack the 'overloadable'
 // attribute" over glibc's fortified headers). The C library's headers,
 // which the generated C includes, declare that name. It returns deox's
@@ -45,8 +45,13 @@ func exportNameClash(out, unit string, sites map[string]string) string {
 		}); j >= 0 {
 			name = rest[:j]
 		}
+		// The export's C name, whole, where the error points: its C face,
+		// a function's (name followed by its parameters) or a value's
+		// (stdout, which a header declares too). The generated code
+		// names the program's own functions by their mangled names, so
+		// a C name at an error's place is the export's.
 		site, ok := sites[name]
-		if !ok || seen[name] || !strings.HasPrefix(strings.TrimLeft(rest[len(name):], " "), "(") {
+		if !ok || seen[name] || name == "" {
 			continue
 		}
 		seen[name] = true
