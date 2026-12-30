@@ -19,7 +19,9 @@ import (
 //   - closureshare_letbound.dx: kept in a let first; it owns its
 //     environment;
 //   - closureshare_task.dx: captured by a task of a group, while main
-//     copies the same values.
+//     copies the same values;
+//   - closureshare_join.dx: an if that joins two such closures, given at
+//     the bound (main's review of #2247).
 //
 // Each runs three times under ThreadSanitizer and once under
 // AddressSanitizer with UndefinedBehaviorSanitizer, on both backends,
@@ -41,6 +43,7 @@ func TestClosureSharesUnderSanitizers(t *testing.T) {
 				{"bound", "2200000\n"},
 				{"letbound", "2200000\n"},
 				{"task", "task 1100000\nmain 1100000\n"},
+				{"join", "2200000\n"},
 			} {
 				for _, san := range []struct {
 					name, flags string

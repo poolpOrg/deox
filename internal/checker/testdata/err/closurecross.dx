@@ -1,0 +1,21 @@
+// A variable whose closure may cross tasks takes only a closure that
+// may (SPEC §6.3, #2222): one whose captures are shareable and which
+// changes none of them. One whose first closure has no captures takes
+// only another without, as before. The messages name the assignment
+// (syntax's review of #2247).
+
+fn seven() -> int => 7
+
+fn main() {
+    let k = 5
+    let mut f = fn() -> int { return k * 2 }
+    let mut n = 0
+    f = fn() -> int {  // ERROR "this closure cannot be given in assignment to f: what it is given for crosses tasks, and a closure crosses only when everything it captures is shareable and it changes none of it (SPEC §6.3)"
+        n += 1
+        return n
+    }
+    f = seven
+    let mut g = fn() -> int { return 3 }
+    g = fn() -> int { return k }  // ERROR "a closure with captures cannot be given in assignment to g: a function value that crosses tasks or is copied must be a named function or a closure without captures"
+    println(f"{f()} {g()}")
+}

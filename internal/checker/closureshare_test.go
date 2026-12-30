@@ -15,6 +15,12 @@ import (
 // function type, a parameter's, a field's or a channel's element, has no
 // captures the checker can see, and is not shareable.
 //
+// The joins of two closures (main's review of #2247): an if's branches,
+// one T given two, a list's elements. Each takes the weaker of the two,
+// so that a closure that may not cross is never given a type that says
+// it may, nor one with captures a type that says it has none. That last
+// was main's own bug (plainjoin): its cells main accepted are refused.
+//
 // testdata/closureshare.golden holds the outcomes main's checker gave
 // (DEOX_UPDATE_CLOSURESHARE=1 writes it, at the merge base it was made
 // from). Every cell has the outcome closureShareWant says; none main
@@ -37,7 +43,7 @@ var closureShareCaptures = []struct{ name, let, body string }{
 }
 
 // Where the value is used.
-var closureShareUses = []string{"bound", "letbound", "task", "reassign", "param", "field", "chan"}
+var closureShareUses = []string{"bound", "letbound", "task", "reassign", "param", "field", "chan", "ifjoin", "pick", "list", "listbound", "plainjoin"}
 
 const closureSharePrelude = `import "task"
 
@@ -59,6 +65,8 @@ struct Box {
 }
 
 fn seven() -> int => 7
+
+fn pick[F](a: F, b: F) -> F => b
 `
 
 type closureShareCell struct {
@@ -67,6 +75,7 @@ type closureShareCell struct {
 	// its captures are known.
 	shareable bool
 	use       string
+	kind      string
 }
 
 func closureShareCells() []closureShareCell {
@@ -107,6 +116,30 @@ func closureShareCells() []closureShareCell {
 					body = "println(f\"{call(" + f.lit + ")}\")"
 				case "field":
 					body = "let b = Box{ f: " + f.lit + " }\n    let g = task.group()\n    g.start(fn() { println(f\"{(b.f)()}\") })"
+				case "ifjoin":
+					// An if that joins a closure that may cross with this
+					// one: the join is shareable only if both are (main's
+					// review of #2247).
+					body = "let k0 = 1\n    let d = if k0 > 9 { fn() -> int { return k0 * 2 } } else { " + f.lit + " }\n    println(f\"{par(d)}\")"
+				case "pick":
+					// Two closures for one T of a function with no bound:
+					// T is the weaker, and nothing crosses.
+					body = "let k0 = 1\n    let c = pick(fn() -> int { return k0 * 2 }, " + f.lit + ")\n    println(f\"{c()}\")"
+				case "list":
+					// A list of a closure that may cross and this one:
+					// nothing crosses.
+					body = "let k0 = 1\n    let fs = [fn() -> int { return k0 * 2 }, " + f.lit + "]\n    println(f\"{fs.len()}\")"
+				case "listbound":
+					// The same list's first element at the bound: the
+					// elements' type says nothing of their captures.
+					body = "let k0 = 1\n    let fs = [fn() -> int { return k0 * 2 }, " + f.lit + "]\n    println(f\"{par(fs[0])}\")"
+				case "plainjoin":
+					// An if that joins a closure with no captures with this
+					// one, then copies the result: on main the join took the
+					// first branch's Plain, and a closure with captures was
+					// copied as one with none, its environment freed twice
+					// (an ASan use-after-free on main 6074a1462).
+					body = "let k0 = 1\n    let d = if k0 > 9 { fn() -> int { return 3 } } else { " + f.lit + " }\n    let e = d\n    println(f\"{d()} {e()}\")"
 				case "chan":
 					body = "let c = chan fn() -> int(1)\n    c <- " + f.lit + "\n    let g = <-c"
 				}
@@ -120,7 +153,7 @@ func closureShareCells() []closureShareCell {
 					src += "    " + f.let + "\n"
 				}
 				src += "    " + body + "\n}\n"
-				cells = append(cells, closureShareCell{name: kind + " " + f.capture + " " + use, src: src, shareable: f.shareable, use: use})
+				cells = append(cells, closureShareCell{name: kind + " " + f.capture + " " + use, src: src, shareable: f.shareable, use: use, kind: kind})
 			}
 		}
 	}
@@ -131,11 +164,27 @@ func closureShareCells() []closureShareCell {
 // value is shareable and the checker can see its captures, refused
 // everywhere else.
 func closureShareWant(c closureShareCell) bool {
+	if c.kind == "named" && (c.use == "ifjoin" || c.use == "plainjoin") {
+		// A bare function's name as an if's branch is refused on main
+		// as well ("this call returns nothing"), a matter of its own.
+		return false
+	}
 	switch c.use {
-	case "bound", "letbound", "task", "reassign":
+	case "bound", "letbound", "task", "reassign", "ifjoin":
 		return c.shareable
+	case "pick", "list":
+		return true
+	case "plainjoin":
+		return c.kind == "named" || c.kind == "lit0"
 	}
 	return false
+}
+
+// closureShareMainBug says a cell main accepted is refused now because
+// main's checker let it through unsound: a closure with captures joined
+// with one without took the Plain type, and was copied as one with none.
+func closureShareMainBug(c closureShareCell) bool {
+	return c.use == "plainjoin" && c.kind != "named" && c.kind != "lit0"
 }
 
 func closureShareOutcome(t *testing.T, src string) string {
@@ -178,7 +227,7 @@ func TestClosureShareable(t *testing.T) {
 	if len(main) != len(cells) {
 		t.Errorf("%s has %d cells, the table %d", closureShareGolden, len(main), len(cells))
 	}
-	newly := 0
+	newly, mainBug := 0, 0
 	for _, c := range cells {
 		m, ok := main[c.name]
 		if !ok {
@@ -187,6 +236,9 @@ func TestClosureShareable(t *testing.T) {
 		}
 		got := closureShareOutcome(t, c.src)
 		switch {
+		case m == "ok" && got != "ok" && closureShareMainBug(c):
+			mainBug++
+			t.Logf("refused, main's bug: %s (now %s)", c.name, got)
 		case m == "ok" && got != "ok":
 			t.Errorf("%s: main accepted it, now %s\n%s", c.name, got, c.src)
 		case closureShareWant(c) && got != "ok":
@@ -205,5 +257,5 @@ func TestClosureShareable(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d cells, %d newly accepted", len(cells), newly)
+	t.Logf("%d cells, %d newly accepted, %d refused that main accepted unsound", len(cells), newly, mainBug)
 }
