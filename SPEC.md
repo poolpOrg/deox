@@ -5514,11 +5514,22 @@ types are 32 bits on every 32-bit target), held to each target's C
 compiler by `TestFfiTypesMatchC`, C strings, and `string_data` and
 `string_from` to pass a string's bytes to C and to take a buffer's
 back, where a pointer `cstring.ptr()` or `string_data` gives is
-refused, by what is written, when it would outlive its owner: kept
-past the statement a temporary owner is dropped at, or returned when
-the owner is a local of the function (#2269), while a pointer stored
-in a field or a container, or one a C function keeps past the call, is
-the program's to get right; `ffi.c_strdup(s)` is the copy C keeps, in
+refused, by what is written, when it would outlive its owner (#2269):
+kept past the statement a temporary owner is dropped at; returned when
+the owner is a local of the function or of the closure returning it;
+or assigned to a variable declared outside the block the owner is
+dropped at the end of, a mut parameter and a variable a closure
+changes among them, or to a field of one. Each is seen through a
+literal's fields and elements and a variant's payload, `Some` and
+`Ok` among them, at any depth. What a call gives back is not followed,
+since a signature does not say where its pointer points, and so these
+are the program's to get right: a pointer a function or a method
+returns into its argument or receiver (a wrapper's `p()` of a local,
+C's `strchr` of `c.ptr()`), a pointer a closure returns into what it
+captured, its own copy, kept past the closure (`let p = mk()()`), one
+handed to a method or a C function that keeps it (a list's `push`,
+C's `BIO_new_mem_buf`), and one made through `ffi.address`, inside
+`unsafe`; `ffi.c_strdup(s)` is the copy C keeps, in
 the C library's memory for C to free, and is not in a build for
 `none`, which has no C library; `link` directives become `-l` flags, collected from the
 packages a program imports and from no others.

@@ -10,66 +10,82 @@ import (
 
 // cstring.ptr() and ffi.string_data(s) are the two safe ways std hands
 // C a deox buffer, and neither result is tied to its owner: the pointer
-// is valid while the cstring or the string lives (#2269). Two shapes
+// is valid while the cstring or the string lives (#2269). Three shapes
 // keep it past that, with no unsafe written, and are refused here, in
-// a function's body, by what is written:
+// the body of a function and of each closure, by what is written:
 //
 //   - the owner is a temporary, dropped at the end of its statement
 //     (SPEC §2.9, "Evaluation order and temporaries"), and the pointer
 //     is kept past the statement: a let's value, an assignment's, a
-//     return's, or a part of a literal that is one of these;
-//   - the owner is a local of the function, dropped as it returns, and
-//     the pointer is returned, as it is or through a let or an
-//     assignment of a local that holds it.
+//     return's or a closure's result;
+//   - the owner is a local of the function or the closure, dropped as
+//     it returns, and the pointer is returned, as it is or through
+//     locals that hold it;
+//   - the owner is a local of a block, a loop's body or an if's branch
+//     among them, dropped at the block's end, and the pointer is
+//     assigned to a variable declared outside the block, or to a field
+//     of one: a mut parameter's, the caller's, and a variable a closure
+//     changes, its maker's, are such variables.
 //
-// Either is seen through parentheses, an if's or a match's arms and a
-// block's value, the fields of a struct literal and the elements of a
-// tuple, array or collection literal, and an as. An argument of a call
-// is used inside the statement and stops the search: strlen(
+// Each is seen through parentheses, an if's or a match's arms and a
+// block's value, the fields of a struct literal, the elements of a
+// tuple, array or collection literal, a variant's constructor (Some,
+// Ok, Err, a user enum's), and an as, at any depth. An argument of a
+// call is used inside the statement and stops the search: strlen(
 // ffi.to_cstring(s).ptr()) is what the pointer is for. A string
 // literal is never dropped; a borrowed parameter is the caller's; a
 // package-level binding lives as long as the program.
 //
-// Not covered, and said so in SPEC §9: a pointer stored in a field
-// or a container that outlives its owner, one laundered through
-// ffi.address and ffi.ptr_at, which unsafe holds, and one a C function
-// keeps past the call, which is that function's contract (SPEC §9).
+// What a call gives back is not followed, since a signature does not
+// say where its pointer points. So these are not covered, and SPEC §9
+// names them (TestDanglingNotSeen holds them): a pointer a function or
+// a method returns into its argument or receiver, a pointer a closure
+// returns into what it captured, its own copy, kept past the closure,
+// one handed to a method or a C function that keeps it, and one made
+// through ffi.address, inside unsafe.
 
 // keptLeaves calls leaf on each expression e's value may be, through
-// what passes a value on unchanged or as a part of a literal.
-func keptLeaves(e ast.Expr, leaf func(ast.Expr)) {
+// what passes a value on unchanged or as a part of a value.
+func (c *Checker) keptLeaves(e ast.Expr, leaf func(ast.Expr)) {
 	switch x := unparen(e).(type) {
 	case nil:
 	case *ast.IfExpr:
-		ifLeaves(x.If, leaf)
+		c.ifLeaves(x.If, leaf)
 	case *ast.MatchExpr:
 		for _, arm := range x.Arms {
-			keptLeaves(arm.Body, leaf)
+			c.keptLeaves(arm.Body, leaf)
 		}
 	case *ast.BlockExpr:
-		blockLeaves(x.Block, leaf)
+		c.blockLeaves(x.Block, leaf)
 	case *ast.StructLit:
 		for _, f := range x.Fields {
-			keptLeaves(f.Value, leaf)
+			c.keptLeaves(f.Value, leaf)
 		}
 	case *ast.TupleLit:
 		for _, el := range x.Elems {
-			keptLeaves(el, leaf)
+			c.keptLeaves(el, leaf)
 		}
 	case *ast.ArrayLit:
 		for _, el := range x.Elems {
-			keptLeaves(el, leaf)
+			c.keptLeaves(el, leaf)
 		}
 	case *ast.CollectionLit:
 		for _, el := range x.Elems {
-			keptLeaves(el, leaf)
+			c.keptLeaves(el, leaf)
 		}
 		for _, el := range x.Values {
-			keptLeaves(el, leaf)
+			c.keptLeaves(el, leaf)
 		}
 	case *ast.CallExpr:
 		if x.As && !x.Downcast && len(x.Args) == 1 {
-			keptLeaves(x.Args[0].Value, leaf)
+			c.keptLeaves(x.Args[0].Value, leaf)
+			return
+		}
+		if c.constructs(x) {
+			// A variant holds its payload as a literal holds its fields.
+			for _, a := range x.Args {
+				c.keptLeaves(a.Value, leaf)
+			}
 			return
 		}
 		leaf(x)
@@ -78,24 +94,33 @@ func keptLeaves(e ast.Expr, leaf func(ast.Expr)) {
 	}
 }
 
-func ifLeaves(s *ast.IfStmt, leaf func(ast.Expr)) {
-	blockLeaves(s.Then, leaf)
+// constructs says whether call makes a variant of an enum, Some(x) and
+// Ok(x) among them.
+func (c *Checker) constructs(call *ast.CallExpr) bool {
+	if ci := c.info.Calls[call]; ci != nil && ci.Variant != nil {
+		return true
+	}
+	return c.info.Variants[call] != nil || c.info.Variants[call.Fun] != nil
+}
+
+func (c *Checker) ifLeaves(s *ast.IfStmt, leaf func(ast.Expr)) {
+	c.blockLeaves(s.Then, leaf)
 	switch el := s.Else.(type) {
 	case *ast.Block:
-		blockLeaves(el, leaf)
+		c.blockLeaves(el, leaf)
 	case *ast.IfStmt:
-		ifLeaves(el, leaf)
+		c.ifLeaves(el, leaf)
 	}
 }
 
 // blockLeaves: a block's value is its last statement's, when that is
 // an expression.
-func blockLeaves(b *ast.Block, leaf func(ast.Expr)) {
+func (c *Checker) blockLeaves(b *ast.Block, leaf func(ast.Expr)) {
 	if b == nil || len(b.Stmts) == 0 {
 		return
 	}
 	if es, ok := b.Stmts[len(b.Stmts)-1].(*ast.ExprStmt); ok {
-		keptLeaves(es.X, leaf)
+		c.keptLeaves(es.X, leaf)
 	}
 }
 
@@ -133,38 +158,88 @@ func (c *Checker) temporary(e ast.Expr) bool {
 	return false
 }
 
-// danglingPointers refuses both shapes in the body of fd, a function
-// or a method.
+// placeRoot is the variable an assignment's target is a part of: x in
+// x, x.f, x[i] and their compositions.
+func placeRoot(e ast.Expr) *ast.Ident {
+	for {
+		switch x := unparen(e).(type) {
+		case *ast.Ident:
+			return x
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		default:
+			return nil
+		}
+	}
+}
+
+// blockSpan is where a block lies in its file, by offset.
+type blockSpan struct{ from, to int }
+
+// danglingPointers refuses the three shapes in the body of d, a
+// function or a method, and in the body of each closure in it, each
+// with its own locals.
 func (c *Checker) danglingPointers(d *ast.FuncDecl) {
 	if d.Body == nil {
 		return
 	}
-	// The ranges of the closures in the body: a return there is the
-	// closure's, and its locals are not the function's to drop.
-	var lits [][2]int
+	var lits []*ast.FuncLit
+	var blocks []blockSpan
 	walkAST(reflect.ValueOf(d.Body), func(n any) {
-		if lit, ok := n.(*ast.FuncLit); ok {
-			lits = append(lits, [2]int{lit.At.Offset, litEnd(lit)})
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			lits = append(lits, x)
+		case *ast.Block:
+			blocks = append(blocks, blockSpan{x.At.Offset, x.End.Offset})
 		}
 	})
-	inLit := func(off int) bool {
+	// blockOf is the innermost block a declaration is in.
+	blockOf := func(off int) blockSpan {
+		best := blockSpan{-1, 1 << 62}
+		for _, b := range blocks {
+			if off >= b.from && off <= b.to && b.to-b.from < best.to-best.from {
+				best = b
+			}
+		}
+		return best
+	}
+	shown := map[ast.Expr]bool{}
+	c.danglingIn(d.Body, nil, "function", lits, blockOf, shown)
+	for _, lit := range lits {
+		var inner []*ast.FuncLit
 		for _, l := range lits {
-			if off >= l[0] && off <= l[1] {
+			if l != lit && l.At.Offset >= lit.At.Offset && litEnd(l) <= litEnd(lit) {
+				inner = append(inner, l)
+			}
+		}
+		c.danglingIn(lit.Body, lit.Expr, "closure", inner, blockOf, shown)
+	}
+}
+
+// danglingIn checks one body, a block or a closure's => expression,
+// leaving out what is in the closures inner holds, which are checked
+// as bodies of their own.
+func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inner []*ast.FuncLit, blockOf func(int) blockSpan, shown map[ast.Expr]bool) {
+	inLit := func(off int) bool {
+		for _, l := range inner {
+			if off >= l.At.Offset && off <= litEnd(l) {
 				return true
 			}
 		}
 		return false
 	}
-	// The function's own locals, which it drops as it returns, and the
-	// locals that hold a pointer into one of them: its owner, and
-	// whether a cstring's ptr() gave it.
+	// The body's own locals, which it drops as it returns or as their
+	// block ends, and the locals that hold a pointer into one of them:
+	// its owner, and whether a cstring's ptr() gave it.
 	type held struct {
 		owner *types.Var
 		ptr   bool
 	}
 	own := map[*types.Var]bool{}
 	holds := map[*types.Var]held{}
-	// ownerOf is the local of the function a leaf points into, if any.
+	// ownerOf is the local of the body a leaf points into, if any.
 	ownerOf := func(e ast.Expr) (held, bool) {
 		if id, ok := unparen(e).(*ast.Ident); ok {
 			v, _ := c.info.Uses[id].(*types.Var)
@@ -182,9 +257,8 @@ func (c *Checker) danglingPointers(d *ast.FuncDecl) {
 		}
 		return held{v, ptr}, true
 	}
-	shown := map[ast.Expr]bool{}
 	kept := func(value ast.Expr) {
-		keptLeaves(value, func(leaf ast.Expr) {
+		c.keptLeaves(value, func(leaf ast.Expr) {
 			owner, ptr := c.bufferPointer(leaf)
 			if owner == nil || !c.temporary(owner) || shown[leaf] {
 				return
@@ -197,66 +271,107 @@ func (c *Checker) danglingPointers(d *ast.FuncDecl) {
 			c.chapterf(chapterLayout, leaf.Pos(), "this string is a temporary, dropped at the end of the statement, and the pointer ffi.string_data gives would outlive it: keep the string in a let and take string_data where it is passed (SPEC §2.9)")
 		})
 	}
-	alias := func(v *types.Var, value ast.Expr) {
-		keptLeaves(value, func(leaf ast.Expr) {
-			if h, ok := ownerOf(leaf); ok {
-				holds[v] = h
-			}
-		})
+	giver := func(h held) string {
+		if h.ptr {
+			return "its ptr() gives"
+		}
+		return "ffi.string_data gives"
 	}
-	// First the lets and the assignments, in the order written, then
-	// the returns, which a let inside a match arm's block may feed.
-	walkAST(reflect.ValueOf(d.Body), func(n any) {
-		switch s := n.(type) {
-		case *ast.LetStmt:
-			kept(s.Value)
-			if inLit(s.At.Offset) {
-				return
-			}
-			bp, ok := s.Pattern.(*ast.BindPat)
-			if !ok {
-				return
-			}
-			v := c.info.Defs[bp]
-			if v == nil {
-				return
-			}
-			alias(v, s.Value)
-			if !v.Borrowed && v.Root == nil {
-				own[v] = true
-			}
-		case *ast.AssignStmt:
-			kept(s.RHS)
-			if inLit(s.At.Offset) || s.Op != token.ASSIGN {
-				return
-			}
-			if id, ok := unparen(s.LHS).(*ast.Ident); ok {
-				if v, ok := c.info.Uses[id].(*types.Var); ok && v.Depth > 0 {
-					alias(v, s.RHS)
-				}
-			}
-		}
-	})
-	walkAST(reflect.ValueOf(d.Body), func(n any) {
-		s, ok := n.(*ast.ReturnStmt)
-		if !ok {
-			return
-		}
-		kept(s.Value)
-		if inLit(s.At.Offset) {
-			return
-		}
-		keptLeaves(s.Value, func(leaf ast.Expr) {
+	returned := func(value ast.Expr) {
+		kept(value)
+		c.keptLeaves(value, func(leaf ast.Expr) {
 			h, ok := ownerOf(leaf)
 			if !ok || shown[leaf] {
 				return
 			}
 			shown[leaf] = true
-			giver := "ffi.string_data gives"
-			if h.ptr {
-				giver = "its ptr() gives"
-			}
-			c.chapterf(chapterLayout, leaf.Pos(), "%s is a local of this function, dropped as it returns, so the pointer %s would dangle: return the string itself, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), giver)
+			c.chapterf(chapterLayout, leaf.Pos(), "%s is a local of this %s, dropped as it returns, so the pointer %s would dangle: return the string itself, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), whose, giver(h))
 		})
-	})
+	}
+	// assigned is target = value: a local of the body that comes to
+	// hold a pointer into another, or a variable declared outside the
+	// block the owner is dropped at the end of, which is refused.
+	assigned := func(target, value ast.Expr) {
+		id := placeRoot(target)
+		if id == nil {
+			return
+		}
+		v, ok := c.info.Uses[id].(*types.Var)
+		if !ok {
+			return
+		}
+		c.keptLeaves(value, func(leaf ast.Expr) {
+			h, ok := ownerOf(leaf)
+			if !ok {
+				return
+			}
+			b := blockOf(h.owner.Pos().Offset)
+			if at := v.Pos().Offset; own[v] && at >= b.from && at <= b.to {
+				// Declared in the owner's block or in one inside it:
+				// dropped no later than the owner, and returned only as
+				// one that holds its pointer.
+				if _, isIdent := unparen(target).(*ast.Ident); isIdent {
+					holds[v] = h
+				}
+				return
+			}
+			if shown[leaf] {
+				return
+			}
+			shown[leaf] = true
+			c.chapterf(chapterLayout, leaf.Pos(), "%s is dropped at the end of the block it is declared in, and %s, declared outside that block, would keep the pointer %s past it: declare %s where %s is, so that it lives as long, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), id.Name, giver(h), h.owner.Name(), id.Name)
+		})
+	}
+	var roots []any
+	if body != nil {
+		roots = append(roots, body)
+	}
+	if result != nil {
+		roots = append(roots, result)
+	}
+	// First the lets and the assignments, in the order written, then
+	// the returns, which a let inside a match arm's block may feed.
+	for _, root := range roots {
+		walkAST(reflect.ValueOf(root), func(n any) {
+			switch s := n.(type) {
+			case *ast.LetStmt:
+				if inLit(s.At.Offset) {
+					return
+				}
+				kept(s.Value)
+				bp, ok := s.Pattern.(*ast.BindPat)
+				if !ok {
+					return
+				}
+				v := c.info.Defs[bp]
+				if v == nil {
+					return
+				}
+				if !v.Borrowed && v.Root == nil {
+					own[v] = true
+				}
+				c.keptLeaves(s.Value, func(leaf ast.Expr) {
+					if h, ok := ownerOf(leaf); ok {
+						holds[v] = h
+					}
+				})
+			case *ast.AssignStmt:
+				if inLit(s.At.Offset) || s.Op != token.ASSIGN {
+					return
+				}
+				kept(s.RHS)
+				assigned(s.LHS, s.RHS)
+			}
+		})
+	}
+	for _, root := range roots {
+		walkAST(reflect.ValueOf(root), func(n any) {
+			if s, ok := n.(*ast.ReturnStmt); ok && !inLit(s.At.Offset) {
+				returned(s.Value)
+			}
+		})
+	}
+	if result != nil {
+		returned(result)
+	}
 }
