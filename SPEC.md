@@ -5787,10 +5787,10 @@ fails with an error without the host's handler seeing it.
 the same header: it makes visible its exports and nothing of the
 runtime's, so that two libraries in one process each have their own,
 and a C function it declares and does not define is the host's, found
-when the library is loaded. Its runtime's threads never stop, so on
-ELF targets it is linked so that it stays loaded once opened, whatever
-`dlclose` says; on macOS unloading a deox dylib is not supported yet,
-and crashes the host (#2272). The targets of phones are
+when the library is loaded. Its runtime's threads never stop, so the
+library stays loaded once opened, whatever `dlclose` says (#2272): on
+ELF targets it is linked so, and on Darwin it pins its own image at
+its first call. The targets of phones are
 docs/mobile.md's later steps.
 
 ## 10. Compiler and toolchain

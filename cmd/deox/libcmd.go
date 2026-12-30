@@ -165,7 +165,8 @@ func writeShared(tc toolchain, info *checker.Info, out string, link, objects, li
 		// dlclose says (#2272). Its runtime's workers and timer, started
 		// by the first call, never stop (docs/mobile.md, "Stopping"), and
 		// a host that closed it, as a plug-in host does on a rescan, died
-		// of them running in unmapped text.
+		// of them running in unmapped text. A dylib, which ld64 cannot
+		// link so, pins itself at its first call (dx_lib_pin).
 		args = append(args, "-shared", "-Wl,-soname,"+filepath.Base(out), "-Wl,--version-script,"+filepath.Join(tmp, "exports"), "-Wl,-z,nodelete")
 	}
 	if err := os.WriteFile(filepath.Join(tmp, "exports"), []byte(list), 0o644); err != nil {

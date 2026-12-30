@@ -4045,7 +4045,32 @@ static void dx_lib_joined(void) {
 	pthread_mutex_unlock(&dx_lib_mu);
 }
 
+#if defined(__APPLE__) && defined(DX_LIB_SHARED)
+/* dx_lib_pin keeps this dylib loaded from its first call on (#2272): its
+ * workers and timer never stop (docs/mobile.md, "Stopping"), and a host
+ * that closed it, as a plug-in host does on a rescan, died of them
+ * running in unmapped text. ELF links the library -z nodelete; ld64 has
+ * no such flag, so the library opens its own image here, already
+ * loaded (RTLD_NOLOAD), marked never to be removed (RTLD_NODELETE), and
+ * never closes the handle, which holds a reference of its own besides.
+ * RTLD_LOCAL keeps the host's choice: the open adds no symbols to the
+ * global scope. The image is found by an address inside it: a static
+ * object's, so that no function pointer is taken for an object one. */
+#include <dlfcn.h>
+
+static const char dx_lib_anchor;
+
+static void dx_lib_pin(void) {
+	Dl_info info;
+	if (dladdr(&dx_lib_anchor, &info) == 0 || info.dli_fname == NULL) return;
+	(void)dlopen(info.dli_fname, RTLD_LAZY | RTLD_LOCAL | RTLD_NOLOAD | RTLD_NODELETE);
+}
+#endif
+
 static void dx_lib_start(void) {
+#if defined(__APPLE__) && defined(DX_LIB_SHARED)
+	dx_lib_pin();
+#endif
 	dx_init(0, NULL);
 	dx_stack_sizes();
 	dx_os_lib_threads(true);
