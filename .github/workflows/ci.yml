@@ -218,6 +218,22 @@ jobs:
           # The merge commit and its parents: a pull request's change is
           # the merge commit's difference from its first parent.
           fetch-depth: 2
+      # The merge this run tests against main's tip (scripts/ci-stale-base.sh):
+      # GitHub makes refs/pull/N/merge at a push and keeps it when main
+      # moves, so a ready mark's run tests an older main (30 of 54 ready
+      # runs on 30 December). A line always; a failure, with what to do,
+      # only when main's missed merges touched a file the pull request
+      # changes. Exit 2 (it could not tell) passes.
+      - name: The run's base and main's tip
+        if: steps.ready.outputs.ready == 'true' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          rc=0
+          git diff --name-only HEAD^1 HEAD | scripts/ci-stale-base.sh "$(git rev-parse HEAD^1)" "$PR" || rc=$?
+          [ "$rc" -ne 1 ]
       - id: jobs
         if: steps.ready.outputs.ready == 'true'
         env:
