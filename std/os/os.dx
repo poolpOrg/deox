@@ -39,6 +39,10 @@ pub struct File { }
 /// arguments.
 @builtin pub fn args() -> List[string]
 /// Opens an existing file for reading only; a write to it fails.
+/// Opening a path never makes a terminal the program's controlling one,
+/// here or in open_with, create, append, read_file and write_file, even
+/// for a program that leads its session: pty.spawn is how a child gets
+/// one.
 @builtin pub fn open(path: string) -> Result[File, io.Error]
 /// Everything from the file's position to its end, which may be "".
 /// On a pipe or a socket the task parks until the other side closes.

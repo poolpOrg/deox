@@ -1,0 +1,48 @@
+// noctty: a program that leads its session opens a pseudo-terminal's
+// slave by its path, one way each run, and the master is closed: the
+// terminal must not have become the program's controlling one, whose
+// hangup at the close would kill it (#2244). pty_test.go runs it under
+// setsid(1), once for each way.
+import "io"
+import "os"
+import "os/pty"
+import "os/term"
+
+fn open_by(how: string, path: string) -> Result[os.File, io.Error] {
+    if how == "open" {
+        return os.open(path)
+    }
+    if how == "open_with" {
+        let mut o = os.open_options()
+        o.read = true
+        o.write = true
+        return os.open_with(path, o)
+    }
+    if how == "create" {
+        return os.create(path)
+    }
+    return os.append(path)
+}
+
+// The slave, opened by path, with the master closed when this returns:
+// the slave is hung up then, and no longer reads as a terminal.
+fn slave(how: string) -> Result[os.File, io.Error] {
+    let m = pty.open()?
+    let f = open_by(how, m.slave_name())?
+    println(f"{how}: the slave a terminal {term.is_terminal(f)}")
+    return Ok(f)
+}
+
+fn main() {
+    let how = os.args()[1]
+    match slave(how) {
+        Ok(f)  => {
+            println(f"{how}: alive after the master's close")
+            discard f
+        }
+        Err(e) => {
+            eprintln(e.message())
+            os.exit(1)
+        }
+    }
+}
