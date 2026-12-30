@@ -405,21 +405,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPORT_WORKFLOW: apple.yml
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          # The verdict on a push is the script's apple_result: macOS
+          # and frames by name, never iOS (ci-quick-test.sh's rows).
+          NEEDS: ${{ toJSON(needs) }}
           REPORT_RUN_INPUT: ${{ inputs.report_run }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            # This run's verdict, from its jobs: a cancel is neither red
-            # nor green, and posts nothing.
-            RESULT=success
-            for r in $RESULTS; do
-              case "$r" in
-              failure) RESULT=failure ;;
-              cancelled) [ "$RESULT" = failure ] || RESULT=cancelled ;;
-              esac
-            done
-            export RESULT
-          else
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
             # By hand: a finished run of main, shown and not posted.
             REPORT_RUN=${REPORT_RUN_INPUT:-$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/apple.yml/runs?branch=main&event=push&status=completed&per_page=50" --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure")][0].id')}
             echo "reporting run $REPORT_RUN, posting nothing"

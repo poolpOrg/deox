@@ -38,6 +38,26 @@ apple.yml's dispatch with jobs: report. Writes slow-tests.txt in the
 working directory (ci.yml's report only)."""
 import json, os, re, subprocess, sys, collections
 
+
+def apple_result(needs):
+    """apple.yml's verdict on a push to main, from toJSON(needs): its
+    macOS and frames jobs by name. iOS reports without failing the run
+    (continue-on-error), and what a failed continue-on-error job reads
+    as in needs is not relied on: its result is never read here, so an
+    iOS failure alone is no red (failed_jobs still names it when the run
+    is red). A failure is red; anything else not a success (cancelled,
+    skipped, missing) is neither, and posts nothing."""
+    results = [needs.get(job, {}).get("result", "") for job in ("macos", "macos-frames")]
+    if "failure" in results:
+        return "failure"
+    return "success" if all(r == "success" for r in results) else "cancelled"
+
+
+if sys.argv[1:] == ["--apple-result"]:
+    # NEEDS in, the verdict out: apple.yml's rule, for ci-quick-test.sh.
+    print(apple_result(json.loads(os.environ.get("NEEDS") or "{}")))
+    sys.exit(0)
+
 REPO = os.environ["GITHUB_REPOSITORY"]
 RUN = os.environ.get("REPORT_RUN") or os.environ["GITHUB_RUN_ID"]
 SHA = os.environ.get("GITHUB_SHA", "")
@@ -79,6 +99,9 @@ if os.environ.get("REPORT_RUN"):
     _me = json.loads(gh("api", f"repos/{REPO}/actions/runs/{RUN}") or "{}")
     SHA, EVENT = _me.get("head_sha", ""), _me.get("event", "")
     RESULT = RESULT or _me.get("conclusion") or ""
+elif APPLE and not RESULT:
+    # apple.yml's report on a push to main: the verdict from its needs.
+    RESULT = apple_result(json.loads(os.environ.get("NEEDS") or "{}"))
 
 
 def compare(base, head):
