@@ -429,10 +429,28 @@ func builtinResult(t *testing.T, cc, header, name string) string {
 			"__size_t": "ffi.c_size_t", "size_t": "ffi.c_size_t",
 			"unsigned long": "ffi.c_ulong", "unsigned long long": "ffi.c_ulonglong", "unsigned int": "ffi.c_uint",
 		}[result]; ok {
+			if !strings.Contains(result, "size_t") {
+				sizeOfSizeT(t, cc, result)
+			}
 			return deox
 		}
 		t.Fatalf("%s spells %s's result %q, which this test does not know", cc, name, result)
 	}
 	t.Fatalf("no declaration of %s in %s's AST of %s", name, cc, header)
 	return ""
+}
+
+// sizeOfSizeT fails the test unless the C type ctype, which cc wrote
+// for a builtin's size_t result, is as wide as size_t on the host: the
+// binding names it by the type clang wrote, and is right only when that
+// type is size_t's width, which it is on an LP64 host and is not on an
+// LLP64 one, where unsigned long is narrower (syntax's review of #2280).
+func sizeOfSizeT(t *testing.T, cc, ctype string) {
+	t.Helper()
+	src := "#include <stddef.h>\n_Static_assert(sizeof(" + ctype + ") == sizeof(size_t), \"width\");\n"
+	cmd := exec.Command(cc, "-x", "c", "-fsyntax-only", "-")
+	cmd.Stdin = strings.NewReader(src)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("%s writes a builtin's size_t result as %s, which is not size_t's width here: %v\n%s", cc, ctype, err, out)
+	}
 }
