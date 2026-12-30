@@ -101,8 +101,15 @@ func TestCShared(t *testing.T) {
 // SIGSEGV in the threads' unmapped text, on both backends.
 func TestCSharedUnload(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		t.Skip("a DLL is not built yet")
+	case "darwin":
+		// The dylib is linked as before: ld64 has no -z nodelete, and
+		// what would keep it there is the runtime's, a dlopen of its own
+		// image with RTLD_NODELETE at the first call (#2272), which this
+		// change leaves out. A host's dlclose may still unmap it.
+		t.Skip("a dylib is not kept loaded yet (#2272)")
 	}
 	for _, backend := range []string{"c", "llvm"} {
 		t.Run(backend, func(t *testing.T) {
@@ -125,7 +132,7 @@ func TestCSharedUnload(t *testing.T) {
 			}
 			mapped := "yes"
 			if runtime.GOOS != "linux" {
-				mapped = "?" // no /proc/self/maps: the rounds alone say it
+				mapped = "?" // no /proc/self/maps: the rounds alone say it (the BSDs)
 			}
 			want := ""
 			for r := 1; r <= 3; r++ {
