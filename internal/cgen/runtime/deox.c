@@ -1227,6 +1227,7 @@ typedef struct dx_proc {
 	void *stacks[16];
 	int nstacks;
 	struct dx_proc *pending; /* dx_mon.pending's link */
+	bool refused;            /* pending for a refused thread (dx_mon.nrefused) */
 } dx_proc;
 
 typedef struct dx_worker {
@@ -3274,10 +3275,13 @@ static struct {
 	dx_worker *spares;
 	dx_proc *pending;
 	int nthreads, max_threads;
-	/* A thread to take a pending proc could not be started for want of
-	 * memory or of the system's leave, not at the limit: the monitor
-	 * tries again at each look until one starts (#2320). */
-	bool refused;
+	/* The pending procs whose thread could not be started for want of
+	 * memory or of the system's leave, not at the limit, each marked
+	 * (dx_proc.refused): the monitor tries one again at its next look
+	 * until each has a thread or a spare took it (#2320). Counted and
+	 * marked under mu wherever a proc joins or leaves the list, so a
+	 * start for one proc says nothing of another's (#2325's review). */
+	int nrefused;
 	_Atomic int armed;  /* the monitor is scanning, or will: no kick needed */
 	_Atomic int kicked; /* a kick it has not seen yet */
 	/* The monitor's own: the call each proc was in at the last scan,
@@ -3420,6 +3424,10 @@ static bool dx_spare_wait(dx_worker *w) {
 	if (dx_mon.pending != NULL) {
 		w->p = dx_mon.pending;
 		dx_mon.pending = w->p->pending;
+		if (w->p->refused) {
+			w->p->refused = false;
+			dx_mon.nrefused--;
+		}
 	} else {
 		w->spare_next = dx_mon.spares;
 		dx_mon.spares = w;
@@ -3504,7 +3512,8 @@ static bool dx_mon_hand(dx_proc *p) {
 		p->pending = dx_mon.pending;
 		dx_mon.pending = p;
 		if (failed != 0) {
-			dx_mon.refused = true;
+			p->refused = true;
+			dx_mon.nrefused++;
 			static bool said;
 			if (!said) {
 				said = true;
@@ -3513,8 +3522,6 @@ static bool dx_mon_hand(dx_proc *p) {
 				if (n > 0) (void)!write(2, b, n < (int)sizeof b ? (size_t)n : sizeof b - 1);
 			}
 		}
-	} else {
-		dx_mon.refused = false;
 	}
 	pthread_mutex_unlock(&dx_mon.mu);
 	return made;
@@ -3558,24 +3565,39 @@ static bool dx_dump_active(void);
  * that threads are made as the work asks and no faster. */
 static int64_t dx_mon_scan(void) {
 	if (dx_stopping() || dx_dump_active()) return DX_MON_SLOW_NS;
-	/* A proc left pending by a refused thread: given again, and looked
-	 * at again until it has one (dx_mon_hand). */
+	/* A proc left pending by a refused thread, the first of them in
+	 * the list: given again, and looked at again until it has one
+	 * (dx_mon_hand). A proc pending at the limit is not one: it waits
+	 * for a spare, and the scan goes on. */
 	pthread_mutex_lock(&dx_mon.mu);
 	dx_proc *again = NULL;
-	if (dx_mon.refused && dx_mon.pending != NULL) {
-		again = dx_mon.pending;
-		dx_mon.pending = again->pending;
+	if (dx_mon.nrefused > 0) {
+		dx_proc **at = &dx_mon.pending;
+		while (*at != NULL && !(*at)->refused) at = &(*at)->pending;
+		if (*at != NULL) {
+			again = *at;
+			*at = again->pending;
+			again->refused = false;
+			dx_mon.nrefused--;
+		}
 	}
 	pthread_mutex_unlock(&dx_mon.mu);
 	static int64_t backoff; /* the wait before the next try, or 0 */
 	if (again != NULL) {
-		if (!dx_mon_hand(again)) {
+		bool made = dx_mon_hand(again);
+		pthread_mutex_lock(&dx_mon.mu);
+		bool still = !made && again->refused;
+		pthread_mutex_unlock(&dx_mon.mu);
+		if (still) {
 			backoff = backoff == 0 ? DX_MON_SLOW_NS : backoff * 2;
 			if (backoff > DX_MON_REFUSED_MAX_NS) backoff = DX_MON_REFUSED_MAX_NS;
 			return backoff;
 		}
-		backoff = 0;
 	}
+	/* Nothing refused waits, or the retry started, or a spare took it:
+	 * the next refusal waits a millisecond first, as the first did
+	 * (asm's review of #2325). */
+	backoff = 0;
 	int n = dx_sched.nworkers, nforeign = 0;
 	bool demand = !dx_global_seems_empty();
 	dx_proc *take = NULL;
@@ -3603,6 +3625,14 @@ static int64_t dx_mon_scan(void) {
 	quiet++;
 	if (take != NULL) {
 		pthread_mutex_lock(&dx_mon.mu);
+		/* A take that passes this gate meets no limit in dx_mon_hand:
+		 * only this thread hands, nthreads only grows there, and a spare
+		 * is made only by dx_spare_wait, which takes a pending proc
+		 * first. So a take fails only by a refusal (or at the end), and
+		 * with one take a look and none while a retry is refused, a
+		 * refused proc and a proc pending at the limit are not the same
+		 * one. The count of refused procs (dx_mon.nrefused) keeps that
+		 * true without resting on this gate (#2325's review). */
 		bool can = dx_mon.spares != NULL || dx_mon.nthreads < dx_mon.max_threads;
 		pthread_mutex_unlock(&dx_mon.mu);
 		uint32_t was = dx_mon.seen[take->id]; /* this scan's reading */
@@ -12239,6 +12269,10 @@ static pthread_once_t dx_asite_once = PTHREAD_ONCE_INIT;
 static int dx_asite_mode = -1;
 static char dx_asite_func[128];
 static int dx_asite_line, dx_asite_from = 1;
+/* FUNC...@K-L refuses the K-th call to the L-th, and makes the later
+ * ones: a refusal that lasts a while and then ends, a thread the system
+ * refused for a time (#2325). 0 when no L was given. */
+static int dx_asite_to;
 /* FUNC...@K! refuses the K-th call alone: what a refusal left is then
  * met by code that can allocate, a collection in the panic's cleanup
  * among them (TestAllocSiteRows). */
@@ -12277,6 +12311,7 @@ static void dx_asite_init(void) {
 	v += n;
 	if (*v == ':') dx_asite_line = (int)strtol(v + 1, (char **)&v, 10);
 	if (*v == '@') dx_asite_from = (int)strtol(v + 1, (char **)&v, 10);
+	if (*v == '-') dx_asite_to = (int)strtol(v + 1, (char **)&v, 10);
 	if (*v == '!') dx_asite_only = true;
 	if (dx_asite_from < 1) dx_asite_from = 1;
 	dx_asite_mode = 1;
@@ -12291,7 +12326,7 @@ bool dx_asite_refused(dx_asite *s) {
 		if ((hits & (hits - 1)) == 0) dx_asite_say("hit", s, hits);
 		return false;
 	}
-	if (hits < dx_asite_from || (dx_asite_only && hits != dx_asite_from) || strcmp(s->func, dx_asite_func) != 0) return false;
+	if (hits < dx_asite_from || (dx_asite_only && hits != dx_asite_from) || (dx_asite_to != 0 && hits > dx_asite_to) || strcmp(s->func, dx_asite_func) != 0) return false;
 	if (dx_asite_line != 0 && s->line != dx_asite_line) return false;
 	/* Its 1st, 2nd, 4th... refusal, so that a run can tell how often a
 	 * refused site was tried again (#2320) without a line for each. */

@@ -79,3 +79,39 @@ func TestSpareWorkerRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestSpareWorkerRefusedTwice: testdata/sparetwo makes the monitor take
+// a proc twice while two others sleep in foreign calls; with the first
+// three starts refused (dx_mon_thread@1-3) and the later ones made, the
+// first take is tried until it starts and the second starts after it,
+// both well within the 1.5 s calls (#2325's review). Each start is
+// counted for its own proc: one that starts says nothing of another
+// still refused.
+func TestSpareWorkerRefusedTwice(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("refusal by site needs an ELF build (deox_core.h, DX_ASITES)")
+	}
+	cache := sharedCache(t)
+	dir, _ := filepath.Abs("testdata/sparetwo")
+	for _, backend := range []string{"c", "llvm"} {
+		bin := filepath.Join(t.TempDir(), "sparetwo-"+backend)
+		allocBuild(t, cache, dir, "-DDX_TEST_ALLOC_FAIL", "-backend="+backend, "-o", bin, ".")
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		cmd := exec.CommandContext(ctx, bin)
+		cmd.Env = append(os.Environ(), "DEOX_WORKERS=2", "DEOX_TEST_ALLOC_SITE=dx_mon_thread@1-3")
+		out, err := cmd.CombinedOutput()
+		cancel()
+		got := string(out)
+		first, second, slept := strings.Index(got, "first ran\n"), strings.Index(got, "second ran\n"), strings.Index(got, "slept\n")
+		if err != nil || first < 0 || second < first || slept < second {
+			t.Errorf("%s: %v, want both tasks to run while the two calls last, the refused starts tried again:\n%s", backend, err, got)
+		}
+		if !strings.Contains(got, "dx-asite refused dx_mon_thread ") {
+			t.Errorf("%s: no start was refused, so the row shows nothing:\n%s", backend, got)
+		}
+		if n := strings.Count(got, spareRefused); n != 1 {
+			t.Errorf("%s: said %d times, want once:\n%s", backend, n, got)
+		}
+	}
+}
