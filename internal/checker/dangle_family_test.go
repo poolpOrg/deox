@@ -383,3 +383,20 @@ func TestDanglingHolders(t *testing.T) {
 		t.Logf("the holders:\n%s", strings.Join(rows, "\n"))
 	}
 }
+
+// TestDanglingInitializerWords: a local of a block in a package-level
+// initializer is the initializer's, not a function's, and is dropped
+// when the initializer is done; what to do is no return (asm's reviews
+// of #2304 and #2337).
+func TestDanglingInitializerWords(t *testing.T) {
+	src := "import \"ffi\"\n\nlet block = {\n    let s = f\"text {1}\"\n    ffi.string_data(s)\n}\n"
+	want := "5:20: s is a local of this initializer, dropped when it is done, so the pointer ffi.string_data gives would dangle: make the string the block's value, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)"
+	_, errs := Check(Config{StdRoot: stdRoot}, "init.dx", []byte(src))
+	var got []string
+	for _, e := range errs {
+		got = append(got, e.Pos.String()+": "+e.Msg)
+	}
+	if strings.Join(got, "\n") != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
