@@ -21,7 +21,9 @@ var sweptTrees = []string{"examples", "docs", "bench"}
 // some targets the sweep names, each with its reason (#2344). A program
 // in a directory of its own says so by an @build line instead; these
 // are files of a directory of programs (examples/), where a condition
-// would take the file out of every check (checker.ProgramFiles), docs'
+// would take the file out of every check (checker.ProgramFiles, #2366:
+// once a lone conditioned program is checked as one, they take a
+// constraint instead), docs'
 // code files, which a page shows whole, and examples/grid, which reads
 // the host's SDL3 header.
 var treeNotFor = []struct {
