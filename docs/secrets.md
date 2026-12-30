@@ -1899,8 +1899,9 @@ Each step stands alone, with its own test:
      above the entry's scrub; no plaintext was found. The test's LLVM
      rows do not yet cover the call they scan, until #2395's first PR,
      and the keys it searches for are not the portable schedule's.
-     arm64 has not been measured with a covering window: its clean
-     rows are unproven, not known leaky.
+     macOS arm64 shows it too: with a covering scan (CI run
+     52821526163), a forged open of 16 KiB under LLVM leaves 2 pieces
+     of H's powers 560 bytes down. Linux arm64's rows are not yet read.
      The C backend's fast build on the 512-bit kernels was the
      exception, from the tail kernel, which read the schedule and the
      powers through their box and so made no mark, until reading a
