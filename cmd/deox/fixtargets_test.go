@@ -303,3 +303,26 @@ fn main() {
 		t.Errorf("deox check after deox fix: exit %d\n%s%s", code, out, errs)
 	}
 }
+
+// TestFixSaysNoFix: deox fix on a file whose errors spell no edit, a
+// pointer builtin called outside unsafe, changes nothing and says, for
+// each, that it has no fix, rather than nothing at all (#2331).
+func TestFixSaysNoFix(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := "import \"ffi\"\n\nfn main() {\n    let p = ffi.ptr_at[u8](16)\n    discard p\n}\n"
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, errs, code := cli(t, cache, dir, "", "fix", "main.dx")
+	if code != 0 || out != "" {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	const want = "deox fix: main.dx:4:27: no fix for: ffi.ptr_at makes a raw pointer of an integer"
+	if !strings.Contains(errs, want) {
+		t.Errorf("deox fix does not say it has no fix; want %q in:\n%s", want, errs)
+	}
+	if b, _ := os.ReadFile(path); string(b) != src {
+		t.Errorf("deox fix changed the file:\n%s", b)
+	}
+}

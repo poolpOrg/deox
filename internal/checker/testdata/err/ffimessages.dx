@@ -1,0 +1,23 @@
+// The words of five refusals (#2331): each was right, the message was
+// not. A pointer builtin given where a named fn type is wanted is
+// refused as a function value; an aliased import's name is the one the
+// message says; an export named after a C keyword or a standard macro
+// is refused at check; a C function taken by an untyped let is told
+// what to write.
+import f "ffi"
+
+extern "c" fn abs(x: f.c_int) -> f.c_int
+
+type Reader = fn(*f.c_char) -> string
+
+@export("int") fn exported_int() -> f.c_int => 1 as f.c_int     // ERROR "would take a C keyword: int names a type in C, and no symbol can be called so; choose another name (SPEC §9)"
+@export("NULL") let null_value: f.c_int = 0                      // ERROR "would take a name C's standard headers define as a macro: NULL; choose another name (SPEC §9)"
+
+fn main() {
+    let c = f.to_cstring("ab")
+    let r: Reader = f.from_cstring                               // ERROR "f.from_cstring cannot be a function value: a value is called where no unsafe is seen; call f.from_cstring by name inside unsafe"
+    println(f.from_cstring(c.ptr()))                             // ERROR "f.from_cstring reads through a raw pointer, which nothing can check: call it in unsafe, unsafe { f.from_cstring(...) }"
+    let a = abs                                                  // ERROR "abs is a C function: what takes it as a value says so in its type, as in let a: extern"
+    discard r
+    discard a
+}
