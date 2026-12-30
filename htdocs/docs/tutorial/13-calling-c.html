@@ -137,7 +137,7 @@ of every package in the build. Functions of the C library itself, like
 <p>A <code>string</code> here is not NUL-terminated. <code>ffi.to_cstring(s)</code> copies it
 into an owned C string; <code>.ptr()</code> is the <code>*c_char</code> that C receives, valid
 while the <code>cstring</code> is alive. <code>ffi.from_cstring(p)</code> copies a C string
-back. For bytes that are not text, <code>ffi.string_data(s)</code> is a pointer to
+back, inside <code>unsafe</code>, as reading through any pointer is. For bytes that are not text, <code>ffi.string_data(s)</code> is a pointer to
 the bytes themselves, to pass with <code>s.len()</code>.</p>
 <h2 id="callbacks"><a href="#callbacks">Callbacks</a></h2>
 <p>A top-level function whose parameters and result all have C's

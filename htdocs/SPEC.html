@@ -451,7 +451,8 @@ errors that name the order to write. <code>compare_swap</code> fails with its
 order less the release, and <code>fetch_add</code> wraps. Each call but a
 fence's is in <code>unsafe</code>, and the pointee is a number of at most 64
 bits, an integer for an atomic. <code>ffi.ptr_at[T](addr)</code> is the pointer
-to an address, and <code>ffi.address(p)</code> the address a pointer holds.</p>
+to an address, and <code>ffi.address(p)</code> the address a pointer holds, both
+in <code>unsafe</code> too (§11.19).</p>
 <p>What neither reaches, a special register, port I/O, a barrier or an
 instruction with no portable form, is written as inline assembly: an
 <code>asm</code> statement inside <code>unsafe</code>, with a block per architecture whose
@@ -7030,11 +7031,16 @@ back (#2189).</p>
 <p>Inside <code>unsafe</code>, and only there, a program may: dereference a raw
 pointer <code>*p</code>, read and write a field through one, <code>p.f</code>; take <code>&amp;x</code> as a
 raw pointer; write <code>nil</code> and compare a pointer with it; call an
-<code>extern</code> function or a C function pointer; and convert pointer types
-with <code>ffi.as_ptr</code> and <code>ffi.as_void</code>. There is no pointer arithmetic, no
-indexing of a pointer and no conversion between a pointer and an
-integer: an array is passed as a pointer to its first element and a
-length, and a C helper does what more is needed.</p>
+<code>extern</code> function or a C function pointer; convert pointer types with
+<code>ffi.as_ptr</code> and <code>ffi.as_void</code>; go between an address and a pointer
+with <code>ffi.ptr_at</code> and <code>ffi.address</code>, the one conversion between a
+pointer and an integer; and read through a pointer with
+<code>ffi.string_from</code> and <code>ffi.from_cstring</code>. Each of those six calls is
+refused outside <code>unsafe</code>, as what it is given nothing can check
+(#2269). There is no pointer arithmetic and no indexing of a pointer:
+an array is passed as a pointer to its first element and a length, an
+offset into memory is an address plus an integer made a pointer again
+with <code>ffi.ptr_at</code>, and a C helper does what more is needed.</p>
 <p>The behaviour is undefined, and the language promises nothing about
 the rest of the program, when unsafe code: dereferences a pointer that
 is <code>nil</code>, dangling, misaligned or out of its object; writes through a

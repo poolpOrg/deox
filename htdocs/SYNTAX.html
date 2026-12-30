@@ -963,10 +963,10 @@ usable wherever a <code>*T</code> or <code>*mut T</code> is wanted, and <code>p.
 a pointer. C's types live in the <code>ffi</code> package under C's names, each a
 distinct type: <code>x as ffi.c_int</code> converts. <code>ffi.to_cstring(s)</code> copies a
 string into an owned NUL-terminated <code>ffi.cstring</code>; <code>.ptr()</code> is what C
-receives, and <code>ffi.from_cstring(p)</code> copies back. For bytes that are not
-text, <code>ffi.string_data(s)</code> is a pointer to the bytes of <code>s</code> themselves,
-to pass with <code>s.len()</code>, and <code>ffi.string_from(p, n)</code> copies <code>n</code> bytes at
-<code>p</code> into a string. A <code>link "m"</code> anywhere in the program adds <code>-lm</code> to
+receives, and <code>ffi.from_cstring(p)</code> copies back, in <code>unsafe</code>. For bytes
+that are not text, <code>ffi.string_data(s)</code> is a pointer to the bytes of <code>s</code>
+themselves, to pass with <code>s.len()</code>, and <code>ffi.string_from(p, n)</code>, in
+<code>unsafe</code>, copies <code>n</code> bytes at <code>p</code> into a string. A <code>link "m"</code> anywhere in the program adds <code>-lm</code> to
 the link; <code>link "pkg-config:gtk4"</code> adds what pkg-config says of gtk4,
 and <code>link "framework:Cocoa"</code>, in a <code>_darwin.dx</code> file, <code>-framework
 Cocoa</code> (SPEC §8.6).</p>
@@ -979,8 +979,8 @@ as the result of a variadic call, as for a fixed-argument call.</p>
 <p>A C function pointer type is <code>extern "c" fn(params) -&gt; R</code>. A top-level
 function whose parameters and result all have C's representation
 converts to it by name, so C can call back into it; calling through such
-a pointer needs <code>unsafe</code>. <code>ffi.as_ptr[T](p)</code> and <code>ffi.as_void[T](p)</code> cast
-between <code>*c_void</code> and a typed pointer.</p>
+a pointer needs <code>unsafe</code>. <code>ffi.as_ptr[T](p)</code> and <code>ffi.as_void[T](p)</code>, in
+<code>unsafe</code>, cast between <code>*c_void</code> and a typed pointer.</p>
 <pre class="code">fn compare(a: *ffi.c_void, b: *ffi.c_void) -&gt; ffi.c_int { ... }
 extern "c" fn qsort(base: *ffi.c_void, n: ffi.c_size_t, width: ffi.c_size_t,
                     cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int)
@@ -994,7 +994,7 @@ takes a function by name as the type itself does.</p>
 through <code>volatile</code> and <code>atomic</code>, in <code>unsafe</code> (SPEC §2.7). The order of an
 atomic is written at the call, as a variant of <code>atomic.Order</code>.
 <code>ffi.ptr_at[T](addr)</code> is the pointer to an address; <code>ffi.address(p)</code> the
-address a pointer holds.</p>
+address a pointer holds; both in <code>unsafe</code> (SPEC §11.19).</p>
 <pre class="code">import "atomic"
 import "ffi"
 import "volatile"

@@ -449,7 +449,7 @@ generic raw pointer parameter now infers its type, and a <code>*mut T</code>
 is taken where a <code>*T</code> is asked. <code>ffi.ptr_at[T](addr)</code> and
 <code>ffi.address(p)</code> go between an address and a pointer, for a
 register's address from a datasheet or memory a boot loader hands
-over.</p>
+over; both are called in <code>unsafe</code> (SPEC §11.19, #2269).</p>
 <p><code>@c @packed</code> places every field at the next byte and the struct at
 any; <code>@c @align(n)</code> raises a struct's alignment (and is refused
 below the natural one, which only <code>@packed</code> lowers); both together
