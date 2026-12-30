@@ -330,20 +330,28 @@ func checkTreesLeft(output, root, tree, tg string, code int, fails map[string]bo
 	return passed, refused
 }
 
+// invalidType matches the invalid type as the checker prints it in a
+// message, inside another type or as a value's: "(invalid, invalid)",
+// "*mut invalid", "of type invalid", "[invalid]", "invalid has no
+// method key". The bare word is not enough: the lexer's own errors say
+// "invalid \x escape" and "invalid \u escape", which are real errors of
+// the file (syntax's and rename's reviews, rename's probe at a43af32a8).
+var invalidType = regexp.MustCompile(`(\(|\[|\*|, |mut |type |of )invalid\b|\binvalid( has no\b|[,)\]])`)
+
 // headerCascade says whether an error at file:line, in a file whose own
 // import of a C header failed on this host, follows from that import,
 // binding being the name the header would have had (#2370's red: CI's
 // runner has no SDL3). It does when it names the binding, as llamacpp's
 // "undefined: llama" do; when it names the invalid type, which every
 // name the header would have given becomes (grid's "cannot use a value
-// of type (invalid, invalid)", "invalid has no method key"): the
-// checker writes the word for that type alone; or when the line it is
+// of type (invalid, invalid)", "invalid has no method key"), in the
+// forms invalidType knows; or when the line it is
 // on names the binding (grid's "expected a type argument" in
 // ffi.as_ptr[SDL.SDL_KeyboardEvent]). Any other error of the file is
 // its own, and refused.
 func headerCascade(root, file string, line int, msg, binding string) bool {
 	word := regexp.MustCompile(`\b` + regexp.QuoteMeta(binding) + `\b`)
-	if word.MatchString(msg) || regexp.MustCompile(`\binvalid\b`).MatchString(msg) {
+	if word.MatchString(msg) || invalidType.MatchString(msg) {
 		return true
 	}
 	src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
@@ -458,7 +466,8 @@ func TestCheckTreesLeft(t *testing.T) {
 	// errors that follow from the failed import pass, by the binding in
 	// the message (59), by the invalid type (82, 156, 157) or by a line
 	// that names SDL (101, 105); a real error of the file on a line that
-	// does not (50) is still refused.
+	// does not (50), the lexer's escape error there among them, is still
+	// refused.
 	repo, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -471,7 +480,8 @@ func TestCheckTreesLeft(t *testing.T) {
 		repo + `/examples/grid/main.dx:105:100: invalid has no method key`,
 		repo + `/examples/grid/main.dx:157:15: invalid has no method down`,
 		repo + `/examples/grid/main.dx:50:13: undefined: exitt`,
-		`7 error(s)`,
+		repo + `/examples/grid/main.dx:50:20: invalid \x escape`,
+		`8 error(s)`,
 		`FAIL  examples/grid`,
 		`FAIL: 1 of 1 packages failed for linux/amd64, 0 not built`,
 	}, "\n") + "\n"
@@ -479,8 +489,8 @@ func TestCheckTreesLeft(t *testing.T) {
 	if strings.Join(passed, "\n") != "examples/grid/main.dx: passed over for linux/amd64: SDL3/SDL.h is not on this host" {
 		t.Errorf("grid with no SDL3: passed %q", passed)
 	}
-	if strings.Join(refused, "\n") != repo+"/examples/grid/main.dx:50:13: undefined: exitt" {
-		t.Errorf("grid with no SDL3: refused %q, want the line-50 error alone", refused)
+	if strings.Join(refused, "\n") != repo+"/examples/grid/main.dx:50:13: undefined: exitt\n"+repo+"/examples/grid/main.dx:50:20: invalid \\x escape" {
+		t.Errorf("grid with no SDL3: refused %q, want line 50's two errors, the lexer's escape among them", refused)
 	}
 	// The last line closes the run (rename's and the leader's reviews):
 	// a driver killed after llamacpp's FAIL, which is passed over, and
