@@ -1,0 +1,25 @@
+// A package-level let mut lent to a mut parameter while another task
+// stores to it (#2189): the callee reaches it through a plain pointer
+// for the call, and the other task's store is a data race in the C
+// sense, as SPEC §11.18 says. ThreadSanitizer reports it.
+import "task"
+
+let mut n = 0
+
+fn bump(v: mut int) {
+    for _ in 0..20000 {
+        v += 1
+    }
+}
+
+fn main() {
+    let g = task.group()
+    g.start(fn() { bump(&n) })
+    g.start(fn() {
+        for i in 0..20000 {
+            n = i
+        }
+    })
+    g.wait()
+    println("done")
+}

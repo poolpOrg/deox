@@ -181,6 +181,50 @@ typedef int dx_v16si __attribute__((vector_size(64)));
 #endif
 #endif
 
+/* A package-level let mut, read and written by every task of the
+ * program with no ordering edge between them (SPEC §11.18, #2189):
+ * each machine word of it moves with a relaxed atomic load or store,
+ * so a reader sees for each word a value some task wrote, and no
+ * compiler may keep it in a register across a loop that waits on
+ * another task's store. A value of several words is copied a word at a
+ * time, each word atomic and the value not. The chunk is the type's
+ * alignment, capped at a pointer's size, the machine word: a 32-bit
+ * target never asks for an 8-byte atomic, which would need libatomic,
+ * and a 16-byte i128 is two words. Inline, with n and align constant,
+ * a word-sized scalar is one plain-sized access. Only the variable's
+ * own reads and writes go through these: a lend, &v for a mut
+ * parameter, is a plain pointer for the call (SPEC §11.18). */
+static inline void dx_gload(void *dst, const void *src, size_t n, size_t align) {
+	unsigned char *d = (unsigned char *)dst;
+	const unsigned char *s = (const unsigned char *)src;
+	if (align > sizeof(void *)) align = sizeof(void *);
+	for (size_t i = 0; i < n; i += align) {
+		switch (align) {
+		case 8: { uint64_t w; __atomic_load((const uint64_t *)(const void *)(s + i), &w, __ATOMIC_RELAXED); __builtin_memcpy(d + i, &w, 8); break; }
+		case 4: { uint32_t w; __atomic_load((const uint32_t *)(const void *)(s + i), &w, __ATOMIC_RELAXED); __builtin_memcpy(d + i, &w, 4); break; }
+		case 2: { uint16_t w; __atomic_load((const uint16_t *)(const void *)(s + i), &w, __ATOMIC_RELAXED); __builtin_memcpy(d + i, &w, 2); break; }
+		default: { uint8_t w; __atomic_load(s + i, &w, __ATOMIC_RELAXED); d[i] = w; break; }
+		}
+	}
+}
+static inline void dx_gstore(void *dst, const void *src, size_t n, size_t align) {
+	unsigned char *d = (unsigned char *)dst;
+	const unsigned char *s = (const unsigned char *)src;
+	if (align > sizeof(void *)) align = sizeof(void *);
+	for (size_t i = 0; i < n; i += align) {
+		switch (align) {
+		case 8: { uint64_t w; __builtin_memcpy(&w, s + i, 8); __atomic_store((uint64_t *)(void *)(d + i), &w, __ATOMIC_RELAXED); break; }
+		case 4: { uint32_t w; __builtin_memcpy(&w, s + i, 4); __atomic_store((uint32_t *)(void *)(d + i), &w, __ATOMIC_RELAXED); break; }
+		case 2: { uint16_t w; __builtin_memcpy(&w, s + i, 2); __atomic_store((uint16_t *)(void *)(d + i), &w, __ATOMIC_RELAXED); break; }
+		default: { uint8_t w = s[i]; __atomic_store(d + i, &w, __ATOMIC_RELAXED); break; }
+		}
+	}
+}
+/* The read of a package-level let mut's place lv of type T, and its
+ * store. */
+#define DX_GLOAD(T, lv) ({ T dx_g_; dx_gload(&dx_g_, &(lv), sizeof(T), _Alignof(T)); dx_g_; })
+#define DX_GSTORE(T, lv, v) do { T dx_g_ = (v); dx_gstore(&(lv), &dx_g_, sizeof(T), _Alignof(T)); } while (0)
+
 typedef int64_t dx_int;
 typedef uint64_t dx_uint;
 /* A length, a capacity, an index: an int (SPEC §4.1), signed and 64

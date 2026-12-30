@@ -2469,6 +2469,27 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		return
 	}
 	t := l.typeOf(target)
+	if l.g.sharedGlobal(target) != nil {
+		// A package-level let mut, or a field or an element of one:
+		// each word stored atomically (globalatomic.go). Trivially
+		// copyable, it drops nothing.
+		t = l.g.subst(t)
+		if s.Op == token.ASSIGN {
+			val := l.coerceTo(l.expr(s.RHS, t), t, s.RHS)
+			ptr := l.place(target)
+			if l.isScalar(t) {
+				val = l.coerce(val, t)
+			}
+			l.sharedStore(t, ptr, val.v)
+			return
+		}
+		rhs := l.expr(s.RHS, t)
+		ptr := l.place(target)
+		cur := l.sharedLoad(t, ptr)
+		res := l.binary(compoundOp(s.Op), cur, l.coerce(rhs, t), t, s.At)
+		l.sharedStore(t, ptr, res.v)
+		return
+	}
 	// The right side is evaluated before the target is located: what
 	// it does to the collection the target lives in cannot leave the
 	// address dangling.
@@ -2977,6 +2998,11 @@ func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
 		// A function that lends, where one that keeps is wanted: the
 		// closure that stands for it (checker's fnadapt.go).
 		return l.expr(lit, want)
+	}
+	if l.g.sharedGlobal(e) != nil {
+		// A package-level let mut's place: each word read atomically
+		// (globalatomic.go, SPEC §11.18).
+		return l.sharedLoad(l.g.subst(l.typeOf(e)), l.place(e))
 	}
 	if lit := l.g.info.Literals[e]; lit != nil {
 		// The object the C unit defines: read in place where the type

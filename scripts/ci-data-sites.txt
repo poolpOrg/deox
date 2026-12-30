@@ -48,6 +48,7 @@ library cmd/deox/fast_test.go TestFastTCC
 library cmd/deox/fmtfloat_test.go TestFloatTextInBounds
 library cmd/deox/fmtrunes_test.go TestStringSpecCountsRunes
 library cmd/deox/free_test.go TestWasmSim
+library cmd/deox/globalatomic_test.go TestGlobalsAtomic
 data cmd/deox/grade_test.go TestGradeAClass
 library cmd/deox/guest_test.go TestGuestsGoWithTheirThreads
 library cmd/deox/gui_test.go TestWindowsGUI
