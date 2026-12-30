@@ -175,6 +175,66 @@ func placeRoot(e ast.Expr) *ast.Ident {
 	}
 }
 
+// mayHoldPointer says whether a value of type t can hold a raw
+// pointer: one, or an aggregate, a variant or an instance one of whose
+// parts can. A part taken out of a value that holds a pointer into a
+// local is followed only when it can, so that the int beside it is not.
+func mayHoldPointer(t types.Type, seen map[types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch x := t.(type) {
+	case *types.Ptr:
+		return true
+	case *types.Tuple:
+		for _, el := range x.Elems {
+			if mayHoldPointer(el, seen) {
+				return true
+			}
+		}
+	case *types.Array:
+		return mayHoldPointer(x.Elem, seen)
+	case *types.Slice:
+		return mayHoldPointer(x.Elem, seen)
+	case *types.Struct:
+		for _, f := range x.Fields {
+			if mayHoldPointer(f.Type, seen) {
+				return true
+			}
+		}
+	case *types.Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if mayHoldPointer(f.Type, seen) {
+					return true
+				}
+			}
+		}
+	case *types.Named:
+		for _, a := range x.Args {
+			if mayHoldPointer(a, seen) {
+				return true
+			}
+		}
+		return mayHoldPointer(types.Underlying(x), seen)
+	}
+	return false
+}
+
+// patternBinds are the variables a pattern binds.
+func (c *Checker) patternBinds(p ast.Pattern) []*types.Var {
+	var out []*types.Var
+	walkAST(reflect.ValueOf(p), func(n any) {
+		if bp, ok := n.(*ast.BindPat); ok {
+			if v := c.info.Defs[bp]; v != nil {
+				out = append(out, v)
+			}
+		}
+	})
+	return out
+}
+
 // blockSpan is where a block lies in its file, by offset.
 type blockSpan struct{ from, to int }
 
@@ -241,10 +301,23 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 	holds := map[*types.Var]held{}
 	// ownerOf is the local of the body a leaf points into, if any.
 	ownerOf := func(e ast.Expr) (held, bool) {
-		if id, ok := unparen(e).(*ast.Ident); ok {
+		switch x := unparen(e).(type) {
+		case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr:
+			// A local that holds such a pointer, or a part of one that
+			// can hold it: t.0, r.d, a[0].
+			id := placeRoot(x)
+			if id == nil {
+				return held{}, false
+			}
 			v, _ := c.info.Uses[id].(*types.Var)
 			h, ok := holds[v]
-			return h, ok
+			if !ok {
+				return held{}, false
+			}
+			if _, whole := x.(*ast.Ident); !whole && !mayHoldPointer(c.info.Types[x], map[types.Type]bool{}) {
+				return held{}, false
+			}
+			return h, true
 		}
 		owner, ptr := c.bufferPointer(e)
 		id, ok := unparen(owner).(*ast.Ident)
@@ -309,10 +382,9 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 			if at := v.Pos().Offset; own[v] && at >= b.from && at <= b.to {
 				// Declared in the owner's block or in one inside it:
 				// dropped no later than the owner, and returned only as
-				// one that holds its pointer.
-				if _, isIdent := unparen(target).(*ast.Ident); isIdent {
-					holds[v] = h
-				}
+				// one that holds its pointer, whole or in the field
+				// assigned (r.d = ..., then return r).
+				holds[v] = h
 				return
 			}
 			if shown[leaf] {
@@ -320,6 +392,22 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 			}
 			shown[leaf] = true
 			c.chapterf(chapterLayout, leaf.Pos(), "%s is dropped at the end of the block it is declared in, and %s, declared outside that block, would keep the pointer %s past it: declare %s where %s is, so that it lives as long, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), id.Name, giver(h), h.owner.Name(), id.Name)
+		})
+	}
+	// taint has each of binds that can hold a pointer hold the one a
+	// value it is bound from holds: a pattern's bindings, a match arm's,
+	// an if let's and a loop's (H1 and H5).
+	taint := func(binds []*types.Var, from ast.Expr) {
+		c.keptLeaves(from, func(leaf ast.Expr) {
+			h, ok := ownerOf(leaf)
+			if !ok {
+				return
+			}
+			for _, v := range binds {
+				if mayHoldPointer(v.Type, map[types.Type]bool{}) {
+					holds[v] = h
+				}
+			}
 		})
 	}
 	var roots []any
@@ -339,22 +427,42 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 					return
 				}
 				kept(s.Value)
-				bp, ok := s.Pattern.(*ast.BindPat)
-				if !ok {
-					return
-				}
-				v := c.info.Defs[bp]
-				if v == nil {
-					return
-				}
-				if !v.Borrowed && v.Root == nil {
-					own[v] = true
-				}
-				c.keptLeaves(s.Value, func(leaf ast.Expr) {
-					if h, ok := ownerOf(leaf); ok {
-						holds[v] = h
+				binds := c.patternBinds(s.Pattern)
+				for _, v := range binds {
+					if !v.Borrowed && v.Root == nil {
+						own[v] = true
 					}
-				})
+				}
+				if bp, ok := s.Pattern.(*ast.BindPat); ok {
+					v := c.info.Defs[bp]
+					if v == nil {
+						return
+					}
+					c.keptLeaves(s.Value, func(leaf ast.Expr) {
+						if h, ok := ownerOf(leaf); ok {
+							holds[v] = h
+						}
+					})
+					return
+				}
+				// let (p, _) = (c.ptr(), 0): each binding that can hold
+				// the pointer may (asm's review of #2304, H1).
+				taint(binds, s.Value)
+			case *ast.MatchExpr:
+				if inLit(s.At.Offset) {
+					return
+				}
+				for _, arm := range s.Arms {
+					taint(c.patternBinds(arm.Pattern), s.Subject)
+				}
+			case *ast.IfStmt:
+				if s.Let != nil && !inLit(s.At.Offset) {
+					taint(c.patternBinds(s.Let), s.Cond)
+				}
+			case *ast.ForStmt:
+				if !inLit(s.At.Offset) {
+					taint(c.patternBinds(s.Pattern), s.Iter)
+				}
 			case *ast.AssignStmt:
 				if inLit(s.At.Offset) || s.Op != token.ASSIGN {
 					return
@@ -366,8 +474,17 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 	}
 	for _, root := range roots {
 		walkAST(reflect.ValueOf(root), func(n any) {
-			if s, ok := n.(*ast.ReturnStmt); ok && !inLit(s.At.Offset) {
-				returned(s.Value)
+			switch s := n.(type) {
+			case *ast.ReturnStmt:
+				if !inLit(s.At.Offset) {
+					returned(s.Value)
+				}
+			case *ast.ControlExpr:
+				// A return written as an expression: a bare match arm's,
+				// Some(p) => return p, or an or's fallback, x or return v.
+				if s.Kind == token.RETURN && !inLit(s.At.Offset) {
+					returned(s.Value)
+				}
 			}
 		})
 	}
