@@ -406,11 +406,11 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 			shown[leaf] = true
 			// An initializer does not return: its locals are dropped
 			// when it is done (asm's review of #2304).
-			dropped := "dropped as it returns"
+			dropped, keep := "dropped as it returns", "return the string itself"
 			if whose == "initializer" {
-				dropped = "dropped when it is done"
+				dropped, keep = "dropped when it is done", "make the string the block's value"
 			}
-			c.chapterf(chapterLayout, leaf.Pos(), "%s is a local of this %s, %s, so the pointer %s would dangle: return the string itself, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), whose, dropped, giver(h))
+			c.chapterf(chapterLayout, leaf.Pos(), "%s is a local of this %s, %s, so the pointer %s would dangle: %s, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), whose, dropped, giver(h), keep)
 		})
 	}
 	// assigned is target = value: a local of the body that comes to
