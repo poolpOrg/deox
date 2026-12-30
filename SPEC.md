@@ -3569,8 +3569,23 @@ through the frame pointers, inside the task's stack and never past it:
 a debug build, every build on arm64 and macOS, and a release build for
 x86-64 with musl or on a BSD, or for riscv64, which the driver compiles
 with frame pointers because no unwinder is sure to be there. RISC-V's
-frame pointer is the caller's stack pointer, with the record below it. Elsewhere than Linux
-the names come from the dynamic linker and there are no lines.
+frame pointer is the caller's stack pointer, with the record below it.
+Linux, Android among them, reads the ELF executable's own tables;
+macOS takes the names from the dynamic linker and the lines from the
+`.dSYM` bundle that `deox build -g` has `dsymutil` write beside the
+executable, and Windows reads the executable's DWARF line table. On
+iOS and the BSDs the names come from the dynamic linker and there are
+no lines, and wasi and `none` print the message with no trace
+(docs/freestanding.md). What is tested: on Linux x86-64,
+`TestPanicTrace` and its kin hold the trace's text, file and line
+included; for the other Linux architectures, 386 among them,
+`TestCrossBuildRuns` holds a release build's names under qemu; on
+macOS the `macos` job runs `TestPanicTrace`, `TestPanicTraceLLVM`,
+`TestPanicTraceInline` and `TestClosureTraceOnce`, which hold Darwin's
+trace to Linux's text, file and line included. Windows's `-g` trace,
+file and line, is checked by the `windows` job, which runs on the
+`platforms` branch, or everywhere once `CI_PLATFORMS` is on; Android's
+and iOS's are not tested.
 
 ### 7.7 Scope exit
 
