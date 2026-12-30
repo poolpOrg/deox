@@ -1901,7 +1901,8 @@ Each step stands alone, with its own test:
      and the keys it searches for are not the portable schedule's.
      macOS arm64 shows it too: with a covering scan (CI run
      52821526163), a forged open of 16 KiB under LLVM leaves 2 pieces
-     of H's powers 560 bytes down. Linux arm64's rows are not yet read.
+     of H's powers 560 bytes down; that run's other rows have not been
+     read. Linux arm64 has not been measured with a covering window.
      The C backend's fast build on the 512-bit kernels was the
      exception, from the tail kernel, which read the schedule and the
      powers through their box and so made no mark, until reading a

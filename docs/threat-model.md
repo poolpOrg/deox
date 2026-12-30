@@ -577,8 +577,9 @@ By promise, the timing tests in the table. Beyond them, by kind:
   contain. On macOS arm64 the residue shows too: with a scan that
   covers the call (#2395's first PR, CI run 52821526163), a forged
   open of 16 KiB under LLVM leaves 2 pieces of H's powers 560 bytes
-  down, so its held LLVM rows do not hold. Linux arm64's rows are
-  logged and not yet read.
+  down, so its held LLVM rows do not hold; that run's other rows have
+  not been read. Linux arm64 has not been measured with a covering
+  window.
   With clang 23.1 as the C compiler, the C backend's fast build, which
   `deox test` and `deox run` make, left 1 piece of the round keys, 4 of
   H's powers and 4 to 5 of the plaintext about 11 KB down after a seal
