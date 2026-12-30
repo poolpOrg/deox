@@ -264,7 +264,12 @@ the LLVM backend's check, made once the frame is, catches a frame
 larger than the margin; the C backend's compares the frame's top with
 the bound, so such a frame writes below the stack with no check, and
 on the micro:bit (a Cortex-M0+ board), a frame its 12 KiB stack
-cannot hold ends in a fault with no words on both backends; #2358).
+cannot hold ends in a fault with no words on both backends; and on a
+hosted target the C backend's check, under ASan, compares the frame's
+top too, so there a frame larger than the 64 KiB margin writes past a
+task's stack with no check (without ASan the check holds, but only
+because the compiler places the local it measures below the frame's
+other locals); #2358).
 A host that switches between contexts of compiled code does not set
 it by hand:
 `runtime.dx_context_switch` loads the limit of the context it switches
