@@ -243,6 +243,7 @@ struct W {
 		{"a tuple's element", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let t = (c.ptr(), 1)\n    return t.0\n}\n", true},
 		{"an or's return", "fn mk(s: string, o: Option[int]) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let n = o or return c.ptr()\n    discard n\n    panic(\"none\")\n}\n", true},
 		{"a bare match arm's return of the local's own", "fn mk(s: string, k: int) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    match k {\n        0 => return c.ptr()\n        _ => panic(\"none\")\n    }\n}\n", true},
+		{"a ?'s value", "fn mk(s: string) -> Result[*ffi.c_char, string] {\n    let c = ffi.to_cstring(s)\n    let r: Result[*ffi.c_char, string] = Ok(c.ptr())\n    let p = r?\n    return Ok(p)\n}\n", true},
 		{"the int beside it, from a pattern", "fn mk(s: string) -> int {\n    let c = ffi.to_cstring(s)\n    let (p, n) = (c.ptr(), s.len())\n    discard p\n    return n\n}\n", false},
 		{"the int beside it, from a field", "fn mk(n: int) -> int {\n    let s = f\"text {n}\"\n    let mut r = D{ d: ffi.string_data(\"x\"), n: n }\n    r.d = ffi.string_data(s)\n    return r.n\n}\n", false},
 		{"the int beside it, from a match arm", "fn mk(s: string) -> int {\n    let c = ffi.to_cstring(s)\n    let t = Some((c.ptr(), s.len()))\n    match t {\n        Some((_, n)) => return n\n        None => return 0\n    }\n}\n", false},
@@ -259,5 +260,104 @@ struct W {
 		if refused != c.refused || (!c.refused && len(errs) != 0) {
 			t.Errorf("%s: refused %v, want %v\n%s\n%s", c.name, refused, c.refused, strings.Join(got, "\n"), c.body)
 		}
+	}
+}
+
+// danglingHolders are how a local p comes to hold c.ptr() (the
+// leader's axis on #2304): each writes p's binding and puts sink where
+// p is bound.
+var danglingHolders = []struct {
+	name string
+	hold func(sink string) string
+}{
+	{"plain let", func(k string) string { return "    let p = c.ptr()\n    " + k + "\n" }},
+	{"tuple pattern", func(k string) string { return "    let (p, _) = (c.ptr(), 0)\n    " + k + "\n" }},
+	{"struct pattern", func(k string) string { return "    let W{ p } = W{ p: c.ptr() }\n    " + k + "\n" }},
+	{"match binding", func(k string) string {
+		return "    let o = Some(c.ptr())\n    match o {\n        Some(p) => {\n            " + k + "\n        }\n        None => {}\n    }\n"
+	}},
+	{"if let", func(k string) string {
+		return "    let o = Some(c.ptr())\n    if let Some(p) = o {\n        " + k + "\n    }\n"
+	}},
+	{"field assignment", func(k string) string {
+		return "    let mut r = W{ p: kp.ptr() }\n    r.p = c.ptr()\n    let p = r.p\n    " + k + "\n"
+	}},
+	{"index assignment", func(k string) string {
+		return "    let mut a = [kp.ptr()]\n    a[0] = c.ptr()\n    let p = a[0]\n    " + k + "\n"
+	}},
+	{"a loop's variable", func(k string) string {
+		return "    let a = [c.ptr()]\n    for p in a {\n        " + k + "\n    }\n"
+	}},
+	{"an or's value", func(k string) string {
+		return "    let o = Some(c.ptr())\n    let p = o or panic(\"none\")\n    " + k + "\n"
+	}},
+}
+
+// danglingHolderSinks are where p goes: each is a whole function mk,
+// with body the holder's code around the sink's statement.
+var danglingHolderSinks = []struct {
+	name string
+	fn   func(body func(string) string) string
+	safe bool
+}{
+	{"return", func(b func(string) string) string {
+		return "fn mk(s: string) -> *ffi.c_char {\n    let kp = ffi.to_cstring(\"k\")\n    let c = ffi.to_cstring(s)\n" + b("if s != \"\" {\n        return p\n    }") + "    panic(\"none\")\n}\n"
+	}, false},
+	{"store through a mut parameter", func(b func(string) string) string {
+		return "fn mk(s: string, out: mut *ffi.c_char) {\n    let kp = ffi.to_cstring(\"k\")\n    let c = ffi.to_cstring(s)\n" + b("out = p") + "}\n"
+	}, false},
+	{"store into a mut parameter's field", func(b func(string) string) string {
+		return "fn mk(s: string, h: mut W) {\n    let kp = ffi.to_cstring(\"k\")\n    let c = ffi.to_cstring(s)\n" + b("h.p = p") + "}\n"
+	}, false},
+	{"a closure's result", func(b func(string) string) string {
+		inner := strings.ReplaceAll(b("if s != \"\" {\n        return p\n    }"), "\n", "\n    ")
+		return "fn mk(s: string) -> *ffi.c_char {\n    let f = fn() -> *ffi.c_char {\n        let kp = ffi.to_cstring(\"k\")\n        let c = ffi.to_cstring(s)\n    " + strings.TrimRight(inner, " ") + "        panic(\"none\")\n    }\n    return f()\n}\n"
+	}, false},
+	{"used in place (safe)", func(b func(string) string) string {
+		return "fn mk(s: string) {\n    let kp = ffi.to_cstring(\"k\")\n    let c = ffi.to_cstring(s)\n" + b("discard p") + "}\n"
+	}, true},
+}
+
+// TestDanglingHolders: how a local came to hold the pointer, by every
+// binding and store the language has (no let-else: an or's value
+// stands for it), by where it goes. Each refused, and each used in
+// place accepted with no error at all. What a call returns is the one
+// gap SPEC §9 states, and is not here.
+func TestDanglingHolders(t *testing.T) {
+	refusals := []string{"is a local of this function, dropped as it returns", "is a local of this closure, dropped as it returns", "is dropped at the end of the block it is declared in"}
+	var rows []string
+	for _, h := range danglingHolders {
+		for _, sk := range danglingHolderSinks {
+			src := danglingPrelude + sk.fn(h.hold)
+			_, errs := Check(Config{StdRoot: stdRoot}, "holder.dx", []byte(src))
+			refused := false
+			var got []string
+			for _, e := range errs {
+				got = append(got, e.Pos.String()+": "+e.Msg)
+				for _, r := range refusals {
+					if strings.Contains(e.Msg, r) {
+						refused = true
+					}
+				}
+			}
+			outcome := "accepted"
+			switch {
+			case refused:
+				outcome = "refused"
+			case len(errs) > 0:
+				outcome = "other error"
+			}
+			rows = append(rows, fmt.Sprintf("%-18s %-36s %s", h.name, sk.name, outcome))
+			want := "refused"
+			if sk.safe {
+				want = "accepted"
+			}
+			if outcome != want {
+				t.Errorf("%s, %s: %s, want %s\n%s\n%s", h.name, sk.name, outcome, want, strings.Join(got, "\n"), src)
+			}
+		}
+	}
+	if os.Getenv("DEOX_DANGLE_TABLE") != "" {
+		t.Logf("the holders:\n%s", strings.Join(rows, "\n"))
 	}
 }
