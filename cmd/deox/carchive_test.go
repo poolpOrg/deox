@@ -299,8 +299,10 @@ func TestCArchiveRefused(t *testing.T) {
 			"deox build -buildmode=c-archive: testdata/carchive/hasmain has a main function, and a library has none; remove it, or build an executable without -buildmode\n"},
 		{"noexport", "", "testdata/carchive/noexport",
 			"deox build -buildmode=c-archive: testdata/carchive/noexport exports nothing, so C could call nothing in the library; add @export(\"name\") to the functions C calls\n"},
+		// Refused by the library's check, at its line and in the build's
+		// words, before any code is made (#2391).
 		{"tuple", "", "testdata/carchive/tuple",
-			"deox build -buildmode=c-archive: " + tuple + ": @export(\"pair\"): parameter p is (int, int), which a C header cannot spell: use a number, a bool, a raw pointer, an extern \"c\" fn or a @c struct\n"},
+			tuple + ":1:1: @export(\"pair\"): parameter p is (int, int), which a C header cannot spell: use a number, a bool, a raw pointer, an extern \"c\" fn or a @c struct; see docs/chapters/layout.md\n1 error(s)\n"},
 		{"cover", "-cover", "testdata/carchive/greet",
 			"deox build -buildmode=c-archive: -cover and -profile write their files when a program exits, and a library is not a program; build without them\n"},
 		{"freestanding", "-target=none/arm64", "testdata/carchive/greet",

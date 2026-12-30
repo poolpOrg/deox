@@ -1,0 +1,80 @@
+// TestLibraryBoundary's library (#2391, from gpu's probe sweep of the
+// export boundary): structs by value both ways across the register
+// limits, small integers' extension, more arguments than registers,
+// callbacks that call exports again, an initialiser that the host's
+// threads all start at once, and a task that outlives the export that
+// started it and calls the host back.
+import "ffi"
+import "task"
+import "time"
+
+@c struct S8 { a: i64 }
+@c struct S16 { a: i64, b: i64 }
+@c struct S24 { a: i64, b: i64, c: i64 }
+@c struct S64 { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64 }
+@c struct Mix { d: f64, i: i32 }
+@c struct F3 { x: f32, y: f32, z: f32 }
+@c struct D4 { a: f64, b: f64, c: f64, d: f64 }
+@c struct Odd { a: u8, b: i16, c: u8 }
+
+@export("b_s8") fn s8(v: S8) -> S8 => S8{ a: v.a + 1 }
+@export("b_s16") fn s16(v: S16) -> S16 => S16{ a: v.b, b: v.a }
+@export("b_s24") fn s24(v: S24) -> S24 => S24{ a: v.c, b: v.b, c: v.a }
+@export("b_s64") fn s64(v: S64) -> S64 => S64{ a: v.h, b: v.g, c: v.f, d: v.e, e: v.d, f: v.c, g: v.b, h: v.a }
+@export("b_mix") fn mix(v: Mix) -> Mix => Mix{ d: v.d * 2.0, i: v.i + 1 }
+@export("b_f3") fn f3(v: F3) -> F3 => F3{ x: v.z, y: v.y, z: v.x }
+@export("b_d4") fn d4(v: D4) -> D4 => D4{ a: v.d, b: v.c, c: v.b, d: v.a }
+@export("b_odd") fn odd(v: Odd) -> Odd => Odd{ a: v.c, b: -v.b, c: v.a }
+@export("b_small") fn small(a: i8, b: u8, c: i16, d: u16, e: bool) -> i64 {
+    return a as i64 * 1000000 + b as i64 * 10000 + c as i64 * 10 + d as i64 + (if e { 7 } else { 0 })
+}
+@export("b_many") fn many(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64, j: i64) -> i64 {
+    return a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h + 9 * i + 10 * j
+}
+@export("b_manyf") fn manyf(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64, j: f64) -> f64 {
+    return a + 2.0 * b + 3.0 * c + 4.0 * d + 5.0 * e + 6.0 * f + 7.0 * g + 8.0 * h + 9.0 * i + 10.0 * j
+}
+@export("b_mixed") fn mixed(a: i32, x: f64, b: S24, y: f32, c: S16, z: f64) -> f64 {
+    return a as f64 + x + (b.a + b.b + b.c) as f64 + y as f64 + (c.a - c.b) as f64 + z
+}
+
+// The other way: the library calls C with structs by value.
+@export("b_via") fn via(cb: extern "c" fn(S24, F3, Odd, f64) -> S16) -> i64 {
+    let mut r = S16{ a: 0, b: 0 }
+    unsafe { r = cb(S24{ a: 1, b: 2, c: 3 }, F3{ x: 1.5, y: 2.5, z: 3.5 }, Odd{ a: 250, b: -7, c: 9 }, 0.25) }
+    return r.a * 100 + r.b
+}
+
+// Callbacks that call exports again: another, the same one deeper, and
+// one with a channel.
+@export("b_add") fn add(a: ffi.c_int, b: ffi.c_int) -> ffi.c_int => a + b
+@export("b_call") fn call(cb: extern "c" fn(ffi.c_int) -> ffi.c_int, n: ffi.c_int) -> ffi.c_int {
+    unsafe { return cb(n) + 1 }
+}
+@export("b_parks") fn parks(n: ffi.c_int) -> ffi.c_int {
+    let c = chan ffi.c_int(1)
+    c <- n
+    return ((<-c) or 0) * 2
+}
+
+// The initialiser the first calls wait for.
+fn table() -> List[int] {
+    let mut out = [int][]
+    for i in 0..1000 { out.push(i * 3) }
+    return out
+}
+let t = table()
+@export("b_get") fn get(i: ffi.c_int) -> ffi.c_int => t[i as int] as ffi.c_int
+
+// A task that outlives the export that started it.
+let bg = task.group()
+let done = chan ffi.c_int(8)
+@noblock extern "c" fn host_note(n: ffi.c_int)
+@export("b_start") fn start(n: ffi.c_int) {
+    bg.start(fn() {
+        time.sleep(5 * time.millisecond)
+        unsafe { host_note(n) }
+        done <- n * 2
+    })
+}
+@export("b_collect") fn collect() -> ffi.c_int => (<-done) or -1

@@ -1,0 +1,58 @@
+// A library's exports (deox build or deox check with
+// -buildmode=c-archive or c-shared): their parameters, results and
+// exported values are what the library's C header declares, so each must
+// be a type that header can spell: a number, a bool, a raw pointer to
+// one, an extern "c" fn or a @c struct of those. The build refused the
+// rest after the check had passed them (#2391); a library's check now
+// refuses them, in the build's words, every shape the header's spelling
+// refuses. A program's check passes every one of them: a program's
+// exports are its own C's or assembly's, which read deox's types
+// (TestLibraryErrors checks this file both ways).
+import "ffi"
+
+@c struct Point { x: f64, y: f64 }
+@c struct Grid { cells: [4]ffi.c_int, at: Point }
+@c struct Wrap[T] { v: T }
+struct Plain { a: i32, b: i32 }
+@c struct HasPlain { p: Plain }
+enum Mode { Off, On }
+type Flags = ffi.c_uint
+type Count = u32
+
+// Spelt: numbers, bools, ffi's names, raw pointers to them, @c structs
+// (an array is a field's), an extern "c" fn, a named number.
+@export("ok_nums") fn ok_nums(a: i8, b: u64, c: bool, d: f32, e: ffi.c_long) -> f64 => 0.0
+@export("ok_ptr") fn ok_ptr(p: *mut ffi.c_char, q: *Point) -> *Grid => nil_grid()
+@export("ok_cb") fn ok_cb(cb: extern "c" fn(Point) -> ffi.c_int) -> Point => Point{ x: 0.0, y: 0.0 }
+@export("ok_count") fn ok_count(n: Count) -> Count => n
+@export("ok_grid") let ok_grid: Grid = Grid{ cells: [1, 2, 3, 4], at: Point{ x: 1.0, y: 2.0 } }
+
+fn nil_grid() -> *Grid {
+    unsafe { return nil }
+}
+
+// Not spelt.
+@export("bad_opt") fn bad_opt(n: ffi.c_int) -> Option[ffi.c_int] => Some(n)  // ERROR "the result is ffi.c_int?, which a C header cannot spell: use a number, a bool, a raw pointer"
+@export("bad_arr_in") fn bad_arr_in(a: [4]i32) -> i32 => a[0]                // ERROR "parameter a is [4]i32, which a C header cannot spell"
+@export("bad_arr_out") fn bad_arr_out() -> [2]f64 => [1.0, 2.0]              // ERROR "the result is [2]f64, which a C header cannot spell"
+@export("bad_i128") fn bad_i128(x: i128) -> i64 => x as i64                  // ERROR "parameter x is i128, which a C header cannot spell"
+@export("bad_u128") fn bad_u128() -> u128 => 1                               // ERROR "the result is u128, which a C header cannot spell"
+@export("bad_tuple") fn bad_tuple() -> (i32, i32) => (1, 2)                  // ERROR "the result is (i32, i32), which a C header cannot spell"
+@export("bad_plain") fn bad_plain(p: Plain) -> i32 => p.a                    // ERROR "parameter p is Plain, which a C header cannot spell"
+@export("bad_enum") fn bad_enum(m: Mode) -> i32 => 0                         // ERROR "parameter m is Mode, which a C header cannot spell"
+@export("bad_generic") fn bad_generic(w: Wrap[i32]) -> i32 => w.v            // ERROR "parameter w is Wrap[i32], which a C header cannot spell"
+@export("bad_ptr_arr") fn bad_ptr_arr(p: *[4]i32) -> i32 => 0                // ERROR "parameter p is *[4]i32, which a C header cannot spell"
+@export("bad_field") fn bad_field(h: HasPlain) -> i32 => h.p.a               // ERROR "parameter h is HasPlain, its field p is Plain, which a C header cannot spell"
+@export("bad_cb") fn bad_cb(cb: extern "c" fn([2]i32) -> i32) -> i32 => 0    // ERROR "fn([2]i32) -> i32, which a C header cannot spell"
+// A named type over one of ffi's names is not spelt by the header
+// either (cgen's spell reads a Named over a Basic only), though C
+// would take it as its ffi type: the check refuses what the build does.
+@export("bad_flags") fn bad_flags(f: Flags) -> Flags => f  // ERROR "parameter f is Flags, which a C header cannot spell"
+// A Result its C cannot spell: a program's own C may take it, a
+// library's header cannot. One that is not trivially copyable is
+// refused in every check, as any such value is (testdata/err/layout.dx).
+@export("bad_res") fn bad_res(n: ffi.c_int) -> Result[ffi.c_int, ffi.c_int] => Ok(n) // ERROR "the result is Result[ffi.c_int, ffi.c_int], which a C header cannot spell"
+@export("bad_val") let bad_val: [3]ffi.c_int = [1, 2, 3]   // ERROR "is [3]ffi.c_int, which a C header cannot spell"
+@export("bad_val128") let bad_val128: i128 = 1             // ERROR "is i128, which a C header cannot spell"
+
+fn main() { }
