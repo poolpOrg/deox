@@ -825,7 +825,7 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 		return false
 	}
 	c.lendRead(op.fn)
-	c.checkPointerBuiltin(op.fn, op.pos)
+	c.checkPointerValue(op.fn, op.pos)
 	switch {
 	case op.fn.LiesLent:
 		c.errorf(op.pos, "%s lends its result, a part of %s, which no function value can: what holds the value would read it as its own; call %s where its result is used, or wrap the call in a closure that uses it", op.fn.Name(), op.fn.Sig.From, op.fn.Name())
