@@ -3572,13 +3572,15 @@ macOS takes the names from the dynamic linker and the lines from the
 executable, and Windows reads the executable's DWARF line table. On
 iOS and the BSDs the names come from the dynamic linker and there are
 no lines, and wasi and `none` print the message with no trace
-(docs/freestanding.md). What is tested: on Linux, `TestPanicTrace` and
-its kin hold the trace's text, file and line included, natively, and a
-release build's names under qemu and on 386 (`TestCrossBuildRuns`); on
+(docs/freestanding.md). What is tested: on Linux x86-64,
+`TestPanicTrace` and its kin hold the trace's text, file and line
+included; for the other Linux architectures, 386 among them,
+`TestCrossBuildRuns` holds a release build's names under qemu; on
 macOS the `macos` job runs `TestPanicTrace`, `TestPanicTraceLLVM`,
 `TestPanicTraceInline` and `TestClosureTraceOnce`, which hold Darwin's
-trace to Linux's text, file and line included. Windows's, Android's
-and iOS's traces are not tested.
+trace to Linux's text, file and line included. Windows's `-g` trace,
+file and line, is checked by the `windows` job, which runs on the
+`platforms` branch alone; Android's and iOS's are not tested.
 
 ### 7.7 Scope exit
 
