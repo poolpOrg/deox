@@ -107,11 +107,15 @@ func TestCheckTrees(t *testing.T) {
 				// streams, each package's errors before its FAIL line.
 				var both bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &both, &both
-				err := cmd.Run()
-				if _, ok := err.(*exec.ExitError); err != nil && !ok {
-					t.Fatalf("deox check -target %s ./%s/...: %v", tg, tree, err)
+				code := 0
+				if err := cmd.Run(); err != nil {
+					ee, ok := err.(*exec.ExitError)
+					if !ok {
+						t.Fatalf("deox check -target %s ./%s/...: %v", tg, tree, err)
+					}
+					code = ee.ExitCode()
 				}
-				passed, refused := checkTreesLeft(both.String(), root, tree, tg.String(), fails)
+				passed, refused := checkTreesLeft(both.String(), root, tree, tg.String(), code, fails)
 				for _, l := range passed {
 					t.Log(l)
 				}
@@ -174,8 +178,10 @@ var (
 // targets; and treeSkips' packages for theirs. Refused: any other
 // error; a line of no form deox check prints; a FAIL with no error of
 // its own, or one whose count says more errors than were read; a skip
-// treeSkips does not pin; and one it pins that did not come.
-func checkTreesLeft(output, root, tree, tg string, fails map[string]bool) (passed, refused []string) {
+// treeSkips does not pin; one it pins that did not come; and an exit
+// status the lines do not account for, code not 0 with no FAIL read
+// (a driver that died saying nothing) or 0 with one.
+func checkTreesLeft(output, root, tree, tg string, code int, fails map[string]bool) (passed, refused []string) {
 	type entry struct{ file, msg, text string }
 	var entries []entry // the errors of the package being read
 	counted := -1       // what its "N error(s)" line said, if it came
@@ -241,6 +247,7 @@ func checkTreesLeft(output, root, tree, tg string, fails map[string]bool) (passe
 		entries, counted = nil, -1
 	}
 	skipped := map[string]bool{}
+	failed := false // a FAIL line was read
 	for _, line := range strings.Split(strings.TrimRight(output, "\n"), "\n") {
 		if m := checkTreeLine.FindStringSubmatch(line); m != nil {
 			file := m[1]
@@ -259,6 +266,7 @@ func checkTreesLeft(output, root, tree, tg string, fails map[string]bool) (passe
 			continue
 		}
 		if m := checkTreePackage.FindStringSubmatch(line); m != nil {
+			failed = failed || m[1] == "FAIL"
 			closePackage(m[1], strings.TrimPrefix(m[2], "./"))
 			continue
 		}
@@ -279,6 +287,12 @@ func checkTreesLeft(output, root, tree, tg string, fails map[string]bool) (passe
 	}
 	if len(entries) > 0 {
 		closePackage("", "the last package")
+	}
+	if code != 0 && !failed {
+		refused = append(refused, fmt.Sprintf("exit %d, and no FAIL was read", code))
+	}
+	if code == 0 && failed {
+		refused = append(refused, "exit 0, and a FAIL was read")
 	}
 	for _, s := range treeSkips {
 		if _, ok := treeSkipFor(s.pkg, tg); ok && strings.HasPrefix(s.pkg, tree+"/") && !skipped[s.pkg] {
@@ -314,7 +328,8 @@ func treeSkipFor(pkg, tg string) (string, bool) {
 // that names something else), a FAIL with no error of its own, a line
 // of no form deox check prints (a directory that cannot be read), a
 // count that says more errors than were read, a skip treeSkips does
-// not pin (a wrong @build), and a pinned skip that did not come.
+// not pin (a wrong @build), a pinned skip that did not come, and an
+// exit status the lines do not account for (syntax's review).
 func TestCheckTreesLeft(t *testing.T) {
 	root := "/r"
 	output := strings.Join([]string{
@@ -348,7 +363,7 @@ func TestCheckTreesLeft(t *testing.T) {
 		`FAIL  examples/bar`,
 		`FAIL: 6 of 12 packages failed for wasi/wasm32, 2 not built`,
 	}, "\n") + "\n"
-	passed, refused := checkTreesLeft(output, root, "examples", "wasi/wasm32", nil)
+	passed, refused := checkTreesLeft(output, root, "examples", "wasi/wasm32", 1, nil)
 	wantPassed := []string{
 		"/usr/include/SDL3/SDL.h: passed over for wasi/wasm32: this host's C header, whose layout is the host's",
 		"examples/chat.dx: passed over for wasi/wasm32: std/net is not built for wasi",
@@ -375,16 +390,24 @@ func TestCheckTreesLeft(t *testing.T) {
 	}
 	// The docs' fails= programs, a file and a directory of them.
 	fails := map[string]bool{"docs/reference/code/mistakes/m1.dx": true, "docs/course/code/11_relay": true}
-	passed, refused = checkTreesLeft("/r/docs/reference/code/mistakes/m1.dx:3:5: cannot assign to x\n/r/docs/course/code/11_relay/relay.dx:4:1: undefined: y\n2 error(s)\nFAIL  docs/x\n", root, "docs", "linux/amd64", fails)
+	passed, refused = checkTreesLeft("/r/docs/reference/code/mistakes/m1.dx:3:5: cannot assign to x\n/r/docs/course/code/11_relay/relay.dx:4:1: undefined: y\n2 error(s)\nFAIL  docs/x\n", root, "docs", "linux/amd64", 1, fails)
 	if len(passed) != 2 || len(refused) != 0 {
 		t.Errorf("the docs' fails= programs: passed %q, refused %q", passed, refused)
 	}
 	// The host's own target reads its header as it is: an error there
 	// is refused, and a treeNotFor file is refused on another target.
-	if _, refused := checkTreesLeft("/usr/include/SDL3/SDL.h (as deox):1:1: bad\n1 error(s)\nFAIL  examples/grid\n", root, "examples", target.Host().String(), nil); len(refused) != 1 {
+	if _, refused := checkTreesLeft("/usr/include/SDL3/SDL.h (as deox):1:1: bad\n1 error(s)\nFAIL  examples/grid\n", root, "examples", target.Host().String(), 1, nil); len(refused) != 1 {
 		t.Errorf("the host's header read for the host: refused %q, want it alone", refused)
 	}
-	if _, refused := checkTreesLeft("/r/examples/chat.dx:1:1: bad\n1 error(s)\nFAIL  ./examples\n", root, "examples", "linux/arm", nil); len(refused) != 2 {
+	if _, refused := checkTreesLeft("/r/examples/chat.dx:1:1: bad\n1 error(s)\nFAIL  ./examples\n", root, "examples", "linux/arm", 1, nil); len(refused) != 2 {
 		t.Errorf("examples/chat.dx on linux/arm: refused %q, want it and clap's pinned skip", refused)
+	}
+	// The exit status: a driver that died with nothing said, and one
+	// that said FAIL and exited 0.
+	if _, refused := checkTreesLeft("", root, "docs", "linux/amd64", 2, nil); strings.Join(refused, "\n") != "exit 2, and no FAIL was read" {
+		t.Errorf("exit 2 with nothing said: refused %q", refused)
+	}
+	if _, refused := checkTreesLeft("/r/docs/x/a.dx:1:1: bad\n1 error(s)\nFAIL  docs/x\n", root, "docs", "linux/amd64", 0, map[string]bool{"docs/x": true}); strings.Join(refused, "\n") != "exit 0, and a FAIL was read" {
+		t.Errorf("exit 0 after a FAIL: refused %q", refused)
 	}
 }
