@@ -1,0 +1,123 @@
+// #1476 (2): a value of a type with no data, a fieldless enum or an
+// empty struct, boxed into an interface takes a static, immortal box
+// (cgen's TestStaticBoxSites pins which sites do). What reads such a
+// box reads a heap one's: the methods, as?, a mut method's copy, the
+// drop that skips it, ? into Error, the collector walking a cycle that holds one,
+// and a type with a drop of its own, which keeps the heap box.
+
+import "runtime"
+
+enum Color { Red, Green, Blue }
+struct Never { }
+struct Loud { }
+enum Shape { Dot, Line(int) }
+
+interface Named {
+    fn name() -> string
+}
+
+interface Turn {
+    fn name() -> string
+    fn turn(mut)
+}
+
+fn (c: Color) name() -> string => match c { Red => "red", Green => "green", Blue => "blue" }
+fn (c: mut Color) turn() {
+    c = match c { Red => Color.Green, Green => Color.Blue, Blue => Color.Red }
+}
+fn (n: Never) name() -> string => "never"
+fn (l: Loud) name() -> string => "loud"
+fn (l: own Loud) drop() => println("loud dropped")
+fn (s: Shape) name() -> string => match s { Dot => "dot", Line(n) => f"line {n}" }
+
+enum Fail { Bad, Worse }
+fn (f: Fail) message() -> string => match f { Bad => "bad", Worse => "worse" }
+
+fn check(i: int) -> Result[int, Fail] {
+    if i < 0 { return Err(Fail.Worse) }
+    return Ok(i)
+}
+
+fn twice(i: int) -> Result[int, Error] {
+    let v = check(i)?
+    return Ok(v * 2)
+}
+
+struct Node {
+    tag: Named
+    next: Option[shared Node]
+}
+
+fn pick(i: int) -> Color => match i % 3 { 0 => Color.Red, 1 => Color.Green, _ => Color.Blue }
+
+fn ring(n: int) {
+    let first = shared Node{ tag: Never{}, next: None }
+    let mut head = first.copy()
+    for i in 0..n {
+        head = shared Node{ tag: pick(i), next: Some(head.copy()) }
+    }
+    first.next = Some(head.copy())
+}
+
+fn main() {
+    // A constant, a value known only at run time, and an empty struct.
+    let a: Named = Color.Green
+    let b: Named = pick(2)
+    let c: Named = Never{}
+    println(f"{a.name()} {b.name()} {c.name()}")
+
+    // as? reads the box's value.
+    match a as? Color {
+        Some(k) => println(f"as? {k.name()}")
+        None    => println("as? missed")
+    }
+    println(f"as? Never on a Color: {(a as? Never).is_none()}")
+
+    // A mut method copies the shared box first: the other value still
+    // reads Red, and so does the next conversion of Red.
+    let mut t: Turn = Color.Red
+    let u = t.copy()
+    t.turn()
+    t.turn()
+    let v: Turn = Color.Red
+    println(f"turned {t.name()}, kept {u.name()}, fresh {v.name()}")
+
+    // Many conversions in a loop, held in a list, dropped together.
+    let mut all: List[Named] = []
+    for i in 0..1000 {
+        all.push(pick(i))
+        all.push(Never{})
+    }
+    let mut greens = 0
+    for x in all {
+        if x.name() == "green" { greens += 1 }
+    }
+    println(f"held {all.len()}, greens {greens}")
+    all = []
+
+    // A type with a drop of its own keeps the heap box: each drop runs.
+    for i in 0..2 {
+        let l: Named = Loud{}
+        println(l.name())
+    }
+
+    // A variant with a payload keeps the heap box.
+    let s: Named = Shape.Line(3)
+    let d: Named = Shape.Dot
+    println(f"{s.name()} {d.name()}")
+
+    // ? boxes an error with no data into Error.
+    for i in [2, -1] {
+        match twice(i) {
+            Ok(n)  => println(f"ok {n}")
+            Err(e) => println(f"err {e.message()}")
+        }
+    }
+
+    // Cycles whose nodes hold static boxes, reclaimed by the collector.
+    for k in 0..4 {
+        ring(500)
+    }
+    runtime.collect_cycles()
+    println("collected")
+}
