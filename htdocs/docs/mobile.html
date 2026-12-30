@@ -124,7 +124,12 @@ the runtime's objects; <code>c-shared</code> a shared library (<code>.so</code>,
 everything compiled position-independent. Both write a header beside
 the library, <code>libgreet.h</code> for <code>-o libgreet.a</code>, declaring each exported
 function and value with C's standard types (<code>int32_t</code>, <code>double</code>,
-<code>void *</code>, the <code>@c</code> structs it names) and nothing of the runtime's.</p>
+<code>void *</code>, the <code>@c</code> structs it names) and nothing of the runtime's.
+A program links at most one deox <code>c-archive</code>, which carries the
+runtime: a second fails to link, and the linker names
+<code>deox_one_c_archive_per_program_build_the_others_c_shared</code> among what
+it finds twice (#2274). Two deox libraries in one process are built
+<code>c-shared</code>, each with a runtime of its own.</p>
 <p>The package built is any package with at least one <code>@export</code>. A <code>main</code>
 in it is refused: a library has no entry point of its own, and a <code>main</code>
 that never runs would be a lie. Both are driver errors with their fix:</p>
