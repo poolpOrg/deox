@@ -145,6 +145,14 @@ func TestFastTCC(t *testing.T) {
 		if data, _ := os.ReadFile(log); len(data) != 0 {
 			t.Errorf("tcc compiled, though its frames are not measured:\n%s", data)
 		}
+		// With no tcc found ($DEOX_TCC empty and $CC set, which
+		// target.TCC reads as none, whatever PATH holds), the build
+		// says nothing: the line is for a tcc that would have been used.
+		cmd := exec.Command(driver(t), "build", "-fast", "-o", filepath.Join(dir, "prog"), src)
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+filepath.Join(dir, "cache"), "DEOX_STD="+std, "DEOX_TCC=", "CC=gcc")
+		if out, err := cmd.CombinedOutput(); err != nil || len(out) != 0 {
+			t.Errorf("deox build -fast with no tcc found: %v, said:\n%s", err, out)
+		}
 		return
 	}
 	if out := build(good); out != "" {
