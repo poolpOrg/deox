@@ -35,10 +35,12 @@ import (
 // once inlined clear_below's 64 KiB array, the seal and the open ran
 // below the read, and every row was clean for it (#2395). Read again,
 // LLVM's seal and forged open on the AES instructions' kernels left 3
-// or 4 pieces of H's powers about 600 bytes below the call: the C
-// bridge to the Cipher's methods copied the Cipher, its powers in it,
-// into its own frame, above the scrub, until a bridged build passed a
-// large borrowed parameter by address (#2395).
+// or 4 pieces of H's powers about 600 bytes below the call on amd64,
+// and 2 on macOS arm64 (the frames run of #2398): the C bridge to the
+// Cipher's methods copied the Cipher into its own frame, above the
+// scrub, its powers and its AES schedule in it, on every CPU path,
+// until a bridged build passed a large borrowed parameter by address
+// (#2395). Each row now counts the Cipher's own bytes too.
 func TestAesGcmFrames(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds std/crypto/aesgcm's tests eight times")
