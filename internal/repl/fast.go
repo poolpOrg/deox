@@ -93,7 +93,14 @@ func (s *Session) fast(st *stmt, info *checker.Info) ([]string, bool) {
 	st.fast = vals
 	r := s.run
 	for _, fv := range vals {
-		r.live = without(r.live, fv.name)
+		// The value it hides stays in its slot, gone: the host's frame
+		// holds it, and the next input reads that frame by position
+		// (#2253).
+		for i := range r.live {
+			if r.live[i].name == fv.name && !r.live[i].gone {
+				r.live[i].gone = true
+			}
+		}
 		for i := range r.consts {
 			if r.consts[i].name == fv.name {
 				r.consts = append(r.consts[:i], r.consts[i+1:]...)
@@ -108,16 +115,6 @@ func (s *Session) fast(st *stmt, info *checker.Info) ([]string, bool) {
 		lines = append(lines, fv.name+": "+fv.typ.String()+" = "+shownText(fv.typ, fv.val, 0))
 	}
 	return lines, true
-}
-
-func without(vs []value, name string) []value {
-	out := vs[:0:0]
-	for _, v := range vs {
-		if v.name != name {
-			out = append(out, v)
-		}
-	}
-	return out
 }
 
 // fastLocals is the values the evaluator computed for the session's
