@@ -190,6 +190,15 @@ fn mk(f: fn(*ffi.c_char) -> *ffi.c_char, s: string) -> *ffi.c_char {
     return f(c.ptr())
 }
 `},
+		{"a parameter of fn type called, whose body is the caller's (rename's n_apply)", `import "ffi"
+
+fn apply(g: fn(*ffi.c_char) -> *ffi.c_char, p: *ffi.c_char) -> *ffi.c_char => g(p)
+
+fn mk(s: string) -> *ffi.c_char {
+    let c = ffi.to_cstring(s)
+    return apply(fn(q: *ffi.c_char) -> *ffi.c_char => q, c.ptr())
+}
+`},
 		{"an interface's method, whose body is the implementer's", `import "ffi"
 
 interface Pass {
