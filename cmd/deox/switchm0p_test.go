@@ -16,8 +16,13 @@ import (
 // assembler, which takes Thumb-1 alone, and the build fails, under both
 // backends. The M33 builds the same program, as the control.
 func TestSwitchCortexM0p(t *testing.T) {
-	if _, err := exec.LookPath("clang"); err != nil {
-		t.Skip("no clang")
+	// A freestanding build joins its objects with ld.lld, as
+	// TestArmAtomics's do: without either tool this skips, and quick's
+	// edited pass runs it again with the driver job's tools.
+	for _, tool := range []string{"clang", "ld.lld"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
 	}
 	dir := t.TempDir()
 	src := "import \"ffi\"\nimport \"runtime/switch\"\n\n@align(16) let mut stack: [4096]u32 = [4096]u32{}\n\nfn worker() {\n    loop { }\n}\n\nfn main() {\n    unsafe { discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker) }\n    switch.run(1000, 0)\n}\n"

@@ -25,8 +25,13 @@ var arm64Atomics = map[string]*regexp.Regexp{
 // both backends, as the flag reaches the C units and the IR unit, and
 // each object's disassembly is read.
 func TestArm64LSEAtomics(t *testing.T) {
-	if _, err := exec.LookPath("clang"); err != nil {
-		t.Skip("no clang")
+	// A freestanding build joins its objects with ld.lld, as
+	// TestArmAtomics's do: without either tool this skips, and quick's
+	// edited pass runs it again with the driver job's tools.
+	for _, tool := range []string{"clang", "ld.lld"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
 	}
 	objdump := objdumpFor("arm64")
 	if objdump == "" {
