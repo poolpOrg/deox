@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,10 +209,12 @@ func TestFixOnly(t *testing.T) {
 // either a change that belongs in the tree or a wrong fix.
 //
 // Its status is 1 where an error is left with no fix on every system
-// that checks the file (#2331), and one program of the tree, llamacpp,
-// does not check where llama.h is not installed; its errors, and no
-// others, are taken (cleanTreeLeft). Any other "no fix for" line fails
-// the test: a program that stops checking everywhere is seen.
+// that checks the file (#2331). A program that imports a C header this
+// host does not have (llamacpp's llama.h, grid's SDL3/SDL.h: which ones
+// depends on the host) leaves the failed import and what follows from
+// it; those lines are taken, the header named in the log
+// (cleanTreeLeft). Any line of a file with no failed C import fails the
+// test: a program that stops checking everywhere is seen.
 func TestFixCleanTree(t *testing.T) {
 	if testing.Short() {
 		t.Skip("checks std on every system")
@@ -224,8 +227,26 @@ func TestFixCleanTree(t *testing.T) {
 	if out != "" || code != 0 && code != 1 {
 		t.Fatalf("deox fix -n -target all ./std/... ./examples/...: exit %d\n%s%s", code, out, errs)
 	}
-	// A line a message of more than one line continues (the C
-	// compiler's words for a header not found) is its entry's.
+	taken, refused := cleanTreeLeft(errs)
+	for _, l := range taken {
+		t.Log(l)
+	}
+	for _, l := range refused {
+		t.Errorf("deox fix -n -target all: a line of a file with no failed C import:\n%s", l)
+	}
+	if code == 1 && len(taken) == 0 && len(refused) == 0 {
+		t.Errorf("deox fix -n -target all: exit 1 with nothing left to say:\n%s", errs)
+	}
+}
+
+// cleanTreeLeft sorts what deox fix said on stderr, one entry for each
+// "deox fix: " line and the lines a message of more than one line
+// continues it with (the C compiler's words for a header not found).
+// An entry of a file whose own import of a C header failed on this host
+// (cannot import "X.h": no header X.h) is taken, with the header named:
+// the import's line, and every other line of the file, which follows
+// from it. The rest are refused.
+func cleanTreeLeft(errs string) (taken, refused []string) {
 	var entries []string
 	for _, line := range strings.Split(strings.TrimRight(errs, "\n"), "\n") {
 		if strings.HasPrefix(line, "deox fix: ") || len(entries) == 0 {
@@ -234,42 +255,74 @@ func TestFixCleanTree(t *testing.T) {
 			entries[len(entries)-1] += "\n" + line
 		}
 	}
-	var taken int
-	for _, line := range entries {
-		if line == "" {
+	fileOf := func(e string) string {
+		rest := strings.TrimPrefix(e, "deox fix: ")
+		file, _, _ := strings.Cut(rest, ":")
+		return file
+	}
+	missing := map[string]string{} // file: the header it could not import
+	for _, e := range entries {
+		_, msg, ok := strings.Cut(e, ": no fix for: ")
+		if !ok {
 			continue
 		}
-		why := cleanTreeLeft(line)
-		if why == "" {
-			t.Errorf("deox fix -n -target all: a line no program of the tree is known for:\n%s", line)
+		if h, ok := strings.CutPrefix(msg, `cannot import "`); ok {
+			if name, rest, ok := strings.Cut(h, `"`); ok && strings.HasSuffix(name, ".h") && strings.HasPrefix(rest, ": no header "+name) {
+				missing[fileOf(e)] = name
+			}
+		}
+	}
+	for _, e := range entries {
+		if e == "" {
 			continue
 		}
-		taken++
-		t.Logf("%s (%s)", line, why)
+		if h, ok := missing[fileOf(e)]; ok && strings.Contains(e, ": no fix for: ") {
+			taken = append(taken, fmt.Sprintf("%s (%s is not on this host)", e, h))
+		} else {
+			refused = append(refused, e)
+		}
 	}
-	if code == 1 && taken == 0 {
-		t.Errorf("deox fix -n -target all: exit 1 with nothing left to say:\n%s", errs)
-	}
+	return taken, refused
 }
 
-// cleanTreeLeft says why line, an error deox fix leaves on the tree, is
-// expected: llamacpp's, the one program of the tree that does not check
-// on every system that checks it. It is "" for any other line.
-func cleanTreeLeft(line string) string {
-	rest, ok := strings.CutPrefix(line, "deox fix: ")
-	if !ok || !strings.HasPrefix(rest, "examples/llamacpp/main.dx:") {
-		return ""
+// TestCleanTreeLeft: what TestFixCleanTree takes. A file whose import of
+// a C header failed on this host keeps every line it left, the
+// import's message of several lines read as one; a line of a file with
+// no failed C import, or whose failed import is of a deox package, is
+// refused (#2331: grid's SDL3/SDL.h on a runner without SDL3).
+func TestCleanTreeLeft(t *testing.T) {
+	errs := strings.Join([]string{
+		`deox fix: examples/grid/main.dx:14:1: no fix for: cannot import "SDL3/SDL.h": no header SDL3/SDL.h, beside the package or where clang looks: <stdin>:1:10: fatal error: 'SDL3/SDL.h' file not found`,
+		`    1 | #include <SDL3/SDL.h>`,
+		`      |          ^~~~~~~~~~~~`,
+		`1 error generated.`,
+		`deox fix: examples/grid/main.dx:100:19: no fix for: undefined: SDL`,
+		`deox fix: examples/grid/main.dx:101:57: no fix for: expected a type argument`,
+		`deox fix: examples/other.dx:3:5: no fix for: undefined: x`,
+		`deox fix: examples/net.dx:1:1: no fix for: cannot import "os": no .dx files in std/os for none/amd64`,
+		`deox fix: examples/net.dx:4:9: no fix for: undefined: os`,
+	}, "\n") + "\n"
+	taken, refused := cleanTreeLeft(errs)
+	if len(taken) != 3 {
+		t.Errorf("taken %d, want grid's 3:\n%s", len(taken), strings.Join(taken, "\n"))
 	}
-	// import "llama.h" binds llama.cpp's header where it is installed;
-	// without it, the import fails and llama is undefined, as a value
-	// and as a type, on every system.
-	_, msg, _ := strings.Cut(rest, ": no fix for: ")
-	switch {
-	case strings.HasPrefix(msg, `cannot import "llama.h": no header llama.h`),
-		msg == "undefined: llama", msg == "undefined llama":
-		return "llama.h is not installed"
+	for _, l := range taken {
+		if !strings.HasPrefix(l, "deox fix: examples/grid/main.dx:") || !strings.HasSuffix(l, "(SDL3/SDL.h is not on this host)") {
+			t.Errorf("taken: %s", l)
+		}
 	}
-	return ""
+	if !strings.Contains(taken[0], "1 error generated.") {
+		t.Errorf("the import's message is not read as one entry: %q", taken[0])
+	}
+	want := []string{"deox fix: examples/other.dx:3:5:", "deox fix: examples/net.dx:1:1:", "deox fix: examples/net.dx:4:9:"}
+	if len(refused) != len(want) {
+		t.Fatalf("refused %d, want %d:\n%s", len(refused), len(want), strings.Join(refused, "\n"))
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(refused[i], w) {
+			t.Errorf("refused[%d] = %q, want %s...", i, refused[i], w)
+		}
+	}
 }
 
 // TestFixSharedWord checks the break of #608 step 12, part 1: shared is
