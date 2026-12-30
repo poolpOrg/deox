@@ -270,7 +270,7 @@ func (c *Checker) danglingPointers(d *ast.FuncDecl) {
 	if d.Body == nil {
 		return
 	}
-	c.danglingAt(d.Body, nil)
+	c.danglingAt(d.Body, nil, "function")
 }
 
 // danglingInit refuses them in a package-level initializer, which is
@@ -279,13 +279,14 @@ func (c *Checker) danglingPointers(d *ast.FuncDecl) {
 // and each closure in it is a body of its own.
 func (c *Checker) danglingInit(value ast.Expr) {
 	if value != nil {
-		c.danglingAt(nil, value)
+		c.danglingAt(nil, value, "initializer")
 	}
 }
 
 // danglingAt checks a body, or an initializer's value, and the closures
-// in it.
-func (c *Checker) danglingAt(body *ast.Block, value ast.Expr) {
+// in it; whose is what its own locals are of, "function" or
+// "initializer".
+func (c *Checker) danglingAt(body *ast.Block, value ast.Expr, whose string) {
 	var root any = body
 	if body == nil {
 		root = value
@@ -311,7 +312,7 @@ func (c *Checker) danglingAt(body *ast.Block, value ast.Expr) {
 		return best
 	}
 	shown := map[ast.Expr]bool{}
-	c.danglingIn(body, value, "function", lits, blockOf, shown)
+	c.danglingIn(body, value, whose, lits, blockOf, shown)
 	for _, lit := range lits {
 		var inner []*ast.FuncLit
 		for _, l := range lits {
@@ -403,7 +404,13 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 				return
 			}
 			shown[leaf] = true
-			c.chapterf(chapterLayout, leaf.Pos(), "%s is a local of this %s, dropped as it returns, so the pointer %s would dangle: return the string itself, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), whose, giver(h))
+			// An initializer does not return: its locals are dropped
+			// when it is done (asm's review of #2304).
+			dropped := "dropped as it returns"
+			if whose == "initializer" {
+				dropped = "dropped when it is done"
+			}
+			c.chapterf(chapterLayout, leaf.Pos(), "%s is a local of this %s, %s, so the pointer %s would dangle: return the string itself, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), whose, dropped, giver(h))
 		})
 	}
 	// assigned is target = value: a local of the body that comes to
