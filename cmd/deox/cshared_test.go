@@ -100,9 +100,11 @@ func TestCShared(t *testing.T) {
 // closes it and goes on, three times over, as a plug-in host does on a
 // rescan (#2272). The runtime's workers and timer, started by the first
 // call, never stop (docs/mobile.md, "Stopping"), so the library stays
-// mapped once opened (-z nodelete on ELF; on Darwin the runtime opens
-// its own image with RTLD_NODELETE at the first call): before, the host
-// died of SIGSEGV in the threads' unmapped text, on both backends.
+// mapped once opened (-z nodelete on ELF): before, the host died of
+// SIGSEGV in the threads' unmapped text, on both backends. On macOS
+// nothing in the library keeps it, and dyld left it mapped after each
+// dlclose on the runners measured (#2272); if a later macOS unloads it,
+// this test is where that shows.
 func TestCSharedUnload(t *testing.T) {
 	t.Parallel()
 	switch runtime.GOOS {

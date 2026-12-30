@@ -526,11 +526,6 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// The runtime of a library starts on the first call into it
 		// (dx_lib_start), and its objects are never a program's.
 		cflags = append(cflags, "-DDX_LIB=1")
-		if shared {
-			// A shared one keeps itself loaded on Darwin, where ld64 has
-			// no -z nodelete (dx_lib_pin, #2272).
-			cflags = append(cflags, "-DDX_LIB_SHARED=1")
-		}
 	}
 	if cov != nil {
 		// Nothing reads the macro: it is in the flags, and so in every

@@ -641,12 +641,13 @@ Each step stands alone, with its own test:
   caller calls again with a larger one when the result says it did not
   fit, which costs Swift a loop and the library a second computation;
   on Android the `JNIEnv` makes the string, which no other host has.
-- **Stopping.** A library never stops its runtime, so a shared one
-  stays loaded once opened: a host's `dlclose`, a plug-in host's on a
-  rescan, leaves it mapped, its threads still running (#2272). On ELF
-  targets it is linked with `-z nodelete`. On Darwin, whose linker has
-  no such flag, the runtime opens its own image at its first call,
-  with `RTLD_NOLOAD | RTLD_NODELETE`, and never closes that handle.
-  Unloading a library
+- **Stopping.** A library never stops its runtime. On ELF targets a
+  shared library is linked with `-z nodelete`, so it stays loaded once
+  opened: a host's `dlclose`, a plug-in host's on a rescan, leaves it
+  mapped, its threads still running (#2272). On macOS, whose linker has
+  no such flag, a deox dylib was measured to stay mapped after
+  `dlclose` as well (TestCSharedUnload on the apple workflow), for a
+  reason that is dyld's: nothing in the library asks for it, and a
+  later macOS that unloads it turns that test red. Unloading a library
   for real would need the workers ended first, with no task parked and
   no C thread inside the runtime.
