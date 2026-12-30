@@ -44,6 +44,13 @@
 // keys and values, so that its tokens are examples/llama's on the same
 // file. It prints the prompt's tokens, the tokens it made and their
 // text in the lines examples/llama prints.
+//
+// No CI job has llama.h (none installs llama.cpp, whose C API moves
+// between releases), so none sees past this file's import of it: CI's
+// sweep (TestFixCleanTree) passes the file over once the import fails,
+// and an error elsewhere in it is masked there. Check and run it by
+// hand where llama.cpp is installed; internal/cgen's TestLlamaCpp runs
+// it there, and skips elsewhere.
 import "ffi"
 import "os"
 import "strings"
