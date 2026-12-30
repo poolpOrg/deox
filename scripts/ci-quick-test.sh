@@ -695,6 +695,21 @@ got=$(WEIGHTS_PARALLEL=4 sw push '' 'TestTrees=100 TestSerial=50 TestQ1=40 TestQ
 grep -q 'TestTrees took 40 s, weighted 100' <<< "$got" || { echo "FAIL: stale_weights does not read a parallel parent as its subtests' share: $got" >&2; status=1; }
 got=$(WEIGHTS_PARALLEL=4 sw push '' 'TestTrees=40 TestSerial=200 TestQ1=40 TestQ2=40 TestQ3=40')
 grep -q 'TestSerial took 50 s, weighted 200' <<< "$got" || { echo "FAIL: stale_weights does not keep a serial parent's own time: $got" >&2; status=1; }
+# A top-level parallel test (=== PAUSE) fails at three times off, not
+# two (TestHostTargetIsIdentical, 35 s against 80 beside other parallel
+# tests, #2389), and does not set the pace: at 35 s against 80 it
+# passes, at 25 s against 80 it fails, and a serial test at 35 against
+# 80 still fails. Three parallel tests at a third of their weight leave
+# the serial tests' pace of 1 as it is.
+printf -- '=== RUN   TestHost\n=== PAUSE TestHost\n=== RUN   TestP1\n=== PAUSE TestP1\n=== RUN   TestP2\n=== PAUSE TestP2\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\n=== CONT  TestHost\n--- PASS: TestHost (35.00s)\n--- PASS: TestP1 (14.00s)\n--- PASS: TestP2 (14.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestHost=80 TestP1=40 TestP2=40 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -qx 'rc=0' <<< "$got" || { echo "FAIL: stale_weights fails a parallel test at 2.3 times off, or lets parallel tests set the pace: $got" >&2; status=1; }
+sed -i 's/TestHost (35.00s)/TestHost (25.00s)/' "$tmp/weights.log"
+got=$(sw push '' 'TestHost=80 TestP1=40 TestP2=40 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -q 'TestHost took 25 s, weighted 80 (80 s at this shard.s pace of 1.00, a parallel test, off by three times or more)' <<< "$got" || { echo "FAIL: stale_weights passes a parallel test at 3.2 times off: $got" >&2; status=1; }
+printf -- '--- PASS: TestHost (35.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestHost=80 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -q 'TestHost took 35 s, weighted 80 (80 s at this shard.s pace of 1.00)$' <<< "$got" || { echo "FAIL: stale_weights passes a serial test at 2.3 times off: $got" >&2; status=1; }
 
 # scripts/ci-stale-base.sh: a run whose merge is on main's tip passes; one
 # behind it passes with a warning when no file is in common, and fails

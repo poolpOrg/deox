@@ -537,6 +537,18 @@ job_driver() {
 # from this step alone holds no merge (PROTOCOL.md). A run that is not a
 # push to main only warns, unless its own change is the cause
 # (weights_own): a merge group's drift is main's.
+#
+# A top-level t.Parallel test (its "=== PAUSE TestX" in the log) runs
+# beside its shard's other parallel tests, and its time is theirs as
+# much as its own: TestHostTargetIsIdentical, the same eight builds,
+# took 70, 55 and 68 s in shard 2 beside TestCWords and
+# TestCoverLLVMBuild, then 57 and 35 s in shard 4 once the deal moved
+# (30 December), and failed at 35 against 80 (#2389). Over those five
+# runs each of the 19 weighted parallel tests stayed within 2.06 times
+# its own fastest. So such a test fails at three times or more off (and
+# 30 s), not two, and the pace is the serial tests' alone. A drift like
+# TestWebJSPI's of 13 December (weighted 23, took 263), eleven times
+# off, still fails either way.
 stale_weights() {
 	local log=$1 weights=$2 out tests
 	if [ ! -f "$log" ]; then
@@ -544,12 +556,15 @@ stale_weights() {
 		return 1
 	fi
 	out=$(test_times "$log" |
-		awk -v w="$weights" '
-			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
+		awk -v w="$weights" -v p="$(sed -nE 's/^=== PAUSE (Test[A-Za-z0-9_]+)$/\1/p' "$log" | paste -sd' ' -)" '
+			BEGIN {
+				c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] }
+				c = split(p, ps, " "); for (i = 1; i <= c; i++) parallel[ps[i]] = 1
+			}
 			{ name[NR] = $1; took[NR] = $2 }
-			# The shard'\''s pace: the median, over its tests weighted 20 s or
-			# more, of time over weight.
-			($1 in weight) && weight[$1] >= 20 { r[++m] = $2 / weight[$1] }
+			# The shard'\''s pace: the median, over its serial tests weighted
+			# 20 s or more, of time over weight.
+			($1 in weight) && weight[$1] >= 20 && !($1 in parallel) { r[++m] = $2 / weight[$1] }
 			END {
 				for (i = 2; i <= m; i++) { x = r[i]; for (j = i - 1; j >= 1 && r[j] > x; j--) r[j + 1] = r[j]; r[j + 1] = x }
 				# Three at least: with one or two, an outlier would set the
@@ -566,7 +581,9 @@ stale_weights() {
 					if (!(n in weight)) { if (t >= 30) printf "%s took %.0f s and has no weight\n", n, t; continue }
 					e = weight[n] * pace
 					big = (t > e) ? t : e; gap = t - e; if (gap < 0) gap = -gap
-					if (big >= 30 && gap >= 30 && (t >= 2 * e || t <= e / 2)) printf "%s took %.0f s, weighted %s (%.0f s at this shard'\''s pace of %.2f)\n", n, t, weight[n], e, pace
+					# Twice, or three times for a parallel test.
+					f = (n in parallel) ? 3 : 2
+					if (big >= 30 && gap >= 30 && (t >= f * e || t <= e / f)) printf "%s took %.0f s, weighted %s (%.0f s at this shard'\''s pace of %.2f%s)\n", n, t, weight[n], e, pace, (n in parallel) ? ", a parallel test, off by three times or more" : ""
 				}
 			}')
 	[ -n "$out" ] || return 0
