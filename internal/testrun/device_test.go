@@ -306,22 +306,21 @@ func TestBatchChunks(t *testing.T) {
 	if total != len(names) {
 		t.Errorf("%d names in the runs, want %d", total, len(names))
 	}
-	// The shell adb starts runs the binary as its child, not exec'd:
-	// adbd makes that shell its session's leader, and a binary that is
-	// the leader takes the first terminal it opens as its controlling
-	// one, and dies of the hangup when the test closes it (main's
-	// Android job, std/os/pty's a_master_alone, after #2239).
-	if strings.Contains(argv[2], "exec ") {
-		t.Errorf("adb's batch command execs the binary: %q", argv[2])
+	// The shell adb starts is replaced by the test binary: no process
+	// on the device but the binary's own holds the batch's key in its
+	// arguments (#2219). The binary then leads adbd's session, which
+	// costs nothing since its opens pass O_NOCTTY (#2244): a terminal a
+	// test opens is not taken as its controlling one (#2243).
+	if !strings.HasSuffix(argv[2], " exec "+a.remote+"/test") {
+		t.Errorf("adb's batch command does not exec the binary: %q", argv[2])
 	}
 }
 
 // adbLikeDevice runs the batch through adb's own command line
 // (adb.batch) on this machine, as adbd runs it: in a shell that leads a
 // session of its own (setsid), the package at REMOTE/pkg and the binary
-// at REMOTE/test. The shell is made to fork the binary, as Android's
-// mksh does, by a command after it: this machine's sh may be bash,
-// which would run the last command in its own process.
+// at REMOTE/test, the batch's arguments after the line as adb joins
+// them.
 type adbLikeDevice struct {
 	bin, dir, remote string
 }
@@ -345,17 +344,18 @@ func (d *adbLikeDevice) cleanup() {}
 func (d *adbLikeDevice) batch() (argv, env []string, most int) {
 	a := &adb{adb: "adb", remote: d.remote}
 	line, _, most := a.batch()
-	return []string{"setsid", "-w", "sh", "-c", line[2] + ` "$@"; exit $?`, "sh"}, nil, most
+	return []string{"setsid", "-w", "sh", "-c", line[2] + ` "$@"`, "sh"}, nil, most
 }
 
 // TestBatchSessionLeader: a batch run as adb runs it, in a shell that
-// leads its session, passes a test that opens a terminal and closes it:
-// the binary is not the session's leader, so the terminal does not
-// become its controlling one, whose hangup at the close would kill the
+// leads its session and execs the binary, passes a test that opens a
+// terminal and closes it. The binary leads the session, which the test
+// checks, and its open passes O_NOCTTY (#2244), so the terminal does not
+// become its controlling one, whose hangup at the close killed the
 // batch with the test (main's Android job after #2239, std/os/pty's
-// a_master_alone). Linux only: elsewhere an open does not take a
-// controlling terminal. That Android's shell forks the binary, as this
-// one is made to, is the Android job's to show.
+// a_master_alone; #2243 took the exec out until #2244). Linux only:
+// elsewhere an open does not take a controlling terminal. That adbd's
+// shell runs the line so is the Android job's to show.
 func TestBatchSessionLeader(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("a controlling terminal taken by an open is Linux's")
@@ -372,6 +372,16 @@ func TestBatchSessionLeader(t *testing.T) {
 import "os"
 import "os/pty"
 import "os/term"
+import "strings"
+
+// The batch's binary leads its session, as an exec'd adb shell's
+// does: /proc/self/stat's first field is the pid, its sixth the
+// session's id.
+@test fn a_leads_its_session() -> Result[(), io.Error] {
+    let f = strings.split(os.read_file("/proc/self/stat")?, " ")
+    assert(f.len() > 5 && f[0] == f[5], "the batch leads its session")
+    return Ok
+}
 
 @test fn a_opens_a_terminal() -> Result[(), io.Error] {
     let m = pty.open()?
@@ -400,7 +410,7 @@ import "os/term"
 	if _, err := runDeviceTests(Options{CC: cc}, dev, info, &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if v := verdicts(out.String()); v["a_opens_a_terminal"] != "ok" || v["b_after"] != "ok" {
+	if v := verdicts(out.String()); v["a_leads_its_session"] != "ok" || v["a_opens_a_terminal"] != "ok" || v["b_after"] != "ok" {
 		t.Errorf("a terminal opened and closed in a batch adb runs: %v\n%s", v, out.String())
 	}
 }
