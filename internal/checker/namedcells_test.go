@@ -30,6 +30,8 @@ import (
 // DEOX_NAMED_CELLS=head rewrites the head column from this checker,
 // =main the main column (run in a tree with the old checker).
 func TestNamedFnKernelCells(t *testing.T) {
+	// In parallel (#2352): its golden is its own file, written once at its end; a Check shares no state (TestConcurrent).
+	t.Parallel()
 	const golden = "testdata/namedcells.golden"
 	type cell struct{ table, kind, op string }
 	var cells []cell

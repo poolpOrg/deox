@@ -14,6 +14,8 @@ import (
 const stdRoot = "../../std"
 
 func TestOK(t *testing.T) {
+	// In parallel (#2352): a Check shares no state (TestConcurrent), and it sets none.
+	t.Parallel()
 	files, _ := filepath.Glob("testdata/ok/*.dx")
 	for _, ex := range []string{"wordcount.dx", "http.dx", "ffi.dx", "callbacks.dx", "lisp.dx", "errors.dx", "shapes.dx", "hello/hello.dx"} {
 		files = append(files, filepath.Join("../../examples", ex))

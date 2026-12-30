@@ -123,6 +123,8 @@ func danglingNotSeen(sink, owner string) bool {
 // the messages of dangle.go, or is a shape SPEC §9 names, which is
 // accepted. DEOX_DANGLE_TABLE=1 prints the table.
 func TestDanglingFamily(t *testing.T) {
+	// In parallel (#2352): a Check shares no state (TestConcurrent), and it sets none.
+	t.Parallel()
 	refusals := []string{"is a temporary, dropped at the end of the statement", "is a local of this function, dropped as it returns", "is a local of this closure, dropped as it returns", "is dropped at the end of the block it is declared in"}
 	var rows []string
 	for _, sink := range danglingSinks {
