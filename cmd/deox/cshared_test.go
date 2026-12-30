@@ -32,8 +32,8 @@ func buildShared(t *testing.T, backend, pkg, dir, name string) string {
 // TestCShared builds testdata/carchive/greet as a shared library
 // (docs/mobile.md, step 3) under both backends. The host of
 // TestCArchive links it and runs as it does with the static one; the
-// header is that one's, but for its first line and the link comment,
-// which a shared library does not need. testdata/cshared/host.c then
+// header is that one's, but for its first line and the link and
+// one-archive comments, which a shared library does not need. testdata/cshared/host.c then
 // dlopens it beside testdata/cshared/tally, a library of another
 // package, and calls both from five threads: each library has a
 // runtime of its own, its initialiser run, and shows nothing of it.
@@ -42,7 +42,10 @@ func TestCShared(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a DLL is not built yet")
 	}
+	// Nor the line that a program links one deox archive (#2274): a
+	// process loads any number of shared ones.
 	wantHeader := strings.Replace(strings.Replace(greetHeader, "c-archive", "c-shared", 1), "/* link with: -lm -lpthread */\n", "", 1)
+	wantHeader = strings.Replace(wantHeader, "/* one deox c-archive per program: build any other deox library in it with -buildmode=c-shared */\n", "", 1)
 	const want = "version=3 add=5 square=49 norm2=25 sum=4950\nthreads agree\nclosed write failed=1 handler kept=1 raised=0\n"
 	const wantTwo = "version=3 square=49 sum=4950 count=10 tally=129 runtime hidden=1\nthreads agree\n"
 	for _, backend := range []string{"c", "llvm"} {

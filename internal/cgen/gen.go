@@ -3427,10 +3427,21 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	return cv
 }
 
+// OneArchiveSymbol is the symbol every library defines so that a link
+// of two deox static libraries into one program, which fails, names
+// its cause (#2274, SPEC §9).
+const OneArchiveSymbol = "deox_one_c_archive_per_program_build_the_others_c_shared"
+
 // emitLibEntry writes a library's entry in place of main
 // (docs/mobile.md): dx_lib_inits, which the runtime runs as a task on
 // the first call into the library, before the call itself.
 func (g *Gen) emitLibEntry(out *strings.Builder) {
+	// A symbol every library defines and nothing reads: a program that
+	// links two deox static libraries, which it cannot (each carries
+	// the runtime and an entry of its own, #2274), is told why by the
+	// linker, which names it among the symbols defined twice. A shared
+	// library's version script keeps it local, so two of those load.
+	fmt.Fprintf(out, "\n__attribute__((used)) const char %s[] = \"a program links at most one deox c-archive\";\n", OneArchiveSymbol)
 	g.emitInits(out)
 	out.WriteString("\nvoid dx_lib_inits(void) {\n")
 	g.callInits(out)

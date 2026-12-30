@@ -107,6 +107,11 @@ everything compiled position-independent. Both write a header beside
 the library, `libgreet.h` for `-o libgreet.a`, declaring each exported
 function and value with C's standard types (`int32_t`, `double`,
 `void *`, the `@c` structs it names) and nothing of the runtime's.
+A program links at most one deox `c-archive`, which carries the
+runtime: a second fails to link, and the linker names
+`deox_one_c_archive_per_program_build_the_others_c_shared` among what
+it finds twice (#2274). Two deox libraries in one process are built
+`c-shared`, each with a runtime of its own.
 
 The package built is any package with at least one `@export`. A `main`
 in it is refused: a library has no entry point of its own, and a `main`
