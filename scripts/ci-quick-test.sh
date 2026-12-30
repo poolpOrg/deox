@@ -898,5 +898,38 @@ ROWS
 # shellcheck disable=SC2016 # the text grepped for is a workflow's, not the shell's
 grep -qF 'NEEDS: ${{ toJSON(needs) }}' .github/workflows/apple.yml || { echo "FAIL: apple.yml's report does not pass toJSON(needs) as NEEDS" >&2; status=1; }
 
+# ci.yml's dispatch never reports the required check's name: its
+# verdict job is "draft verdict (dispatch)" on a dispatch, either tier,
+# and no other job of ci.yml is named "all checks". Every checkout in
+# ci.yml is followed by dispatch-merge, so a quick dispatch's every job
+# tests the branch merged into main's tip.
+grep -qxF "    name: \${{ github.event_name == 'workflow_dispatch' && 'draft verdict (dispatch)' || 'all checks' }}" .github/workflows/ci.yml ||
+	{ echo "FAIL: ci.yml's verdict job is not named 'draft verdict (dispatch)' on a dispatch" >&2; status=1; }
+grep -nE '^    name: all checks$' .github/workflows/ci.yml && { echo "FAIL: a job of ci.yml is named 'all checks' on every event, a dispatch's too" >&2; status=1; }
+got=$(awk '/uses: actions\/checkout@/ { want = 1; next } want && /^ *- (if: .*)?$|^ *- uses: |^ *uses: / { if ($0 !~ /dispatch-merge/ && $0 ~ /uses:/) { print "checkout at line " NR - 1 " is followed by " $0 } ; if ($0 ~ /uses:/) want = 0 }' .github/workflows/ci.yml)
+[ -z "$got" ] || { echo "FAIL: a checkout in ci.yml without dispatch-merge after it: $got" >&2; status=1; }
+[ "$(grep -c 'uses: actions/checkout@' .github/workflows/ci.yml)" = "$(grep -c 'uses: ./.github/actions/dispatch-merge' .github/workflows/ci.yml)" ] ||
+	{ echo "FAIL: ci.yml has $(grep -c 'uses: actions/checkout@' .github/workflows/ci.yml) checkouts and $(grep -c 'uses: ./.github/actions/dispatch-merge' .github/workflows/ci.yml) dispatch-merge steps" >&2; status=1; }
+# scripts/ci-dispatch-merge.sh, on a shallow clone of a branch: main's
+# tip is HEAD^1 and the branch HEAD^2; a branch that conflicts with main
+# fails, naming main's tip.
+mkdir -p "$tmp/dm"
+(
+	cd "$tmp/dm" || exit 1
+	git init -q -b main src && cd src || exit 1
+	git config user.email t@x && git config user.name t
+	echo a > a && echo s > shared && git add a shared && git commit -qm base
+	git checkout -qb topic && echo t > t && git add t && git commit -qm topic
+	git checkout -qb clash && echo clash > shared && git commit -qam clash
+	git checkout -q main && echo m > m && echo main > shared && git add m shared && git commit -qm main
+) > /dev/null 2>&1
+dm() { rm -rf "$tmp/dm/clone"; git clone -q --depth 1 --branch "$1" "file://$tmp/dm/src" "$tmp/dm/clone" 2> /dev/null; (cd "$tmp/dm/clone" && bash "$OLDPWD/scripts/ci-dispatch-merge.sh" 2>&1; echo "rc=$?"); }
+got=$(dm topic)
+{ grep -qx 'rc=0' <<< "$got" && [ "$(git -C "$tmp/dm/clone" rev-parse HEAD^1)" = "$(git -C "$tmp/dm/src" rev-parse main)" ] && [ "$(git -C "$tmp/dm/clone" rev-parse HEAD^2)" = "$(git -C "$tmp/dm/src" rev-parse topic)" ]; } ||
+	{ echo "FAIL: ci-dispatch-merge.sh does not merge the branch into main's tip: $got" >&2; status=1; }
+got=$(dm clash)
+{ grep -qx 'rc=1' <<< "$got" && grep -q "does not merge into main's tip $(git -C "$tmp/dm/src" rev-parse --short=9 main)" <<< "$got"; } ||
+	{ echo "FAIL: ci-dispatch-merge.sh on a conflict: $got" >&2; status=1; }
+
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"
