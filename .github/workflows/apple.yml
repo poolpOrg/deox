@@ -174,10 +174,6 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CI_TEST_LOG: test-macos-library.log
-          # TestCSharedUnload skips here until the runtime keeps a dylib
-          # loaded itself, ld64 having no -z nodelete (#2272); that PR takes
-          # the test's skip and this line out.
-          ALLOW_SKIPS: '^TestCSharedUnload: a dylib is not kept loaded yet \(#2272\)$'
         # The library modes on a Mac, which no other job builds there:
         # c-shared (a dylib loaded by a C host, called, unloaded),
         # c-archive (ld64's link of one archive, two archives in one

@@ -5796,8 +5796,9 @@ runtime's, so that two libraries in one process each have their own,
 and a C function it declares and does not define is the host's, found
 when the library is loaded. Its runtime's threads never stop, so on
 ELF targets it is linked so that it stays loaded once opened, whatever
-`dlclose` says; on macOS unloading a deox dylib is not supported yet,
-and crashes the host (#2272). The targets of phones are
+`dlclose` says. On macOS it is linked as any dylib, and it was measured
+to stay mapped after the host's `dlclose` (#2272), for a reason that is
+dyld's and not established here. The targets of phones are
 docs/mobile.md's later steps.
 
 ## 10. Compiler and toolchain
