@@ -553,9 +553,9 @@ weights_own() {
 	diff=$(weights_diff)
 	[ -n "$diff" ] || return 1
 	grep -qE '^[-+]driver_weights=' <<< "$diff" && return 0
-	for name in $(awk '{ print $1 }' <<< "$1"); do
+	while read -r name _; do
 		grep -qE "^\+func $name\(" <<< "$diff" && return 0
-	done
+	done <<< "$1"
 	return 1
 }
 
