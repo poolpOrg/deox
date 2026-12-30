@@ -1,0 +1,22 @@
+// syntax's probe (#2264): the chain linked through an interface value.
+interface Link {
+    fn n() -> int
+}
+struct Node { k: int, next: Option[Link] }
+fn (x: Node) n() -> int => x.k
+struct Box { h: shared Node }
+fn (b: Box) n() -> int => b.h.k
+fn main() {
+    let mut head: Option[shared Node] = None
+    for i in 0..300000 {
+        let nd = shared Node{ k: i, next: None }
+        match head {
+            Some(p) => nd.next = Some(Box{ h: p.copy() })
+            None    => { }
+        }
+        head = Some(nd)
+    }
+    println("built")
+    head = None
+    println("dropped")
+}

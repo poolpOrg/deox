@@ -74,6 +74,14 @@ func TestCycleDropPhases(t *testing.T) {
 		// twice: the smallest program that ended in a segmentation fault
 		// (and a use after free in dx_dec under the sanitizer).
 		{file: "twice.dx", out: "live 0\n"},
+		// A chain thirty thousand long, on a 256 KiB stack, through a
+		// field, a closure's environment, an interface value and a
+		// generic instance: a collection walks it without recursing one
+		// level a node (#2264).
+		{file: "deepfield.dx", out: "head 29999\ndropped\n"},
+		{file: "deepenv.dx", out: "head 29999\ndropped\n"},
+		{file: "deepiface.dx", out: "head 29999\ndropped\n"},
+		{file: "deepgeneric.dx", out: "head 29999\ndropped\n"},
 		// Cycles closed by a moved last handle, past the threshold: an
 		// offer that collected freed the cycle while the statement still
 		// used it, a push's hold or the store's place (#1992).
