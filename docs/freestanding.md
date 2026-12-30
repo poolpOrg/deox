@@ -195,8 +195,8 @@ drops one on every target TestFreestanding runs, the Cortex-M0+ among
 them, under qemu's user mode (`-cpu cortex-m0`, and
 `rv32,a=false,zawrs=false` for the ESP32-C3), and atomics.dx runs on
 the micro:bit's machine, where the bare-metal gcc's libgcc is there
-(it skips without it), and on riscv32's virt machine. No chip has run it: not a micro:bit, and no
-ESP32-C3.
+(it skips without it), and on riscv32's virt machine. No chip has run
+it: not a micro:bit, and no ESP32-C3.
 
 `print` stays, and writes through `dx_host_write`.
 
