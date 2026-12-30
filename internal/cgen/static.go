@@ -376,8 +376,10 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 		return nil
 	}
 	if f := g.info.Consts[e]; f != nil {
-		// Folded by the checker in the type it took (SPEC §4.2).
-		if b, ok := want.(*types.Basic); ok {
+		// Folded by the checker in the type it took (SPEC §4.2), a
+		// named number type's, ffi.c_int's, in its underlying one's
+		// representation (#2271).
+		if b, ok := types.Underlying(want).(*types.Basic); ok {
 			if f.IsFloat {
 				if b.Kind == types.F32 || b.IsDouble() {
 					return &constVal{kind: constFloat, f: cFloat(f.Float)}
@@ -579,7 +581,7 @@ func (g *Gen) constVariant(vi *checker.VariantInfo, args []ast.Expr, want types.
 
 // constLit evaluates a literal in the type its context gives it.
 func (g *Gen) constLit(x *ast.BasicLit, want types.Type) *constVal {
-	b, ok := want.(*types.Basic)
+	b, ok := types.Underlying(want).(*types.Basic)
 	if !ok {
 		return nil
 	}
@@ -651,7 +653,7 @@ func constInteger(n *big.Int, b *types.Basic) *constVal {
 }
 
 func (g *Gen) constUnary(x *ast.UnaryExpr, want types.Type) *constVal {
-	b, ok := want.(*types.Basic)
+	b, ok := types.Underlying(want).(*types.Basic)
 	if !ok {
 		return nil
 	}
@@ -718,7 +720,7 @@ func unparenLit(e ast.Expr) (*ast.BasicLit, bool) {
 // constBinary folds integer arithmetic whose operands and result all fit
 // the type; anything that would trap is not a constant.
 func (g *Gen) constBinary(x *ast.BinaryExpr, want types.Type) *constVal {
-	b, ok := want.(*types.Basic)
+	b, ok := types.Underlying(want).(*types.Basic)
 	if !ok {
 		return nil
 	}
@@ -783,7 +785,7 @@ func (g *Gen) constBinary(x *ast.BinaryExpr, want types.Type) *constVal {
 // constConversion folds T(x) between numeric types when the value fits,
 // which is when the conversion does not trap (SPEC §4.4).
 func (g *Gen) constConversion(ci *checker.CallInfo, want types.Type) *constVal {
-	b, ok := want.(*types.Basic)
+	b, ok := types.Underlying(want).(*types.Basic)
 	if !ok || ci.Conv != "" || len(ci.Args) != 1 || ci.ConvType == nil || !types.Identical(ci.ConvType, want) {
 		return nil
 	}

@@ -1,0 +1,16 @@
+@build(arch == "wasm32" || arch == "arm" || arch == "riscv32" || arch == "386")
+
+// C's types of a pointer's width on the 32-bit targets: 32 bits, where
+// int and size stay 64 (docs/targets.md). A size passed to C narrows
+// with `as`, and traps where it does not fit.
+
+/// C's `size_t`: 32 bits here.
+pub type c_size_t = u32
+/// C's `ssize_t`: 32 bits here.
+pub type c_ssize_t = i32
+/// C's `ptrdiff_t`: 32 bits here.
+pub type c_ptrdiff_t = i32
+/// C's `intptr_t`: 32 bits here.
+pub type c_intptr_t = i32
+/// C's `uintptr_t`: 32 bits here.
+pub type c_uintptr_t = u32

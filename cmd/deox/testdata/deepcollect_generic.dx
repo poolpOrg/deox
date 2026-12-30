@@ -1,0 +1,17 @@
+// syntax's probe (#2264): the chain linked through a generic instance.
+struct G[T] { v: T }
+struct Node { k: int, next: Option[G[shared Node]] }
+fn main() {
+    let mut head: Option[shared Node] = None
+    for i in 0..300000 {
+        let nd = shared Node{ k: i, next: None }
+        match head {
+            Some(p) => nd.next = Some(G[shared Node]{ v: p.copy() })
+            None    => { }
+        }
+        head = Some(nd)
+    }
+    println("built")
+    head = None
+    println("dropped")
+}

@@ -26,6 +26,10 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// sharesWalk is set while a share walk of a type that holds a
+	// closure that may cross tasks is written (markFn, holdsShares,
+	// #2222): its function values are read through their descriptors.
+	sharesWalk bool
 	// own records the ownership decisions taken, for a test (own.go);
 	// nil otherwise.
 	own *ownRecorder
@@ -296,6 +300,9 @@ func generatePackages(info *checker.Info, tests, debug, exact bool, cov *coverPl
 		}
 		g.seedExports()
 		g.emitGlobals()
+		if p.IsMain && tests {
+			g.emitBatchReset()
+		}
 		g.drain()
 		if len(g.errs) > 0 {
 			return nil, &Error{strings.Join(g.errs, "\n")}
@@ -507,6 +514,9 @@ func generateWith(info *checker.Info, tests bool, cov *coverPlan, effects, lines
 	}
 	g.seedExports()
 	g.emitGlobals()
+	if tests {
+		g.emitBatchReset()
+	}
 	g.drain()
 	if len(g.errs) > 0 {
 		return "", &Error{strings.Join(g.errs, "\n")}
@@ -686,7 +696,7 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--run\") == 0) {\n\t\tdx_run_test(dx_argv[2]);\n\t\treturn;\n\t}\n")
 	// The tests named in one process, for deox test's DEOX_TEST_BATCH
 	// (internal/testrun/batch.go).
-	out.WriteString("\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--run-batch\") == 0) {\n\t\tdx_test_batch(dx_argc - 2, dx_argv + 2, dx_run_test);\n\t\treturn;\n\t}\n")
+	out.WriteString("\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--run-batch\") == 0) {\n\t\tdx_test_batch(dx_argc - 2, dx_argv + 2, dx_run_test, dx_batch_reset);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-fuzz\") == 0) {\n\t\tfor (int i = 0; dx_fuzz_names[i]; i++) printf(\"%s\\n\", dx_fuzz_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--run-fuzz\") == 0) {\n\t\tdx_run_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n")
 	out.WriteString("#ifdef DX_FUZZ\n\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--fuzz\") == 0) {\n\t\tdx_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n#endif\n")
@@ -2572,6 +2582,15 @@ func (g *Gen) markFn(t types.Type, freeze bool) string {
 		kind = "freeze"
 	}
 	key := kind + ":" + g.typeKey(t)
+	shares := !freeze && holdsShares(t, map[*types.Named]bool{})
+	if shares {
+		// A type that holds a closure that may cross tasks has a walk
+		// of its own, which shares what the closure holds; the same
+		// type's walk otherwise, a task's body among it, reads no
+		// descriptor (#2222). The key tells them apart: typeKey does
+		// not see Signature.Shares.
+		key += "+shares"
+	}
 	if name, ok := g.helpers[key]; ok {
 		return name
 	}
@@ -2581,14 +2600,20 @@ func (g *Gen) markFn(t types.Type, freeze bool) string {
 	fmt.Fprintf(&g.protos, "static void %s(%s *v);\n", name, ct)
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "static void %s(%s *v) {\n", name, ct)
+	prev := g.sharesWalk
+	g.sharesWalk = shares
 	g.markBody(&sb, t, "(*v)", freeze)
+	g.sharesWalk = prev
 	sb.WriteString("}\n\n")
 	g.funcs.WriteString(sb.String())
 	return name
 }
 
 func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
+	prev := g.sharesWalk
+	g.sharesWalk = holdsShares(t, map[*types.Named]bool{})
 	g.markBody(sb, t, path, false)
+	g.sharesWalk = prev
 }
 
 func (g *Gen) markBody(sb *strings.Builder, t types.Type, path string, freeze bool) {
@@ -2620,6 +2645,19 @@ func (g *Gen) markBody(sb *strings.Builder, t types.Type, path string, freeze bo
 		// A channel's count moves atomically; what it carries crosses
 		// by its own rule, and is not the global's.
 		fmt.Fprintf(sb, "\tdx_chan_share(%s);\n", path)
+	case *types.Signature:
+		// A closure that may cross tasks (SPEC §6.3, #2222): what its
+		// environment holds, through its descriptor's share. Only in the
+		// walk of a type that holds one (holdsShares), where every
+		// function value is such a closure, whose descriptor is a
+		// dx_fn_desc_shared, or a plain one with none: a closure that is
+		// neither is not shareable, and reaches a walk only as a task's
+		// body, whose type holds no Shares, and its walk reads nothing,
+		// as before. A package-level closure has no environment to
+		// freeze: a global is not captured, it is read where it is.
+		if g.sharesWalk && !freeze && x.Extern == "" {
+			fmt.Fprintf(sb, "\tif (%s.desc != NULL) {\n\tvoid (*share_)(void *) = ((const dx_fn_desc_shared *)%s.desc)->share;\n\tif (share_ != NULL) share_(%s.env);\n\t}\n", path, path, path)
+		}
 	case *types.Ref:
 		// A box already shared had what it holds shared with it, and
 		// what a ref holds does not change: the walk stops there. So
@@ -3395,10 +3433,21 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	return cv
 }
 
+// OneArchiveSymbol is the symbol every library defines so that a link
+// of two deox static libraries into one program, which fails, names
+// its cause (#2274, SPEC §9).
+const OneArchiveSymbol = "deox_one_c_archive_per_program_build_the_others_c_shared"
+
 // emitLibEntry writes a library's entry in place of main
 // (docs/mobile.md): dx_lib_inits, which the runtime runs as a task on
 // the first call into the library, before the call itself.
 func (g *Gen) emitLibEntry(out *strings.Builder) {
+	// A symbol every library defines and nothing reads: a program that
+	// links two deox static libraries, which it cannot (each carries
+	// the runtime and an entry of its own, #2274), is told why by the
+	// linker, which names it among the symbols defined twice. A shared
+	// library's version script keeps it local, so two of those load.
+	fmt.Fprintf(out, "\n__attribute__((used)) const char %s[] = \"a program links at most one deox c-archive\";\n", OneArchiveSymbol)
 	g.emitInits(out)
 	out.WriteString("\nvoid dx_lib_inits(void) {\n")
 	g.callInits(out)
@@ -3951,8 +4000,9 @@ func (g *Gen) emitGlobals() {
 			c = g.scalarConst(v)
 		}
 		placed := hasAttrNamed(vd.Attrs, "section") || hasAttrNamed(vd.Attrs, "export")
-		if _, scalar := v.Type.(*types.Basic); c == nil && placed && scalar {
-			// A placed mut number with a constant value: data too.
+		if _, scalar := types.Underlying(v.Type).(*types.Basic); c == nil && placed && scalar {
+			// A placed number with a constant value, of a number type
+			// or a named one (ffi.c_int, #2271): data too.
 			if k := g.constGlobal(v); k != nil && (k.kind == constInt || k.kind == constFloat || k.kind == constBool) {
 				c = k
 			}
@@ -4195,6 +4245,74 @@ func (g *Gen) envCollector(env string, names []string, ts []types.Type, wipe boo
 	g.funcs.WriteString(tb.String())
 	g.funcs.WriteString(sb.String())
 	return trace, shallow
+}
+
+// holdsShares reports whether t holds a function value whose type is
+// marked Shares, a closure that may cross tasks (#2222): itself, or an
+// element, a field through a type argument, or what a List or a Map
+// holds.
+func holdsShares(t types.Type, seen map[*types.Named]bool) bool {
+	switch x := t.(type) {
+	case *types.Signature:
+		return x.Shares && !x.Plain
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if holdsShares(e, seen) {
+				return true
+			}
+		}
+	case *types.Array:
+		return holdsShares(x.Elem, seen)
+	case *types.Ref:
+		return holdsShares(x.Elem, seen)
+	case *types.Chan:
+		return holdsShares(x.Elem, seen)
+	case *types.Named:
+		if seen[x] {
+			return false
+		}
+		seen[x] = true
+		for _, a := range x.Args {
+			if holdsShares(a, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// envShare writes a closure environment's share (dx_fn_desc_shared, #2222)
+// for a closure that may cross tasks, shares, and returns its name:
+// each capture it owns, at the pointer given, marked shared as a
+// capture's walk marks it; "NULL" for any other closure, and for one
+// whose captures hold nothing counted. vis is the function's linkage.
+func (g *Gen) envShare(env string, ptrs []string, ts []types.Type, shares bool, vis string) string {
+	if !shares {
+		return "NULL"
+	}
+	var body strings.Builder
+	for i, t := range ts {
+		if fn := g.shareFn(t); fn != "" {
+			fmt.Fprintf(&body, "\t%s(%s);\n", fn, ptrs[i])
+		}
+	}
+	if body.Len() == 0 {
+		return "NULL"
+	}
+	name := env + "_share"
+	fmt.Fprintf(&g.protos, "%svoid %s(void *p);\n", vis, name)
+	fmt.Fprintf(&g.funcs, "%svoid %s(void *p) {\n\tstruct %s *env = p;\n%s}\n", vis, name, env, body.String())
+	return name
+}
+
+// envPtrs are the pointers an environment's share reads: &env->NAME
+// for each capture it owns.
+func envPtrs(names []string) []string {
+	ptrs := make([]string, len(names))
+	for i, n := range names {
+		ptrs[i] = "&env->" + n
+	}
+	return ptrs
 }
 
 // offerVisit is the visitor a store's offer passes to a trace helper

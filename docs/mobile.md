@@ -107,6 +107,11 @@ everything compiled position-independent. Both write a header beside
 the library, `libgreet.h` for `-o libgreet.a`, declaring each exported
 function and value with C's standard types (`int32_t`, `double`,
 `void *`, the `@c` structs it names) and nothing of the runtime's.
+A program links at most one deox `c-archive`, which carries the
+runtime: a second fails to link, and the linker names
+`deox_one_c_archive_per_program_build_the_others_c_shared` among what
+it finds twice (#2274). Two deox libraries in one process are built
+`c-shared`, each with a runtime of its own.
 
 The package built is any package with at least one `@export`. A `main`
 in it is refused: a library has no entry point of its own, and a `main`
@@ -129,7 +134,14 @@ starts the scheduler as `dx_run` does, but with every worker on a
 thread of its own, none on the caller's, and no main task: it runs the
 packages' initialisers as one task and waits for it, then returns.
 Nothing ends the process when no task is left; the library lives as
-long as the process that loaded it.
+long as the process that loaded it. An initialiser that calls C which
+calls one of the library's exports back would wait in that once for
+the start that waits for it, for ever: an export entered from the
+initialisers' own task panics instead, saying so (#2273,
+`TestLibInitCallsBack`). A task the initialisers started waits for
+the start to end and then runs, as before; one they wait for still
+waits for good, which a park on the start's end in place of the once
+would turn into the scheduler's deadlock report.
 
 Not a constructor, as Go has. Work in a static initialiser runs before
 the app's `main`, in an order the app does not choose, and Apple asks
@@ -618,7 +630,12 @@ Each step stands alone, with its own test:
   caller calls again with a larger one when the result says it did not
   fit, which costs Swift a loop and the library a second computation;
   on Android the `JNIEnv` makes the string, which no other host has.
-- **Stopping.** A library never stops its runtime. A plugin host that
-  unloads a shared library (`dlclose`) would need the workers ended
-  first; neither phone unloads an app's libraries, so it waits for
-  someone who does.
+- **Stopping.** A library never stops its runtime. On ELF targets a
+  shared library is linked with `-z nodelete`, so it stays loaded once
+  opened: a host's `dlclose`, a plug-in host's on a rescan, leaves it
+  mapped, its threads still running (#2272). On macOS nothing keeps a
+  dylib loaded yet, and unloading one crashes the host; the way there
+  is the runtime's, the library opening its own image with
+  `RTLD_NOLOAD | RTLD_NODELETE` at its first call. Unloading a library
+  for real would need the workers ended first, with no task parked and
+  no C thread inside the runtime.

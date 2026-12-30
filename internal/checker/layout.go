@@ -433,6 +433,167 @@ func (c *Checker) checkValuePlacement(vd *valueDecl) {
 	}
 }
 
+// placedDecl says whether a package-level value is one @export or
+// @section places in the object, as its initialiser's value.
+func placedDecl(vd *ast.ValueDecl) bool {
+	return (hasAttr(vd.Attrs, "export") || hasAttr(vd.Attrs, "section")) && !hasAttr(vd.Attrs, "embed")
+}
+
+// checkPlacedConstant refuses a value @export or @section places in the
+// object when the evaluator could not compute its initialiser (err): the
+// object holds the value before any code runs, so the backends lay it
+// out as data, from the evaluator's value (Info.Values) or their own
+// reading of a constant, and refused it there alone, after deox check
+// had accepted it (#2271). The words are the build's. A trap is refused
+// whatever the form, as neither backend holds what traps; another
+// failure, a form the evaluator does not hold (a function, an enum
+// variant), is refused only where the backends' own reading
+// (placedConst) does not take it either.
+func (c *Checker) checkPlacedConstant(vd *ast.ValueDecl, v *types.Var, err *EvalError) {
+	if v.Type == nil {
+		return
+	}
+	trapped := err != nil && err.Kind == EvalTrap
+	if placedHeld(v.Type, true) && !trapped && c.placedConst(vd.Value, map[*types.Var]bool{}) {
+		return
+	}
+	why := ""
+	if trapped {
+		why = "; its evaluation traps: " + err.Msg
+	}
+	c.chapterf(chapterLayout, vd.Value.Pos(), "%s is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant: write a literal, and set the rest from code%s", vd.Name, why)
+}
+
+// placedHeld says whether the backends hold a placed value of type t as
+// data at all: a number, a bool or a rune, named or not, or an array or
+// a struct of them, whose elements and fields may also be C functions.
+// An enum or a raw pointer they never hold, nor a C function on its own
+// (top): such a value is refused whatever its initialiser, as the build
+// refuses it.
+func placedHeld(t types.Type, top bool) bool {
+	switch u := types.Underlying(t).(type) {
+	case *types.Basic:
+		return u.Kind != types.String
+	case *types.Array:
+		return placedHeld(u.Elem, false)
+	case *types.Struct:
+		for _, f := range u.Fields {
+			if !placedHeld(f.Type, false) {
+				return false
+			}
+		}
+		return true
+	case *types.Signature:
+		return !top
+	}
+	return false
+}
+
+// placedConst says whether e is a form the backends hold as data
+// without the evaluator: a literal, a constant the checker folded
+// (Consts) or converted (Literals), a unary operation, a binary one as
+// the backends fold it (integer arithmetic, bitwise, shifts), a
+// conversion or a reference to a package-level let of one, an array or
+// struct literal of them, a function or an enum variant.
+func (c *Checker) placedConst(e ast.Expr, seen map[*types.Var]bool) bool {
+	e = unparenExpr(e)
+	if c.info.Consts[e] != nil || c.info.Values[e] != nil {
+		return true
+	}
+	if l := c.info.Literals[e]; l != nil {
+		return l.Value != nil
+	}
+	switch x := e.(type) {
+	case *ast.BasicLit:
+		return true
+	case *ast.UnaryExpr:
+		return c.placedConst(x.X, seen)
+	case *ast.BinaryExpr:
+		// As the backends' constBinary folds: integer arithmetic, the
+		// bitwise operators and the shifts, on at most 64 bits. A
+		// comparison, a float operation or a wider integer is data only
+		// when the checker folded it (Consts, above) or the evaluator
+		// computed it (#2282, gpu's review).
+		b, ok := types.Underlying(c.info.Types[x]).(*types.Basic)
+		if !ok || !b.IsInteger() || b.Kind == types.I128 || b.Kind == types.U128 {
+			return false
+		}
+		switch x.Op {
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.SHL, token.SHR:
+		default:
+			return false
+		}
+		return c.placedConst(x.X, seen) && c.placedConst(x.Y, seen)
+	case *ast.Ident:
+		if c.info.Variants[x] != nil || c.info.FuncRefs[x] != nil {
+			return true
+		}
+		if v, ok := c.info.Uses[x].(*types.Var); ok {
+			return c.constLet(v, seen)
+		}
+	case *ast.SelectorExpr:
+		if c.info.Variants[x] != nil || c.info.FuncRefs[x] != nil {
+			return true
+		}
+		if sel := c.info.Selections[x]; sel != nil {
+			switch sel.Kind {
+			case SelConst:
+				return true
+			case SelPkgMember:
+				if v, ok := sel.Obj.(*types.Var); ok {
+					return c.constLet(v, seen)
+				}
+			}
+		}
+	case *ast.CallExpr:
+		ci := c.info.Calls[x]
+		if ci != nil && ci.Kind == CallConversion && len(ci.Args) == 1 {
+			return c.placedConst(ci.Args[0], seen)
+		}
+		if ci != nil && ci.Kind == CallVariant {
+			for _, a := range ci.Args {
+				if !c.placedConst(a, seen) {
+					return false
+				}
+			}
+			return true
+		}
+	case *ast.ArrayLit:
+		for _, el := range x.Elems {
+			if !c.placedConst(el, seen) {
+				return false
+			}
+		}
+		return true
+	case *ast.StructLit:
+		if x.Fill != nil {
+			return false
+		}
+		for _, f := range x.Fields {
+			if !c.placedConst(f.Value, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// constLet says whether v is a package-level let, not a let mut, whose
+// initialiser is a constant (placedConst).
+func (c *Checker) constLet(v *types.Var, seen map[*types.Var]bool) bool {
+	if v.Mutable || seen[v] || v.Pkg == nil {
+		return false
+	}
+	seen[v] = true
+	for _, d := range c.info.Decls[v.Pkg] {
+		if vd, ok := d.Decl.(*ast.ValueDecl); ok && d.Var == v {
+			return vd.Value != nil && !vd.Mutable && c.placedConst(vd.Value, seen)
+		}
+	}
+	return false
+}
+
 // checkPackedAddr refuses &x.f where f is a field of a @packed struct
 // whose type needs more than one byte's alignment: the pointer would be
 // misaligned, which C and LLVM both take to be undefined.

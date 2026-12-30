@@ -74,6 +74,17 @@ func TestCycleDropPhases(t *testing.T) {
 		// twice: the smallest program that ended in a segmentation fault
 		// (and a use after free in dx_dec under the sanitizer).
 		{file: "twice.dx", out: "live 0\n"},
+		// A chain thirty thousand long, on a 256 KiB stack, through a
+		// field, a closure's environment, an interface value and a
+		// generic instance: a collection walks it without recursing one
+		// level a node (#2264).
+		{file: "deepfield.dx", out: "head 29999\ndropped\n"},
+		{file: "deepenv.dx", out: "head 29999\ndropped\n"},
+		{file: "deepiface.dx", out: "head 29999\ndropped\n"},
+		{file: "deepgeneric.dx", out: "head 29999\ndropped\n"},
+		// A ring thirty thousand long, garbage: collect_white walks it
+		// whole, and each member's drop runs (gpu's review of #2270).
+		{file: "deepring.dx", out: "drop 0\nlive 0\n"},
 		// Cycles closed by a moved last handle, past the threshold: an
 		// offer that collected freed the cycle while the statement still
 		// used it, a push's hold or the store's place (#1992).
@@ -123,6 +134,10 @@ func TestCycleDropPhases(t *testing.T) {
 		// #2184), and a named Option of a handle, which the LLVM
 		// backend's program crashed on before #2185.
 		{file: "namedgeneric.dx", out: "drop named list\nnamed list: 0 left\ndrop named generic struct\nnamed generic struct: 0 left\ndrop named option\nnamed option: 0 left\n"},
+		// A closure that may cross tasks (#2222), called by two tasks
+		// at once and then held in a cycle: collected through its
+		// dx_fn_desc_shared, what it holds freed once.
+		{file: "sharedclosure.dx", out: "crossed 21600\ndrop shared closure\nshared closure: 0 left\n"},
 		// Cycles through a generic holder whose type parameter is bound
 		// to a handle, an interface, a function type, named in a fn
 		// field's result or parameter, nested, or bound in a generic

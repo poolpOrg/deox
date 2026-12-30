@@ -1,0 +1,46 @@
+// The chain through an interface value, on a small stack (#2264): each
+// node holds a Box, as a Link, around the node before.
+import "runtime"
+
+interface Link {
+    fn n() -> int
+}
+
+struct Node {
+    k: int
+    next: Option[Link]
+    side: Option[shared Node]
+}
+
+fn (x: Node) n() -> int => x.k
+
+struct Box {
+    h: shared Node
+}
+
+fn (b: Box) n() -> int => b.h.k
+
+fn build(count: int) {
+    let leaf = shared Node{ k: -1, next: None, side: None }
+    let mut head: Option[shared Node] = None
+    for i in 0..count {
+        let nd = shared Node{ k: i, next: None, side: Some(leaf.copy()) }
+        match head {
+            Some(p) => nd.next = Some(Box{ h: p.copy() })
+            None    => { }
+        }
+        head = Some(nd)
+    }
+    match head {
+        Some(h) => println(f"head {h.k}")
+        None    => println("none")
+    }
+    head = None
+    println("dropped")
+}
+
+fn main() {
+    runtime.with_stack(256 * 1024, fn() {
+        build(30000)
+    })
+}

@@ -1,16 +1,18 @@
 // C's own types under C's names, and C strings, for declarations of
 // `extern "c"` functions (SPEC §4.1, §9). Each type is distinct: an int
-// does not silently become a c_int; convert with c_int(x). c_long and
-// c_ulong are 64 bits everywhere but on Windows and wasm32, where C's
-// long is 32; c_size_t and its kin are the pointer's width, 32 bits on
-// wasm32, where size stays 64 (docs/targets.md).
+// does not silently become a c_int; convert with c_int(x). Where C's
+// types differ between targets, a file of each kind says them, by
+// architecture and system: c_char's sign (char_signed.dx,
+// char_unsigned.dx), c_long's width (long64.dx, long32.dx: 32 bits on
+// Windows and on every 32-bit target), c_size_t and its kin, the
+// pointer's width (size64.dx, size32.dx: 32 bits where size stays 64,
+// docs/targets.md), and c_suseconds_t, the system's (ffi_OS.dx).
+// TestFfiTypesMatchC holds each to the target's C compiler.
 //
 //   extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 //   let c = ffi.to_cstring("hello")
 //   unsafe { println(f"{strlen(c.ptr())}") }
 
-/// C's `char`, taken as signed: 8 bits.
-pub type c_char = i8
 /// C's `unsigned char`: 8 bits.
 pub type c_uchar = u8
 /// C's `short`: 16 bits.

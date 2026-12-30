@@ -1,0 +1,4 @@
+import "ffi"
+import "time"
+@export("v") let v: i64 = time.second.nanoseconds()
+fn main() { println("ok") }

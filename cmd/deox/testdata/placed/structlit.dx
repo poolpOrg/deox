@@ -1,0 +1,4 @@
+import "ffi"
+@c struct P { x: ffi.c_int, y: ffi.c_double }
+@export("v") let v: P = P{ x: 1, y: 2.5 }
+fn main() { println("ok") }

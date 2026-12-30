@@ -1,0 +1,4 @@
+import "ffi"
+let t: i32 = 2
+@export("v") let v: i32 = match t { 1 => 10, _ => 20 }
+fn main() { println("ok") }

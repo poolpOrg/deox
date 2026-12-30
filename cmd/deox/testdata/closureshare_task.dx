@@ -1,0 +1,28 @@
+// A let of a closure whose captures are shareable, captured by a task
+// of a group (#2222): the task calls it while main copies the same
+// string and list, whose buffers the closure's copies share.
+import "task"
+
+fn main() {
+    let k = "a string long enough to live on the heap, not inline"
+    let xs = [k, k, k]
+    let f = fn() -> int {
+        let c = k
+        let l = xs
+        return c.len() + l.len()
+    }
+    let mut mine = 0
+    let g = task.group()
+    g.start(fn() {
+        let mut n = 0
+        for i in 0..20000 { n += f() }
+        println(f"task {n}")
+    })
+    for i in 0..20000 {
+        let c = k
+        let l = xs
+        mine += c.len() + l.len()
+    }
+    g.wait()
+    println(f"main {mine}")
+}

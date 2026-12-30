@@ -22,8 +22,10 @@ library cmd/deox/audit_test.go TestAuditJS
 library cmd/deox/audit_test.go TestAuditWeb
 library cmd/deox/browser_test.go TestWebBrowser
 library cmd/deox/carchive_test.go greetHost
+library cmd/deox/carchive_test.go TestCArchiveCTypes
 library cmd/deox/carchive_test.go TestCArchiveMainThread
 library cmd/deox/carchive_test.go TestCArchiveRefused
+library cmd/deox/carchive_test.go TestCArchiveTwoInOneProgram
 library cmd/deox/checkstd_test.go TestCheckStdTree
 library cmd/deox/clap_test.go clapLibrary
 library cmd/deox/clap_test.go TestCLAPPlugin
@@ -40,12 +42,14 @@ library cmd/deox/dbgniche_test.go TestGDBNiche
 library cmd/deox/deadlockdump_test.go TestDeadlockDumpASan
 library cmd/deox/debugger_test.go typesProgram
 library cmd/deox/debugger_test.go typesProgramLLVM
+library cmd/deox/deepcollect_test.go TestDeepCollectWasi
 library cmd/deox/droppanic_test.go TestDropPanicOnce
 library cmd/deox/errno_test.go buildFile
 library cmd/deox/fast_test.go TestFastTCC
 library cmd/deox/fmtfloat_test.go TestFloatTextInBounds
 library cmd/deox/fmtrunes_test.go TestStringSpecCountsRunes
 library cmd/deox/free_test.go TestWasmSim
+library cmd/deox/globalatomic_test.go TestGlobalsAtomic
 data cmd/deox/grade_test.go TestGradeAClass
 library cmd/deox/guest_test.go TestGuestsGoWithTheirThreads
 library cmd/deox/gui_test.go TestWindowsGUI
@@ -54,6 +58,7 @@ library cmd/deox/harden_test.go TestLandingPads
 left cmd/deox/ios_test.go TestIOSExamples
 library cmd/deox/layout32_test.go TestLayout32
 library cmd/deox/layout32_test.go TestLayout386
+library cmd/deox/libinit_test.go TestLibInitCallsBack
 library cmd/deox/llvmsan_test.go TestLLVMBackendIsSanitized
 library cmd/deox/main_test.go buildProgram
 library cmd/deox/main_test.go TestStdPackageInPlace
@@ -324,8 +329,12 @@ library internal/repl/packages_test.go runSessionIn
 library internal/repl/repl_test.go newSession
 library internal/repl/repl_test.go TestSave
 library internal/testrun/batch_test.go TestBatchEntryHostedOnly
+library internal/testrun/batch_test.go TestBatchImportedSnapshot
+library internal/testrun/batch_test.go TestBatchImportedState
 library internal/testrun/batch_test.go TestBatchPackages
+library internal/testrun/batch_test.go TestBatchProcessState
 library internal/testrun/batch_test.go TestBatchRefusal
+library internal/testrun/batch_test.go TestStdBatchState
 library internal/testrun/bindnow_test.go TestBindNow
 library internal/testrun/connectionframes_test.go TestConnectionTaskFrames
 library internal/testrun/connectionlifetimes_test.go connectionLifetimeStd
@@ -362,7 +371,7 @@ library internal/testrun/sim_test.go TestSimForeign
 library internal/testrun/sim_test.go TestSimForeignThread
 library internal/testrun/sim_test.go TestSimLostUpdate
 library internal/testrun/sim_test.go TestSimSeedsAttr
-library internal/testrun/skip_test.go TestErrorsAreNotSkips
+data internal/testrun/skip_test.go TestErrorsAreNotSkips
 library internal/testrun/testrun_test.go copyStd
 library internal/testrun/testrun_test.go TestBench
 library internal/testrun/testrun_test.go TestBenchOptLevel

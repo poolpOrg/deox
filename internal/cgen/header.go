@@ -73,6 +73,12 @@ func LibraryHeader(info *checker.Info, mode, guard string, links []string) (stri
 		}
 		b.WriteString(" */\n")
 	}
+	if mode == "c-archive" {
+		// Each deox archive carries the runtime and an entry of its own:
+		// a second one in the program fails to link, naming
+		// OneArchiveSymbol (#2274).
+		b.WriteString("/* one deox c-archive per program: build any other deox library in it with -buildmode=c-shared */\n")
+	}
 	fmt.Fprintf(&b, "#ifndef %s\n#define %s\n\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n", guard, guard)
 	for _, t := range h.typedefs {
 		b.WriteString(t)

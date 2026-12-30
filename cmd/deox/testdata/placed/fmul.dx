@@ -1,0 +1,4 @@
+import "ffi"
+let f: f64 = 1.5
+@export("v") let v: f64 = f * 2.0
+fn main() { println("ok") }

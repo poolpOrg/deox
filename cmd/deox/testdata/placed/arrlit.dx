@@ -1,0 +1,4 @@
+import "ffi"
+
+@export("v") let v: [3]ffi.c_int = [1, 2, 3]
+fn main() { println("ok") }

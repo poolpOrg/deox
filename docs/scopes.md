@@ -219,7 +219,11 @@ each child its own output, assemble after `wait`. Generic code checks
 once, at the declaration (§3.1): a `T` captured by borrow needs
 `T: shareable` in its bound, and a function value needs
 `F: fn(T) -> U + shareable`, since calling a closure from two tasks at
-once would share its environment.
+once would share its environment. A named function meets that bound,
+and so does a closure written at the call, or kept in a `let` first,
+when everything it captures is shareable and it changes none of it
+(SPEC §6.3, #2222); a parameter of a written type `fn(T) -> U` does
+not, since its captures are not known there.
 
 ## Cancellation and deadlines, carried by the task
 

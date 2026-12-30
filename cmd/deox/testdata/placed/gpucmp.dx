@@ -1,0 +1,10 @@
+import "ffi"
+import "math"
+
+@export("e") let e: bool = 1 < 2
+
+fn main() {
+    println(f"{e} {math.pi > 0.0}")
+    let z: ffi.c_int = 0
+    println(f"{z}")
+}

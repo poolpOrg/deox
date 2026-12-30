@@ -1,0 +1,46 @@
+// Each of ffi's number types exported with a literal, which a C host
+// reads under the C name the header gives it (#2271), and a counter of
+// C's int that the host bumps through an export.
+import "ffi"
+
+// Not negative: C's char is unsigned on Linux's arm64, arm and RISC-V,
+// and ffi.c_char with it (#2278).
+@export("ct_char")
+let v_char: ffi.c_char = 3
+@export("ct_uchar")
+let v_uchar: ffi.c_uchar = 250
+@export("ct_short")
+let v_short: ffi.c_short = -300
+@export("ct_ushort")
+let v_ushort: ffi.c_ushort = 60000
+@export("ct_int")
+let v_int: ffi.c_int = -7
+@export("ct_uint")
+let v_uint: ffi.c_uint = 4000000000
+@export("ct_long")
+let v_long: ffi.c_long = -9
+@export("ct_ulong")
+let v_ulong: ffi.c_ulong = 9
+@export("ct_longlong")
+let v_longlong: ffi.c_longlong = -11
+@export("ct_ulonglong")
+let v_ulonglong: ffi.c_ulonglong = 18000000000000000000
+@export("ct_size")
+let v_size: ffi.c_size_t = 4
+@export("ct_ssize")
+let v_ssize: ffi.c_ssize_t = -4
+@export("ct_time")
+let v_time: ffi.c_time_t = 1700000000
+@export("ct_float")
+let v_float: ffi.c_float = 1.5
+@export("ct_double")
+let v_double: ffi.c_double = 2.25
+
+@export("counter")
+let mut counter: ffi.c_int = 0
+
+@export("ct_bump")
+fn bump() -> ffi.c_int {
+    counter += 1
+    return counter
+}
