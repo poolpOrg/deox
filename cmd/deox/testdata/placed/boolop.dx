@@ -1,0 +1,4 @@
+import "ffi"
+let t: bool = true
+@export("v") let v: bool = t && !t
+fn main() { println("ok") }

@@ -1,0 +1,4 @@
+import "ffi"
+@c struct P { x: ffi.c_int }
+@export("v") let v: int = size_of[P]()
+fn main() { println("ok") }

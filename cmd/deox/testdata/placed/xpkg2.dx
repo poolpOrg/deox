@@ -1,0 +1,4 @@
+import "ffi"
+import "math"
+@export("v") let v: f64 = math.pi as f64
+fn main() { println("ok") }

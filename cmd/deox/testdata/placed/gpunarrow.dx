@@ -1,0 +1,11 @@
+import "ffi"
+import "math"
+
+let big: i64 = 5000000000
+@export("e") let e: i32 = big as i32
+
+fn main() {
+    println(f"{e} {math.pi > 0.0}")
+    let z: ffi.c_int = 0
+    println(f"{z}")
+}

@@ -198,6 +198,68 @@ func TestPlacedConstantAgrees(t *testing.T) {
 	}
 }
 
+// TestPlacedConstantTable: for each program of testdata/placed, one
+// value @export places with one form of initialiser (syntax's probe of
+// #2282), deox check, deox build and deox build -backend=llvm come to
+// the same end: each builds, or each refuses it as not a constant, or
+// each fails the check. A form the check accepts and the build refuses,
+// or the reverse, fails here (#2271).
+func TestPlacedConstantTable(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang for the LLVM backend")
+	}
+	cache := sharedCache(t)
+	srcs, _ := filepath.Glob("testdata/placed/*.dx")
+	if len(srcs) < 30 {
+		t.Fatalf("%d programs in testdata/placed", len(srcs))
+	}
+	mustBuild := map[string]bool{
+		"arr0": true, "arrref": true, "fneg": true, "i128": true, "ifexpr": true, "ifconst": true, "matchx": true,
+		"maxsel": true, "rune": true, "shift": true,
+		"named": true, "namedref": true, "ch": true, "chneg": true, "arrlit": true, "structlit": true,
+	}
+	const constant = "is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant"
+	end := func(out string, err error) string {
+		switch {
+		case err == nil:
+			return "builds"
+		case strings.Contains(out, constant):
+			return "not a constant"
+		}
+		return "fails the check"
+	}
+	for _, src := range srcs {
+		src, _ := filepath.Abs(src)
+		name := strings.TrimSuffix(filepath.Base(src), ".dx")
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			out, err := deox(t, cache, nil, "check", src)
+			check := end(out, err)
+			// What built on main (at ff00b94dc) builds still, and what
+			// this change makes constant (ffi's types, named number
+			// types, their arrays and @c structs).
+			if mustBuild[name] && check != "builds" {
+				t.Errorf("deox check: %s, want it to build:\n%s", check, out)
+			}
+			for _, b := range []string{"c", "llvm"} {
+				bout, berr := deox(t, cache, nil, "build", "-backend="+b, "-o", filepath.Join(dir, b), src)
+				got := end(bout, berr)
+				if check == "fails the check" {
+					if got != "fails the check" && got != "not a constant" || berr == nil {
+						t.Errorf("deox check fails it and deox build -backend=%s %s:\n%s", b, got, bout)
+					}
+					continue
+				}
+				if got != check {
+					t.Errorf("deox check: %s; deox build -backend=%s: %s:\n%s%s", check, b, got, out, bout)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkCArchiveCall reports what a call from a thread of the
 // host's costs when it runs on that thread (an export that never
 // parks) and when it is handed to the library's scheduler (one that
