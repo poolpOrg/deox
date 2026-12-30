@@ -201,8 +201,8 @@ a task that is bound to a thread, which the scheduler does not have.</p>
 <p>The calling thread blocks for the call's length either way. Calling a
 library function that does network I/O from iOS's main thread freezes
 the interface, as it would in C; Swift's <code>Task.detached</code> or a
-background <code>DispatchQueue</code> is the answer there, and the sample apps
-show it.</p>
+background <code>DispatchQueue</code> is the answer there. The sample app's
+tests call from threads of their own, with <code>Thread.detachNewThread</code>.</p>
 <h3 id="what-a-library-must-not-do-to-its-host"><a href="#what-a-library-must-not-do-to-its-host">What a library must not do to its host</a></h3>
 <p>A program owns its process; a library shares one. In both library
 modes the runtime:</p>
@@ -499,8 +499,9 @@ library, and checks each file's machine and loader. The <code>android</code>
 job of <code>ci.yml</code> runs that test with the runner's NDK, starts an
 x86-64 emulator of API 29 from its SDK, and runs std's tests and the
 examples' selftests there (<code>scripts/test.sh ci-job android</code>, then
-<code>ci-job android-emulator</code>); it reports without failing the workflow
-until it has been seen to pass. Its first runs had every example
+<code>ci-job android-emulator</code>). It reported without failing the workflow
+until it had been seen to pass; since 8 December its failure fails
+"all checks". Its first runs had every example
 built for both targets, every example's selftest and 91 of std's
 107 packages pass in the emulator; of the others, those that link
 OpenSSL or SQLite (no Android build of either), make hard links
@@ -597,8 +598,9 @@ Kotlin 2.0, API 29 to 35) that packages <code>libgreet.so</code> for
 libraries. <code>scripts/test.sh ci-job ios-app</code> and <code>ci-job
 android-app</code> run the library's own tests and each app's
 <code>build.sh test</code>, at the end of the <code>ios</code> and <code>android</code> jobs of
-ci.yml, after the simulator's and the emulator's std tests; both
-jobs still report without failing the workflow. Tested by the apps'
+ci.yml, after the simulator's and the emulator's std tests; the
+<code>ios</code> job still reports without failing the workflow, and the
+<code>android</code> job fails it. Tested by the apps'
 tests, five each, which call every export from the test's thread
 and from eight threads of their own, and on Android through the
 activity on the main thread as well; by <code>TestMobileLibrary</code> (cmd/deox), whose C host calls

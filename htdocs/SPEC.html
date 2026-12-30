@@ -4926,11 +4926,11 @@ durations, dates and zones without the clock; <code>password.hash_with_salt</cod
 computes its lanes in turn. <code>deox build -target none/ARCH -o prog.o</code>
 writes one relocatable object that defines <code>dx_start</code>, which the host
 calls, and leaves undefined only the hooks the host defines
-(docs/freestanding.md has them, and what a freestanding build cannot do
-yet: format a float). The platform is the <strong>target</strong> of the build, not
-the machine the compiler runs on: the two differ under <code>-target</code> (§10),
-and every tool that reads a package for a target selects its files the
-same way.</p>
+(docs/freestanding.md has them, and the part of <code>math</code> a freestanding
+build leaves to the host: sin, exp, log, pow and the rest). The
+platform is the <strong>target</strong> of the build, not the machine the compiler
+runs on: the two differ under <code>-target</code> (§10), and every tool that
+reads a package for a target selects its files the same way.</p>
 <p>The build condition is <code>@build(...)</code> at the top of the file, above the
 first declaration: comparisons of <code>os</code> and <code>arch</code> with a string by <code>==</code>
 and <code>!=</code>, joined by <code>&amp;&amp;</code>, <code>||</code> and <code>!</code>, with parentheses, as in
@@ -6298,11 +6298,11 @@ the continuous integration runs on Windows what Linux built.</p>
 <tr><td><code>linux-musl/amd64</code></td><td>natively (<code>musl-gcc</code>)</td><td>built and run in CI</td></tr>
 <tr><td><code>none/amd64</code>, <code>none/arm64</code>, <code>none/riscv64</code></td><td>from <code>linux/amd64</code> (clang, lld)</td><td>objects linked with a host of system calls and run under qemu in CI by <code>TestFreestanding</code>, and booted as kernels under qemu's system emulators by <code>TestBoot</code>, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md)</td></tr>
 <tr><td><code>none/arm</code>, <code>none/riscv32</code></td><td>from <code>linux/amd64</code> (clang, lld, and the bare-metal gcc's libgcc for the host to link)</td><td>objects linked with a host of system calls and libgcc and run under qemu's user-mode emulation in CI by <code>TestFreestanding</code> (docs/targets.md, step 7)</td></tr>
-<tr><td><code>darwin/arm64</code></td><td>natively</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md)</td></tr>
+<tr><td><code>darwin/arm64</code></td><td>natively</td><td>run in CI for every push to <code>main</code> that changes code, and for a pull request only once <code>CI_PLATFORMS</code> is on, failing its workflow when it fails: build, check, the tests of the standard packages, the driver's library-mode tests, the examples' selftests (docs/macos.md)</td></tr>
 <tr><td><code>freebsd/amd64</code></td><td>natively, in a virtual machine</td><td>run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md)</td></tr>
 <tr><td><code>windows/amd64</code></td><td>natively (mingw-w64 gcc or clang), and from Linux (mingw-w64)</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md)</td></tr>
-<tr><td><code>android/arm64</code>, <code>android/amd64</code></td><td>from <code>linux/amd64</code> (the NDK's clang)</td><td>every example and a shared library built for both, and the tests of every standard package and the examples' selftests run in an x86-64 emulator, in CI; reports without failing the workflow (docs/mobile.md)</td></tr>
-<tr><td><code>ios/arm64</code>, <code>iossimulator/arm64</code></td><td>on macOS (Xcode's clang, through <code>xcrun</code>)</td><td>every example and a static and a shared library built for both, and the tests of every standard package and the examples' selftests run in an iPhone simulator, in CI; reports without failing the workflow (docs/mobile.md)</td></tr>
+<tr><td><code>android/arm64</code>, <code>android/amd64</code></td><td>from <code>linux/amd64</code> (the NDK's clang)</td><td>every example and a shared library built for both, and the tests of the standard packages but those <code>scripts/test.sh</code>'s <code>android_emulator_skip</code> names, and the examples' selftests, run in an x86-64 emulator, in CI; fails the workflow when it fails (docs/mobile.md)</td></tr>
+<tr><td><code>ios/arm64</code>, <code>iossimulator/arm64</code></td><td>on macOS (Xcode's clang, through <code>xcrun</code>)</td><td>every example and a static and a shared library built for both, and the tests of the standard packages but those <code>scripts/test.sh</code>'s <code>ios_simulator_skip</code> names, and the examples' selftests, run in an iPhone simulator, in CI for every push to <code>main</code> that changes code; reports without failing the workflow (docs/mobile.md)</td></tr>
 <tr><td><code>darwin/amd64</code></td><td>not yet</td><td>type-checks, and its units compile to objects on a Mac; nothing is linked or run</td></tr>
 <tr><td><code>linux-musl/arm64</code>, <code>linux-musl/riscv64</code></td><td>from <code>linux/amd64</code> (zig cc, with the musl it carries)</td><td>cross-built and run under qemu by <code>TestCrossBuildRuns</code> where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI</td></tr>
 <tr><td><code>freebsd/arm64</code>, <code>freebsd/riscv64</code>, <code>openbsd</code>, <code>netbsd</code>, <code>windows/arm64</code></td><td>not yet</td><td>type-checks only (<code>deox check -target</code>); <code>TestCrossObjects</code> compiles their objects where clang has the system's headers (<code>-sysroot</code>), which CI does not</td></tr>
