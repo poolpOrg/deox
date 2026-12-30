@@ -1768,9 +1768,10 @@ static data. A type declared over a number has them too
 <li>C's own integer types (<code>c_int</code>, <code>c_long</code>, <code>c_char</code>, <code>c_ssize_t</code>, ...) exist
 only under C names in the FFI package, so a foreign signature reads like
 its header. <code>c_size_t</code>, <code>c_ssize_t</code>, <code>c_ptrdiff_t</code>, <code>c_intptr_t</code> and
-<code>c_uintptr_t</code> are the pointer's width: <code>u64</code> and <code>i64</code> on a 64-bit
-target, <code>u32</code> and <code>i32</code> on wasm32, as <code>c_long</code> is 32 bits on Windows
-and wasm32. A binding is written against them, and an <code>int</code> passed to
+<code>c_uintptr_t</code> are the pointer's width: <code>int</code> on a 64-bit target,
+<code>u32</code> and <code>i32</code> on a 32-bit one (wasm32, armv7 and i686 Linux,
+Cortex-M, rv32), as <code>c_long</code> is 32 bits on Windows and on every
+32-bit target, and <code>c_char</code> has the target's sign. A binding is written against them, and an <code>int</code> passed to
 C is converted with <code>as</code>, which traps where it does not fit. There is no signed-size type in safe code: a call that returns
 a count or fails returns a <code>Result</code>, not minus one.</li>
 </ul>
@@ -5190,8 +5191,12 @@ from its deox signature under a private name bound to the real
 symbol with an assembler label, so it can never clash with a header the
 runtime includes; <code>@c</code> structs are emitted with their fields in order,
 which is C's layout since every field type has C's representation; the
-<code>ffi</code> package holds C's types as distinct typedefs, with platform files
-for the ones whose width differs, C strings, and <code>string_data</code> and
+<code>ffi</code> package holds C's types as distinct typedefs, with platform files,
+by architecture and by system, for the ones whose width or sign
+differs (char is unsigned on Linux's arm64, arm and RISC-V, signed on
+x86 and on Apple's and Windows's arm64; long and the pointer-width
+types are 32 bits on every 32-bit target), held to each target's C
+compiler by <code>TestFfiTypesMatchC</code>, C strings, and <code>string_data</code> and
 <code>string_from</code> to pass a string's bytes to C and to take a buffer's
 back; <code>link</code> directives become <code>-l</code> flags, collected from the
 packages a program imports and from no others.

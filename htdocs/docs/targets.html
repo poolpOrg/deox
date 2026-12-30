@@ -458,7 +458,13 @@ there; and by <code>TestLayout32</code>, three <code>@c</code> structs of pointe
 are wasm32's: the checker takes them for wasi/wasm32 and refuses
 them for linux/amd64 with the 64-bit figures, and clang, compiling
 for wasm32 the C the backend writes, agrees with each through a
-<code>_Static_assert</code>.</p>
+<code>_Static_assert</code>. Steps 7 to 9 left ffi's C types the 64-bit
+systems' on their targets, <code>c_long</code> and <code>c_size_t</code> 64 bits where
+C's are 32: since #2278 the 32-bit types are size32.dx's and
+long32.dx's, by architecture, for every 32-bit target, <code>c_char</code>
+takes the target's sign (char_unsigned.dx), and
+<code>TestFfiTypesMatchC</code> holds every one of ffi's C types to clang's
+predefined macros on every target the tree names.</p>
 </li>
 <li>
 <p>**<code>none/arm</code> and <code>none/riscv32</code>,** freestanding: Cortex-M4

@@ -37,10 +37,14 @@
 <p><code>import &quot;ffi&quot;</code></p>
 <p>C&#39;s own types under C&#39;s names, and C strings, for declarations of
 <code>extern &#34;c&#34;</code> functions (SPEC §4.1, §9). Each type is distinct: an int
-does not silently become a c_int; convert with c_int(x). c_long and
-c_ulong are 64 bits everywhere but on Windows and wasm32, where C&#39;s
-long is 32; c_size_t and its kin are the pointer&#39;s width, 32 bits on
-wasm32, where size stays 64 (docs/targets.md).</p>
+does not silently become a c_int; convert with c_int(x). Where C&#39;s
+types differ between targets, a file of each kind says them, by
+architecture and system: c_char&#39;s sign (char_signed.dx,
+char_unsigned.dx), c_long&#39;s width (long64.dx, long32.dx: 32 bits on
+Windows and on every 32-bit target), c_size_t and its kin, the
+pointer&#39;s width (size64.dx, size32.dx: 32 bits where size stays 64,
+docs/targets.md), and c_suseconds_t, the system&#39;s (ffi_OS.dx).
+TestFfiTypesMatchC holds each to the target&#39;s C compiler.</p>
 <pre><code>extern &#34;c&#34; fn strlen(s: *ffi.c_char) -&gt; ffi.c_size_t
 let c = ffi.to_cstring(&#34;hello&#34;)
 unsafe { println(f&#34;{strlen(c.ptr())}&#34;) }</code></pre>
@@ -66,7 +70,6 @@ fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
 <li><a href="#type_key"><code>pub fn type_key[T]() -&gt; u64</code></a></li>
 <li><a href="#into_raw"><code>pub fn into_raw[T](h: own shared T) -&gt; int</code></a></li>
 <li><a href="#from_raw"><code>pub fn from_raw[T](addr: int) -&gt; shared T</code></a></li>
-<li><a href="#c_char"><code>pub type c_char = i8</code></a></li>
 <li><a href="#c_uchar"><code>pub type c_uchar = u8</code></a></li>
 <li><a href="#c_short"><code>pub type c_short = i16</code></a></li>
 <li><a href="#c_ushort"><code>pub type c_ushort = u16</code></a></li>
@@ -83,8 +86,7 @@ fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
 <li><a href="#cstring.ptr"><code>pub fn (c: cstring) ptr() -&gt; *c_char</code></a></li>
 </ul>
 </li>
-<li><a href="#c_long"><code>pub type c_long = i64</code></a></li>
-<li><a href="#c_ulong"><code>pub type c_ulong = u64</code></a></li>
+<li><a href="#c_char"><code>pub type c_char = i8</code></a></li>
 <li><a href="#c_suseconds_t"><code>pub type c_suseconds_t = i64</code></a></li>
 <li><a href="#Handle"><code>pub struct Handle[T] { ... }</code></a>
 <ul>
@@ -95,6 +97,8 @@ fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
 <li><a href="#Handle.release"><code>pub fn (h: Handle[T]) release()</code></a></li>
 </ul>
 </li>
+<li><a href="#c_long"><code>pub type c_long = i64</code></a></li>
+<li><a href="#c_ulong"><code>pub type c_ulong = u64</code></a></li>
 <li><a href="#c_size_t"><code>pub type c_size_t = int</code></a></li>
 <li><a href="#c_ssize_t"><code>pub type c_ssize_t = int</code></a></li>
 <li><a href="#c_ptrdiff_t"><code>pub type c_ptrdiff_t = int</code></a></li>
@@ -159,9 +163,6 @@ Unsafe: addr must come from into_raw of a shared T, once. It panics
 in a task other than the one that called into_raw, since the count
 of a shared T is not atomic (SPEC §6.3).</p>
 <h2>Types</h2>
-<h3 id="c_char"><a href="#c_char">type c_char</a></h3>
-<pre>pub type c_char = i8</pre>
-<p>C&#39;s <code>char</code>, taken as signed: 8 bits.</p>
 <h3 id="c_uchar"><a href="#c_uchar">type c_uchar</a></h3>
 <pre>pub type c_uchar = u8</pre>
 <p>C&#39;s <code>unsigned char</code>: 8 bits.</p>
@@ -206,12 +207,9 @@ pub struct cstring { }</pre>
 pub fn (c: <a href="#cstring">cstring</a>) ptr() -&gt; *<a href="#c_char">c_char</a></pre>
 <p>The pointer to pass to C; valid while the cstring lives.</p>
 </div>
-<h3 id="c_long"><a href="#c_long">type c_long</a></h3>
-<pre>pub type c_long = i64</pre>
-<p>C&#39;s <code>long</code>: 64 bits here, as on every system but Windows.</p>
-<h3 id="c_ulong"><a href="#c_ulong">type c_ulong</a></h3>
-<pre>pub type c_ulong = u64</pre>
-<p>C&#39;s <code>unsigned long</code>: 64 bits here, as on every system but Windows.</p>
+<h3 id="c_char"><a href="#c_char">type c_char</a></h3>
+<pre>pub type c_char = i8</pre>
+<p>C&#39;s <code>char</code>: 8 bits, signed here.</p>
 <h3 id="c_suseconds_t"><a href="#c_suseconds_t">type c_suseconds_t</a></h3>
 <pre>pub type c_suseconds_t = i64</pre>
 <p>C&#39;s <code>suseconds_t</code>, whose width differs between systems: 64 bits here.</p>
@@ -255,6 +253,12 @@ destroy notify, which is given the pointer alone.</p>
 <p>Lets the value go: C must not call back with the pointer after
 this. A binding releases it in the toolkit&#39;s destroy notify.</p>
 </div>
+<h3 id="c_long"><a href="#c_long">type c_long</a></h3>
+<pre>pub type c_long = i64</pre>
+<p>C&#39;s <code>long</code>: 64 bits here, as on every 64-bit system but Windows.</p>
+<h3 id="c_ulong"><a href="#c_ulong">type c_ulong</a></h3>
+<pre>pub type c_ulong = u64</pre>
+<p>C&#39;s <code>unsigned long</code>: 64 bits here.</p>
 <h3 id="c_size_t"><a href="#c_size_t">type c_size_t</a></h3>
 <pre>pub type c_size_t = int</pre>
 <p>C&#39;s <code>size_t</code>.</p>
