@@ -2669,7 +2669,7 @@ copying, which is what a tracing collector would be needed for.
   mappings, and overflow is a clean panic with a message rather than a
   segmentation fault, on a stack of any size (under WASI, see below)
   (as of 2026-12-30, not yet so in full: it holds for a recursion
-  however deep, not for one frame larger than the margin, which can
+  however deep, not for every frame larger than the margin, which can
   overlie the neighbouring task's stack, or write below the main
   task's, with no panic; §11.16's status says which, #2358).
   The check masks the stack pointer with the default size and compares
@@ -6655,7 +6655,7 @@ docs/mobile.md's later steps.
   made on the task's own thread could not offer. Stacks are as designed: slabs without guard pages, overflow caught
   by the prologue check every generated function starts with, 64 KiB
   below the limit kept for the runtime's own frames, for frames under
-  the margin (see #2358). The check reads no
+  the margin and some above it (see #2358). The check reads no
   thread-local: stacks are a power of two in size and aligned to the
   default size, so the base of a default stack is the stack pointer
   masked, which stays right after a task
@@ -7377,20 +7377,23 @@ deadlocked: a daemon that only waits for a signal says so with
 `os.notify`, which also lets it end cleanly.
 
 Implementation status: in, except that closing a closed channel does
-nothing, and that a frame larger than the stack's guard margin (64
-KiB) is not probed (as of 2026-12-30, #2358; measured on Linux amd64
-by two lanes' probes, with 256 KiB task stacks). Such a frame in a
-task, well under the stack's size, still ends in the `stack overflow`
-panic where it would overflow in a plain build, on the C backend only
-because the compiler places the local the check measures below the
-others; under ASan the C backend writes past the stack with no check.
-A frame of about a task's stack size or more (256 KiB and up), a
-closure's included, passes the check on both backends and overlies
-the neighbouring task's live stack. On the main task's 8 MiB stack a
-frame of 8 or 9 MiB returns, and the program dies at its exit after a
-write below the stack's mapping. Either way the end is not a clean
-fault but memory beyond the stack overwritten, then a segmentation
-fault or an abort with no message, from safe code.
+nothing, and that a frame larger than the check's margin (64 KiB) is
+not measured by the check: the stack-clash probes the C compiler adds
+on Linux amd64 and arm64 touch it page by page as it is made, under
+clang by writing a zero each 4 KiB, before any check runs (as of
+2026-12-30, #2358; measured on Linux amd64 by two lanes' probes, with
+256 KiB task stacks). Such a frame in a task, well under the stack's
+size, still ends in the `stack overflow` panic where it would overflow
+in a plain build, on the C backend only because the compiler places
+the local the check measures below the others; under ASan the C
+backend writes past the stack with no check. A frame of about a task's
+stack size or more (256 KiB and up), a closure's included, passes the
+check on both backends and overlies the neighbouring task's live
+stack. On the main task's 8 MiB stack a frame of 8 or 9 MiB returns,
+and the program dies at its exit after a write below the stack's
+mapping. Either way the end is not a clean fault but memory beyond the
+stack overwritten, then a segmentation fault or an abort with no
+message, from safe code.
 
 ### 11.17 Initialisation inside a package
 
@@ -7529,7 +7532,7 @@ reports an error, never a crash or a hang, beyond what it accepts:
 | bits of an untyped constant during evaluation | 512 |
 | decimal exponent of a float literal | ±10000 |
 | frames printed by a panic | 64 |
-| frame of one function | any; a frame larger than the stack's guard margin is probed |
+| frame of one function | any; a frame larger than the check's margin is probed (as of 2026-12-30, not yet so in full: a frame of about a task's stack size passes the check and overwrites another stack, §11.16, #2358) |
 | live borrows of one object through `shared` handles at once | 2,147,483,647 on a 64-bit target; 32,767 on a 32-bit one |
 
 The count of an object's live borrows (§2.9) is in its header. A
