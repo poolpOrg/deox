@@ -20,14 +20,22 @@ fn early_server(p: Pki, keys: List[string], early: bool, r: Replay, sl: Limits, 
     return s
 }
 
-fn early_client(p: Pki, store: Tickets, early: bool, cl: Limits) -> Machine {
+// The client's clock, from when it is made, is now_at: a ticket it keeps
+// is stamped at now_at, not at the wall clock's second. The ticket it
+// offers in its first flight is read before now_at can be set
+// (client_handshake, inside client_machine), at the wall clock: the age
+// it shows is 0 s, or 1 s when the second turned over since now_at was
+// read (#2284).
+fn early_client(p: Pki, store: Tickets, early: bool, cl: Limits, now_at: int) -> Machine {
     let mut roots = x509.pool()
     roots.add(p.root)
     let mut config = client_config("www.example.test", h3(), params())
     config.roots = roots
     config.tickets = store.copy()
     config.early_data = early
-    return client_machine(config, cl, system_random, "server:443", 0) or panic("the client")
+    let mut c = client_machine(config, cl, system_random, "server:443", 0) or panic("the client")
+    c.hs.now_at = now_at
+    return c
 }
 
 fn pair_of(c: Machine, s: Machine) -> Pair {
@@ -35,13 +43,13 @@ fn pair_of(c: Machine, s: Machine) -> Pair {
 }
 
 // A full handshake that leaves an early ticket in store, issued at now_at
-// by a server of keys and limits sl.
+// by a server of keys and limits sl, and kept by the client at now_at.
 fn early_first(p: Pki, store: Tickets, keys: List[string], r: Replay, sl: Limits, now_at: int) {
-    let mut q = pair_of(early_client(p, store, false, limits()), early_server(p, keys, true, r, sl, now_at))
+    let mut q = pair_of(early_client(p, store, false, limits(), now_at), early_server(p, keys, true, r, sl, now_at))
     q.run_until(both_established, 1000)
     q.settle()
     assert(both_established(q), "the first handshake")
-    let held = store.for_name("www.example.test", time.unix()) or panic("a ticket kept")
+    let held = store.for_name("www.example.test", now_at) or panic("a ticket kept")
     assert(held.early && held.params != "", "a ticket that allows early data, with the server's parameters")
 }
 
@@ -66,7 +74,7 @@ fn read_now(m: mut Machine, id: u64) -> string {
     let r = replay(max_early_tickets)
     let at = time.unix()
     early_first(p, store, early_keys_of(key_e()), r, limits(), at)
-    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+    let mut q = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
     assert(q.c.early_state == 1, "early data offered")
     let id = q.c.open_stream_early(true) or panic("an early stream")
     q.c.write(id, "GET /index") or panic("written")
@@ -87,10 +95,10 @@ fn read_now(m: mut Machine, id: u64) -> string {
     let r = replay(max_early_tickets)
     let at = time.unix()
     early_first(p, store, early_keys_of(key_e()), r, limits(), at)
-    let held = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+    let held = store.for_name("www.example.test", at) or panic("the ticket")
     for n in 0..2 {
         store.keep("www.example.test", held)
-        let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+        let mut q = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
         let id = q.c.open_stream_early(true) or panic("an early stream")
         q.c.write(id, f"GET /{n}") or panic("written")
         q.c.close_write(id) or panic("closed")
@@ -116,7 +124,7 @@ fn read_now(m: mut Machine, id: u64) -> string {
     let r = replay(max_early_tickets)
     let at = time.unix()
     early_first(p, store, early_keys_of(key_e()), r, limits(), at)
-    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+    let mut q = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
     let id = q.c.open_stream_early(true) or panic("an early stream")
     q.c.write(id, "GET /once") or panic("written")
     let (d, _) = q.c.poll_send(q.now) or panic("the first datagram")
@@ -141,11 +149,11 @@ fn read_now(m: mut Machine, id: u64) -> string {
     let b = tickets()
     early_first(p, a, early_keys_of(key_e()), r, limits(), at)
     early_first(p, b, early_keys_of(key_e()), r, limits(), at)
-    let ha = a.for_name("www.example.test", time.unix()) or panic("a")
-    let hb = b.for_name("www.example.test", time.unix()) or panic("b")
+    let ha = a.for_name("www.example.test", at) or panic("a")
+    let hb = b.for_name("www.example.test", at) or panic("b")
     for (store, held, want) in [(a.copy(), ha, true), (b.copy(), hb, false), (a.copy(), ha, false)] {
         store.keep("www.example.test", held)
-        let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+        let mut q = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
         q.run_until(both_established, 1000)
         assert(both_established(q) && q.s.hs.early_accepted == want, f"taken {q.s.hs.early_accepted}: {q.s.hs.early_declined}")
     }
@@ -158,10 +166,10 @@ fn read_now(m: mut Machine, id: u64) -> string {
     let r = replay(max_early_tickets)
     let at = time.unix()
     early_first(p, store, early_keys_of(key_e()), r, limits(), at)
-    let held = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+    let held = store.for_name("www.example.test", at) or panic("the ticket")
     for (early, taken) in [(true, true), (false, false), (true, false)] {
         store.keep("www.example.test", held)
-        let mut q = pair_of(early_client(p, store, early, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+        let mut q = pair_of(early_client(p, store, early, limits(), at), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
         q.run_until(both_established, 1000)
         assert(both_established(q) && q.s.hs.resumed, f"early {early}: resumed")
         assert(q.s.hs.early_accepted == taken, f"early {early}: taken {q.s.hs.early_accepted}, {q.s.hs.early_declined}")
@@ -171,12 +179,20 @@ fn read_now(m: mut Machine, id: u64) -> string {
 @test fn an_age_outside_the_window_or_a_clock_step_declines() {
     let p = pki(p256_key(), "www.example.test", 30)
     let at = time.unix()
-    // The server's view of the age 9 s and 11 s past the client's, and
-    // the client's 20 s past the server's; then the server's clock
-    // stepped back to before the ticket was issued.
+    // The server's view of the age 9 s, 10 s and 12 s past the
+    // client's, and the client's 20 s past the server's; then the
+    // server's clock stepped back to before the ticket was issued. The
+    // server's clock is server_at, fixed. The client's age is 0 s, or
+    // 1 s when the wall clock's second turned over since at was read,
+    // which no test can hold (early_client): each row keeps a margin a
+    // one-second step cannot cross. The window is 10 s either way, its
+    // edge taken: 9 and 10 s are 8 to 10 s off, inside; 12 s is 11 or
+    // 12 s off, outside. 11 s was 10 or 11 s off, inside or out by the
+    // wall clock, and failed on main when it turned over (#2284).
     for (server_at, client_back, taken, resumed) in [
         (at + 9, 0, true, true),
-        (at + 11, 0, false, true),
+        (at + 10, 0, true, true),
+        (at + 12, 0, false, true),
         (at, 20, false, true),
         (at - 5, 0, false, false),
     ] {
@@ -184,14 +200,15 @@ fn read_now(m: mut Machine, id: u64) -> string {
         let r = replay(max_early_tickets)
         early_first(p, store, early_keys_of(key_e()), r, limits(), at)
         if client_back > 0 {
-            let mut h = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+            let mut h = store.for_name("www.example.test", at) or panic("the ticket")
             h.received -= client_back
             store.keep("www.example.test", h)
         }
-        let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), server_at))
+        let mut q = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(key_e()), true, r, limits(), server_at))
         q.run_until(both_established, 1000)
-        assert(both_established(q), f"{server_at - at}/{client_back}: completes")
-        assert(q.s.hs.early_accepted == taken && q.s.hs.resumed == resumed, f"{server_at - at}/{client_back}: taken {q.s.hs.early_accepted}, resumed {q.s.hs.resumed}: {q.s.hs.early_declined}")
+        let row = f"{server_at - at}/{client_back}"
+        assert(both_established(q), f"{row}: completes")
+        assert(q.s.hs.early_accepted == taken && q.s.hs.resumed == resumed, f"{row}: taken {q.s.hs.early_accepted}, resumed {q.s.hs.resumed}: {q.s.hs.early_declined}")
     }
 }
 
@@ -201,23 +218,23 @@ fn read_now(m: mut Machine, id: u64) -> string {
     let store = tickets()
     let r = replay(max_early_tickets)
     early_first(p, store, early_keys_of(key_e()), r, limits(), at)
-    let held = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+    let held = store.for_name("www.example.test", at) or panic("the ticket")
     // A restarted listener has a key of its own, new: the ticket does not
     // open, and the handshake is a full one.
-    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(strings.repeat("N", 32)), true, replay(max_early_tickets), limits(), at + 1))
+    let mut q = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(strings.repeat("N", 32)), true, replay(max_early_tickets), limits(), at + 1))
     q.run_until(both_established, 1000)
     assert(both_established(q) && !q.s.hs.resumed && !q.s.hs.early_accepted, q.s.hs.early_declined)
     // A server whose limits are lower than the ticket's server's.
     store.keep("www.example.test", held)
     let mut lower = limits()
     lower.conn_window = lower.conn_window / 2
-    let mut q2 = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, lower, at + 1))
+    let mut q2 = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(key_e()), true, r, lower, at + 1))
     q2.run_until(both_established, 1000)
     assert(both_established(q2) && q2.s.hs.resumed && !q2.s.hs.early_accepted, "lower limits")
     assert(strings.contains(q2.s.hs.early_declined, "allows less"), q2.s.hs.early_declined)
     // A server that takes no early data.
     store.keep("www.example.test", held)
-    let mut q3 = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), false, r, limits(), at + 1))
+    let mut q3 = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(key_e()), false, r, limits(), at + 1))
     q3.run_until(both_established, 1000)
     assert(both_established(q3) && !q3.s.hs.early_accepted && q3.c.early_state == 3, "off")
 }
@@ -231,12 +248,12 @@ fn read_now(m: mut Machine, id: u64) -> string {
     small.stream_window = 2000
     early_first(p, store, early_keys_of(key_e()), r, small, at)
     // A client that remembers more than the server allowed.
-    let mut h = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+    let mut h = store.for_name("www.example.test", at) or panic("the ticket")
     let mut more = decode_params(h.params, true) or panic("the parameters")
     more.initial_max_stream_data_bidi_remote = 1 << 20
     h.params = encode_params(more)
     store.keep("www.example.test", h)
-    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, small, at + 1))
+    let mut q = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(key_e()), true, r, small, at + 1))
     let id = q.c.open_stream_early(true) or panic("an early stream")
     q.c.write(id, strings.repeat("x", 6000)) or panic("written")
     q.run_until(fn(pair: Pair) -> bool { return pair.s.closing() }, 1000)
@@ -255,7 +272,7 @@ fn read_now(m: mut Machine, id: u64) -> string {
     let store = tickets()
     let r = replay(max_early_tickets)
     early_first(p, store, early_keys_of(key_e()), r, limits(), at)
-    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+    let mut q = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
     let id = q.c.open_stream_early(true) or panic("an early stream")
     q.c.write(id, "GET /held") or panic("written")
     q.c.close_write(id) or panic("closed")
@@ -306,7 +323,7 @@ fn read_now(m: mut Machine, id: u64) -> string {
     let r = replay(max_early_tickets)
     let at = time.unix()
     early_first(p, store, early_keys_of(key_e()), r, limits(), at)
-    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+    let mut q = pair_of(early_client(p, store, true, limits(), at), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
     assert(q.c.early_state == 1, "early data offered")
     let pat = live_at(q.c.hs.offered_psk())
     q.run_until(both_established, 1000)
