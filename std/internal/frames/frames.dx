@@ -49,8 +49,12 @@ pub fn take(at: int) {
 /// What take read last, as bytes: the deep end first.
 pub fn taken() -> string {
     let mut at: int = 0
-    unsafe { at = ffi.address[u64](&snap[0]) }
-    return ffi.string_from(ffi.ptr_at[ffi.c_void](at), 65536)
+    let mut s = ""
+    unsafe {
+        at = ffi.address[u64](&snap[0])
+        s = ffi.string_from(ffi.ptr_at[ffi.c_void](at), 65536)
+    }
+    return s
 }
 
 /// The 16-byte pieces of what that are not all zero, found in left: how

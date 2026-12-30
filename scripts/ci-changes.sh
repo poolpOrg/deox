@@ -111,6 +111,77 @@ scripts/ci-apt.sh
 system_suffix='linux|android|windows|posix|other|darwin|wasi|openbsd|netbsd|freebsd|none'
 arch_suffix='amd64|arm64'
 
+# std_built PATH: whether PATH changes which of std's files a target
+# builds: a std .dx file added or removed (a rename is both), or one
+# whose diff adds or removes an @build line. It needs the range: with
+# paths on stdin there is no diff to read, and only a file no longer in
+# the tree counts.
+std_built() {
+	[[ $1 =~ ^std/.+\.dx$ ]] || return 1
+	[ -e "$1" ] || return 0
+	[[ -n ${before:-} && -n ${after:-} ]] || return 1
+	git cat-file -e "$before:$1" 2> /dev/null || return 0
+	grep -q '^[-+].*@build(' <<< "$(git diff "$before" "$after" -- "$1" 2> /dev/null)"
+}
+
+# platform_line PATH [before]: PATH's line of scripts/std-platforms.txt,
+# the platform targets a build for which takes the std file (go run
+# ./internal/lists writes it, from the checker's reading of its name
+# and @build lines), in the list after the change, or before it with
+# "before" (empty when the list did not have it then). A file the
+# change removed is read before the change. Empty: no line.
+platforms_after=
+platforms_before=
+platforms_read=0
+platform_line() {
+	if [ "$platforms_read" -eq 0 ]; then
+		platforms_after=$(grep '^std/' scripts/std-platforms.txt 2> /dev/null || true)
+		if [[ -n ${before:-} ]]; then
+			platforms_before=$(git show "$before:scripts/std-platforms.txt" 2> /dev/null | grep '^std/' || true)
+		fi
+		platforms_read=1
+	fi
+	if [ -e "$1" ] && [ "${2:-}" != before ]; then
+		awk -v f="$1" '$1 == f' <<< "$platforms_after"
+	else
+		awk -v f="$1" '$1 == f' <<< "$platforms_before"
+	fi
+}
+
+# builds LINE TARGET: whether the list's LINE names TARGET.
+builds() {
+	[[ " $1 " == *" $2 "* ]]
+}
+
+# platform_differs TARGET PATH: whether TARGET's job sees the std file
+# at PATH otherwise than the host's tests do: a build for TARGET takes
+# it and one for linux/amd64, the quick tier's host, does not, or the
+# other way round, before the change or after it; or the change made
+# TARGET take it or leave it, the host aside (a file newly built for
+# arm64 beside another that defines the same name, as #2266's was for
+# wasi). A negated condition (os != "linux") counts as the checker
+# reads it.
+platform_differs() {
+	local now was
+	now=$(platform_line "$2")
+	was=$(platform_line "$2" before)
+	if builds "$now" linux/amd64; then builds "$now" "$1" || return 0; else builds "$now" "$1" && return 0; fi
+	[ -n "$was" ] || return 1
+	if builds "$was" linux/amd64; then builds "$was" "$1" || return 0; else builds "$was" "$1" && return 0; fi
+	if builds "$was" "$1"; then builds "$now" "$1" || return 0; else builds "$now" "$1" && return 0; fi
+	return 1
+}
+
+# job_target JOB: the target scripts/std-platforms.txt names for the
+# platform job JOB.
+job_target() {
+	case "$1" in
+	android) echo android/arm64 ;;
+	ios) echo ios/arm64 ;;
+	windows_cross) echo windows/amd64 ;;
+	esac
+}
+
 # job_runs JOB PATH: whether JOB tests PATH.
 job_runs() {
 	local path=$2
@@ -137,8 +208,13 @@ job_runs() {
 	# tests (scripts/test.sh); ui_features: std/ui's own code, which its
 	# per-feature browser tests test (the ui parts, the list's ui); wasi:
 	# the task runtime's files and the packages on them, which only the
-	# wasi job ran (wasi-pr, std/task on wasi/wasm32, std/runtime having
-	# no file for wasi; #1855's deox.c change broke it there).
+	# wasi job ran (wasi-pr, std/task on wasi/wasm32; #1855's deox.c
+	# change broke it there), and a std package whose files a target
+	# builds changed (std_built, below): its tests on wasi/wasm32 (#2266
+	# made std/runtime build for wasi and its tests did not, main's red
+	# until #2285). cross_check: the same std change, and the check's own
+	# script and list: std type-checked for every target (cross-targets'
+	# check leg).
 	# testrun_device: the test runner's batches and its device runs,
 	# which the Android job's emulator runs through and whose timing
 	# arm64's runner shows: the Android job, and the batch tests five
@@ -254,7 +330,13 @@ job_runs() {
 		# deox.c; #1855), the wasm builder whose Asyncify pass parks a
 		# wasi task, and the packages on them.
 		[[ $path == std/task/* || $path == internal/wasmbuild/* ]] && return 0
+		std_built "$path" && return 0
 		[[ $path =~ ^internal/cgen/runtime/(deox_tasks\.c|deox_park\.wat|deox_wasi\.c|deox\.c)$ ]]
+		return
+		;;
+	cross_check)
+		std_built "$path" && return 0
+		[[ $path == scripts/ci-cross-targets.sh || $path == scripts/cross-targets.txt ]]
 		return
 		;;
 	esac
@@ -263,12 +345,16 @@ job_runs() {
 	android | ios | windows_cross)
 		[[ $path =~ ^std/.*_($system_suffix)(_test)?\.dx$ ]] && return 0
 		[[ $path == examples/* ]] && return 0
+		# A std file the job's target and the host build differently,
+		# by an @build line as by a name (#2294's std/ffi/char_*.dx).
+		[[ $path =~ ^std/.+\.dx$ ]] && platform_differs "$(job_target "$1")" "$path" && return 0
 		;;
 	arm64)
 		# std's tests on arm64: its kernels of an architecture, and the
 		# packages with SIMD and assembly paths.
 		[[ $path =~ ^std/.*_($arch_suffix)(_test)?\.dx$ ]] && return 0
 		[[ $path == std/crypto/* || $path == std/tensor/* || $path == std/simd/* ]] && return 0
+		[[ $path =~ ^std/.+\.dx$ ]] && platform_differs linux/arm64 "$path" && return 0
 		;;
 	blas)
 		[[ $path == std/linalg/* || $path == std/tensor/* || $path == std/ode/* ]] && return 0
@@ -299,7 +385,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi testrun_device tsan_pr'
+heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi testrun_device tsan_pr cross_check'
 
 frontend=0
 jobs=0
@@ -384,6 +470,14 @@ if [ -z "$paths" ]; then
 	unknown "no path was listed"
 fi
 if [ "$jobs" -eq 1 ]; then
+	# A std file scripts/std-platforms.txt has no line for (added, and
+	# the list not made again): its platform jobs cannot be told, so all
+	# of them run, and the list's stale check fails the draft's lint.
+	while IFS= read -r path; do
+		if [[ $path =~ ^std/.+\.dx$ && -z $(platform_line "$path") ]]; then
+			unknown "$path has no line in scripts/std-platforms.txt (go run ./internal/lists platforms)"
+		fi
+	done <<< "$paths"
 	for job in $heavy_jobs; do
 		runs=false
 		while IFS= read -r path; do
@@ -396,6 +490,15 @@ if [ "$jobs" -eq 1 ]; then
 		[ "$runs" = false ] && echo "nothing the $job job tests changed" >&2
 		echo "$job=$runs"
 	done
+	# The std packages std_built names, still in the tree, for the wasi
+	# part: one line, a space between each (empty: std/task alone).
+	pkgs=$(while IFS= read -r path; do
+		if std_built "$path"; then
+			dir=$(dirname "$path")
+			compgen -G "$dir/*.dx" > /dev/null && echo "$dir"
+		fi
+	done <<< "$paths" | LC_ALL=C sort -u | tr '\n' ' ')
+	echo "wasi_pkgs=${pkgs% }"
 	exit 0
 fi
 if [ "$frontend" -eq 1 ]; then

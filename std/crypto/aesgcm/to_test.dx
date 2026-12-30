@@ -36,8 +36,15 @@ import "strings"
 // the program cannot read through s.
 fn room(s: string, at: int, n: int) -> string {
     if n == 0 { return "" }
-    let base = ffi.address[ffi.c_void](ffi.string_data(s))
-    return ffi.string_from(ffi.ptr_at[ffi.c_void](base + at), n)
+    unsafe {
+        let base = ffi.address[ffi.c_void](ffi.string_data(s))
+        return ffi.string_from(ffi.ptr_at[ffi.c_void](base + at), n)
+    }
+}
+
+// Where the bytes of s lie.
+fn bytes_at(s: string) -> int {
+    unsafe { return ffi.address[ffi.c_void](ffi.string_data(s)) }
 }
 
 // Whether every byte of s is b.
@@ -82,11 +89,11 @@ fn clean(s: string, at: int, n: int) -> bool {
                 let forged = flip(sealed, bad)
                 let head = "a header of some length"
                 let mut out = primed(head, len)
-                let at = ffi.address[ffi.c_void](ffi.string_data(out))
+                let at = bytes_at(out)
                 let r = c.open_to(&out, nonce, forged, "aad")
                 assert(match r { Err(Authentication) => true, _ => false }, f"a forgery of {len} bytes, bit {bad}, is refused")
                 assert(out == head, f"a forgery of {len} bytes leaves the header as it was")
-                assert(ffi.address[ffi.c_void](ffi.string_data(out)) == at, f"{len} bytes: out did not move")
+                assert(bytes_at(out) == at, f"{len} bytes: out did not move")
                 assert(clean(out, head.len(), len), f"a forgery of {len} bytes, bit {bad}: plaintext left past the header")
                 assert(all(room(out, head.len() + len, 64), 0xAA), f"a forgery of {len} bytes, bit {bad}: written past the message's end")
             }

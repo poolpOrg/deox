@@ -35,7 +35,8 @@ type Bytes16 = [16]u8
 @cpu("sha2") fn blocks_ni(st: mut [8]u32, data: string, at: int, n: int) {
     let mut abef: Simd[u32, 4] = [st[5], st[4], st[1], st[0]]
     let mut cdgh: Simd[u32, 4] = [st[7], st[6], st[3], st[2]]
-    let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) + at }
     for b in 0..n {
         let p = base + 64 * b
         let mut w = [4]Simd[u32, 4]{}

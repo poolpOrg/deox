@@ -329,7 +329,8 @@ pub fn ghash(p: sync.Frozen[Powers], y: mut [2]u64, data: string, at: int, n: in
     let groups = n / 16
     let m8 = Simd[u64, 8].splat(0x00FF_00FF_00FF_00FF)
     let m16 = Simd[u64, 8].splat(0x0000_FFFF_0000_FFFF)
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     let z: Simd[u64, 2] = [0, 0]
     let mut yv: Simd[u64, 2] = [y[0], y[1]]
     for g in 0..groups {
@@ -379,7 +380,8 @@ pub fn ghash(p: sync.Frozen[Powers], y: mut [2]u64, data: string, at: int, n: in
     let groups = n / 16
     let m8 = Simd[u64, 4].splat(0x00FF_00FF_00FF_00FF)
     let m16 = Simd[u64, 4].splat(0x0000_FFFF_0000_FFFF)
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     let z: Simd[u64, 2] = [0, 0]
     let mut yv: Simd[u64, 2] = [y[0], y[1]]
     for g in 0..groups {
@@ -555,7 +557,8 @@ pub fn gcm(k: sync.Frozen[Keys], h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2
     ]
     let k0 = rk[0]
     let kl = rk[rounds]
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     // The ciphertext of the turn before, each word's bytes turned
     // around, for its products.
     let mut c0 = Simd[u64, 8].splat(0)
@@ -1445,7 +1448,8 @@ pub fn gcm(k: sync.Frozen[Keys], h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2
     ]
     let k0 = rk[0]
     let kl = rk[rounds]
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     // The ciphertext of the turn before, each word's bytes turned
     // around, for its products.
     let mut c0 = Simd[u64, 8].splat(0)
@@ -2356,7 +2360,8 @@ pub fn gcm(k: sync.Frozen[Keys], h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2
     let k8 = k.get().rk256[8]
     let k9 = k.get().rk256[9]
     let kl = if rounds == 10 { k.get().rk256[10] } else if rounds == 12 { k.get().rk256[12] } else { k.get().rk256[14] }
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     let mut c0 = Simd[u64, 4].splat(0)
     let mut c1 = Simd[u64, 4].splat(0)
     let mut c2 = Simd[u64, 4].splat(0)
@@ -2736,7 +2741,8 @@ pub fn gcm(k: sync.Frozen[Keys], h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2
     let k8 = k.get().rk256[8]
     let k9 = k.get().rk256[9]
     let kl = if rounds == 10 { k.get().rk256[10] } else if rounds == 12 { k.get().rk256[12] } else { k.get().rk256[14] }
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     let mut c0 = Simd[u64, 4].splat(0)
     let mut c1 = Simd[u64, 4].splat(0)
     let mut c2 = Simd[u64, 4].splat(0)
@@ -3122,7 +3128,8 @@ let ones_then_zeros: [32]u8 = [
     // lay below the reach of its caller's mark (Held, #1752).
     let held = Held{ b: 0 }
     let n = data.len()
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     let z: Simd[u64, 2] = [0, 0]
     let mut yv: Simd[u64, 2] = [y[0], y[1]]
     // The counter blocks are the high word and the low one with its low
@@ -3510,7 +3517,8 @@ pub fn ctr32le(k: sync.Frozen[Keys], block: string, data: string, out: mut strin
         [8, 0, 0, 0, 9, 0, 0, 0, 10, 0, 0, 0, 11, 0, 0, 0],
         [12, 0, 0, 0, 13, 0, 0, 0, 14, 0, 0, 0, 15, 0, 0, 0],
     ]
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     let mut b = [4]Simd[u8, 64]{}
     let mut blk = [1024]u8{}
     let mut c = c0
@@ -3544,7 +3552,8 @@ pub fn ctr32le(k: sync.Frozen[Keys], block: string, data: string, out: mut strin
     // reach of its caller's mark (Held, #1752).
     let held = Held{ b: 0 }
     let groups = data.len() / 256
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     let mut b = [8]Simd[u8, 32]{}
     let mut blk = [256]u8{}
     let mut c = c0
@@ -3590,7 +3599,8 @@ pub fn ctr32le(k: sync.Frozen[Keys], block: string, data: string, out: mut strin
     let mut cv: Simd[u32, 4] = [c0, r1, r2, r3]
     let mut b = [8]Simd[u8, 16]{}
     let mut blk = [128]u8{}
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     while at < n {
         let k = if n - at >= 128 { 8 as int } else { (n - at + 15) / 16 }
         for i in 0..k {

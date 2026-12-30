@@ -155,7 +155,8 @@ type Bytes32 = [32]u8
     // reach of its caller's mark (Held, #1752).
     let held = Held{ b: 0 }
     let groups = n / 16
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     let mut s: Simd[u64, 2] = [st[0], st[1]]
     for g in 0..groups {
         let mut lo = Simd[u64, 8].splat(0)
@@ -192,7 +193,8 @@ type Bytes32 = [32]u8
     // reach of its caller's mark (Held, #1752).
     let held = Held{ b: 0 }
     let groups = n / 16
-    let base = ffi.address[ffi.c_void](ffi.string_data(data))
+    let mut base = 0
+    unsafe { base = ffi.address[ffi.c_void](ffi.string_data(data)) }
     let mut s: Simd[u64, 2] = [st[0], st[1]]
     for g in 0..groups {
         let mut lo = Simd[u64, 4].splat(0)
