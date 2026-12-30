@@ -5568,7 +5568,7 @@ func (g *Gen) boxInto(iface *types.Named, concrete types.Type, val string) strin
 	}
 	box := g.boxName(concrete)
 	vt := g.vtable(iface, concrete)
-	if table, enum := g.staticBoxes(concrete); table != "" {
+	if table, enum := g.staticBoxes(iface, concrete); table != "" {
 		// A value with no data: one of its type's immortal boxes,
 		// picked where the heap box would have been written, so the
 		// value is evaluated where it always was.
@@ -5604,11 +5604,22 @@ const staticBoxLimit = 64
 // box. A type with a drop of its own keeps the heap box, whose drop runs
 // once per conversion, and so does one that holds a secret, which no
 // static box may keep in the image: neither has data here, but the
-// test is the rule's.
-func (g *Gen) staticBoxes(concrete types.Type) (string, bool) {
+// test is the rule's. So does any value boxed into an interface with an
+// own method: its table takes the value out of the box and frees the
+// box, which only a heap box held once can be (main's review of #2307).
+func (g *Gen) staticBoxes(iface *types.Named, concrete types.Type) (string, bool) {
 	n, ok := concrete.(*types.Named)
 	if !ok || !isTrivial(n) || g.dropStmt(n, "v") != "" || g.canCycle(n) || types.HoldsSecret(n) || types.StoresSecret(n) {
 		return "", false
+	}
+	it, isIface := iface.Underlying().(*types.Interface)
+	if !isIface {
+		return "", false
+	}
+	for _, m := range it.Methods {
+		if m.Sig.Recv != nil && m.Sig.Recv.Mode == ast.Own {
+			return "", false
+		}
 	}
 	if _, niche := g.optNiche(n); niche {
 		return "", false

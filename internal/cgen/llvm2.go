@@ -1066,7 +1066,7 @@ func (l *llGen) boxBridge(iface *types.Named, concrete types.Type) string {
 	}
 	box := l.g.boxName(concrete)
 	vt := l.g.vtable(iface, concrete)
-	if table, enum := l.g.staticBoxes(concrete); table != "" {
+	if table, enum := l.g.staticBoxes(iface, concrete); table != "" {
 		// A value with no data: one of its type's immortal boxes, as
 		// the C backend's boxInto picks it (#1476).
 		at := "0"
