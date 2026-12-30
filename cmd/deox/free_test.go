@@ -929,6 +929,10 @@ func TestFreeAsm(t *testing.T) {
 // message, which the board host writes to the console too.
 const blinkWant = "blink true\nblink false\nblink true\nmasked true false\npanic: integer overflow in +\n"
 
+// stackWant is stackdeep.dx's and stackbig.dx's output on a board: the
+// overflow's panic, and nothing written below the stack before it.
+const stackWant = "start\npanic: stack overflow\n"
+
 // TestCortexMBlink builds blink.dx as firmware for each Cortex-M core
 // that has a board (internal/board), under both backends, and runs it
 // on the core's qemu machine in system mode: the M33 on mps2-an505, the
@@ -1337,6 +1341,16 @@ func TestCortexMBlink(t *testing.T) {
 				if out, code := run(blink, "blink"); out != blinkWant || code != 1 {
 					t.Errorf("blink.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, blinkWant)
 				}
+				// A deep recursion and a frame larger than the check's
+				// margin: each ends in the overflow's panic with the stack
+				// below it untouched (#2358). The micro:bit's frame is
+				// larger than its whole stack.
+				for _, name := range []string{"stackdeep", "stackbig"} {
+					src, _ := filepath.Abs("testdata/freestanding/" + name + ".dx")
+					if out, code := run(src, name); out != stackWant || code != 1 {
+						t.Errorf("%s.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", name, chip.Machine, code, out, stackWant)
+					}
+				}
 				// Two contexts switched by the system timer through
 				// PendSV, whose handlers are interrupt entries written in
 				// assembly that the board's vector table names. It prints
@@ -1572,6 +1586,11 @@ func TestRV32VirtBlink(t *testing.T) {
 			}
 			if out, code := run("blink"); out != blinkWant || code != 1 {
 				t.Errorf("blink.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, blinkWant)
+			}
+			for _, name := range []string{"stackdeep", "stackbig"} {
+				if out, code := run(name); out != stackWant || code != 1 {
+					t.Errorf("%s.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", name, code, out, stackWant)
+				}
 			}
 			if out, code := run("atomics"); out != atomicsWant || code != 0 {
 				t.Errorf("atomics.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, atomicsWant)

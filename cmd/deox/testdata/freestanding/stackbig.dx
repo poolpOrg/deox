@@ -1,0 +1,68 @@
+// A frame larger than the stack check's 8 KiB margin, called at every
+// level of a recursion, on a board (TestCortexMBlink, TestRV32VirtBlink;
+// #2358). The 1 KiB under the stack's bottom, the heap's top on these
+// boards, is filled with a pattern first and checked after each call: the
+// program must end in "panic: stack overflow" with the pattern intact,
+// never write below the stack. On the micro:bit the frame is larger than
+// the whole 12 KiB stack. It divides by nothing, so the Cortex-M0+ needs
+// no libgcc.
+import "ffi"
+
+fn stack_bottom() -> int {
+    let mut p: u32
+    unsafe {
+        asm {
+            arm {
+                "ldr {p}, =_stack_bottom"
+                p = out(reg) p
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv32 {
+                "la {p}, _stack_bottom"
+                p = out(reg) p
+                options(nomem, nostack)
+            }
+        }
+    }
+    return p as int
+}
+
+let mut bottom = 0
+
+fn fill() {
+    for i in 0..256 { unsafe { *ffi.ptr_at[u32](bottom - 1024 + 4 * i) = 0xA5A5A5A5 } }
+}
+
+fn intact() -> bool {
+    for i in 0..256 {
+        unsafe {
+            if *ffi.ptr_at[u32](bottom - 1024 + 4 * i) != 0xA5A5A5A5 { return false }
+        }
+    }
+    return true
+}
+
+@noinline
+fn big(k: int) -> int {
+    let mut a: [2048]int = [2048]int{}
+    for i in 0..2048 { a[i] = k + i }
+    return a[k % 2048]
+}
+
+fn down(n: int) -> int {
+    let r = big(n)
+    if !intact() {
+        println("SILENT WRITE below the stack")
+        return 0
+    }
+    if n == 0 { return r }
+    return down(n - 1) + r % 2
+}
+
+fn main() {
+    bottom = stack_bottom()
+    fill()
+    println("start")
+    discard down(100000)
+    println("no overflow")
+}
