@@ -51,8 +51,8 @@ fn nil_grid() -> *Grid {
 // A Result its C cannot spell: a program's own C may take it, a
 // library's header cannot. One that is not trivially copyable is
 // refused in every check, as any such value is (testdata/err/layout.dx).
-@export("bad_res") fn bad_res(n: ffi.c_int) -> Result[ffi.c_int, ffi.c_int] => Ok(n) // ERROR "the result is Result[ffi.c_int, ffi.c_int], which a C header cannot spell"
-@export("bad_val") let bad_val: [3]ffi.c_int = [1, 2, 3]   // ERROR "is [3]ffi.c_int, which a C header cannot spell"
-@export("bad_val128") let bad_val128: i128 = 1             // ERROR "is i128, which a C header cannot spell"
+@export("bad_res") fn bad_res(n: ffi.c_int) -> Result[ffi.c_int, ffi.c_int] => Ok(n)  // ERROR "the result is Result[ffi.c_int, ffi.c_int], which a C header cannot spell"
+@export("bad_val") let bad_val: [3]ffi.c_int = [1, 2, 3]                              // ERROR "is [3]ffi.c_int, which a C header cannot spell"
+@export("bad_val128") let bad_val128: i128 = 1                                        // ERROR "is i128, which a C header cannot spell"
 
 fn main() { }
