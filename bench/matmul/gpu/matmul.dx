@@ -1,3 +1,5 @@
+@build(os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
+
 // The product of two n by n f32 matrices on a GPU (docs/gpu.md, step
 // 7): a kernel of groups of 256, each a block of 16 by 16 of the
 // product, through two tiles of shared memory, beside std/tensor's
