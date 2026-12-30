@@ -171,12 +171,19 @@ func (c *cli) stdPackages() ([]target, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".dx") {
+		// A test file is no package's reason to be listed: FileBuiltFor
+		// takes one as its build would.
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".dx") || strings.HasSuffix(d.Name(), "_test.dx") {
 			return nil
 		}
 		// A package for freestanding targets alone is listed too, as
-		// Build documents it (freestandingDocs).
-		if !checker.FileSelectedFor(c.opts.Target, d.Name()) && (c.opts.Target != (platform.Target{}) || !checker.FileSelectedFor(freestandingDocs, d.Name())) {
+		// Build documents it (freestandingDocs). A file counts as the
+		// build reads it: its name and its @build conditions.
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !checker.FileBuiltFor(c.opts.Target.Resolve(), path, src) && (c.opts.Target != (platform.Target{}) || !checker.FileBuiltFor(freestandingDocs, path, src)) {
 			return nil
 		}
 		dir := filepath.Dir(path)
