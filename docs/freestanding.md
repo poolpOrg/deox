@@ -73,8 +73,9 @@ program's `atomic` calls, are the ARMv8.0-A exclusives (`ldxr`/`stxr`
 and their acquire and release forms, `ldaxrh`/`stlxrh` for the 16-bit
 flags), inline; ordered loads and stores are `ldar` and `stlr`.
 Every arm64 core has those, LSE or not, as the architecture makes
-them part of ARMv8.0-A; the tests run one emulated core, qemu's
-cortex-a57. Without the flag, gcc on an
+them part of ARMv8.0-A; the tests run them on qemu's cortex-a57, an
+ARMv8.0 core without LSE (`TestBoot`), and on qemu-aarch64's default
+CPU (`TestFreestanding`). Without the flag, gcc on an
 arm64 Linux machine, and clang there when it finds the machine's
 libgcc, call libgcc's outline helpers instead (`__aarch64_ldadd8_acq_rel`
 and the rest), which pick LSE or the exclusives by asking the C library
