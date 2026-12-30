@@ -1,0 +1,20 @@
+// ffi's builtins that make a raw pointer, convert one or read through
+// one are called in unsafe, as SPEC §11.19 lists them (#2269): what
+// they are given nothing can check.
+import "ffi"
+
+fn main() {
+    let c = ffi.to_cstring("ab")
+    let p = ffi.ptr_at[u8](0)                                    // ERROR "ffi.ptr_at makes a raw pointer of an integer, which nothing can check: call it in unsafe, unsafe { ffi.ptr_at(...) } (SPEC §11.19)"
+    let a = ffi.address[ffi.c_void](ffi.string_data("ab"))       // ERROR "ffi.address makes an integer of a raw pointer, which nothing can check: call it in unsafe, unsafe { ffi.address(...) } (SPEC §11.19)"
+    let q = ffi.as_ptr[u8](ffi.string_data("ab"))                // ERROR "ffi.as_ptr converts a raw pointer to another type, which nothing can check: call it in unsafe, unsafe { ffi.as_ptr(...) } (SPEC §11.19)"
+    let v = ffi.as_void[ffi.c_void](ffi.string_data("ab"))       // ERROR "ffi.as_void converts a raw pointer to another type, which nothing can check: call it in unsafe, unsafe { ffi.as_void(...) } (SPEC §11.19)"
+    let s = ffi.string_from(ffi.string_data("ab"), 2)            // ERROR "ffi.string_from reads through a raw pointer, which nothing can check: call it in unsafe, unsafe { ffi.string_from(...) } (SPEC §11.19)"
+    let t = ffi.from_cstring(c.ptr())                            // ERROR "ffi.from_cstring reads through a raw pointer, which nothing can check: call it in unsafe, unsafe { ffi.from_cstring(...) } (SPEC §11.19)"
+    unsafe {
+        let p2 = ffi.ptr_at[u8](ffi.address[ffi.c_void](ffi.string_data("ab")))
+        let q2 = ffi.as_ptr[u8](ffi.as_void[ffi.c_void](ffi.string_data("ab")))
+        let s2 = ffi.string_from(ffi.string_data("ab"), 2) + ffi.from_cstring(c.ptr())
+        println(f"{s2} {p2 == q2}")
+    }
+}
