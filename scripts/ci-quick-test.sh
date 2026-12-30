@@ -947,6 +947,10 @@ if [ "$(grep -c "workflow_dispatch' && inputs.platforms && inputs.tier != 'quick
 	echo "FAIL: a quick dispatch may start safari, macos or ios (their platforms arm lacks tier != 'quick')" >&2
 	status=1
 fi
+# Nor with the repository variable CI_PLATFORMS on: every arm that reads
+# it carries the tier check too, but the Windows job's, which is no Mac's.
+got=$(grep -n "vars.CI_PLATFORMS == 'on'" .github/workflows/ci.yml | grep -v "vars.CI_PLATFORMS == 'on' && inputs.tier != 'quick'" | grep -v "github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on')) && needs.changes.outputs.windows_cross")
+[ -z "$got" ] || { echo "FAIL: an arm on CI_PLATFORMS without tier != 'quick': $got" >&2; status=1; }
 # And no job names the changes job's outputs without needing it.
 got=$(awk 'FNR == NR { if ($0 ~ /^  [a-z0-9-]+:$/) job = $1; if ($0 ~ /^    needs: .*changes/) needs[job] = 1; next } /^  [a-z0-9-]+:$/ { job = $1 } /needs\.changes\./ && !(job in needs) { print job " line " FNR }' .github/workflows/ci.yml .github/workflows/ci.yml)
 [ -z "$got" ] || { echo "FAIL: a job reads needs.changes without needing changes: $got" >&2; status=1; }

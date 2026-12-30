@@ -1103,7 +1103,7 @@ jobs:
     # every TestUI*Browser, with DEOX_WEB_SITE. Each test go lists must
     # show a passing safari subtest, so none drops out unseen. A macOS
     # runner, so when the macos job runs.
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' && inputs.tier != 'quick' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
     needs: [driver, changes]
     runs-on: macos-15
     timeout-minutes: 15
@@ -2094,7 +2094,7 @@ jobs:
     # the repository variable CI_PLATFORMS is `on` (billed at a multiple
     # of a Linux minute).
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && inputs.tier != 'quick' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
     uses: ./.github/workflows/apple.yml
     # The most apple.yml's jobs may have: GitHub checks a called
     # workflow's every job against it, run or not, and apple.yml's report
@@ -2444,7 +2444,7 @@ jobs:
     # the examples and the sample app (#780), which fails the pull
     # request; and whole everywhere once CI_PLATFORMS is `on`.
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && inputs.tier != 'quick' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
     uses: ./.github/workflows/apple.yml
     # The most apple.yml's jobs may have: GitHub checks a called
     # workflow's every job against it, run or not, and apple.yml's report
