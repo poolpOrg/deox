@@ -94,11 +94,12 @@ that, on amd64 under the LLVM backend, a seal or a forged open leaves
 a copy of the whole cipher: 50 or 51 of its sixteen-byte pieces with
 the hardware kernels (the AES key schedule, the secret h fields and
 H's powers), 49 with `DEOX_CPU=none` (the schedule and the h fields).
-The C backend leaves none, and no plaintext was found. On macOS arm64
-a covering scan (CI run 52821526163) finds 2 pieces of H's powers 560
-bytes below a forged open of 16 KiB, in a row that names neither the
-backend nor the CPU mask, and that run's other rows have not been
-read; Linux arm64 has not been measured with a covering window.
+On amd64 the C backend leaves none, and no plaintext was found. On
+macOS arm64 a covering scan (CI run 52821526163) finds 2 pieces of
+H's powers 560 bytes below a forged open of 16 KiB, in a row that
+names neither the backend nor the CPU mask, and that run's other rows
+have not been read; Linux arm64 has not been measured with a covering
+window.
 
 
 ### Reused QUIC task stacks

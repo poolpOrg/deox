@@ -1886,9 +1886,9 @@ Each step stands alone, with its own test:
    - *AES-GCM below a call (#1520).* `seal512`, `open512` and the
      256-bit kernels lie deeper under their callers than the slack, so
      they hold a byte of secret storage (`Held`): they mark the stack,
-     and the scrub reaches their frames. Every build of the C backend
-     leaves no key material and no plaintext below a call, on every
-     kernel, under gcc and, since #1752 (below), under clang as cc.
+     and the scrub reaches their frames. On amd64, every build of the C
+     backend leaves no key material and no plaintext below a call, on
+     every kernel, under gcc and, since #1752 (below), under clang as cc.
      The LLVM backend's do not, found on 2026-12-30 and not yet fixed
      (#2395): on amd64 a seal or a forged open leaves a copy of the
      whole cipher, 50 or 51 of its sixteen-byte pieces with the
