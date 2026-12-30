@@ -42,13 +42,17 @@ import (
 // literal is never dropped; a borrowed parameter is the caller's; a
 // package-level binding lives as long as the program.
 //
-// What a call gives back is not followed, since a signature does not
-// say where its pointer points. So these are not covered, and SPEC §9
-// names them (TestDanglingNotSeen holds them): a pointer a function or
-// a method returns into its argument or receiver, a pointer a closure
-// returns into what it captured, its own copy, kept past the closure,
-// one handed to a method or a C function that keeps it, and one made
-// through ffi.address, inside unsafe.
+// A call whose declared result is a raw pointer gives back what its
+// callee's summary says it carries of its operands (#2333): each
+// function's and closure's body is summarized, to a fixed point, by
+// which of its parameters, the receiver among them, its pointer result
+// can carry (danglingPackage). A pointer passed beside a mut argument
+// or receiver is stored there. Where there is no body to read, the
+// result is not followed, and SPEC §9 names those (TestDanglingNotSeen
+// holds them): a C function's, one through a function value or an
+// interface's method, ffi's six conversions inside unsafe, a pointer a
+// closure returns into what it captured, kept past the closure, and one
+// a C function keeps.
 
 // keptLeaves calls leaf on each expression e's value may be, through
 // what passes a value on unchanged or as a part of a value.
@@ -194,10 +198,83 @@ func placeRoot(e ast.Expr) *ast.Ident {
 			e = x.X
 		case *ast.IndexExpr:
 			e = x.X
+		case *ast.UnaryExpr:
+			// &x, a mut argument as written.
+			if x.Op != token.AND {
+				return nil
+			}
+			e = x.X
 		default:
 			return nil
 		}
 	}
+}
+
+// followsCall says whether a call's result is taken to point where its
+// arguments and receiver do (#2333): all but a C function's, whose
+// result is C's (SPEC §9), ffi.c_strdup's, a copy C owns, and the six
+// conversions of SPEC §11.19, inside unsafe, the program's claim.
+func followsCall(ci *CallInfo) bool {
+	if ci == nil {
+		return false
+	}
+	if ci.Fn != nil && ci.Fn.Extern != "" || ci.Sig != nil && ci.Sig.Extern != "" {
+		return false
+	}
+	if ci.Fn != nil && ci.Fn.Pkg != nil && ci.Fn.Pkg.Path == "ffi" {
+		// c_strdup's copy is C's; the six conversions are unsafe's,
+		// the program's own claim of what the pointer is (SPEC §11.19).
+		if _, conv := pointerBuiltins[ci.Fn.Name()]; conv || ci.Fn.Name() == "c_strdup" {
+			return false
+		}
+	}
+	return true
+}
+
+// pointerResult says whether a call gives back a raw pointer as its
+// declared result says: the pointer itself, or a type parameter the
+// call makes one (id[T](c.ptr())). A struct or a Result that holds a
+// pointer is a C object's handle in std (pkey's Key, tls's Conn), whose
+// pointer is C's, and is not taken to point into the call's operands.
+func (c *Checker) pointerResult(call *ast.CallExpr, ci *CallInfo) bool {
+	var declared types.Type
+	switch {
+	case ci.Fn != nil && ci.Fn.Sig != nil:
+		declared = ci.Fn.Sig.Result
+	case ci.Sig != nil:
+		declared = ci.Sig.Result
+	}
+	raw := func(t types.Type) bool {
+		// An arena's borrow T is a view of the arena, not of the
+		// operands (docs/arenas.md): fail(a, f"...") is the arena's.
+		p, ok := types.Underlying(t).(*types.Ptr)
+		return ok && !p.Arena
+	}
+	if raw(declared) {
+		return true
+	}
+	if _, ok := declared.(*types.TypeParam); ok {
+		return raw(c.info.Types[call])
+	}
+	return false
+}
+
+// callOperands are a call's arguments and its receiver.
+func callOperands(ci *CallInfo) []ast.Expr {
+	ops := append([]ast.Expr(nil), ci.Args...)
+	if ci.Recv != nil {
+		ops = append(ops, ci.Recv)
+	}
+	return ops
+}
+
+// literal says whether e is a literal that makes a value.
+func literal(e ast.Expr) bool {
+	switch unparen(e).(type) {
+	case *ast.StructLit, *ast.TupleLit, *ast.ArrayLit, *ast.CollectionLit:
+		return true
+	}
+	return false
 }
 
 // mayHoldPointer says whether a value of type t can hold a raw
@@ -263,6 +340,156 @@ func (c *Checker) patternBinds(p ast.Pattern) []*types.Var {
 // blockSpan is where a block lies in its file, by offset.
 type blockSpan struct{ from, to int }
 
+// ptrSummary is what a function's or a closure's raw-pointer result can
+// carry of its operands, by their position in its signature, -1 for
+// the receiver: id[T](x: T) -> T carries 0, H.p() carries -1, a
+// wrapper whose pointer comes from C carries nothing (#2333).
+type ptrSummary map[int]bool
+
+// summaryRun gathers one body's summary: its parameters by variable,
+// and what its returns were found to carry.
+type summaryRun struct {
+	params map[*types.Var]int
+	out    ptrSummary
+}
+
+// summarized says whether fn's declared result can be a raw pointer, so
+// that its body is summarized: the pointer itself, or a type parameter
+// an instance makes one.
+func summarized(fn *types.Func) bool {
+	if fn == nil || fn.Sig == nil {
+		return false
+	}
+	if p, ok := types.Underlying(fn.Sig.Result).(*types.Ptr); ok {
+		return !p.Arena
+	}
+	_, tp := fn.Sig.Result.(*types.TypeParam)
+	return tp
+}
+
+// danglingPackage summarizes the package's functions, then refuses the
+// shapes in every body and initializer, once each is settled (Pass 5).
+// The summaries grow from "carries nothing" to a fixed point, so
+// recursion and mutual recursion settle as effects do; a generic
+// function is summarized once, from its own body. They are kept on the
+// declaration (Checker.ptrCarry) for the run, so a package that imports
+// this one reads them; each check computes them again from the bodies,
+// so a change to a body changes its callers' verdicts at the next check.
+func (c *Checker) danglingPackage(p *pkg) {
+	if c.ptrCarry == nil {
+		c.ptrCarry = map[ast.Node]ptrSummary{}
+	}
+	for changed := true; changed; {
+		changed = false
+		c.litCarry = map[*ast.FuncLit]ptrSummary{}
+		for _, fd := range p.funcs {
+			d := fd.decl
+			if d == nil || d.Body == nil || !summarized(fd.obj) {
+				continue
+			}
+			c.file = fd.file
+			got := c.declSummary(d)
+			have := c.ptrCarry[d]
+			for i := range got {
+				if !have[i] {
+					if have == nil {
+						have = ptrSummary{}
+						c.ptrCarry[d] = have
+					}
+					have[i] = true
+					changed = true
+				}
+			}
+		}
+	}
+	c.litCarry = map[*ast.FuncLit]ptrSummary{}
+	for _, fd := range p.funcs {
+		if fd.decl != nil && fd.decl.Body != nil {
+			c.file = fd.file
+			c.danglingPointers(fd.decl)
+		}
+	}
+	for _, vd := range p.values {
+		if vd.decl != nil && vd.decl.Value != nil {
+			c.file = vd.file
+			c.danglingInit(vd.decl.Value)
+		}
+	}
+}
+
+// declSummary is what d's returns carry of its parameters and receiver.
+func (c *Checker) declSummary(d *ast.FuncDecl) ptrSummary {
+	run := &summaryRun{params: map[*types.Var]int{}, out: ptrSummary{}}
+	if d.Receiver != nil {
+		if v := c.info.Defs[d.Receiver]; v != nil {
+			run.params[v] = -1
+		}
+	}
+	for i, prm := range d.Params {
+		if v := c.info.Defs[prm]; v != nil {
+			run.params[v] = i
+		}
+	}
+	c.danglingAt(d.Body, nil, run)
+	return run.out
+}
+
+// litSummary is a closure's, from its body where it is written: a call
+// of a local closure follows it (the leader's condition 3 on #2333).
+func (c *Checker) litSummary(lit *ast.FuncLit) ptrSummary {
+	if s, ok := c.litCarry[lit]; ok {
+		return s
+	}
+	c.litCarry[lit] = ptrSummary{} // a closure that reaches itself carries what it has found
+	run := &summaryRun{params: map[*types.Var]int{}, out: ptrSummary{}}
+	for i, prm := range lit.Params {
+		if v := c.info.Defs[prm]; v != nil {
+			run.params[v] = i
+		}
+	}
+	c.danglingAt(lit.Body, lit.Expr, run)
+	c.litCarry[lit] = run.out
+	return run.out
+}
+
+// callSummary is the summary of what a call reaches: a declared
+// function with a body, or a closure written here. A call with no body
+// to read, a C function's, one through a function value or an
+// interface's method, or a builtin's, has none, and is not followed
+// (SPEC §9).
+func (c *Checker) callSummary(call *ast.CallExpr, ci *CallInfo, closureOf map[*types.Var]*ast.FuncLit) (ptrSummary, bool) {
+	if ci.Fn != nil {
+		if ci.Fn.Decl == nil || ci.Fn.Decl.Body == nil {
+			return nil, false
+		}
+		return c.ptrCarry[ci.Fn.Decl], true
+	}
+	switch f := unparen(call.Fun).(type) {
+	case *ast.FuncLit:
+		return c.litSummary(f), true
+	case *ast.Ident:
+		if v, ok := c.info.Uses[f].(*types.Var); ok && closureOf[v] != nil {
+			return c.litSummary(closureOf[v]), true
+		}
+	}
+	return nil, false
+}
+
+// carriedOperands are the operands a summary says the result carries,
+// in order: the receiver first, then the arguments.
+func carriedOperands(ci *CallInfo, sum ptrSummary) []ast.Expr {
+	var out []ast.Expr
+	if sum[-1] && ci.Recv != nil {
+		out = append(out, ci.Recv)
+	}
+	for i, a := range ci.Args {
+		if sum[i] {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // danglingPointers refuses the three shapes in the body of d, a
 // function or a method, and in the body of each closure in it, each
 // with its own locals.
@@ -270,7 +497,7 @@ func (c *Checker) danglingPointers(d *ast.FuncDecl) {
 	if d.Body == nil {
 		return
 	}
-	c.danglingAt(d.Body, nil)
+	c.danglingAt(d.Body, nil, nil)
 }
 
 // danglingInit refuses them in a package-level initializer, which is
@@ -279,13 +506,13 @@ func (c *Checker) danglingPointers(d *ast.FuncDecl) {
 // and each closure in it is a body of its own.
 func (c *Checker) danglingInit(value ast.Expr) {
 	if value != nil {
-		c.danglingAt(nil, value)
+		c.danglingAt(nil, value, nil)
 	}
 }
 
 // danglingAt checks a body, or an initializer's value, and the closures
-// in it.
-func (c *Checker) danglingAt(body *ast.Block, value ast.Expr) {
+// in it; with sum, it summarizes the body alone and reports nothing.
+func (c *Checker) danglingAt(body *ast.Block, value ast.Expr, sum *summaryRun) {
 	var root any = body
 	if body == nil {
 		root = value
@@ -311,7 +538,10 @@ func (c *Checker) danglingAt(body *ast.Block, value ast.Expr) {
 		return best
 	}
 	shown := map[ast.Expr]bool{}
-	c.danglingIn(body, value, "function", lits, blockOf, shown)
+	c.danglingIn(body, value, "function", lits, blockOf, shown, sum)
+	if sum != nil {
+		return
+	}
 	for _, lit := range lits {
 		var inner []*ast.FuncLit
 		for _, l := range lits {
@@ -319,14 +549,20 @@ func (c *Checker) danglingAt(body *ast.Block, value ast.Expr) {
 				inner = append(inner, l)
 			}
 		}
-		c.danglingIn(lit.Body, lit.Expr, "closure", inner, blockOf, shown)
+		c.danglingIn(lit.Body, lit.Expr, "closure", inner, blockOf, shown, nil)
 	}
 }
 
 // danglingIn checks one body, a block or a closure's => expression,
 // leaving out what is in the closures inner holds, which are checked
 // as bodies of their own.
-func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inner []*ast.FuncLit, blockOf func(int) blockSpan, shown map[ast.Expr]bool) {
+func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inner []*ast.FuncLit, blockOf func(int) blockSpan, shown map[ast.Expr]bool, sum *summaryRun) {
+	// report says a refusal; a summary's run reports nothing.
+	report := func(pos token.Pos, format string, args ...any) {
+		if sum == nil {
+			c.chapterf(chapterLayout, pos, format, args...)
+		}
+	}
 	inLit := func(off int) bool {
 		for _, l := range inner {
 			if off >= l.At.Offset && off <= litEnd(l) {
@@ -341,11 +577,60 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 	type held struct {
 		owner *types.Var
 		ptr   bool
+		call  bool // the pointer comes back from a call (#2333)
 	}
 	own := map[*types.Var]bool{}
 	holds := map[*types.Var]held{}
+	// A summary's parameters are owners, and each holds itself: what a
+	// return carries of them is what the body gives back.
+	if sum != nil {
+		for v := range sum.params {
+			own[v] = true
+			holds[v] = held{owner: v}
+		}
+	}
+	// closureOf are the closures this body binds with a let.
+	closureOf := map[*types.Var]*ast.FuncLit{}
 	// ownerOf is the local of the body a leaf points into, if any.
-	ownerOf := func(e ast.Expr) (held, bool) {
+	var ownerOf func(e ast.Expr) (held, bool)
+	// throughCall: a call whose result can hold a pointer gives back
+	// what its arguments and receiver hold or own (the leader's rule on
+	// #2333): a pointer they carry, or one into a local of theirs that
+	// owns memory.
+	throughCall := func(call *ast.CallExpr) (held, bool) {
+		ci := c.info.Calls[call]
+		if call.As || !followsCall(ci) || c.constructs(call) || !c.pointerResult(call, ci) {
+			return held{}, false
+		}
+		carry, known := c.callSummary(call, ci, closureOf)
+		if !known {
+			return held{}, false
+		}
+		for _, a := range carriedOperands(ci, carry) {
+			var found held
+			ok := false
+			c.keptLeaves(a, func(l ast.Expr) {
+				if ok {
+					return
+				}
+				if h, k := ownerOf(l); k {
+					found, ok = h, true
+					return
+				}
+				if id := placeRoot(l); id != nil {
+					if v, _ := c.info.Uses[id].(*types.Var); v != nil && own[v] && !types.IsTrivial(v.Type) {
+						found, ok = held{owner: v}, true
+					}
+				}
+			})
+			if ok {
+				found.call = true
+				return found, true
+			}
+		}
+		return held{}, false
+	}
+	ownerOf = func(e ast.Expr) (held, bool) {
 		switch x := unparen(e).(type) {
 		case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr:
 			// A local that holds such a pointer, or a part of one that
@@ -365,37 +650,94 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 			return h, true
 		}
 		owner, ptr := c.bufferPointer(e)
-		id, ok := unparen(owner).(*ast.Ident)
-		if !ok {
+		if owner == nil {
+			if call, ok := unparen(e).(*ast.CallExpr); ok {
+				return throughCall(call)
+			}
+			return held{}, false
+		}
+		// c.ptr(), or h.c.ptr() of a cstring a local holds (m_field).
+		id := placeRoot(owner)
+		if id == nil {
 			return held{}, false
 		}
 		v, ok := c.info.Uses[id].(*types.Var)
 		if !ok || !own[v] {
 			return held{}, false
 		}
-		return held{v, ptr}, true
+		return held{owner: v, ptr: ptr}, true
 	}
-	kept := func(value ast.Expr) {
+	var kept func(value ast.Expr)
+	// tempCall refuses a temporary that a kept call's result may point
+	// into: an argument's or the receiver's, a temporary's ptr() among
+	// them (g_temp, m_temp).
+	var tempCall func(call *ast.CallExpr)
+	tempCall = func(call *ast.CallExpr) {
+		ci := c.info.Calls[call]
+		if call.As || !followsCall(ci) || c.constructs(call) || !c.pointerResult(call, ci) {
+			return
+		}
+		carry, known := c.callSummary(call, ci, closureOf)
+		if !known {
+			return
+		}
+		for _, a := range carriedOperands(ci, carry) {
+			c.keptLeaves(a, func(l ast.Expr) {
+				if owner, _ := c.bufferPointer(l); owner != nil {
+					kept(l)
+					return
+				}
+				if inner, ok := unparen(l).(*ast.CallExpr); ok {
+					tempCall(inner)
+				}
+				if (c.temporary(l) || literal(l)) && !types.IsTrivial(c.info.Types[unparen(l)]) && !shown[l] {
+					shown[l] = true
+					report(l.Pos(), "this value is a temporary, dropped at the end of the statement, and the pointer the call gives back may point into it: keep it in a let while the pointer is used (SPEC §2.9)")
+				}
+			})
+		}
+	}
+	kept = func(value ast.Expr) {
 		c.keptLeaves(value, func(leaf ast.Expr) {
 			owner, ptr := c.bufferPointer(leaf)
-			if owner == nil || !c.temporary(owner) || shown[leaf] {
+			if owner == nil {
+				if call, ok := unparen(leaf).(*ast.CallExpr); ok {
+					tempCall(call)
+				}
+				return
+			}
+			if !c.temporary(owner) || shown[leaf] {
 				return
 			}
 			shown[leaf] = true
 			if ptr {
-				c.chapterf(chapterLayout, leaf.Pos(), "this cstring is a temporary, dropped at the end of the statement, and its ptr() would outlive it: keep the cstring in a let and take ptr() where it is passed (SPEC §2.9)")
+				report(leaf.Pos(), "this cstring is a temporary, dropped at the end of the statement, and its ptr() would outlive it: keep the cstring in a let and take ptr() where it is passed (SPEC §2.9)")
 				return
 			}
-			c.chapterf(chapterLayout, leaf.Pos(), "this string is a temporary, dropped at the end of the statement, and the pointer ffi.string_data gives would outlive it: keep the string in a let and take string_data where it is passed (SPEC §2.9)")
+			report(leaf.Pos(), "this string is a temporary, dropped at the end of the statement, and the pointer ffi.string_data gives would outlive it: keep the string in a let and take string_data where it is passed (SPEC §2.9)")
 		})
 	}
 	giver := func(h held) string {
-		if h.ptr {
+		switch {
+		case h.call:
+			return "the call gives back"
+		case h.ptr:
 			return "its ptr() gives"
 		}
 		return "ffi.string_data gives"
 	}
 	returned := func(value ast.Expr) {
+		if sum != nil {
+			// A return gives back what it carries of the parameters.
+			c.keptLeaves(value, func(leaf ast.Expr) {
+				if h, ok := ownerOf(leaf); ok {
+					if i, in := sum.params[h.owner]; in {
+						sum.out[i] = true
+					}
+				}
+			})
+			return
+		}
 		kept(value)
 		c.keptLeaves(value, func(leaf ast.Expr) {
 			h, ok := ownerOf(leaf)
@@ -403,7 +745,7 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 				return
 			}
 			shown[leaf] = true
-			c.chapterf(chapterLayout, leaf.Pos(), "%s is a local of this %s, dropped as it returns, so the pointer %s would dangle: return the string itself, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), whose, giver(h))
+			report(leaf.Pos(), "%s is a local of this %s, dropped as it returns, so the pointer %s would dangle: return the string itself, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), whose, giver(h))
 		})
 	}
 	// assigned is target = value: a local of the body that comes to
@@ -436,7 +778,7 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 				return
 			}
 			shown[leaf] = true
-			c.chapterf(chapterLayout, leaf.Pos(), "%s is dropped at the end of the block it is declared in, and %s, declared outside that block, would keep the pointer %s past it: declare %s where %s is, so that it lives as long, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), id.Name, giver(h), h.owner.Name(), id.Name)
+			report(leaf.Pos(), "%s is dropped at the end of the block it is declared in, and %s, declared outside that block, would keep the pointer %s past it: declare %s where %s is, so that it lives as long, or hand C a copy it keeps with ffi.c_strdup (SPEC §2.9)", h.owner.Name(), id.Name, giver(h), h.owner.Name(), id.Name)
 		})
 	}
 	// taint has each of binds that can hold a pointer hold the one a
@@ -483,6 +825,9 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 					if v == nil {
 						return
 					}
+					if lit, ok := unparen(s.Value).(*ast.FuncLit); ok {
+						closureOf[v] = lit
+					}
 					c.keptLeaves(s.Value, func(leaf ast.Expr) {
 						if h, ok := ownerOf(leaf); ok {
 							holds[v] = h
@@ -520,6 +865,30 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 				}
 				kept(s.RHS)
 				assigned(s.LHS, s.RHS)
+			case *ast.CallExpr:
+				// A pointer passed beside a mut receiver or argument is
+				// stored there, out.push(c.ptr()) (o_push): as an
+				// assignment to it.
+				ci := c.info.Calls[s]
+				if inLit(s.At.Offset) || !followsCall(ci) || ci.Sig == nil {
+					return
+				}
+				var targets []ast.Expr
+				if ci.Recv != nil && ci.Sig.Recv != nil && ci.Sig.Recv.Mode == ast.Mut {
+					targets = append(targets, ci.Recv)
+				}
+				for i, prm := range ci.Sig.Params {
+					if prm.Mode == ast.Mut && i < len(ci.Args) {
+						targets = append(targets, ci.Args[i])
+					}
+				}
+				for _, target := range targets {
+					for _, value := range callOperands(ci) {
+						if value != target {
+							assigned(target, value)
+						}
+					}
+				}
 			}
 		})
 	}
