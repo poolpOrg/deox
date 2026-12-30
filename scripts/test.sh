@@ -486,7 +486,12 @@ job_driver() {
 # twice or more and by 30 s or more, either way (the larger of the two
 # 30 s or more: a heavy weight on a test that got fast counts as a
 # light one on a test that got slow). The shards are then dealt on
-# figures that are no longer true. The 30 s keeps a slow runner's day
+# figures that are no longer true. A weighted test is measured against
+# its weight times the shard's pace, the median of time over weight of
+# the shard's tests weighted 20 s or more: a shard's runner or its
+# neighbours slow every test alike (0886093eb's shard 4 at 1.46, where
+# TestUIFocusBrowser took 76 s against 37 and passed at that pace, 52
+# s). The 30 s keeps a slow runner's day
 # from failing it: with fresh weights, 56e09bba0's run had
 # TestUINestedBrowser at 43 s against 21. ci.yml's driver job runs it
 # after the tests, as a step of its own (test.sh driver-weights).
@@ -504,9 +509,22 @@ stale_weights() {
 	out=$(sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/\2 \3/p' "$log" |
 		awk -v w="$weights" '
 			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
-			!($1 in weight) { if ($2 >= 30) printf "%s took %.0f s and has no weight\n", $1, $2; next }
-			{ big = ($2 > weight[$1]) ? $2 : weight[$1]; gap = $2 - weight[$1]; if (gap < 0) gap = -gap }
-			big >= 30 && gap >= 30 && ($2 >= 2 * weight[$1] || $2 <= weight[$1] / 2) { printf "%s took %.0f s, weighted %s\n", $1, $2, weight[$1] }')
+			{ name[NR] = $1; took[NR] = $2 }
+			# The shard'\''s pace: the median, over its tests weighted 20 s or
+			# more, of time over weight.
+			($1 in weight) && weight[$1] >= 20 { r[++m] = $2 / weight[$1] }
+			END {
+				for (i = 2; i <= m; i++) { x = r[i]; for (j = i - 1; j >= 1 && r[j] > x; j--) r[j + 1] = r[j]; r[j + 1] = x }
+				pace = 1
+				if (m > 0) pace = (m % 2) ? r[(m + 1) / 2] : (r[m / 2] + r[m / 2 + 1]) / 2
+				for (i = 1; i <= NR; i++) {
+					n = name[i]; t = took[i]
+					if (!(n in weight)) { if (t >= 30) printf "%s took %.0f s and has no weight\n", n, t; continue }
+					e = weight[n] * pace
+					big = (t > e) ? t : e; gap = t - e; if (gap < 0) gap = -gap
+					if (big >= 30 && gap >= 30 && (t >= 2 * e || t <= e / 2)) printf "%s took %.0f s, weighted %s (%.0f s at this shard'\''s pace of %.2f)\n", n, t, weight[n], e, pace
+				}
+			}')
 	[ -n "$out" ] || return 0
 	# A push (main's run, a desk's) fails. Any other run (a merge group, a
 	# run by hand) is a change not yet on main: it fails only when the
