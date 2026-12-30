@@ -1,0 +1,7 @@
+// An export named after a function the C library's headers declare,
+// which the generated C includes (#2277): the build refuses it in
+// deox's words, not with the C compiler's "conflicting types".
+import "ffi"
+
+@export("read")
+fn mine(fd: ffi.c_int, buf: *ffi.c_void, n: ffi.c_size_t) -> ffi.c_ssize_t => 0 as ffi.c_ssize_t

@@ -811,6 +811,13 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		}
 	}
 	if failed >= 0 {
+		if msg := exportNameClash(unitOuts[failed], units[failed].C, cgen.ExportSites(info)); msg != "" {
+			// An export named after a function the C library's headers
+			// declare, which the generated C includes: the export's C
+			// face cannot compile, and is said in deox's words (#2277).
+			os.Stderr.WriteString(msg)
+			quit(1)
+		}
 		os.Stderr.WriteString(unitOuts[failed])
 		keep := filepath.Join(os.TempDir(), "deox-last-build.c")
 		os.WriteFile(keep, []byte(units[failed].C), 0o644)

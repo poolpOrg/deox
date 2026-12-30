@@ -69,6 +69,34 @@ func exportName(attrs []*ast.Attr) string {
 	return s
 }
 
+// ExportSites are where each C symbol an @export gives is written, as
+// FILE:LINE:COL of its attribute: what the build names when the C
+// compiler refuses an export's C face (#2277).
+func ExportSites(info *checker.Info) map[string]string {
+	sites := map[string]string{}
+	for _, p := range info.Packages {
+		for _, d := range info.Decls[p] {
+			var attrs []*ast.Attr
+			switch x := d.Decl.(type) {
+			case *ast.FuncDecl:
+				attrs = x.Attrs
+			case *ast.ValueDecl:
+				attrs = x.Attrs
+			}
+			name := exportName(attrs)
+			if name == "" {
+				continue
+			}
+			for _, a := range attrs {
+				if a.Name == "export" {
+					sites[name] = fmt.Sprintf("%s:%d:%d", d.File, a.At.Line, a.At.Col)
+				}
+			}
+		}
+	}
+	return sites
+}
+
 // varExport is the symbol of an exported package-level value, or "".
 func (g *Gen) varExport(v *types.Var) string {
 	if vd := g.valueDecl(v); vd != nil {
