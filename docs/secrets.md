@@ -996,9 +996,9 @@ tests hold one package's code whole: TestAesGcmFrames (internal/testrun)
 scans the 64 KiB below an AES-GCM seal or forged open for its keys, H's
 powers and the plaintext, under every CPU mask, on both backends in
 fast and release builds, and TestAesGcmHeap (internal/cgen) looks for
-the plaintext in freed heap blocks. Its LLVM rows did not cover the
-calls they scan: found on 2026-12-30 (#2395), its helper's inlined
-64 KiB array put the seal and the open below the window.
+the plaintext in freed heap blocks. Found on 2026-12-30 (#2395): its
+LLVM rows do not cover the calls they scan (the test's helper inlines
+a 64 KiB array), until #2395's first PR keeps that array out of line.
 
 | flow | scalar | trivial aggregate | with a drop | Option / Result |
 |---|---|---|---|---|
@@ -1890,9 +1890,10 @@ Each step stands alone, with its own test:
      leaves no key material and no plaintext below a call, on every
      kernel, under gcc and, since #1752 (below), under clang as cc,
      but for one case found on 2026-12-30 and not yet fixed (#2395): on
-     the LLVM backend with the hardware kernels, a forged open leaves
-     48 to 64 bytes of H's powers about 600 bytes below the call. The
-     test's LLVM rows had not covered the call; with a window shown to
+     amd64, on the LLVM backend with the hardware kernels, a forged
+     open leaves 48 to 64 bytes of H's powers about 600 bytes below the
+     call; arm64 is not yet measured. The test's LLVM rows do not cover
+     the call they scan, until #2395's first PR; with a window shown to
      cover it, the seal, the C backend and `DEOX_CPU=none` leave none,
      and no key or plaintext bytes were found. The C backend's fast
      build on the 512-bit kernels was the
@@ -1936,8 +1937,8 @@ Each step stands alone, with its own test:
      `poly16` and `sum8`; and POLYVAL's `blocks256`, `blocks512` and
      `powers_wide`. `TestAesGcmFrames` now passes under clang 23 and
      gcc 16, on both backends, fast and release, on every path, though
-     its LLVM rows did not reach the call until #2395 (2026-12-30,
-     above).
+     its LLVM rows do not cover the call they scan (found 2026-12-30,
+     #2395, above).
      `TestCryptoFrames` adds scans through the other keyed packages
      (#1760), extended by #1823 to the operations listed in
      [Cryptographic frame probes](crypto-frames.md). These are scans
