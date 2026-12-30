@@ -41,7 +41,10 @@ frame where the frames of its calls lie (here), the 64 KiB under it
 zeroed (clear) and read (take), the 16-byte pieces of a key, a keyed
 state or a plaintext found there and how deep (pieces), a row of them
 printed for testrun to collect (row), and a control that the read sees
-both the first bytes under the test&#39;s frame and the deep end (control).</p>
+both the first bytes under the test&#39;s frame and the deep end (control),
+and how far below the test&#39;s frame the calls its helper makes begin
+(calls, reach): a read that does not reach them proves nothing
+(#2395).</p>
 <p>The read copies into a static array by a loop, so that nothing but
 take&#39;s own frame and, in a fast build, the calls its loop makes, is
 written under the test&#39;s frame before it is read: a copy made through
@@ -52,6 +55,8 @@ control measures it: the shallowest of its marks the read sees.</p>
 <ul class="index">
 <li><a href="#here"><code>pub fn here() -&gt; int</code></a></li>
 <li><a href="#clear"><code>pub fn clear()</code></a></li>
+<li><a href="#calls"><code>pub fn calls()</code></a></li>
+<li><a href="#reach"><code>pub fn reach() -&gt; int</code></a></li>
 <li><a href="#take"><code>pub fn take(at: int)</code></a></li>
 <li><a href="#taken"><code>pub fn taken() -&gt; string</code></a></li>
 <li><a href="#pieces"><code>pub fn pieces(left: string, what: string) -&gt; (int, int)</code></a></li>
@@ -69,6 +74,19 @@ frame, where the frames of the calls the caller makes lie.</p>
 <pre>pub fn clear()</pre>
 <p>Zeroes the 64 KiB of stack below the caller&#39;s frame, so that what a
 read finds there is what came after.</p>
+<h3 id="calls"><a href="#calls">fn calls</a></h3>
+<pre>pub fn calls()</pre>
+<p>Records, called first in a frame test&#39;s helper, where the frames of
+the calls the helper makes begin: take measures it against what it
+reads (reach). AES-GCM&#39;s helper once inlined a 64 KiB array on the
+LLVM backend, its frame filled the read, and the seal and the open
+ran below it, unread, every row clean (#2395).</p>
+<h3 id="reach"><a href="#reach">fn reach</a></h3>
+<pre>pub fn reach() -&gt; int</pre>
+<p>How far below at, as take read last, the helper&#39;s calls began: from
+0 to the 64 KiB take reads, the read covers their first frames; -1
+when no helper recorded it since the take before; -2 when it was on
+another stack (a task&#39;s) than the one read.</p>
 <h3 id="take"><a href="#take">fn take</a></h3>
 <pre>pub fn take(at: int)</pre>
 <p>Reads the 64 KiB below at into the static array, the deep end first.</p>
@@ -81,8 +99,9 @@ read finds there is what came after.</p>
 many, and how deep the deepest lies below the top of left.</p>
 <h3 id="row"><a href="#row">fn row</a></h3>
 <pre>pub fn row(op: string, left: string, names: <a href="prelude.html#List">List</a>[string], whats: <a href="prelude.html#List">List</a>[string])</pre>
-<p>Prints one row for testrun: <code>FRAMES op: name n name n ... deepest d</code>,
-the pieces of each of whats found in left, under its name.</p>
+<p>Prints one row for testrun: <code>FRAMES op: name n name n ... reach r
+deepest d</code>, the pieces of each of whats found in left, under its
+name, and reach&#39;s answer for the take that read left.</p>
 <h3 id="noise"><a href="#noise">fn noise</a></h3>
 <pre>pub fn noise(seed: u32, n: int) -&gt; string</pre>
 <p>n bytes of noise from seed, the same for the same seed.</p>
