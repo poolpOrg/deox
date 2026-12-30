@@ -126,7 +126,11 @@ List[int] = [0, 1, 4, 9, 16]
   declarations of one name in one input are refused, as in one block.
   `let x = x + 1` in a later input is allowed. A hidden value lives
   until the session ends, as a hidden local lives until its block
-  ends.
+  ends. A stored closure that changes its copy of a variable is refused
+  as in `main` (SPEC §2.9) when an input reads the variable after it:
+  in the closure's input, or in a later one, which is then the input
+  refused, at its read. The session passing the variable on to the
+  next input is not such a read.
 - **`main`** is `fn main() -> Result[(), Error]`, as a script's, so
   `?` works on any error. An input that ends through an error prints
   `error:` and the message, as a `main` would (SPEC §11.15), and is
