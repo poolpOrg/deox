@@ -3317,6 +3317,7 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 	c.noteGlobal(t)
 	c.noViewIn(t, "a package-level value", d.At)
 	c.checkGlobalType(d, t)
+	c.danglingInit(d.Value)
 	c.fn = nil
 }
 

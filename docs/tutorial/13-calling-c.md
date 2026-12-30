@@ -131,6 +131,15 @@ back, inside `unsafe`, as reading through any pointer is. For bytes
 that are not text, `ffi.string_data(s)` is a pointer to the bytes
 themselves, to pass with `s.len()`.
 
+Neither pointer may outlive what it points into, and the checker
+refuses the ways it would where nothing else shows it: kept past the
+statement that made a temporary owner, as in
+`let p = ffi.to_cstring(s).ptr()`; returned while its owner is a local
+of the function or closure; and assigned to a variable that outlives
+the block its owner is declared in. A string C is to keep, as what an `@export`
+returns, is `ffi.c_strdup(s)`: a copy in the C library's memory, which
+C frees with `free()`.
+
 ## Callbacks
 
 A top-level function whose parameters and result all have C's

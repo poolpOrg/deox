@@ -2494,7 +2494,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	case pkgname:
 		obj := x.pkg.Scope.LookupLocal(e.Sel)
 		if obj == nil || !isExported(obj) {
-			c.errorf(e.At, "package %s has no exported %s", x.pkg.Name, e.Sel)
+			if obj != nil || !c.checkCStrdupTarget(x.pkg.Package, e.Sel, e.At) {
+				c.errorf(e.At, "package %s has no exported %s", x.pkg.Name, e.Sel)
+			}
 			return c.invalidOp(e.At)
 		}
 		c.info.Selections[e] = &Selection{Kind: SelPkgMember, Obj: obj}
