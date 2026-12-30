@@ -20,6 +20,10 @@ fn main() {
         let q2 = ffi.as_ptr[u8](ffi.as_void[ffi.c_void](ffi.string_data("ab")))
         let s2 = ffi.string_from(ffi.string_data("ab"), 2) + ffi.from_cstring(c.ptr())
         let g2 = ffi.from_cstring
-        println(f"{s2} {p2 == q2} {g2(c.ptr())}")
+        println(f"{s2} {p2 == q2} {g2(c.ptr())} {at_package}")
     }
 }
+
+// At package level unsafe, a block, cannot be written: the value is
+// made in a function (syntax's review of #2298).
+let at_package: int = ffi.address[ffi.c_void](ffi.string_data("ab")) // ERROR "ffi.address makes an integer of a raw pointer, which nothing can check: call it in unsafe, which a package-level initialiser cannot hold; make the value in a function, in unsafe there (SPEC §11.19)"

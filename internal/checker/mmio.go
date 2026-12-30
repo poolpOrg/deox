@@ -377,13 +377,23 @@ var pointerBuiltins = map[string]string{
 	"from_cstring": "reads through a raw pointer",
 }
 
-// checkPointerBuiltin refuses a call of one of pointerBuiltins outside
-// unsafe.
+// checkPointerBuiltin refuses one of pointerBuiltins outside unsafe,
+// called or named as a value: a function value of from_cstring or
+// string_from is called where no check of the name sees it, so the
+// name is what is refused (values's and syntax's review of #2298). In a
+// package-level initialiser, where unsafe, a block, cannot be written,
+// the value is to be made in a function.
 func (c *Checker) checkPointerBuiltin(fn *types.Func, at token.Pos) {
 	if fn == nil || !fn.Builtin || fn.Pkg == nil || fn.Pkg.Path != "ffi" || fn.Recv != nil || c.fn == nil || c.fn.unsafe != 0 {
 		return
 	}
-	if what, ok := pointerBuiltins[fn.Name()]; ok {
-		c.chapterf(chapterLayout, at, "ffi.%s %s, which nothing can check: call it in unsafe, unsafe { ffi.%s(...) } (SPEC §11.19)", fn.Name(), what, fn.Name())
+	what, ok := pointerBuiltins[fn.Name()]
+	if !ok {
+		return
 	}
+	if c.fn.fn == nil && c.fn.outer == nil {
+		c.chapterf(chapterLayout, at, "ffi.%s %s, which nothing can check: call it in unsafe, which a package-level initialiser cannot hold; make the value in a function, in unsafe there (SPEC §11.19)", fn.Name(), what)
+		return
+	}
+	c.chapterf(chapterLayout, at, "ffi.%s %s, which nothing can check: call it in unsafe, unsafe { ffi.%s(...) } (SPEC §11.19)", fn.Name(), what, fn.Name())
 }
