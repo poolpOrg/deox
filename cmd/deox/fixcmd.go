@@ -202,6 +202,12 @@ func (u fixUnit) packageBuiltFor(t target.Target) bool {
 // all there is. noFix is set when an error is left that no fix spells.
 func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer, noFix *bool) (map[string]*fixedFile, []string, error) {
 	if len(targets) == 1 {
+		// A program of a directory of programs that its own condition
+		// keeps off this target is not fixed for it, as -target all
+		// counts it only where it is built (#2366).
+		if u.file != "" && !u.packageBuiltFor(targets[0]) {
+			return nil, nil, nil
+		}
 		var left []noFixLine
 		files, notes, err := u.fix(targets[0], only, &left)
 		if sayNoFix(stderr, left) {
