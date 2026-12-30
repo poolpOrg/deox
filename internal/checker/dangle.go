@@ -32,10 +32,11 @@ import (
 // of a struct literal, the elements of a tuple, array or collection
 // literal, a variant's constructor (Some, Ok, Err, a user enum's), and
 // an as, at any depth. A local comes to hold the pointer by any of
-// the language's bindings and stores: a let, a let's pattern, a match
-// arm's, an if let's or a loop's binding, an assignment, and a field
-// or index assignment, which the root holds; a part of such a local,
-// t.0, r.d, a[0], holds it where its type can. An argument of a
+// the language's bindings and stores: a let, a let's pattern at any
+// depth, a match arm's, an if let's, a while let's or a loop's
+// binding, an assignment, and a field or index assignment, which the
+// root holds; a part of such a local, t.0, r.d, a[0], holds it where
+// its type can. An argument of a
 // call is used inside the statement and stops the search: strlen(
 // ffi.to_cstring(s).ptr()) is what the pointer is for. A string
 // literal is never dropped; a borrowed parameter is the caller's; a
@@ -471,6 +472,12 @@ func (c *Checker) danglingIn(body *ast.Block, result ast.Expr, whose string, inn
 					taint(c.patternBinds(arm.Pattern), s.Subject)
 				}
 			case *ast.IfStmt:
+				if s.Let != nil && !inLit(s.At.Offset) {
+					taint(c.patternBinds(s.Let), s.Cond)
+				}
+			case *ast.WhileStmt:
+				// while let pat = x, = own x or = mut x: as an if let's
+				// (asm's review of #2304, H10).
 				if s.Let != nil && !inLit(s.At.Offset) {
 					taint(c.patternBinds(s.Let), s.Cond)
 				}
