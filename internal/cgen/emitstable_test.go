@@ -18,7 +18,12 @@ import (
 // every time needs it. A Go map ranged over where order shows in the
 // output gives a different text on some run; Go varies a map's order
 // from one range to the next, within one process, so two runs here
-// find what two builds would.
+// find what two builds would. What two runs catch is a matter of odds:
+// a map of eight entries or fewer is ranged from a random offset, so
+// two captures out of order show on half the runs, and a larger one,
+// as prof.dx's thirteen were, near surely. DEOX_EMIT_RUNS=8 is the
+// sweep to run after a change near a map the output follows (gpu's
+// review of #2252).
 //
 // The set: internal/cgen's programs, cmd/deox's and its cycledrop
 // programs, and the examples written as one file, each that checks
