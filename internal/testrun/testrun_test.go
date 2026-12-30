@@ -102,8 +102,7 @@ func stdPackages(t *testing.T, root string) (tested, untested []string) {
 }
 
 // hostBuilds reports whether a file of dir that is not a test's is
-// built for this machine, by its name's suffixes and its @build
-// conditions, as the build reads them (checker.FileBuiltFor).
+// for this machine by its name (SPEC §8.5, the suffixes).
 func hostBuilds(t *testing.T, dir string) bool {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -112,14 +111,7 @@ func hostBuilds(t *testing.T, dir string) bool {
 	}
 	for _, e := range entries {
 		n := e.Name()
-		if !strings.HasSuffix(n, ".dx") || strings.HasSuffix(n, "_test.dx") {
-			continue
-		}
-		src, err := os.ReadFile(filepath.Join(dir, n))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if checker.FileBuiltFor(target.Host(), filepath.Join(dir, n), src) {
+		if strings.HasSuffix(n, ".dx") && !strings.HasSuffix(n, "_test.dx") && checker.FileSelectedFor(target.Host(), n) {
 			return true
 		}
 	}
