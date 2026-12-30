@@ -54,10 +54,15 @@ if [ -n "$skips" ]; then
 	echo "skipped tests:"
 	printf '%s\n' "$skips" | sed 's/^/  /'
 fi
+# The refused skips on standard output too, after the list: the runner
+# reads the two streams apart and its log interleaves them, which put
+# this header inside the list above and the one refused line after it
+# (apple.yml's macOS step, run 52679555326), and cut the list short for
+# scripts/ci-pools.sh, which reads it to its first other line.
 if [ -n "$unexpected" ]; then
 	echo
-	echo "these skips are not allowed here (a tool the job installs is missing, or ALLOW_SKIPS needs the reason):" >&2
-	printf '%s\n' "$unexpected" | sed 's/^/  /' >&2
+	echo "these skips are not allowed here (a tool the job installs is missing, or ALLOW_SKIPS needs the reason):"
+	printf '%s\n' "$unexpected" | sed 's/^/  /'
 	exit 1
 fi
 exit "$status"
