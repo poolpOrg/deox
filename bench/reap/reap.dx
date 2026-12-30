@@ -1,4 +1,6 @@
 #!/usr/bin/env deox
+@build(os != "none" && os != "wasi")
+
 // Runs `true` N times, one after the other, 1000 unless an argument
 // says otherwise, and prints the time per run: what a script of many
 // short commands pays for each one, the wait for the child above all
