@@ -170,6 +170,23 @@ jobs:
         env:
           CI_TEST_LOG: test-macos-effects.log
         run: scripts/ci-test.sh ./internal/testrun -timeout 25m -run '^TestStdPackagesEffects$'
+      - name: go test ./cmd/deox, the library modes
+        if: ${{ !cancelled() }}
+        env:
+          CI_TEST_LOG: test-macos-library.log
+          # TestCSharedUnload skips here until the runtime keeps a dylib
+          # loaded itself, ld64 having no -z nodelete (#2272); that PR takes
+          # the test's skip and this line out.
+          ALLOW_SKIPS: '^TestCSharedUnload: a dylib is not kept loaded yet \(#2272\)$'
+        # The library modes on a Mac, which no other job builds there:
+        # c-shared (a dylib loaded by a C host, called, unloaded),
+        # c-archive (ld64's link of one archive, two archives in one
+        # program, the C types and the generated header), and a library's
+        # initializer calling back into its host. About 45 s of work on
+        # Linux, and this runner took internal/testrun's tests in about
+        # 0.43 of Linux's time: with the test binary's build, two to
+        # three minutes.
+        run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestCShared|^TestCArchive|^TestLibInitCallsBack$|^TestExportHeaderName$'
       - name: Kernels on MoltenVK
         # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
         # dispatch on gpu.open() and compare with gpu.cpu(), and the
