@@ -106,12 +106,15 @@ func TestWasmPageNoPrintf(t *testing.T) {
 // import: 107,630 (108,800) and 69,295 (70,000); the modules alone did
 // not change. And from #2121's ready run 52276077015, the collection's
 // pad that drains a panicked collection's members: 108,749 (109,900)
-// and 70,059 (70,800) (bench/RESULTS.md, 2026-12-28).
+// and 70,059 (70,800) (bench/RESULTS.md, 2026-12-28). All four from
+// #2270's ready run 52668044167, the collection's walks through a list
+// where the stack is low (#2264): 109,878 (111,000), 133,624 (135,000),
+// 70,864 (71,600) and 77,755 (78,600) (bench/RESULTS.md, 2026-12-30).
 const (
-	uibenchPageBudget     = 109900
-	todoModuleBudget      = 133300
-	uibenchJSPIPageBudget = 70800
-	todoJSPIModuleBudget  = 77500
+	uibenchPageBudget     = 111000
+	todoModuleBudget      = 135000
+	uibenchJSPIPageBudget = 71600
+	todoJSPIModuleBudget  = 78600
 )
 
 // TestWebPageBudget holds a page's size to its budget. A snprintf

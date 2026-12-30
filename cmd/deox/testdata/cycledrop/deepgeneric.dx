@@ -1,0 +1,38 @@
+// The chain through a generic instance, on a small stack (#2264): each
+// node holds a G[shared Node] of the node before.
+import "runtime"
+
+struct G[T] {
+    v: T
+}
+
+struct Node {
+    k: int
+    next: Option[G[shared Node]]
+    side: Option[shared Node]
+}
+
+fn build(count: int) {
+    let leaf = shared Node{ k: -1, next: None, side: None }
+    let mut head: Option[shared Node] = None
+    for i in 0..count {
+        let nd = shared Node{ k: i, next: None, side: Some(leaf.copy()) }
+        match head {
+            Some(p) => nd.next = Some(G[shared Node]{ v: p.copy() })
+            None    => { }
+        }
+        head = Some(nd)
+    }
+    match head {
+        Some(h) => println(f"head {h.k}")
+        None    => println("none")
+    }
+    head = None
+    println("dropped")
+}
+
+fn main() {
+    runtime.with_stack(256 * 1024, fn() {
+        build(30000)
+    })
+}
