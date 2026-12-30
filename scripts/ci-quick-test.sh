@@ -650,6 +650,15 @@ grep -qx 'rc=0' <<< "$got" || { echo "FAIL: stale_weights fails a test at 2.05x 
 printf -- '--- PASS: TestFocus (76.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 got=$(sw push '' 'TestFocus=37 TestQ1=40 TestQ2=40 TestQ3=40')
 grep -q 'TestFocus took 76 s, weighted 37' <<< "$got" || { echo "FAIL: stale_weights passes a test at 2.05x on a shard at its weights' pace: $got" >&2; status=1; }
+# Fewer than three tests weighted 20 s or more: no pace (1), so an
+# outlier cannot set it and pass itself; one test at 3x, and two at 4x
+# and 1x, fail.
+printf -- '--- PASS: TestOne (90.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestOne=30')
+grep -q 'TestOne took 90 s, weighted 30 (30 s at this shard.s pace of 1.00)' <<< "$got" || { echo "FAIL: stale_weights with one weighted test at 3x: $got" >&2; status=1; }
+printf -- '--- PASS: TestFour (160.00s)\n--- PASS: TestEven (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$(sw push '' 'TestFour=40 TestEven=40')
+grep -q 'TestFour took 160 s, weighted 40 (40 s at this shard.s pace of 1.00)' <<< "$got" || { echo "FAIL: stale_weights with two weighted tests, 4x and 1x: $got" >&2; status=1; }
 printf -- '--- PASS: TestSlow (70.00s)\n--- PASS: TestFast (20.00s)\n--- PASS: TestNew (31.00s)\n--- PASS: TestOK (25.00s)\n--- PASS: TestNear (43.00s)\n--- PASS: TestP1 (40.00s)\n--- PASS: TestP2 (40.00s)\n--- PASS: TestP3 (40.00s)\n--- PASS: TestP4 (40.00s)\n--- PASS: TestP5 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 got=$(sw merge_group '+func TestOther(t *testing.T) {' "$w")
 { grep -qx 'rc=0' <<< "$got" && grep -q '^::warning title=' <<< "$got" && ! grep -q '^::error' <<< "$got" && grep -q 'the drift is main' <<< "$got"; } ||
