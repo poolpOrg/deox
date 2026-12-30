@@ -758,6 +758,7 @@ matches_run() {
 
 # cross_test PKG TEST: whether test.sh runs TEST of PKG in windows-cross
 # (driver_cross, cgen_cross), not in PKG's job.
+# shellcheck disable=SC2154 # set by the eval of test.sh's lists above
 cross_test() {
 	case "${1#./}" in
 	cmd/deox) matches_run "$driver_cross" "$2" ;;
@@ -769,6 +770,7 @@ cross_test() {
 # device_test PKG TEST: whether TEST of PKG is the android or ios job's
 # (driver_android, driver_ios): it needs the NDK and an emulator, or
 # Xcode, which no Linux runner of the quick tier has.
+# shellcheck disable=SC2154 # set by the eval of test.sh's lists above
 device_test() {
 	[ "${1#./}" = cmd/deox ] || return 1
 	matches_run "$driver_android|$driver_ios" "$2"
@@ -1291,6 +1293,7 @@ plan() {
 # and an emulator, or Xcode, so the test is not run here, and its
 # reviewer is told so by name. Once a change, from the share that holds
 # PKG's edited tests.
+# shellcheck disable=SC2154 # set by the eval of test.sh's lists above
 device_edited() {
 	local t job line
 	edited_all "$1" | while IFS= read -r t; do
