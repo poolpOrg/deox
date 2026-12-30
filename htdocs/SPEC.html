@@ -4955,7 +4955,10 @@ others down, and reports each with its output when it fails. On a
 phone's simulator or device, where a launch costs more than most tests,
 the package's tests share a process instead (<code>DEOX_TEST_BATCH</code>, off
 there with <code>=0</code>, on here with <code>=1</code>): each starts with the exit code
-cleared in the package's directory, and a test that ends the process
+cleared in the package's directory, with the environment the process
+started with and the package-level <code>let mut</code>s of the packages it
+imports as their initialisers left them, and a CPU profile a test leaves running
+is stopped after it; a test that ends the process
 has the verdict it has alone, the tests after it run in another. The
 standard library's packages carry their own tests this way.</p>
 <p>A doc comment may hold examples: under a line that is <code>Example:</code> and
