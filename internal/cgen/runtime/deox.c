@@ -7856,7 +7856,9 @@ void dx_test_batch(int n, char **names, void (*run)(const char *)) {
 	const char *start = getcwd(start_buf, sizeof start_buf);
 	/* A profile taken from the start (DEOX_CPUPROFILE) is the batch's;
 	 * one a test starts and leaves running is that test's, which its
-	 * own process would write at its end (#2219). */
+	 * own process would write at its end (#2219). Read once: a test that
+	 * stops the batch's profile and starts one of its own leaves its own
+	 * running into the next test, which only that test can do. */
 	bool profiled = dx_prof_cpu_running();
 #ifndef _WIN32
 	char **env = dx_batch_env_save();
