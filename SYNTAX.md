@@ -1516,7 +1516,9 @@ steps.push(shout)
 A method or a generic function is passed as a closure that calls it.
 
 A named function and a closure without captures have no environment, so
-they are shareable and copyable (SPEC §6.3). A type parameter may be
+they are shareable and copyable (SPEC §6.3). A closure whose captures
+are all shareable, and which changes none of them, is shareable where it
+is written and in a `let` of it, but not copyable. A type parameter may be
 bounded by a `fn` type, with markers, to ask for one:
 
 ```
