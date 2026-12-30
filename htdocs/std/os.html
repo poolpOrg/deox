@@ -152,7 +152,11 @@ nothing yet parks the task instead.</p>
 arguments.</p>
 <h3 id="open"><a href="#open">fn open</a></h3>
 <pre>pub fn open(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#File">File</a>, <a href="io.html#Error">io.Error</a>]</pre>
-<p>Opens an existing file for reading only; a write to it fails.</p>
+<p>Opens an existing file for reading only; a write to it fails.
+Opening a path never makes a terminal the program&#39;s controlling one,
+here or in open_with, create, append, read_file and write_file, even
+for a program that leads its session: pty.spawn is how a child gets
+one.</p>
 <h3 id="open_options"><a href="#open_options">fn open_options</a></h3>
 <pre>pub fn open_options() -&gt; <a href="#OpenOptions">OpenOptions</a></pre>
 <p>Options with nothing asked for, and mode 0o644 for a file that is
