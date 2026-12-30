@@ -7000,10 +7000,23 @@ these edges is a package-level <code>let mut</code> of a trivially copyable type
 ordering, so a reader sees for each word some value that was written to
 it, and a value of several words may mix two writes; nothing is
 undefined, and a program that needs more uses a channel, a lock or an
-atomic.</p>
-<p>Implementation status: not yet. A package-level <code>let mut</code> is an ordinary C
-global, and a race on it is undefined behaviour for the C compiler,
-which hoists a load out of a loop that waits on another task's store.</p>
+atomic. The words are the variable's own reads and writes, of the whole
+or of a field or an element of it, <code>p.x = 1</code> and <code>a[i]</code> among them: each
+is a relaxed atomic access, so a loop that waits on another task's store
+sees it. A word is a pointer's size: on a 32-bit target an <code>i64</code> or a
+<code>float</code> is two words, each atomic and the value not. On WebAssembly,
+where a program runs one thread, and on a freestanding target, where an
+interrupt handler is the other side, the same accesses are plain loads
+and stores of a word, which are atomic there.</p>
+<p>A lend is not one of those reads and writes. <code>&amp;v</code> for a <code>mut</code> parameter,
+a <code>mut</code> method called on <code>v</code>, or a borrow of an array of it as a slice,
+gives the callee a plain pointer to the variable for the call, and what
+the callee does through it is an ordinary access. If another task stores
+to the variable while it is lent, that is a data race in C's sense:
+undefined behaviour, which ThreadSanitizer reports and the optimiser may
+miscompile. A variable another task may write is lent to no one; the
+program copies it into a local, lends the local, and stores the result
+back (#2189).</p>
 <h3 id="1119-unsafe-code"><a href="#1119-unsafe-code">11.19 Unsafe code</a></h3>
 <p>Inside <code>unsafe</code>, and only there, a program may: dereference a raw
 pointer <code>*p</code>, read and write a field through one, <code>p.f</code>; take <code>&amp;x</code> as a
