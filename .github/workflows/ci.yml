@@ -2533,9 +2533,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # No needs, so no changes job's main: it runs on a push to main,
+      # where dispatch-merge does nothing.
       - uses: ./.github/actions/dispatch-merge
-        with:
-          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/apt
         with:
           name: wasm-pr

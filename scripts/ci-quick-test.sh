@@ -938,12 +938,18 @@ rm -rf "$tmp/dm/clone"; git clone -q --depth 1 --branch topic "file://$tmp/dm/sr
 got=$(cd "$tmp/dm/clone" && CI_DISPATCH_MAIN=$old bash "$OLDPWD/scripts/ci-dispatch-merge.sh" 2>&1; echo "rc=$?")
 { grep -qx 'rc=0' <<< "$got" && [ "$(git -C "$tmp/dm/clone" rev-parse HEAD^1)" = "$old" ] && grep -q "(the changes job's)" <<< "$got"; } ||
 	{ echo "FAIL: ci-dispatch-merge.sh with CI_DISPATCH_MAIN does not merge onto that sha: $got" >&2; status=1; }
-# Every dispatch-merge but the changes job's merges onto the changes
-# job's main, and a quick dispatch starts no Safari or Mac job.
-got=$(awk '/^  [a-z0-9-]+:$/ { job = $1 } /uses: \.\/\.github\/actions\/dispatch-merge/ { want = (job != "changes:"); next } want { if ($0 !~ /^ *with:$/ && $0 !~ /main: \$\{\{ needs\.changes\.outputs\.dispatch_main \}\}/) print job " line " NR ": " $0; if ($0 ~ /main:/) want = 0 }' .github/workflows/ci.yml)
+# Every dispatch-merge in a job that needs changes merges onto the
+# changes job's main (a job without it cannot name its outputs), and a
+# quick dispatch starts no Safari or Mac job.
+got=$(awk 'FNR == NR { if ($0 ~ /^  [a-z0-9-]+:$/) job = $1; if ($0 ~ /^    needs: .*changes/) needs[job] = 1; next } /^  [a-z0-9-]+:$/ { job = $1 } /uses: \.\/\.github\/actions\/dispatch-merge/ { want = (job in needs); next } want { if ($0 !~ /^ *with:$/ && $0 !~ /main: \$\{\{ needs\.changes\.outputs\.dispatch_main \}\}/) print job " line " NR ": " $0; if ($0 ~ /main:/) want = 0 }' .github/workflows/ci.yml .github/workflows/ci.yml)
 [ -z "$got" ] || { echo "FAIL: a dispatch-merge that does not take the changes job's main: $got" >&2; status=1; }
-[ "$(grep -c "workflow_dispatch' && inputs.platforms && inputs.tier != 'quick')" .github/workflows/ci.yml)" = 3 ] && ! grep -q "workflow_dispatch' && inputs.platforms)" .github/workflows/ci.yml ||
-	{ echo "FAIL: a quick dispatch may start safari, macos or ios (their platforms arm lacks tier != 'quick')" >&2; status=1; }
+if [ "$(grep -c "workflow_dispatch' && inputs.platforms && inputs.tier != 'quick')" .github/workflows/ci.yml)" != 3 ] || grep -q "workflow_dispatch' && inputs.platforms)" .github/workflows/ci.yml; then
+	echo "FAIL: a quick dispatch may start safari, macos or ios (their platforms arm lacks tier != 'quick')" >&2
+	status=1
+fi
+# And no job names the changes job's outputs without needing it.
+got=$(awk 'FNR == NR { if ($0 ~ /^  [a-z0-9-]+:$/) job = $1; if ($0 ~ /^    needs: .*changes/) needs[job] = 1; next } /^  [a-z0-9-]+:$/ { job = $1 } /needs\.changes\./ && !(job in needs) { print job " line " FNR }' .github/workflows/ci.yml .github/workflows/ci.yml)
+[ -z "$got" ] || { echo "FAIL: a job reads needs.changes without needing changes: $got" >&2; status=1; }
 
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"
