@@ -616,11 +616,11 @@ mkdir -p "$tmp/left/scripts"
 printf '%s\n' 'internal/x TestOwnBig 1328' 'internal/x TestOwnSmall 40' 'internal/x TestReachedBig 1328 pr' 'internal/x TestReachedSmall 300' 'internal/x TestReachedHuge 2000' > "$tmp/left/scripts/ci-slow-tests.txt"
 got=$(left_rows 0)
 grep -qx 'edited: TestOwnBig TestOwnSmall TestReachedBig TestReachedSmall' <<< "$got" || { echo "FAIL: amd64's edited run with the four kinds and a huge reached test: $got" >&2; status=1; }
-grep -qF 'TestReachedHuge (internal/x) reaches a helper this change edits, and at about 33 min on main' <<< "$got" && grep -qF 'It runs nowhere on this pull request: main' <<< "$got" ||
+{ grep -qF 'TestReachedHuge (internal/x) reaches a helper this change edits, and at about 33 min on main' <<< "$got" && grep -qF 'It runs nowhere on this pull request: main' <<< "$got"; } ||
 	{ echo "FAIL: amd64's annotation for a reached test past its limit: $got" >&2; status=1; }
 got=$(left_rows 1)
 grep -qx 'edited: TestOwnBig TestOwnSmall TestReachedSmall' <<< "$got" || { echo "FAIL: arm64's edited run keeps a reached test past half the budget, or drops an own one: $got" >&2; status=1; }
-grep -qF 'TestReachedBig (internal/x) reaches a helper this change edits, and at about 22 min on main' <<< "$got" && grep -qF "It runs whole on this pull request in the amd64 quick share's edited run, and on arm64 in main's arm64 job." <<< "$got" ||
+{ grep -qF 'TestReachedBig (internal/x) reaches a helper this change edits, and at about 22 min on main' <<< "$got" && grep -qF "It runs whole on this pull request in the amd64 quick share's edited run, and on arm64 in main's arm64 job." <<< "$got"; } ||
 	{ echo "FAIL: arm64's annotation for a reached test amd64 runs: $got" >&2; status=1; }
 grep -qE '::warning.*TestReachedHuge.*runs nowhere on this pull request' <<< "$got" || { echo "FAIL: arm64's annotation for a reached test neither runs: $got" >&2; status=1; }
 grep -qE '::warning.*(TestOwnBig|TestOwnSmall|TestReachedSmall)' <<< "$got" && { echo "FAIL: an annotation for a test that runs: $got" >&2; status=1; }
