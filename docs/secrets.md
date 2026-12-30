@@ -1906,8 +1906,9 @@ Each step stands alone, with its own test:
      caller that does not scrub. No plaintext was found. Until #2395
      the test's LLVM rows did not cover the call they scanned, and the
      keys it searched for were not the portable schedule's. Linux
-     arm64 has not been measured with a covering window: its rows are
-     logged, not held.
+     arm64's rows, logged and not held until then, read clean with a
+     covering read in main's run of f9793ff61 (CI run 52843558830) and
+     are held there since.
      The C backend's fast build on the 512-bit kernels was the
      exception, from the tail kernel, which read the schedule and the
      powers through their box and so made no mark, until reading a
