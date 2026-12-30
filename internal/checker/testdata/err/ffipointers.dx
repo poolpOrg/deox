@@ -11,10 +11,15 @@ fn main() {
     let v = ffi.as_void[ffi.c_void](ffi.string_data("ab"))       // ERROR "ffi.as_void converts a raw pointer to another type, which nothing can check: call it in unsafe, unsafe { ffi.as_void(...) } (SPEC §11.19)"
     let s = ffi.string_from(ffi.string_data("ab"), 2)            // ERROR "ffi.string_from reads through a raw pointer, which nothing can check: call it in unsafe, unsafe { ffi.string_from(...) } (SPEC §11.19)"
     let t = ffi.from_cstring(c.ptr())                            // ERROR "ffi.from_cstring reads through a raw pointer, which nothing can check: call it in unsafe, unsafe { ffi.from_cstring(...) } (SPEC §11.19)"
+    // Named as a value, the call through it is a function value's: the
+    // name is what is refused (values's review of #2298).
+    let g = ffi.from_cstring                                     // ERROR "ffi.from_cstring reads through a raw pointer, which nothing can check: call it in unsafe, unsafe { ffi.from_cstring(...) } (SPEC §11.19)"
+    let h = ffi.string_from                                      // ERROR "ffi.string_from reads through a raw pointer, which nothing can check: call it in unsafe, unsafe { ffi.string_from(...) } (SPEC §11.19)"
     unsafe {
         let p2 = ffi.ptr_at[u8](ffi.address[ffi.c_void](ffi.string_data("ab")))
         let q2 = ffi.as_ptr[u8](ffi.as_void[ffi.c_void](ffi.string_data("ab")))
         let s2 = ffi.string_from(ffi.string_data("ab"), 2) + ffi.from_cstring(c.ptr())
-        println(f"{s2} {p2 == q2}")
+        let g2 = ffi.from_cstring
+        println(f"{s2} {p2 == q2} {g2(c.ptr())}")
     }
 }
