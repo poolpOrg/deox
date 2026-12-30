@@ -408,9 +408,10 @@ dx_drops *dx_drops_now(void);
 void dx_sleep_ns(int64_t ns);
 int64_t dx_now_ns(void);  /* monotonic */
 /* deox test --run-batch KEY NAME... (internal/testrun/batch.go): the
- * key taken out of the arguments, then the names run. */
+ * key taken out of the arguments, then the names run, reset setting the
+ * imported packages' let muts back before each test after the first. */
 void dx_test_batch_key(void);
-void dx_test_batch(int n, char **names, void (*run)(const char *));
+void dx_test_batch(int n, char **names, void (*run)(const char *), void (*reset)(void));
 int64_t dx_unix_ns(void); /* wall clock */
 
 /* Timing tests (@ct_test, docs/secrets.md): dx_ct_plain calls f once on

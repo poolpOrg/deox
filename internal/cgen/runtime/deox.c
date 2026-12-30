@@ -7850,7 +7850,7 @@ static void dx_batch_env_restore(char **saved) {
 }
 #endif
 
-void dx_test_batch(int n, char **names, void (*run)(const char *)) {
+void dx_test_batch(int n, char **names, void (*run)(const char *), void (*reset)(void)) {
 	/* The size dx_rt_cwd reads the directory with (os.cwd). */
 	char start_buf[4096];
 	const char *start = getcwd(start_buf, sizeof start_buf);
@@ -7876,6 +7876,11 @@ void dx_test_batch(int n, char **names, void (*run)(const char *)) {
 		if (start != NULL && chdir(start) != 0) fprintf(stderr, "cannot enter %s: %s\n", start, strerror(errno));
 #ifndef _WIN32
 		if (i > 0) dx_batch_env_restore(env);
+#endif
+		/* The imported packages' let muts the batch can set back, as a
+		 * process of its own's initialisers set them (#2263). */
+		if (i > 0 && reset != NULL) reset();
+#ifndef _WIN32
 		if (base != NULL && *base != 0) {
 			size_t len = strlen(base) + strlen(names[i]) + 2;
 			char *dir = malloc(len);

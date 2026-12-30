@@ -296,6 +296,9 @@ func generatePackages(info *checker.Info, tests, debug, exact bool, cov *coverPl
 		}
 		g.seedExports()
 		g.emitGlobals()
+		if p.IsMain && tests {
+			g.emitBatchReset()
+		}
 		g.drain()
 		if len(g.errs) > 0 {
 			return nil, &Error{strings.Join(g.errs, "\n")}
@@ -507,6 +510,9 @@ func generateWith(info *checker.Info, tests bool, cov *coverPlan, effects, lines
 	}
 	g.seedExports()
 	g.emitGlobals()
+	if tests {
+		g.emitBatchReset()
+	}
 	g.drain()
 	if len(g.errs) > 0 {
 		return "", &Error{strings.Join(g.errs, "\n")}
@@ -686,7 +692,7 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--run\") == 0) {\n\t\tdx_run_test(dx_argv[2]);\n\t\treturn;\n\t}\n")
 	// The tests named in one process, for deox test's DEOX_TEST_BATCH
 	// (internal/testrun/batch.go).
-	out.WriteString("\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--run-batch\") == 0) {\n\t\tdx_test_batch(dx_argc - 2, dx_argv + 2, dx_run_test);\n\t\treturn;\n\t}\n")
+	out.WriteString("\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--run-batch\") == 0) {\n\t\tdx_test_batch(dx_argc - 2, dx_argv + 2, dx_run_test, dx_batch_reset);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-fuzz\") == 0) {\n\t\tfor (int i = 0; dx_fuzz_names[i]; i++) printf(\"%s\\n\", dx_fuzz_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--run-fuzz\") == 0) {\n\t\tdx_run_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n")
 	out.WriteString("#ifdef DX_FUZZ\n\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--fuzz\") == 0) {\n\t\tdx_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n#endif\n")
