@@ -165,24 +165,13 @@ func TestDanglingFamily(t *testing.T) {
 
 // TestDanglingNotSeen holds the shapes SPEC §9 names as the program's
 // to get right, beside the family's closure captures, to what the
-// checker does with them today: accepted. Each dangles when it runs
-// (syntax's method.dx under ASan, #2304). A row that turns refused is a
-// gap closed: move it into the family, and out of SPEC's list.
+// checker does with them today: accepted. Each is a call with no body
+// to summarize (#2333): a C function's, one through a function value
+// or an interface's method, and ffi's conversions inside unsafe. A row
+// that turns refused is a gap closed: move it into the family, and out
+// of SPEC's list.
 func TestDanglingNotSeen(t *testing.T) {
 	for _, c := range []struct{ name, src string }{
-		{"a method that gives a pointer into its receiver, of a local", `import "ffi"
-
-struct W {
-    c: ffi.cstring
-}
-
-fn (w: W) p() -> *ffi.c_char => w.c.ptr()
-
-fn mk() -> *ffi.c_char {
-    let w = W{ c: ffi.to_cstring("via method") }
-    return w.p()
-}
-`},
 		{"a C function that gives back a pointer into its argument", `import "ffi"
 
 extern "c" fn strchr(s: *ffi.c_char, c: ffi.c_int) -> *ffi.c_char
@@ -194,11 +183,31 @@ fn mk() -> *ffi.c_char {
     }
 }
 `},
-		{"a container's method that keeps the pointer", `import "ffi"
+		{"a call through a function value, whose body is not known here", `import "ffi"
 
-fn mk(out: mut List[*ffi.c_char]) {
-    let c = ffi.to_cstring("pushed")
-    out.push(c.ptr())
+fn mk(f: fn(*ffi.c_char) -> *ffi.c_char, s: string) -> *ffi.c_char {
+    let c = ffi.to_cstring(s)
+    return f(c.ptr())
+}
+`},
+		{"an interface's method, whose body is the implementer's", `import "ffi"
+
+interface Pass {
+    fn pass(p: *ffi.c_char) -> *ffi.c_char
+}
+
+fn mk(x: Pass, s: string) -> *ffi.c_char {
+    let c = ffi.to_cstring(s)
+    return x.pass(c.ptr())
+}
+`},
+		{"ffi's conversions, inside unsafe, the program's claim", `import "ffi"
+
+fn mk(s: string) -> *ffi.c_char {
+    let c = ffi.to_cstring(s)
+    unsafe {
+        return ffi.as_ptr[ffi.c_char](ffi.as_void[ffi.c_char](c.ptr()))
+    }
 }
 `},
 	} {

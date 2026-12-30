@@ -46,7 +46,14 @@ var danglingCalls = []struct {
 	{"pushed into a local list, the list returned", "fn mk(s: string) -> List[*ffi.c_char] {\n    let c = ffi.to_cstring(s)\n    let mut l: List[*ffi.c_char] = []\n    l.push(c.ptr())\n    return l\n}\n", true},
 	{"string_data of a field of a local", "struct N {\n    name: string\n}\n\nfn mk(s: string) -> *ffi.c_void {\n    let n = N{ name: f\"{s}!\" }\n    return ffi.string_data(n.name)\n}\n", true},
 	{"a nested call", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    return id(id(c.ptr()))\n}\n", true},
+	{"a recursive function's pointer back", "fn walk(p: *ffi.c_char, n: int) -> *ffi.c_char {\n    if n == 0 {\n        return p\n    }\n    return walk(p, n - 1)\n}\n\nfn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    return walk(c.ptr(), 3)\n}\n", true},
+	{"mutually recursive functions' pointer back", "fn ping(p: *ffi.c_char, n: int) -> *ffi.c_char {\n    if n == 0 {\n        return p\n    }\n    return pong(p, n - 1)\n}\n\nfn pong(p: *ffi.c_char, n: int) -> *ffi.c_char => ping(p, n)\n\nfn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    return pong(c.ptr(), 3)\n}\n", true},
+	{"a local closure's parameter given back", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let pass = fn(p: *ffi.c_char) -> *ffi.c_char => p\n    return pass(c.ptr())\n}\n", true},
+	{"a method that gives back its argument, not its receiver", "struct K {\n    n: int\n}\n\nfn (k: K) pick(p: *ffi.c_char) -> *ffi.c_char => p\n\nfn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let k = K{ n: 1 }\n    return k.pick(c.ptr())\n}\n", true},
 	// What the rule leaves alone.
+	{"a wrapper whose pointer comes from C, of a temporary (greet_jni's new_string)", "fn wrap(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    unsafe {\n        return getenv(c.ptr())\n    }\n}\n\nfn mk(s: string) -> *ffi.c_char => wrap(f\"{s}!\")\n", false},
+	{"a local closure that gives back what is not its parameter's", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let other = fn(p: *ffi.c_char) -> *ffi.c_char {\n        unsafe {\n            return getenv(p)\n        }\n    }\n    return other(c.ptr())\n}\n", false},
+	{"a method whose receiver owns the buffer, called on a borrowed parameter", "fn mk(h: H, s: string) -> *ffi.c_char {\n    discard s\n    return h.p()\n}\n", false},
 	{"temporaries compared in their statement (compared)", "fn mk(s: string) -> bool {\n    let c = ffi.to_cstring(s)\n    return ffi.to_cstring(s).ptr() == c.ptr()\n}\n", false},
 	{"a C function's result, which is C's (getenv)", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    unsafe {\n        return getenv(c.ptr())\n    }\n}\n", false},
 	{"ffi.c_strdup of a local, which copies", "fn mk(s: string) -> *mut ffi.c_char {\n    let t = f\"{s}!\"\n    return ffi.c_strdup(t)\n}\n", false},
@@ -59,11 +66,14 @@ var danglingCalls = []struct {
 	{"pushed into a local list used in place", "fn mk(s: string) -> int {\n    let c = ffi.to_cstring(s)\n    let mut l: List[*ffi.c_char] = []\n    l.push(c.ptr())\n    return l.len()\n}\n", false},
 }
 
-// TestDanglingCalls: a call's result carries the owners of its
-// arguments and receiver where its type can hold a raw pointer; ptr()
-// and string_data of a place inside a local carry the local; a pointer
-// passed beside a mut argument or receiver is stored there (#2333, the
-// leader's rule). A C function's result is C's, and ffi.c_strdup's a
+// TestDanglingCalls: a call whose declared result is a raw pointer
+// gives back what its callee's summary says it carries of its operands,
+// read from the callee's body (#2333, the leader's choice b): recursion
+// and mutual recursion settle to a fixed point, a closure written here
+// is read where it is called, and a wrapper whose pointer comes from C
+// carries nothing. ptr() and string_data of a place inside a local
+// carry the local; a pointer passed beside a mut argument or receiver
+// is stored there. A C function's result is C's, and ffi.c_strdup's a
 // copy.
 func TestDanglingCalls(t *testing.T) {
 	refusals := []string{"dropped as it returns", "dropped at the end of the statement", "dropped at the end of the block it is declared in"}
