@@ -42,13 +42,25 @@ EOF
 # ci-test.sh: TestGTKSample skips for gtk4 before the install
 # ($tmp/installed), for a display after it unless there is one, and
 # passes with one; any other test passes. A skip ALLOW_SKIPS does not
-# take fails, as in the real one.
+# take fails, as in the real one. $tmp/mode makes TestGTKSample fail
+# (fail) or run into go test's -timeout (timeout) instead.
 cat > "$tmp/ci-test" <<EOF
 #!/usr/bin/env bash
 names=\$(printf '%s\n' "\$@" | sed -nE 's/^\\^\\((.*)\\)\\\$\$/\1/p' | tr '|' '\n')
+mode=\$(cat "$tmp/mode" 2> /dev/null)
 {
 	for n in \$names; do
 		echo "=== RUN   \$n"
+		if [ "\$n" = TestGTKSample ] && [ "\$mode" = fail ]; then
+			echo "    gtk_test.go:40: the window did not open"
+			echo "--- FAIL: \$n (0.00s)"
+			echo FAIL
+			exit 1
+		fi
+		if [ "\$n" = TestGTKSample ] && [ "\$mode" = timeout ]; then
+			printf 'panic: test timed out after 20m0s\n\trunning tests:\n\t\t%s (20m0s)\n' "\$n"
+			exit 2
+		fi
 		why=
 		if [ "\$n" = TestGTKSample ]; then
 			if [ ! -f "$tmp/installed" ]; then
@@ -67,6 +79,7 @@ names=\$(printf '%s\n' "\$@" | sed -nE 's/^\\^\\((.*)\\)\\\$\$/\1/p' | tr '|' '\
 	done
 	echo ok
 } | tee "\${CI_TEST_LOG:-/dev/null}"
+[ "\${PIPESTATUS[0]}" = 0 ] || exit 1
 [ -f "$tmp/skips" ] || exit 0
 while IFS= read -r l; do
 	grep -qE -- "\${ALLOW_SKIPS:-^\\\$}" <<< "\$l" || { rm -f "$tmp/skips"; exit 1; }
@@ -89,12 +102,28 @@ EOF
 chmod +x "$tmp/bin/git" "$tmp/bin/go" "$tmp/ci-test" "$tmp/xvfb/xvfb-run" "$tmp/nodisplay/xvfb-run"
 
 # quick PART [PATH-PREFIX]: ci-quick.sh's PART on a change to
-# internal/cgen/gtk_test.go, its output in $tmp/out.
+# internal/cgen/gtk_test.go, its output in $tmp/out, as on GitHub
+# (GITHUB_ACTIONS: the reasons' annotations).
 quick() {
 	rm -f "$tmp/wrapped"
 	echo internal/cgen/gtk_test.go |
 		env -u DISPLAY -u WAYLAND_DISPLAY PATH="${2:+$2:}$tmp/bin:$PATH" RUNNER_TEMP="$tmp" \
-			QUICK_CI_TEST="$tmp/ci-test" GITHUB_STEP_SUMMARY= scripts/ci-quick.sh "$1" - > "$tmp/out" 2>&1
+			QUICK_CI_TEST="$tmp/ci-test" GITHUB_STEP_SUMMARY= GITHUB_ACTIONS=true scripts/ci-quick.sh "$1" - > "$tmp/out" 2>&1
+}
+
+# ends_with REASON: the failed run's last lines say REASON (its
+# reasons, after "failed:"), and an ::error:: annotation does (#2252:
+# a reason said once, mid-log, scrolled away).
+ends_with() {
+	local tail
+	tail=$(sed -n '/^scripts\/ci-quick\.sh [a-z-]* failed:$/,$p' "$tmp/out")
+	if ! grep -qF -- "$1" <<< "$(grep '^  ' <<< "$tail")"; then
+		fail "the run's last lines do not say '$1'"
+	elif ! grep -q '^::error::' <<< "$tail" || ! grep -F -- "$1" <<< "$tail" | grep -q '^::error::'; then
+		fail "no ::error:: annotation says '$1'"
+	elif [ -n "$(sed -n '/^scripts\/ci-quick\.sh [a-z-]* failed:$/,$p' "$tmp/out" | grep -vE '^(  |::error::|scripts/ci-quick\.sh )')" ]; then
+		fail "lines follow the reasons at the run's end"
+	fi
 }
 
 fail() {
@@ -128,6 +157,36 @@ if quick unit "$tmp/nodisplay"; then
 	fail "unit passed with TestGTKSample skipped for no display"
 elif ! grep -q 'TestGTKSample did not pass here' "$tmp/out"; then
 	fail "unit failed, but not on TestGTKSample's skip"
+else
+	ends_with "go test ./internal/cgen: skips not allowed here: TestGTKSample"
+	ends_with "TestGTKSample did not pass here"
+fi
+
+# A test that fails in the edited part's run fails unit, which names it
+# at its end; one that times out with its job's tools, the same.
+echo fail > "$tmp/mode"
+quick edited "$tmp/xvfb"
+rm -f "$tmp/mode"
+if quick unit "$tmp/xvfb"; then
+	fail "unit passed with TestGTKSample failed in the edited part"
+else
+	ends_with "in the edited part's run (its step, above): edited by this change, before any install: go test ./internal/cgen: failed: TestGTKSample"
+fi
+rm -f "$tmp/installed"
+quick edited "$tmp/xvfb"
+touch "$tmp/installed"
+echo timeout > "$tmp/mode"
+if quick unit "$tmp/xvfb"; then
+	fail "unit passed with TestGTKSample timed out"
+else
+	ends_with "go test ./internal/cgen: timed out after 20m0s in TestGTKSample"
+	ends_with "the edited tests ran out of this step's time"
+fi
+rm -f "$tmp/mode"
+# A run that passes says no reasons.
+quick unit "$tmp/xvfb"
+if grep -qE '^scripts/ci-quick\.sh [a-z-]* failed:$|^::error::' "$tmp/out"; then
+	fail "a passing unit printed reasons"
 fi
 
 # With no xvfb-run at all, it fails, saying so (only where the machine
@@ -367,9 +426,9 @@ sub_check() {
 	printf '#!/bin/sh\nprintf %%b "%s" | tee "${CI_TEST_LOG:-/dev/null}"\n' "$out" > "$tmp/ci-sub"
 	chmod +x "$tmp/ci-sub"
 	got=$(
-		eval "$(sed -n '/^ere_quote() {/,/^}/p; /^go_test() {/,/^}/p' scripts/ci-quick.sh)"
+		eval "$(sed -n '/^ere_quote() {/,/^}/p; /^fail_run() {/,/^}/p; /^test_failure() {/,/^}/p; /^go_test() {/,/^}/p' scripts/ci-quick.sh)"
 		# shellcheck disable=SC2034 # read by the eval'd go_test
-		ci_test=$tmp/ci-sub edited_state=$tmp status=0 GITHUB_STEP_SUMMARY=''
+		ci_test=$tmp/ci-sub edited_state=$tmp status=0 GITHUB_STEP_SUMMARY='' reasons=$tmp/sub-reasons''
 		# shellcheck disable=SC2034 # read by the eval'd go_test
 		go_test_expect=TestPrograms/x.dx
 		go_test "a testdata file's subtests" . ./internal/cgen > /dev/null 2>&1
