@@ -44,10 +44,21 @@ pub enum ConnError {
     StatelessReset
     /// The stop channel received or closed.
     Cancelled
-    /// The socket failed.
+    /// The socket failed. A bind's operation names whose socket it
+    /// was: "listen: bind", "dial: bind" or "migrate: bind".
     Io(err: io.Error)
     /// What was asked cannot be done on this connection, and why.
     Refused(what: string)
+}
+
+// A socket's bind that failed, its operation naming whose socket it
+// was, "listen: bind", "dial: bind" or "migrate: bind", so that the
+// line a log shows says which one (#2410): the kind and the address
+// are the bind's.
+fn bind_failed(whose: string, e: io.Error) -> ConnError {
+    let mut named = e
+    named.op = f"{whose}: {e.op}"
+    return ConnError.Io(err: named)
 }
 
 /// The error as one line starting with "quic: ".
@@ -356,7 +367,7 @@ pub fn (c: Conn) migrate() -> Result[(), ConnError] {
     let local = if strings.contains(host_of(remote), ":") { "[::]:0" } else { "0.0.0.0:0" }
     let sock = match net.bind_udp(local) {
         Ok(s)  => s
-        Err(e) => return Err(ConnError.Io(err: e))
+        Err(e) => return Err(bind_failed("migrate", e))
     }
     let reply = chan Result[(), string](1)
     if !c.post(Req.Migrate(sock: sock, reply: reply)) { return Err(c.ended()) }
@@ -1484,7 +1495,7 @@ fn start_peer(peer: string, c: ClientConfig, lim: Limits) -> Result[(Conn, chan 
     let local = if strings.starts_with(peer, "[") { "[::]:0" } else { "0.0.0.0:0" }
     let sock = match net.bind_udp(local) {
         Ok(s)  => s
-        Err(e) => return Err(ConnError.Io(err: e))
+        Err(e) => return Err(bind_failed("dial", e))
     }
     let w = wire()
     let (conn, reqs, gone, ready, done, info) = new_conn(w.copy())
@@ -1543,7 +1554,7 @@ fn listen_with(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int) -
 fn listen_watched(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int, watch: Watch?) -> Result[Listener, ConnError] {
     let sock = match net.bind_udp(addr) {
         Ok(s)  => s
-        Err(e) => return Err(ConnError.Io(err: e))
+        Err(e) => return Err(bind_failed("listen", e))
     }
     let local = sock.addr()
     let accepted = chan Conn(64)

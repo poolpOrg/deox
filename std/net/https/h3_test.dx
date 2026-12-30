@@ -19,9 +19,8 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
 @test fn one_server_answers_http1_http2_and_http3() -> ()! {
     let dir = pki() or return Ok
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
-    let l = listen("127.0.0.1:0", cfg)?
+    let (l, q) = listen_pair("127.0.0.1:0", cfg)?
     let port = port_of(l.addr())
-    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
     let site = Versions{ arrived: chan int(64), release: chan ()() }
     let g = task.group()
     let mut listeners = Some((l, q))
@@ -123,9 +122,8 @@ fn udp_held(cfg: tls.Config) -> (tls.Listener, net.Udp)! {
 @test fn http3_keeps_to_the_clients_policy() -> ()! {
     let dir = pki() or return Ok
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
-    let l = listen("127.0.0.1:0", cfg)?
+    let (l, q) = listen_pair("127.0.0.1:0", cfg)?
     let port = port_of(l.addr())
-    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
     let site = Versions{ arrived: chan int(64), release: chan ()() }
     let g = task.group()
     let mut listeners = Some((l, q))
@@ -192,13 +190,12 @@ fn udp_held(cfg: tls.Config) -> (tls.Listener, net.Udp)! {
     }
     if order.len() < 2 || (order.get(0) or return Ok).format() != "::1" { return Ok }
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
-    let l = listen("127.0.0.1:0", cfg)?
+    let (l, q) = listen_pair("127.0.0.1:0", cfg)?
     let port = port_of(l.addr())
     let hole = match net.bind_udp(f"[::1]:{port}") {
         Ok(h)  => h
         Err(_) => return Ok
     }
-    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
     let site = Versions{ arrived: chan int(64), release: chan ()() }
     let g = task.group()
     let mut listeners = Some((l, q))
@@ -344,9 +341,8 @@ fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
 @test fn http3_keeps_to_the_clients_timeout_and_limits() -> ()! {
     let dir = pki() or return Ok
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
-    let l = listen("127.0.0.1:0", cfg)?
+    let (l, q) = listen_pair("127.0.0.1:0", cfg)?
     let port = port_of(l.addr())
-    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
     let site = Versions{ arrived: chan int(64), release: chan ()(4) }
     let g = task.group()
     let mut listeners = Some((l, q))

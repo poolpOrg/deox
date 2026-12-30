@@ -97,20 +97,31 @@ pub fn serve_all[H: http.Handler + shareable + copyable](l: tls.Listener, q: qui
 
 /// Listens on TCP and UDP at "host:port" with the Config's certificate
 /// and serves HTTP/1.1, HTTP/2 and HTTP/3 with one handler. With a port
-/// of 0, UDP takes the port TCP was given. A Config that requires
-/// client certificates is a Config error, as for listen_quic; such a
-/// server is served by listen_and_serve, over TCP only.
+/// of 0, UDP takes the port TCP was given; where another socket holds
+/// that port's UDP, both are taken again on another free port. A Config
+/// that requires client certificates is a Config error, as for
+/// listen_quic; such a server is served by listen_and_serve, over TCP
+/// only.
 pub fn listen_and_serve_all[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: H) -> ()! {
     let (l, q) = listen_pair(addr, config)?
     return serve_all(l, q, h)
 }
 
 // The TCP and the UDP listener of one server at "host:port", on one
-// port: UDP takes the port TCP has, which with a port of 0 is the one
-// TCP was given.
+// port: UDP takes the port TCP has. With a port of 0 that is the one
+// TCP was given, free for TCP and not always for UDP, where another
+// socket may sit (#2410: a test on a busy runner, "http3: quic: bind
+// 127.0.0.1:49310: Address already in use"). TCP's port is then let go
+// and both are taken again, on another free port, up to pair_tries
+// times. A port that was asked for is not moved off: its bind's error
+// is the call's.
 fn listen_pair(addr: string, config: tls.Config) -> (tls.Listener, quic.Listener)! {
     return listen_pair_with(addr, config, fn(a: string, c: tls.Config) -> tls.Listener! { return listen(a, c) })
 }
+
+// How many free ports listen_pair takes before the last one's UDP bind
+// error is its own.
+const pair_tries: int = 16
 
 // listen_pair, its TCP listener from tcp: a test's stand-in hands it
 // one whose port's UDP is held.
@@ -120,9 +131,36 @@ fn listen_pair_with(addr: string, config: tls.Config, tcp: fn(string, tls.Config
         Some(i) => addr[..i]
         None    => ""
     }
-    let l = tcp(addr, config)?
-    let q = listen_quic(f"{host}:{port_in(l.addr())}", config)?
-    return Ok((l, q))
+    let free = port_in(addr) == "0"
+    let mut tries = 0
+    loop {
+        tries += 1
+        let l = tcp(addr, config)?
+        match listen_quic(f"{host}:{port_in(l.addr())}", config) {
+            Ok(q)  => return Ok((l, q))
+            Err(e) => {
+                if !free || tries == pair_tries || !port_taken(e) { return Err(e) }
+            }
+        }
+    }
+}
+
+// Whether e is a QUIC listener's bind that failed for a reason of the
+// port's, another socket on it, not of permission or of the call.
+fn port_taken(e: Error) -> bool {
+    return match e {
+        Http3(err) => match err {
+            http3.Error.Quic(err) => match err {
+                quic.ConnError.Io(err) => match err.kind {
+                    io.Kind.Other(_) => err.op == "listen: bind"
+                    _                => false
+                }
+                _                      => false
+            }
+            _                     => false
+        }
+        _          => false
+    }
 }
 
 // The port of "host:port", or "" when it has none.
