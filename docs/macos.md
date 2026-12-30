@@ -85,14 +85,17 @@ moves out of the function (`f.cold.1`); a trace names the function.
 
 ## What is tested
 
-For every push to `main`, though not for a pull request (macOS
-runner minutes are scarce), the `macos` job of `.github/workflows/apple.yml`
+For every push to `main` that changes code (not for a pull request,
+unless the repository variable `CI_PLATFORMS` is on: macOS runner
+minutes are scarce), the `macos` job of `.github/workflows/apple.yml`
 runs on a macOS machine (Apple silicon). It builds the driver, builds
 and runs hello, and type-checks the library and the examples. It runs
 the tests of the standard packages (`go test ./internal/testrun`, but
-for `TestCtMsan` and the frame tests), the driver's tests of
-the library modes, and the selftest of every example. The job fails
-its workflow when it fails. The driver's other Go tests and the
-backends' program suite do not run on a Mac: `platforms.yml`'s weekly
-`macos-suite` is gated off, and its own comment says it has never
-run on a GitHub macOS runner.
+for `TestCtMsan` and the frame tests), the driver's tests of the
+library modes, `TestPrograms`' integers and workgroups kernels on
+MoltenVK, the selftest of every example, and the SDL tests in Cocoa
+windows. The job fails its workflow when it fails. Beside it,
+`macos-frames` runs the frame tests. The
+driver's other Go tests and the rest of the backends' program suite do
+not run on a Mac: `platforms.yml`'s weekly `macos-suite` is gated off,
+and its own comment says it has never run on a GitHub macOS runner.
