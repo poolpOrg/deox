@@ -1,0 +1,27 @@
+// On wasi, a call that would block in a hosted build lets the other
+// tasks run first: the reader, started first, loops on reads of a file
+// the writer has not written yet, and would starve the writer on the
+// one thread if a read did not hand it on (docs/freestanding.md, #2374).
+import "os"
+import "task"
+
+fn main() {
+    discard os.write_file("flag.txt", "wait")
+    let g = task.group()
+    g.start(fn() {
+        let mut reads = 0
+        loop {
+            reads += 1
+            let s = os.read_file("flag.txt") or ""
+            if s == "go" {
+                break
+            }
+        }
+        println(f"the reader saw the writer's go: {reads > 1}")
+    })
+    g.start(fn() {
+        discard os.write_file("flag.txt", "go")
+        println("the writer wrote go")
+    })
+    g.wait()
+}
