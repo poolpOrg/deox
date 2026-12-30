@@ -130,3 +130,26 @@ func orOK(msg string) string {
 	}
 	return msg
 }
+
+// TestBranchNonValues: a branch that is no value at all, a type, a
+// package or a method named without its call, says what it is, at its
+// own place (#2305). On main each was "this call returns nothing and
+// cannot be used as a value in let", at the if.
+func TestBranchNonValues(t *testing.T) {
+	for _, c := range []struct{ e, want string }{
+		{"if c { int } else { a }", "8:20: int is a type, not a value"},
+		{"if c { a } else { task }", "8:31: task is a package, not a value"},
+		{"if c { xs.len } else { a }", "8:22: len is a method: call it, xs.len()"},
+		{"match c { true => a, false => int }", "8:43: int is a type, not a value"},
+	} {
+		src := "import \"task\"\n\nfn a(x: int) -> int => x\n\nfn main() {\n    let c = true\n    let xs = [1]\n    let f = " + c.e + "\n    println(f\"{xs.len()}\")\n}\n"
+		_, errs := Check(Config{StdRoot: stdRoot}, "branch.dx", []byte(src))
+		var got []string
+		for _, e := range errs {
+			got = append(got, e.Pos.String()+": "+e.Msg)
+		}
+		if strings.Join(got, "\n") != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.e, got, c.want)
+		}
+	}
+}
