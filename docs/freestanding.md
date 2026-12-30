@@ -91,7 +91,8 @@ backend's IR unit gets the flag with the other `-m` flags
   EL1 kernel's data accesses are Device memory, where an exclusive may
   fault or never succeed. A host calls deox code that shares a count
   only once its memory is that; the helpers' own fallback had the same
-  need.
+  need. This is the architecture's rule, which no test here shows:
+  `TestBoot` boots with the MMU on.
 - A host whose cores all have LSE (ARMv8.1-A) adds `-march=armv8.1-a`,
   or the `-mcpu` of such a core, through `$DEOX_CFLAGS`, which reaches
   the C units and the IR unit, and the same atomics are `ldadd` and
@@ -194,7 +195,11 @@ which the runtime defines as a load and a store inside the host's
 critical section (`dx_host_critical_enter`), atomic on a single core
 (deox_free.c). testdata/freestanding/prog.dx makes, copies, reads and
 drops one on every target TestFreestanding runs, the Cortex-M0+ among
-them.
+them, under qemu's user mode (`-cpu cortex-m0`, and
+`rv32,a=false,zawrs=false` for the ESP32-C3), and atomics.dx runs on
+the micro:bit's machine, where the bare-metal gcc's libgcc is there
+(it skips without it), and on riscv32's virt machine. No chip has run
+it: not a micro:bit, and no ESP32-C3.
 
 `print` stays, and writes through `dx_host_write`.
 
@@ -1022,7 +1027,9 @@ places are the same on every run of one build and step across the
 code. A run's places are one sample, which a change of the program's
 layout moves (#2060), so the test runs the program three times, its
 timer a tick later each time, and judges the union of their places:
-on the M33 and on riscv32's virt machine, under both backends, 28 to
+on the M33 and on riscv32's virt machine (a build for the ESP32-C3,
+rv32imc, on qemu's virt board: `TestRV32VirtBlink`; no C3, C6 or H2
+chip has run it), under both backends, 28 to
 42 distinct places of `dx_cbox_release`, where the push is, and more
 of `dx_cell_release` (`TestCortexMBlink`, `TestRV32VirtBlink`, which
 hold each to at least 16). A build that masks interrupts across
