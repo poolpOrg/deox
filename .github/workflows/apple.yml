@@ -152,11 +152,10 @@ jobs:
           # ELF executables and TestSanitizersReachTheIR the sanitizers'
           # Linux runtimes: both skip off Linux by design, and their two
           # refused skips kept this step red from 8 December (#2197).
-          # TestBatchSessionLeader is Linux's too: its comment says an
-          # open takes a controlling terminal only there, and its
-          # fixture reads /proc/self/stat; its skip kept this step red
-          # from #2243 (e955cba67) to this line.
-          ALLOW_SKIPS: '^TestCtValgrind: no valgrind|^TestSha512UnderSDE: DEOX_SDE names Intel SDE|^TestBindNow: reads ELF executables of this machine$|^TestSanitizersReachTheIR: the sanitizers. runtimes are checked on Linux$|^TestBatchSessionLeader: a controlling terminal taken by an open is Linux.s$'
+          # TestBatchSessionLeader's fixture is Linux's: it reads
+          # /proc/self/stat and runs util-linux setsid. Its skip kept
+          # this step red from #2243 (e955cba67) to this line (#2297).
+          ALLOW_SKIPS: '^TestCtValgrind: no valgrind|^TestSha512UnderSDE: DEOX_SDE names Intel SDE|^TestBindNow: reads ELF executables of this machine$|^TestSanitizersReachTheIR: the sanitizers. runtimes are checked on Linux$|^TestBatchSessionLeader: the fixture reads /proc/self/stat and runs util-linux setsid, Linux only; Darwin not verified$'
         # TestCtMsan runs in the ct-msan job and nowhere else, as in
         # scripts/test.sh's Linux jobs. TestStdPackagesEffects, the std
         # tests again under the effects sanitizer, is the next step:
