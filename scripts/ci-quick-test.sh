@@ -710,18 +710,21 @@ grep -qx 'rc=2' <<< "$got" || { echo "FAIL: ci-stale-base with no compare: $got"
 # TestWideKernelsRegisters (12 s) and leave TestPrograms to main. A
 # checker test alone, or a change to internal/cgen too, adds nothing.
 # shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from ci-quick.sh
+# A slow list of its own, not the tree's or main's (ci-slow-list.sh puts
+# main's in place in CI, and a test's row may come and go there).
+mkdir -p "$tmp/readers/scripts"
+printf '%s\n' 'internal/cgen TestPrograms 975 pr' 'internal/cgen TestAesKernelsNoSelect 6' 'internal/cgen TestWideKernelsRegisters 12' > "$tmp/readers/scripts/ci-slow-tests.txt"
 readers() { (changed=$(printf '%s\n' "$@"); eval "$(sed -n '/^reader_bound=/p; /^checker_readers() {/,/^}/p; /^checker_readers_pkgs() {/,/^}/p; /^skips() {/,/^}/p' scripts/ci-quick.sh)"
+	cd "$tmp/readers" || exit 1
 	echo "pkgs=$(checker_readers_pkgs | paste -sd' ')"
 	echo "skips=$(skips ./internal/cgen '')"); }
 got=$(readers internal/checker/module.go internal/checker/target_test.go SPEC.md)
 grep -qx 'pkgs=./internal/cgen' <<< "$got" || { echo "FAIL: a checker change does not add internal/cgen: $got" >&2; status=1; }
-sk=$(sed -n 's/^skips=//p' <<< "$got" | tr '|' '\n')
-{ grep -qx TestPrograms <<< "$sk" && ! grep -qxE 'TestAesKernelsNoSelect|TestWideKernelsRegisters' <<< "$sk"; } ||
-	{ echo "FAIL: a checker change's internal/cgen skips: $(paste -sd' ' <<< "$sk")" >&2; status=1; }
+grep -qx 'skips=TestPrograms' <<< "$got" || { echo "FAIL: a checker change's internal/cgen skips: $got" >&2; status=1; }
 got=$(readers internal/checker/target_test.go)
 grep -qx 'pkgs=' <<< "$got" || { echo "FAIL: a checker test alone adds internal/cgen: $got" >&2; status=1; }
 got=$(readers internal/checker/module.go internal/cgen/body.go)
-{ grep -qx 'pkgs=' <<< "$got" && tr '|' '\n' <<< "$(sed -n 's/^skips=//p' <<< "$got")" | grep -qx TestAesKernelsNoSelect; } ||
+{ grep -qx 'pkgs=' <<< "$got" && grep -qx 'skips=TestPrograms|TestAesKernelsNoSelect|TestWideKernelsRegisters' <<< "$got"; } ||
 	{ echo "FAIL: a checker and cgen change goes through readers too: $got" >&2; status=1; }
 
 # The grammar's rows (editors-any): editors/ runs ./editors whole; a
