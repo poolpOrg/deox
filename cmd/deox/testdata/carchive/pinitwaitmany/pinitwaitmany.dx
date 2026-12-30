@@ -2,8 +2,9 @@
 // while it starts (#2293, the leader's review): 64 in a group it does
 // not join, then one in a group it joins. The 65th is recorded as the
 // others are, so the join panics, where a list of 64 left it out and
-// the join waited for good. The host runs with more workers than
-// tasks, since each task waiting for the start holds its worker.
+// the join waited for good. A task waiting for the start is in a
+// foreign call, which leaves its proc to the scheduler's monitor, so
+// the default workers run all 65.
 import "ffi"
 import "task"
 import "time"

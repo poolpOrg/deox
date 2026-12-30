@@ -104,12 +104,7 @@ func TestLibInitCallsBack(t *testing.T) {
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 					defer cancel()
-					run := exec.CommandContext(ctx, bin)
-					if name == "pinitwaitmany" {
-						// Each task waiting for the start holds its worker.
-						run.Env = append(os.Environ(), "DEOX_WORKERS=80")
-					}
-					out, err := run.CombinedOutput()
+					out, err := exec.CommandContext(ctx, bin).CombinedOutput()
 					if name == "pinitbg" {
 						if ctx.Err() != nil || err != nil || !strings.Contains(string(out), "hook: seven 7") || !strings.Contains(string(out), "bg task: hook gave 7") {
 							t.Errorf("the host: %v, want the background task's call back to wait for the start and run:\n%s", err, out)
