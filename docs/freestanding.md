@@ -258,7 +258,13 @@ bound comes from the host. A freestanding build compiles the check as
 `dx_stack_limit` is a per-CPU variable the host sets when it switches
 stacks. That is one load and one compare, as now. The host decides what
 a stack is; the language decides only that overflow is a panic and not
-a silent write into the next page. A host that switches between
+a silent write into the next page (as of 2026-12-30, not yet so in
+full: a deep recursion of small frames panics on both backends, and
+the LLVM backend's check, made once the frame is, catches a frame
+larger than the margin; the C backend's compares the frame's top with
+the bound, so such a frame writes below the stack with no check, and
+on the Cortex-M0+ a frame its 12 KiB stack cannot hold ends in a fault
+with no words on both backends; #2358). A host that switches between
 contexts of compiled code does not set it by hand:
 `runtime.dx_context_switch` loads the limit of the context it switches
 to, with the rest of what follows a stack ("Contexts: what follows a
