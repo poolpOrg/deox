@@ -196,7 +196,10 @@ func (u fixUnit) packageBuiltFor(t target.Target) bool {
 // all there is.
 func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) (map[string]*fixedFile, []string, error) {
 	if len(targets) == 1 {
-		return u.fix(targets[0], only)
+		var left []string
+		files, notes, err := u.fix(targets[0], only, &left)
+		sayNoFix(stderr, left)
+		return files, notes, err
 	}
 	type outcome struct {
 		files map[string]*fixedFile
@@ -206,6 +209,7 @@ func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) 
 	// deox check DIR/... checks packages.
 	outs := make([]outcome, len(targets))
 	errs := make([]error, len(targets))
+	lefts := make([][]string, len(targets))
 	next := make(chan int)
 	var wg sync.WaitGroup
 	for w := 0; w < min(runtime.GOMAXPROCS(0), len(targets)); w++ {
@@ -213,7 +217,7 @@ func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) 
 		go func() {
 			defer wg.Done()
 			for i := range next {
-				files, notes, err := u.fix(targets[i], only)
+				files, notes, err := u.fix(targets[i], only, &lefts[i])
 				outs[i], errs[i] = outcome{files, notes}, err
 			}
 		}()
@@ -223,6 +227,11 @@ func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) 
 	}
 	close(next)
 	wg.Wait()
+	var left []string
+	for i := range targets {
+		left = append(left, lefts[i]...)
+	}
+	sayNoFix(stderr, left)
 	paths := map[string]bool{}
 	for i := range targets {
 		if errs[i] != nil {
@@ -328,9 +337,23 @@ func before(off int, edits []token.Edit) int {
 	return off - delta
 }
 
+// sayNoFix writes, once each, the errors the last round left that spell
+// no edit: deox fix says it has none for them, where it said nothing
+// (#2331). The check gives them in full.
+func sayNoFix(stderr io.Writer, left []string) {
+	sort.Strings(left)
+	for i, l := range left {
+		if i == 0 || l != left[i-1] {
+			fmt.Fprintf(stderr, "deox fix: %s\n", l)
+		}
+	}
+}
+
 // fix runs the rounds and returns the files whose text changed, and a
-// line for each fix made: FILE:LINE: what it did.
-func (u fixUnit) fix(tgt target.Target, only string) (map[string]*fixedFile, []string, error) {
+// line for each fix made: FILE:LINE: what it did. left gets a line for
+// each error of the last round in the package's files that has no fix:
+// FILE:LINE:COL: no fix for: what it says.
+func (u fixUnit) fix(tgt target.Target, only string, left *[]string) (map[string]*fixedFile, []string, error) {
 	dir, err := filepath.Abs(u.dir)
 	if err != nil {
 		return nil, nil, err
@@ -396,11 +419,17 @@ func (u fixUnit) fix(tgt target.Target, only string) (map[string]*fixedFile, []s
 			}
 		}
 		byFile := map[string][]*checker.Error{}
+		var unfixed []string
 		for _, e := range errs {
 			if mine(e.File) {
 				byFile[e.File] = append(byFile[e.File], e)
+				if e.Fix == nil {
+					unfixed = append(unfixed, fmt.Sprintf("%s:%s: no fix for: %s", relPath(e.File), e.Pos, e.Msg))
+				}
 			}
 		}
+		// The last round's: what no fix of this command reaches.
+		*left = unfixed
 		// A file with no error may still import what it does not use.
 		if single != "" {
 			byFile[single] = append(byFile[single], nil)

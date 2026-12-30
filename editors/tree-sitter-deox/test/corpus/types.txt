@@ -110,7 +110,9 @@ fn f() {
     let a = List[shared Node].with_capacity(1)
     let b = List[fn(string) -> string].with_capacity(1)
     let c = Map[string, []u8].with_capacity(10)
-    let d = ffi.as_ptr[*ffi.c_int](p)
+    unsafe {
+        let d = ffi.as_ptr[*ffi.c_int](p)
+    }
     let e = List[chan int].with_capacity(1)
 }
 
@@ -157,19 +159,21 @@ fn f() {
             (field_identifier))
           (arguments
             (integer_literal))))
-      (let_declaration
-        (binding_pattern)
-        (call_expression
-          (index_expression
-            (selector_expression
-              (identifier)
-              (field_identifier))
-            (pointer_type
-              (qualified_type
-                (identifier)
-                (type_identifier))))
-          (arguments
-            (identifier))))
+      (unsafe_block
+        (block
+          (let_declaration
+            (binding_pattern)
+            (call_expression
+              (index_expression
+                (selector_expression
+                  (identifier)
+                  (field_identifier))
+                (pointer_type
+                  (qualified_type
+                    (identifier)
+                    (type_identifier))))
+              (arguments
+                (identifier))))))
       (let_declaration
         (binding_pattern)
         (call_expression

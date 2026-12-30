@@ -121,6 +121,17 @@ func (c *Checker) checkNameArg(a *ast.Attr, ident bool) (string, bool) {
 		c.chapterf(chapterLayout, a.At, "@export(%q) would take a name the runtime defines: names starting with dx and main are its own; choose another", s)
 		return "", false
 	}
+	if ident && cKeywords[s] {
+		// C's own words: the export's C face is no declaration at all
+		// (int int(void)), and the C compiler's words would blame a
+		// header (#2331).
+		c.chapterf(chapterLayout, a.At, "@export(%q) would take a C keyword: %s names %s in C, and no symbol can be called so; choose another name (SPEC §9)", s, s, cKeywordWhat(s))
+		return "", false
+	}
+	if ident && cStandardMacros[s] {
+		c.chapterf(chapterLayout, a.At, "@export(%q) would take a name C's standard headers define as a macro: %s; choose another name (SPEC §9)", s, s)
+		return "", false
+	}
 	if ident && runtimeMacros[s] {
 		// deox_core.h defines these as macros over the runtime's own
 		// allocator, so the export's C face would not compile; and a
@@ -130,6 +141,38 @@ func (c *Checker) checkNameArg(a *ast.Attr, ident bool) (string, bool) {
 	}
 	return s, true
 }
+
+// cKeywords are C's keywords, C11's and C23's: no C symbol can be
+// named one (#2331).
+var cKeywords = map[string]bool{}
+
+func init() {
+	for _, k := range strings.Fields(`auto break case char const continue default do double else enum extern
+		float for goto if inline int long register restrict return short signed sizeof static struct
+		switch typedef union unsigned void volatile while _Alignas _Alignof _Atomic _Bool _Complex
+		_Generic _Imaginary _Noreturn _Static_assert _Thread_local alignas alignof bool constexpr false
+		nullptr static_assert thread_local true typeof typeof_unqual _BitInt _Decimal32 _Decimal64 _Decimal128`) {
+		cKeywords[k] = true
+	}
+}
+
+// cKeywordWhat says what a C keyword is, for the refusal of an export
+// so named.
+func cKeywordWhat(k string) string {
+	switch k {
+	case "char", "double", "float", "int", "long", "short", "signed", "unsigned", "void", "bool", "_Bool", "_Complex", "_Imaginary", "_BitInt", "_Decimal32", "_Decimal64", "_Decimal128":
+		return "a type"
+	case "true", "false", "nullptr":
+		return "a constant"
+	}
+	return "a keyword"
+}
+
+// cStandardMacros are the names C's standard headers define as macros
+// that the generated C sees, and that no deox name would mean: an export
+// of one would be rewritten by the preprocessor (#2331).
+var cStandardMacros = map[string]bool{"NULL": true, "EOF": true, "offsetof": true, "assert": true,
+	"va_start": true, "va_arg": true, "va_end": true, "va_copy": true, "setjmp": true}
 
 // runtimeMacros are the C names the runtime's headers define as
 // macros, which the generated C of every unit sees (deox_core.h).

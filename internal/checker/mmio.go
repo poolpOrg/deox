@@ -381,7 +381,7 @@ var pointerBuiltins = map[string]string{
 // unsafe. In a package-level initialiser, where unsafe, a block, cannot
 // be written, the value is to be made in a function (syntax's review of
 // #2298).
-func (c *Checker) checkPointerBuiltin(fn *types.Func, at token.Pos) {
+func (c *Checker) checkPointerBuiltin(fn *types.Func, at token.Pos, qual string) {
 	if fn == nil || !fn.Builtin || fn.Pkg == nil || fn.Pkg.Path != "ffi" || fn.Recv != nil || c.fn == nil || c.fn.unsafe != 0 {
 		return
 	}
@@ -390,10 +390,10 @@ func (c *Checker) checkPointerBuiltin(fn *types.Func, at token.Pos) {
 		return
 	}
 	if c.fn.fn == nil && c.fn.outer == nil {
-		c.chapterf(chapterLayout, at, "ffi.%s %s, which nothing can check: call it in unsafe, which a package-level initialiser cannot hold; make the value in a function, in unsafe there (SPEC §11.19)", fn.Name(), what)
+		c.chapterf(chapterLayout, at, "%s.%s %s, which nothing can check: call it in unsafe, which a package-level initialiser cannot hold; make the value in a function, in unsafe there (SPEC §11.19)", qual, fn.Name(), what)
 		return
 	}
-	c.chapterf(chapterLayout, at, "ffi.%s %s, which nothing can check: call it in unsafe, unsafe { ffi.%s(...) } (SPEC §11.19)", fn.Name(), what, fn.Name())
+	c.chapterf(chapterLayout, at, "%s.%s %s, which nothing can check: call it in unsafe, unsafe { %s.%s(...) } (SPEC §11.19)", qual, fn.Name(), what, qual, fn.Name())
 }
 
 // checkPointerValue refuses one of pointerBuiltins as a function value,
@@ -401,11 +401,36 @@ func (c *Checker) checkPointerBuiltin(fn *types.Func, at token.Pos) {
 // where nothing is seen to be unsafe, and a call of the value is no call
 // of the builtin by name (values's review of #2298, and the leader's).
 // The generic four are no values anyway, and say so themselves.
-func (c *Checker) checkPointerValue(fn *types.Func, at token.Pos) {
+// It reports whether it refused. qual is the name the import gives ffi
+// where it is written (import f "ffi" calls it f), for the message.
+func (c *Checker) checkPointerValue(fn *types.Func, at token.Pos, qual string) bool {
 	if fn == nil || !fn.Builtin || fn.Pkg == nil || fn.Pkg.Path != "ffi" || fn.Recv != nil || len(fn.Sig.TypeParams) > 0 {
-		return
+		return false
 	}
 	if _, ok := pointerBuiltins[fn.Name()]; ok {
-		c.chapterf(chapterLayout, at, "ffi.%s cannot be a function value: a value is called where no unsafe is seen; call ffi.%s by name inside unsafe, or wrap that call in a closure (SPEC §11.19)", fn.Name(), fn.Name())
+		c.chapterf(chapterLayout, at, "%s.%s cannot be a function value: a value is called where no unsafe is seen; call %s.%s by name inside unsafe, or wrap that call in a closure (SPEC §11.19)", qual, fn.Name(), qual, fn.Name())
+		return true
+	}
+	return false
+}
+
+// ffiQualifier is the name a reference to one of ffi's builtins is
+// written with: X of X.name, under a generic call's brackets too, or
+// ffi when it is written otherwise (#2331).
+func ffiQualifier(e ast.Expr) string {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+			continue
+		case *ast.IndexExpr:
+			e = x.X
+			continue
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok {
+				return id.Name
+			}
+		}
+		return "ffi"
 	}
 }
