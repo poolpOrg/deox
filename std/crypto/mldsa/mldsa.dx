@@ -78,9 +78,11 @@
 // room, in a fast build too (#2405). In a fast build, which deox test
 // and deox run make, key generation goes 59,320 bytes deep with clang
 // 18 on Linux amd64 and 60,288 on macOS arm64, signing 51,192 and
-// 52,224, verification 48,856 and 49,936, at every set; gcc's figures
-// are lower, some 35 KiB at most, and a release build's some 32 KiB at
-// most. A default task's stack has 196,608 bytes for them, and
+// 52,224, verification 48,856 and 49,936, the deepest at any set; gcc's
+// figures are lower, some 35 KiB at most. A release build went some 32
+// KiB deep at most where it was measured once, on Linux amd64 with gcc
+// 16, clang 23 and LLVM for #2410, which no test holds. A default task's
+// stack has 196,608 bytes for them, and
 // cmd/deox's TestCryptoStackDepth holds the fast build's under 64, 56
 // and 54 KiB. The strings a key leaves as are not wiped.
 //

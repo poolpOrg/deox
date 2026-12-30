@@ -24,7 +24,7 @@ import (
 // The bounds are the deepest figure CI measured for each operation, on
 // Linux amd64 with gcc 13 and clang 18 and on macOS arm64 with Apple
 // clang (#2409's runs), with 8.7 to 12.9% of headroom (#2410). ML-DSA, the
-// same at every set: key generation 60,288 on the Mac against 64 KiB,
+// deepest at any set: key generation 60,288 on the Mac against 64 KiB,
 // signing 52,224 against 56 KiB, verification 49,936 against 54 KiB.
 // ML-KEM-1024 83,480 with clang 18 against 92 KiB; SLH-DSA 36,304 on
 // the Mac (SHAKE-256f) against 40 KiB. gcc's figures are lower on
