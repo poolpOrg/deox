@@ -113,7 +113,7 @@ func greetHost(t testing.TB, backend string) (bin, header string) {
 // sides (#2271).
 func TestCArchiveCTypes(t *testing.T) {
 	t.Parallel()
-	const want = "char=-3 uchar=250 short=-300 ushort=60000 int=-7 uint=4000000000\n" +
+	const want = "char=3 uchar=250 short=-300 ushort=60000 int=-7 uint=4000000000\n" +
 		"long=-9 ulong=9 longlong=-11 ulonglong=18000000000000000000 size=4 ssize=-4 time=1700000000\n" +
 		"float=1.50 double=2.25\n" +
 		"counter 1 12 12\n"
@@ -217,7 +217,7 @@ func TestPlacedConstantTable(t *testing.T) {
 	mustBuild := map[string]bool{
 		"arr0": true, "arrref": true, "fneg": true, "i128": true, "ifexpr": true, "ifconst": true, "matchx": true,
 		"maxsel": true, "rune": true, "shift": true,
-		"named": true, "namedref": true, "ch": true, "chneg": true, "arrlit": true, "structlit": true,
+		"named": true, "namedref": true, "ch": true, "shortneg": true, "arrlit": true, "structlit": true,
 	}
 	const constant = "is placed for its host with @export or @section, so its value must be in the object before any code runs, and it is not a constant"
 	end := func(out string, err error) string {

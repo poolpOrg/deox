@@ -1,4 +1,4 @@
-@build(arch != "wasm32")
+@build(arch != "wasm32" && arch != "arm" && arch != "riscv32" && arch != "386")
 
 // C's types of a pointer's width on the 64-bit targets: each is an
 // int.

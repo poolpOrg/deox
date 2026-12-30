@@ -3,8 +3,10 @@
 // C's int that the host bumps through an export.
 import "ffi"
 
+// Not negative: C's char is unsigned on Linux's arm64, arm and RISC-V,
+// and ffi.c_char with it (#2278).
 @export("ct_char")
-let v_char: ffi.c_char = -3
+let v_char: ffi.c_char = 3
 @export("ct_uchar")
 let v_uchar: ffi.c_uchar = 250
 @export("ct_short")
