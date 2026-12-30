@@ -5568,6 +5568,18 @@ func (g *Gen) boxInto(iface *types.Named, concrete types.Type, val string) strin
 	}
 	box := g.boxName(concrete)
 	vt := g.vtable(iface, concrete)
+	if table, enum := g.staticBoxes(iface, concrete); table != "" {
+		// A value with no data: one of its type's immortal boxes,
+		// picked where the heap box would have been written, so the
+		// value is evaluated where it always was.
+		h := g.tmp("bx")
+		if enum {
+			g.w("dx_hdr *%s = &%s[(%s).tag].hdr;", h, table, val)
+		} else {
+			g.w("(void)(%s); dx_hdr *%s = &%s[0].hdr;", val, h, table)
+		}
+		return fmt.Sprintf("(%s){ %s, &%s }", g.cType(iface), h, vt)
+	}
 	b := g.tmp("bx")
 	g.w("%s *%s = (%s *)dx_box_raw(sizeof *%s); %s->val = %s;", box, b, box, b, b, val)
 	if g.canCycle(concrete) {
@@ -5575,6 +5587,85 @@ func (g *Gen) boxInto(iface *types.Named, concrete types.Type, val string) strin
 		g.w("%s->desc = &%s;", b, g.ifaceDesc(concrete))
 	}
 	return fmt.Sprintf("(%s){ &%s->hdr, &%s }", g.cType(iface), b, vt)
+}
+
+// staticBoxLimit is the most values a type's table of static boxes
+// holds: an enum of more variants boxes on the heap, so that a large
+// one does not put a box per variant in the image (#1476).
+const staticBoxLimit = 64
+
+// staticBoxes returns the table of static, immortal boxes of a type
+// with no data, an empty struct or an enum none of whose variants has a
+// payload, one box per value in variant order, and whether the type is
+// an enum, whose tag indexes the table; "" for any other type, which
+// boxes on the heap (#1476 (2)). Such a box is never counted
+// (DX_IMMORTAL), so never dropped, freed or made a collector's
+// candidate; a mut method finds it shared and copies it, as any shared
+// box. A type with a drop of its own keeps the heap box, whose drop runs
+// once per conversion, and so does one that holds a secret, which no
+// static box may keep in the image: neither has data here, but the
+// test is the rule's. So does any value boxed into an interface with an
+// own method: its table takes the value out of the box and frees the
+// box, which only a heap box held once can be (main's review of #2307).
+func (g *Gen) staticBoxes(iface *types.Named, concrete types.Type) (string, bool) {
+	n, ok := concrete.(*types.Named)
+	if !ok || !isTrivial(n) || g.dropStmt(n, "v") != "" || g.canCycle(n) || types.HoldsSecret(n) || types.StoresSecret(n) {
+		return "", false
+	}
+	it, isIface := iface.Underlying().(*types.Interface)
+	if !isIface {
+		return "", false
+	}
+	for _, m := range it.Methods {
+		if m.Sig.Recv != nil && m.Sig.Recv.Mode == ast.Own {
+			return "", false
+		}
+	}
+	if _, niche := g.optNiche(n); niche {
+		return "", false
+	}
+	values, enum := 0, false
+	switch u := n.Underlying().(type) {
+	case *types.Struct:
+		if len(u.Fields) > 0 {
+			return "", false
+		}
+		values = 1
+	case *types.Enum:
+		for _, v := range u.Variants {
+			if len(v.Fields) > 0 {
+				return "", false
+			}
+		}
+		values, enum = len(u.Variants), true
+	default:
+		return "", false
+	}
+	if values == 0 || values > staticBoxLimit {
+		return "", false
+	}
+	key := "staticbox:" + g.typeKey(n)
+	if name, ok := g.helpers[key]; ok {
+		return name, enum
+	}
+	box := g.boxName(n)
+	name := g.uniqueName("dxsb_" + g.mangle(n))
+	g.helpers[key] = name
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static %s %s[%d] = {", box, name, values)
+	for i := 0; i < values; i++ {
+		if i > 0 {
+			sb.WriteString(",")
+		}
+		if enum {
+			fmt.Fprintf(&sb, " { .hdr = { .count = 1, .flags = DX_IMMORTAL }, .val = { .tag = %d } }", i)
+		} else {
+			sb.WriteString(" { .hdr = { .count = 1, .flags = DX_IMMORTAL } }")
+		}
+	}
+	sb.WriteString(" };\n")
+	g.lits.WriteString(sb.String())
+	return name, enum
 }
 
 // vtable emits the method table of concrete for iface and returns its name.

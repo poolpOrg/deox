@@ -127,8 +127,9 @@ of every package in the build. Functions of the C library itself, like
 A `string` here is not NUL-terminated. `ffi.to_cstring(s)` copies it
 into an owned C string; `.ptr()` is the `*c_char` that C receives, valid
 while the `cstring` is alive. `ffi.from_cstring(p)` copies a C string
-back, inside `unsafe`, as reading through any pointer is. For bytes that are not text, `ffi.string_data(s)` is a pointer to
-the bytes themselves, to pass with `s.len()`.
+back, inside `unsafe`, as reading through any pointer is. For bytes
+that are not text, `ffi.string_data(s)` is a pointer to the bytes
+themselves, to pass with `s.len()`.
 
 Neither pointer may outlive what it points into, and the checker
 refuses the ways it would where nothing else shows it: kept past the
