@@ -3149,7 +3149,11 @@ the poller's and the timer's. At the limit a call keeps its worker, as
 every call did before this existed, until a thread is free. A call that
 computes in C for a long time is given up like one that sleeps, so a
 program can run more threads than it has workers for a while; the limit
-is what bounds it.
+is what bounds it. A thread the system refuses, or that there is no
+memory for, is no limit: the call's proc waits, the runtime tries again
+at each look until a thread starts, and the run says once on standard
+error why its tasks wait (#2320), since a call may return at any time
+and a panic there could end a program that was only slow.
 
 What a task may assume about threads: one thread from one park to the
 next. A task runs on whichever thread took it from a queue, and may be

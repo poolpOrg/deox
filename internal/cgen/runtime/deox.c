@@ -3274,6 +3274,10 @@ static struct {
 	dx_worker *spares;
 	dx_proc *pending;
 	int nthreads, max_threads;
+	/* A thread to take a pending proc could not be started for want of
+	 * memory or of the system's leave, not at the limit: the monitor
+	 * tries again at each look until one starts (#2320). */
+	bool refused;
 	_Atomic int armed;  /* the monitor is scanning, or will: no kick needed */
 	_Atomic int kicked; /* a kick it has not seen yet */
 	/* The monitor's own: the call each proc was in at the last scan,
@@ -3433,8 +3437,24 @@ static bool dx_spare_wait(dx_worker *w) {
 
 static void *dx_worker_main(void *p);
 
+/* pthread_create for a thread that takes a proc from foreign code: its
+ * own allocation site in a test build, so that a test refuses the
+ * system's leave by name, as it refuses an allocation (#2320). */
+static int dx_mon_thread(pthread_t *th, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+#ifdef DX_ASITES
+	if (DX_ASITE_REFUSED()) return EAGAIN;
+#endif
+	return pthread_create(th, attr, fn, arg);
+}
+
 /* Gives a proc the monitor took to a thread: a spare, or a new one.
- * False when there is neither, and the proc is left pending. */
+ * False when there is neither, and the proc is left pending. A thread
+ * refused for want of memory or by the system is no limit: the proc is
+ * left pending, the monitor tries again at its next look, and the run
+ * says once why its tasks wait (#2320). A thread in a foreign call may
+ * return at any time and give the proc its thread, so this is not a
+ * deadlock the runtime can call one, and a panic here could end a
+ * program that was only slow. */
 static bool dx_mon_hand(dx_proc *p) {
 	pthread_mutex_lock(&dx_mon.mu);
 	dx_worker *w = dx_mon.spares;
@@ -3446,7 +3466,9 @@ static bool dx_mon_hand(dx_proc *p) {
 		return true;
 	}
 	bool made = false;
+	int failed = 0;
 	w = calloc(1, sizeof *w);
+	if (w == NULL) failed = ENOMEM;
 	if (w != NULL) {
 		pthread_cond_init(&w->cv, NULL);
 		w->p = p;
@@ -3458,11 +3480,14 @@ static bool dx_mon_hand(dx_proc *p) {
 		pthread_mutex_lock(&dx_stop.mu);
 		if (!dx_stopping() && dx_mon.nthreads < dx_mon.max_threads) {
 			w->id = dx_stop.n;
-			if (pthread_create(&dx_stop.threads[w->id].th, &attr, dx_worker_main, w) == 0) {
+			int e = dx_mon_thread(&dx_stop.threads[w->id].th, &attr, dx_worker_main, w);
+			if (e == 0) {
 				dx_stop.threads[w->id].started = true;
 				dx_stop.n++;
 				dx_mon.nthreads++;
 				made = true;
+			} else {
+				failed = e;
 			}
 		}
 		pthread_mutex_unlock(&dx_stop.mu);
@@ -3475,8 +3500,18 @@ static bool dx_mon_hand(dx_proc *p) {
 	if (!made) {
 		p->pending = dx_mon.pending;
 		dx_mon.pending = p;
-		/* No more threads to be had: as at the limit. */
-		dx_mon.max_threads = dx_mon.nthreads;
+		if (failed != 0) {
+			dx_mon.refused = true;
+			static bool said;
+			if (!said) {
+				said = true;
+				char b[256];
+				int n = snprintf(b, sizeof b, "deox: no thread could be started to run tasks while the others are in foreign calls (%s); the runtime tries again\n", strerror(failed));
+				if (n > 0) (void)!write(2, b, n < (int)sizeof b ? (size_t)n : sizeof b - 1);
+			}
+		}
+	} else {
+		dx_mon.refused = false;
 	}
 	pthread_mutex_unlock(&dx_mon.mu);
 	return made;
@@ -3513,6 +3548,16 @@ static bool dx_dump_active(void);
  * that threads are made as the work asks and no faster. */
 static int64_t dx_mon_scan(void) {
 	if (dx_stopping() || dx_dump_active()) return DX_MON_SLOW_NS;
+	/* A proc left pending by a refused thread: given again, and looked
+	 * at again until it has one (dx_mon_hand). */
+	pthread_mutex_lock(&dx_mon.mu);
+	dx_proc *again = NULL;
+	if (dx_mon.refused && dx_mon.pending != NULL) {
+		again = dx_mon.pending;
+		dx_mon.pending = again->pending;
+	}
+	pthread_mutex_unlock(&dx_mon.mu);
+	if (again != NULL && !dx_mon_hand(again)) return DX_MON_SLOW_NS;
 	int n = dx_sched.nworkers, nforeign = 0;
 	bool demand = !dx_global_seems_empty();
 	dx_proc *take = NULL;
