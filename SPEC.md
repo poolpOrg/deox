@@ -439,7 +439,11 @@ release-mode wrapping overflow.)
 
 Low-level code that needs raw pointers, manual allocation, unchecked indexing,
 or foreign calls lives in `unsafe` regions. Inside them the language is
-roughly C with better types. Outside them raw pointers do not exist.
+roughly C with better types. Outside them a raw pointer is a value and
+nothing more: `cstring.ptr()`, `ffi.string_data` and `ffi.c_strdup`
+make one, and it may be kept, passed on, returned and compared with
+another pointer, but is compared with `nil`, read through, converted or
+handed to C only inside one (§11.19).
 
 Every unsafe region is syntactically marked so that a codebase can be audited
 by grepping for them. Calling a foreign function is unsafe by definition.
@@ -5564,17 +5568,39 @@ kept past the statement a temporary owner is dropped at; returned when
 the owner is a local of the function or of the closure returning it;
 or assigned to a variable declared outside the block the owner is
 dropped at the end of, a mut parameter and a variable a closure
-changes among them, or to a field of one. Each is seen through a
+changes among them, or to a field of one; a match arm's, an `if let`'s
+or a `for` loop's binding over a local is a part of it; and a pointer
+handed to a method of a value declared before its owner whose drop
+runs code, a task's group or scope or a type with a `drop`, is
+refused, as the drop would read it after the owner is gone. An owner
+returned beside its pointer, `(c, c.ptr())`, is refused as well,
+though it goes back whole: a caller may drop it and keep the pointer.
+Each is seen through a
 literal's fields and elements and a variant's payload, `Some` and
-`Ok` among them, at any depth. What a call gives back is not followed,
-since a signature does not say where its pointer points, and so these
-are the program's to get right: a pointer a function or a method
-returns into its argument or receiver (a wrapper's `p()` of a local,
-C's `strchr` of `c.ptr()`), a pointer a closure returns into what it
-captured, its own copy, kept past the closure (`let p = mk()()`), one
-handed to a method or a C function that keeps it (a list's `push`,
-C's `BIO_new_mem_buf`), and one made through `ffi.address`, inside
-`unsafe`; `ffi.c_strdup(s)` is the copy C keeps, in
+`Ok` among them, at any depth, and through calls (#2333): each
+function's and closure's body is summarized, to a fixed point, by which
+of its parameters, its receiver among them, a raw-pointer result can
+carry, so `id(c.ptr())` and a method's `h.p()` into a local are
+refused and a wrapper whose pointer comes from C is not; a pointer
+passed beside a `mut` argument or receiver is stored there, as a list's
+`push` stores it. A summary says whether the result carries an
+operand through, the pointer it holds, or into, its own buffer, so a
+C object's handle passed to a constructor is no owner of what the
+result holds. A call with no body to read, through a function value or
+an interface's method, carries every argument and the receiver where
+its result can hold a raw pointer; a builtin method, a list's `first`, a
+map's `get`, `copy`, carries what its receiver holds, never a pointer
+into it; `ffi.as_ptr` and `ffi.as_void` carry what they are given. These are the program's to get right: a C
+function's result (C's `strchr` of `c.ptr()`), a pointer a closure
+returns into what it captured, its own copy, kept past the closure
+(`let p = mk()()`), one a callee stores into a `mut` parameter or
+receiver from another of its operands (`stash(&l, c)` pushing
+`c.ptr()` into `l`, #2357), one into a `while let`'s or a match's
+binding of a value a call gives, `cs.pop()` or `mk(s)`, kept in a
+variable declared outside, one handed with a task's group to a callee
+that starts the task (`reader(g, c.ptr())`), one made through `ffi.address`, inside
+`unsafe`, and one a C function keeps (`BIO_new_mem_buf`);
+`ffi.c_strdup(s)` is the copy C keeps, in
 the C library's memory for C to free, and is not in a build for
 `none`, which has no C library; `link` directives become `-l` flags, collected from the
 packages a program imports and from no others.

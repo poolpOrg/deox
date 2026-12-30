@@ -117,6 +117,10 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// ptrCarry and litCarry are what a function's and a closure's
+	// raw-pointer result carries of its operands (dangle.go, #2333).
+	ptrCarry map[ast.Node]ptrSummary
+	litCarry map[*ast.FuncLit]ptrSummary
 	// exitNamed are the locals an onexit or onerror names, and
 	// capturedVars those a closure captures: neither is bound in place
 	// (settleInPlace).
@@ -992,6 +996,9 @@ func (c *Checker) checkPackage(p *pkg) {
 		}
 	}
 	c.checkRecursive()
+	// A raw pointer kept past its owner, by summaries of the package's
+	// functions settled to a fixed point (dangle.go, #2333).
+	c.danglingPackage(p)
 	// A written borrow the body says (lies.go, part 3b).
 	c.writtenLies(p)
 	// A marker bound written on a function that is not pub
@@ -3331,7 +3338,6 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 	c.noteGlobal(t)
 	c.noViewIn(t, "a package-level value", d.At)
 	c.checkGlobalType(d, t)
-	c.danglingInit(d.Value)
 	c.fn = nil
 }
 

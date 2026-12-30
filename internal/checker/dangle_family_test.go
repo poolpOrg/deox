@@ -165,24 +165,19 @@ func TestDanglingFamily(t *testing.T) {
 
 // TestDanglingNotSeen holds the shapes SPEC §9 names as the program's
 // to get right, beside the family's closure captures, to what the
-// checker does with them today: accepted. Each dangles when it runs
-// (syntax's method.dx under ASan, #2304). A row that turns refused is a
-// gap closed: move it into the family, and out of SPEC's list.
+// checker does with them today: accepted: a C function's result, the
+// one call with no body whose pointer is not taken to carry its
+// operands; a callee that stores a pointer into another operand into
+// its mut parameter or receiver, which a summary of stores would see
+// (#2357); a pointer into a while let's or a match's binding of a value
+// popped or made by a call, kept in a variable declared outside, and a
+// pointer handed with a task's group to a callee that starts the task
+// (gpu's round 2 on #2345, each accepted on main too); and a pointer
+// made inside unsafe from ffi.address, unsafe's claim. A row that turns
+// refused is a gap closed: move it into the family, and out of SPEC's
+// list.
 func TestDanglingNotSeen(t *testing.T) {
 	for _, c := range []struct{ name, src string }{
-		{"a method that gives a pointer into its receiver, of a local", `import "ffi"
-
-struct W {
-    c: ffi.cstring
-}
-
-fn (w: W) p() -> *ffi.c_char => w.c.ptr()
-
-fn mk() -> *ffi.c_char {
-    let w = W{ c: ffi.to_cstring("via method") }
-    return w.p()
-}
-`},
 		{"a C function that gives back a pointer into its argument", `import "ffi"
 
 extern "c" fn strchr(s: *ffi.c_char, c: ffi.c_int) -> *ffi.c_char
@@ -194,11 +189,112 @@ fn mk() -> *ffi.c_char {
     }
 }
 `},
-		{"a container's method that keeps the pointer", `import "ffi"
+		{"a callee that stores a pointer into another operand into its mut parameter (syntax's a_callee_store)", `import "ffi"
 
-fn mk(out: mut List[*ffi.c_char]) {
-    let c = ffi.to_cstring("pushed")
+fn stash(out: mut List[*ffi.c_char], c: ffi.cstring) {
     out.push(c.ptr())
+}
+
+fn mk(s: string) -> List[*ffi.c_char] {
+    let c = ffi.to_cstring(s)
+    let mut l: List[*ffi.c_char] = []
+    stash(&l, c)
+    return l
+}
+`},
+		{"a mut-receiver method that stores a pointer into its argument (syntax's j_method_mut_recv_store)", `import "ffi"
+
+struct Bag {
+    items: List[*ffi.c_char]
+}
+
+fn (b: mut Bag) add(c: ffi.cstring) {
+    b.items.push(c.ptr())
+}
+
+fn mk(s: string) -> Bag {
+    let c = ffi.to_cstring(s)
+    let mut b = Bag{ items: [] }
+    b.add(c)
+    return b
+}
+`},
+		{"a pointer made inside unsafe from ffi.address of a local (syntax's k_address)", `import "ffi"
+
+fn mk() -> *int {
+    let mut n = 41
+    n += 1
+    unsafe {
+        return ffi.ptr_at[int](ffi.address(&n))
+    }
+}
+`},
+		{"a while let's binding of a popped value, its pointer kept outside the loop (gpu's r_whilelet)", `import "ffi"
+
+extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
+
+fn show(p: *ffi.c_char) {
+    unsafe {
+        println(f"{strlen(p)}")
+    }
+}
+
+fn run(xs: List[string]) {
+    let keep = ffi.to_cstring("kept")
+    let mut last = keep.ptr()
+    let mut cs = xs.map(fn(e) => ffi.to_cstring(e))
+    while let Some(c) = cs.pop() {
+        last = c.ptr()
+    }
+    show(last)
+}
+`},
+		{"a match's binding of a call's result, its pointer kept outside the match (gpu's r_matchcall)", `import "ffi"
+
+extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
+
+fn show(p: *ffi.c_char) {
+    unsafe {
+        println(f"{strlen(p)}")
+    }
+}
+
+fn mk(s: string) -> Option[ffi.cstring] => Some(ffi.to_cstring(s))
+
+fn run(s: string) {
+    let keep = ffi.to_cstring("kept")
+    let mut p = keep.ptr()
+    match mk(s) {
+        Some(c) => p = c.ptr()
+        None => println("none")
+    }
+    show(p)
+}
+`},
+		{"a group handed with the pointer to a callee that starts the task (gpu's r_groupparam)", `import "ffi"
+import "task"
+
+extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
+
+fn show(p: *ffi.c_char) {
+    unsafe {
+        println(f"{strlen(p)}")
+    }
+}
+
+fn reader(g: task.Group, p: *ffi.c_char) {
+    g.start(fn() {
+        show(p)
+    })
+}
+
+fn run(s: string) {
+    let g = task.group()
+    {
+        let c = ffi.to_cstring(s)
+        reader(g, c.ptr())
+    }
+    g.wait()
 }
 `},
 	} {
