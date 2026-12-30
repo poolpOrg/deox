@@ -54,7 +54,7 @@ if [ -n "$skips" ]; then
 	echo "skipped tests:"
 	printf '%s\n' "$skips" | sed 's/^/  /'
 fi
-# The refused skips on standard output too, after the list: the runner
+# The refused skips on standard output, after the list: the runner
 # reads the two streams apart and its log interleaves them, which put
 # this header inside the list above and the one refused line after it
 # (apple.yml's macOS step, run 52679555326), and cut the list short for
