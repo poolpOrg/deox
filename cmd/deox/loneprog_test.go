@@ -48,6 +48,18 @@ func TestLoneConditionedPrograms(t *testing.T) {
 	if out, errs, code := cli(t, cache, root, "", "fix", "-n", "-target", "wasi/wasm32", "./progs/..."); code != 1 || !strings.Contains(errs, "d_wasi.dx:2:") || strings.Contains(errs, "c.dx") {
 		t.Errorf("deox fix -n -target wasi/wasm32 ./progs/...: exit %d, want d_wasi.dx's error said, and nothing of c.dx\n%s%s", code, out, errs)
 	}
+	// A file named on the command line that the target does not build is
+	// no success: fix says so in check's words and exits 1, as deox check
+	// of the same file does (rename's review). Only a sweep passes it
+	// over quietly.
+	const excluded = "this file's @build condition excludes it from a build for wasi/wasm32"
+	_, cerrs, ccode := cli(t, cache, root, "", "check", "-target", "wasi/wasm32", "progs/c.dx")
+	if ccode != 1 || !strings.Contains(cerrs, excluded) {
+		t.Fatalf("deox check -target wasi/wasm32 progs/c.dx: exit %d, want 1 and %q\n%s", ccode, excluded, cerrs)
+	}
+	if out, errs, code := cli(t, cache, root, "", "fix", "-n", "-target", "wasi/wasm32", "progs/c.dx"); code != 1 || !strings.Contains(errs, excluded) {
+		t.Errorf("deox fix -n -target wasi/wasm32 progs/c.dx: exit %d, want 1 and check's %q\n%s%s", code, excluded, out, errs)
+	}
 	// One program split by system stays one package, on both systems.
 	for _, tg := range []string{"linux/amd64", "windows/amd64"} {
 		if out, errs, code := cli(t, cache, root, "", "check", "-target", tg, "./pkg/..."); code != 0 {
