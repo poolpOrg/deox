@@ -75,8 +75,14 @@
 // verification keep their vectors and the row of Â they are at in one
 // workspace on the heap, wiped before they return, and hold a few
 // polynomials at a time on the stack: each fits in a task's stack with
-// room, in a fast build too (#2405). The strings a key leaves as are
-// not wiped.
+// room, in a fast build too (#2405). In a fast build, which deox test
+// and deox run make, key generation goes 59,320 bytes deep with clang
+// 18 on Linux amd64 and 60,288 on macOS arm64, signing 51,192 and
+// 52,224, verification 48,856 and 49,936, at every set; gcc's figures
+// are lower, some 35 KiB at most, and a release build's some 32 KiB at
+// most. A default task's stack has 196,608 bytes for them, and
+// cmd/deox's TestCryptoStackDepth holds the fast build's under 64, 56
+// and 54 KiB. The strings a key leaves as are not wiped.
 //
 // This is portable code with no SIMD; the field elements are u32 in
 // [0, q), multiplied by Montgomery reduction, as in Go's.

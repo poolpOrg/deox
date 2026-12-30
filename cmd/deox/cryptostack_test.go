@@ -17,11 +17,18 @@ import (
 // deox run make, where nothing shares a stack slot (#2405). Each runs in
 // a fresh task of testdata/cryptostack, with gcc and with clang as the
 // C compiler, and the deepest byte it touched must lie within its
-// bound: 64 KiB for ML-DSA's key generation, signing and verification
-// at each set, which keep their vectors in a heap workspace, and 128
-// KiB for ML-KEM-1024 and SLH-DSA. A default task has 192 KiB above the
-// stack check's margin. Before #2405, ML-DSA-87's key generation went
-// 203,576 bytes deep under clang, past it.
+// bound. A default task has 192 KiB above the stack check's margin.
+// Before #2405, ML-DSA-87's key generation went 203,576 bytes deep under
+// clang, past it.
+//
+// The bounds are the deepest figure CI measured for each operation, on
+// Linux amd64 with gcc 13 and clang 18 and on macOS arm64 with Apple
+// clang (#2409's runs), with 8.7 to 12.9% of headroom (#2410). ML-DSA, the
+// same at every set: key generation 60,288 on the Mac against 64 KiB,
+// signing 52,224 against 56 KiB, verification 49,936 against 54 KiB.
+// ML-KEM-1024 83,480 with clang 18 against 92 KiB; SLH-DSA 36,304 on
+// the Mac (SHAKE-256f) against 40 KiB. gcc's figures are lower on
+// Linux. A change that goes past one says by how much in its review.
 func TestCryptoStackDepth(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -37,13 +44,14 @@ func TestCryptoStackDepth(t *testing.T) {
 		bound int
 	}
 	var rows []row
+	mldsa := map[string]int{"keygen": 64 << 10, "sign": 56 << 10, "verify": 54 << 10}
 	for _, set := range []string{"44", "65", "87"} {
 		for _, what := range []string{"keygen", "sign", "verify"} {
-			rows = append(rows, row{"mldsa_" + what + set, 64 << 10})
+			rows = append(rows, row{"mldsa_" + what + set, mldsa[what]})
 		}
 	}
-	rows = append(rows, row{"mlkem1024", 128 << 10}, row{"slhdsa_sha2_128s", 128 << 10},
-		row{"slhdsa_sha2_256f", 128 << 10}, row{"slhdsa_shake_256f", 128 << 10})
+	rows = append(rows, row{"mlkem1024", 92 << 10}, row{"slhdsa_sha2_128s", 40 << 10},
+		row{"slhdsa_sha2_256f", 40 << 10}, row{"slhdsa_shake_256f", 40 << 10})
 	std, _ := filepath.Abs("../../std")
 	src, _ := filepath.Abs("testdata/cryptostack/stack.dx")
 	// OP R used N: R is what the operation returned, a length or 1 where

@@ -94,6 +94,17 @@ pub fn (s: mut State) squeeze_public(out: mut [4][168]u8) {
 
 // Keccak-f[1600] on four states, lane (x, y) of each at index x + 5y:
 // sha3's keccak_portable on vectors, its rounds a loop as there.
+//
+// The round is one function, its 25 lanes in locals, and this is the
+// deepest frame a call of it reaches: in a fast build, where every vector
+// operation's operands and result get slots of their own, its some 212
+// operations take 24.6 KiB under clang -O0 (permute_avx2 too). Split in
+// three @inline @nopanic parts a round, the frame fell to 8.2 KiB and
+// ML-DSA's deepest byte under clang from 59,128 to 50,008, but a release
+// build spent 0.8 to 2.2% more instructions an ML-DSA operation with the
+// C backend (0.1 to 0.25% with LLVM): between the parts the state is in
+// memory. Nothing is short of stack (cmd/deox's TestCryptoStackDepth),
+// so it stays whole (#2410).
 fn permute_portable(a: mut [25]Simd[Secret[u64], 4]) {
     let mut a0 = a[0]
     let mut a1 = a[1]
