@@ -45,6 +45,7 @@ func lendsFor(want, have *types.Signature) bool {
 		}
 	}
 	as.Plain = want.Plain
+	as.Shares = want.Shares
 	return lends && types.Identical(&as, want)
 }
 

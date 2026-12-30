@@ -1,0 +1,53 @@
+// A closure that may cross tasks (SPEC §6.3, #2222), called by two
+// tasks at once, then kept in a node that closes a cycle: the cycle is
+// collected through the closure's descriptor, a dx_fn_desc_shared whose
+// first words are the plain descriptor's, and what its environment
+// holds, marked shared as it crossed, is freed once.
+import "runtime"
+import "task"
+
+struct Node {
+    name: string
+    next: Option[shared Node]
+    f: fn() -> int
+}
+
+fn (n: own Node) drop() => println(f"drop {n.name}")
+
+pub fn twice[F: fn() -> int + shareable](f: F) -> int {
+    let mut a = 0
+    let mut b = 0
+    with s = task.scope() {
+        s.start(fn() {
+            for i in 0..200 { a += f() }
+            return Ok
+        })
+        s.start(fn() {
+            for i in 0..200 { b += f() }
+            return Ok
+        })
+        s.wait() or panic("a task failed")
+    }
+    return a + b
+}
+
+fn crossed() {
+    let k = "a string long enough to live on the heap, not inline"
+    let xs = [k, k]
+    let f = fn() -> int {
+        let c = k
+        let l = xs
+        return c.len() + l.len()
+    }
+    println(f"crossed {twice(f)}")
+    let n = shared Node{ name: "shared closure", next: None, f: f }
+    let m = n
+    n.next = Some(m)
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    crossed()
+    runtime.collect_cycles()
+    println(f"shared closure: {runtime.live_boxes() - before} left")
+}

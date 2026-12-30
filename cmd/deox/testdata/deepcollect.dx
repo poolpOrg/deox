@@ -1,0 +1,34 @@
+// The issue's program (#2264): a chain three hundred thousand long whose
+// closures capture the node before. Under wasmtime a threshold
+// collection walked it recursively, one level a node, and the engine's
+// call stack ran out while it was being built.
+
+struct Node {
+    n: int
+    next: Option[shared Node]
+    f: Option[fn() -> int]
+}
+
+fn build(count: int) {
+    let mut head: Option[shared Node] = None
+    for i in 0..count {
+        let prev = head
+        let nd = shared Node{ n: i, next: None, f: None }
+        match prev {
+            Some(p) => {
+                let q = p.copy()
+                nd.f = Some(fn() -> int { return q.n })
+            }
+            None    => { }
+        }
+        head = Some(nd)
+    }
+    match head {
+        Some(h) => println(f"head {h.n}")
+        None    => println("none")
+    }
+    head = None
+    println("dropped")
+}
+
+fn main() => build(300000)

@@ -1,0 +1,36 @@
+// The tests of the cycle collector's window (cycles.dx), on every
+// target the package builds for, wasi/wasm32 included (#2254).
+@build(os != "none")
+
+struct Node {
+    value: int
+    next: shared Node?
+}
+
+@test fn live_boxes_counts_handles() {
+    let before = live_boxes()
+    {
+        let a = shared Node{ value: 1, next: None }
+        let b = a
+        assert(live_boxes() == before + 1, "a copy of a handle is the same box")
+        assert(b.value == 1, "the copy reads the object")
+    }
+    assert(live_boxes() == before, "the box dies with its last handle")
+}
+
+@test fn collect_cycles_frees_a_ring() {
+    let before = live_boxes()
+    for i in 0..10 {
+        let a = shared Node{ value: i, next: None }
+        let b = shared Node{ value: i + 1, next: Some(a) }
+        a.next = Some(b)
+    }
+    collect_cycles()
+    assert(live_boxes() == before, f"{live_boxes()} boxes after the collection, {before} before the rings")
+}
+
+@test fn cycles_and_counts() {
+    let before = live_boxes()
+    collect_cycles()
+    assert(live_boxes() <= before, "a collection frees or keeps, never adds")
+}

@@ -570,6 +570,11 @@ type ClosureInfo struct {
 	// of (#608 step 9c): the variable stays where it was, the
 	// environment holds a copy, and the environment's drop drops it.
 	Copies map[*types.Var]bool
+	// Shares is set on a closure whose environment may cross tasks
+	// (closureShares, SPEC §6.3, #2222): its builder gives the
+	// environment's descriptor a share, which the walk of a value that
+	// crosses calls.
+	Shares bool
 	// mutated are the captures the body assigns, mutates or moves;
 	// copyChanged those it changes in its own copy, by a place not
 	// reached through a handle, by a field or a method's receiver
@@ -895,3 +900,20 @@ const (
 	// paths and is the expression's own on others.
 	LentMaybe
 )
+
+// closureShares reports whether a closure's environment may cross a
+// task boundary (SPEC §6.3, #2222): it captures something, every
+// capture is shareable, and its body assigns, changes or moves none of
+// them, in place or in its own copy, so that tasks that call it at once
+// only read what it holds.
+func closureShares(ci *ClosureInfo) bool {
+	if len(ci.Captures) == 0 || len(ci.mutated) > 0 || len(ci.copyChanged) > 0 {
+		return false
+	}
+	for _, v := range ci.Captures {
+		if !types.IsShareable(v.Type) {
+			return false
+		}
+	}
+	return true
+}

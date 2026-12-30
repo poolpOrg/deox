@@ -1572,11 +1572,20 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		}
 		trace, shallow := l.g.envCollector(envName, names, ts, llCapsHoldSecret(caps), "static ")
 		descName := envName + "_desc"
-		fmt.Fprintf(&l.g.funcs, "DX_IR_FN const dx_fn_desc %s = { %s, %s, %s };\n", descName, dropName, trace, shallow)
-		// Its three words as they are (values' review of #2136): only
-		// its address is taken, but a pass that read through it would
-		// see the descriptor's size.
-		l.declare(descName, fmt.Sprintf("@%s = external hidden constant [3 x ptr]", descName))
+		words := 3
+		if ci.Shares {
+			// A closure that may cross tasks: its descriptor carries the
+			// share (#2222), as the C backend's.
+			share := l.g.envShare(envName, envPtrs(names), ts, true, "static ")
+			fmt.Fprintf(&l.g.funcs, "DX_IR_FN const dx_fn_desc_shared %s = { { %s, %s, %s }, %s };\n", descName, dropName, trace, shallow, share)
+			words = 4
+		} else {
+			fmt.Fprintf(&l.g.funcs, "DX_IR_FN const dx_fn_desc %s = { %s, %s, %s };\n", descName, dropName, trace, shallow)
+		}
+		// Its words as they are (values' review of #2136): only its
+		// address is taken, but a pass that read through it would see
+		// the descriptor's size.
+		l.declare(descName, fmt.Sprintf("@%s = external hidden constant [%d x ptr]", descName, words))
 		desc = "@" + descName
 	}
 	// The C thunk and the IR body; one that holds a secret marks, and

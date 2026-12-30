@@ -6481,8 +6481,16 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			ts = append(ts, c.t)
 		}
 		trace, shallow := g.envCollector(env, names, ts, wipe, "static ")
-		fmt.Fprintf(&g.protos, "static const dx_fn_desc %s_desc = { %s, %s, %s };\n", env, dropName, trace, shallow)
-		desc = "&" + env + "_desc"
+		if ci.Shares {
+			// A closure that may cross tasks: its descriptor carries the
+			// share (#2222).
+			share := g.envShare(env, envPtrs(names), ts, true, "static ")
+			fmt.Fprintf(&g.protos, "static const dx_fn_desc_shared %s_desc = { { %s, %s, %s }, %s };\n", env, dropName, trace, shallow, share)
+			desc = "&" + env + "_desc.fn"
+		} else {
+			fmt.Fprintf(&g.protos, "static const dx_fn_desc %s_desc = { %s, %s, %s };\n", env, dropName, trace, shallow)
+			desc = "&" + env + "_desc"
+		}
 		g.funcs.WriteString(d.String())
 	}
 

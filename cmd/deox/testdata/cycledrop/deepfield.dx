@@ -1,0 +1,41 @@
+// A chain thirty thousand long, each node holding the one before it
+// through a field, built on a small stack: each link's copy is
+// buffered, and a collection past the threshold walks the whole chain
+// (#2264). The walks recursed one level a node and overflowed the
+// stack, silently, on both backends; the second field keeps the
+// recursion out of a tail call the C compiler could turn into a jump.
+import "runtime"
+
+struct Node {
+    n: int
+    next: Option[shared Node]
+    side: Option[shared Node]
+}
+
+fn build(count: int) {
+    let leaf = shared Node{ n: -1, next: None, side: None }
+    let mut head: Option[shared Node] = None
+    for i in 0..count {
+        let nd = shared Node{ n: i, next: None, side: Some(leaf.copy()) }
+        match head {
+            Some(p) => {
+                let q = p.copy()
+                nd.next = Some(q)
+            }
+            None    => { }
+        }
+        head = Some(nd)
+    }
+    match head {
+        Some(h) => println(f"head {h.n}")
+        None    => println("none")
+    }
+    head = None
+    println("dropped")
+}
+
+fn main() {
+    runtime.with_stack(256 * 1024, fn() {
+        build(30000)
+    })
+}

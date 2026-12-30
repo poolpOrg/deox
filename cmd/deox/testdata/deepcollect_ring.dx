@@ -1,0 +1,30 @@
+// gpu's probe (#2264): six rings thirty thousand long, garbage once built,
+// left to the threshold's collections under wasmtime.
+
+struct Node {
+    n: int
+    next: Option[shared Node]
+    side: Option[shared Node]
+}
+
+fn (nd: own Node) drop() {
+    if nd.n == 0 { println("drop 0") }
+}
+
+fn build(count: int) {
+    let leaf = shared Node{ n: -1, next: None, side: None }
+    let first = shared Node{ n: 0, next: None, side: Some(leaf.copy()) }
+    let mut head = first.copy()
+    for i in 1..count {
+        let nd = shared Node{ n: i, next: Some(head.copy()), side: Some(leaf.copy()) }
+        head = nd
+    }
+    first.next = Some(head.copy())
+}
+
+fn main() {
+    for k in 0..6 {
+        build(30000)
+    }
+    println("done")
+}

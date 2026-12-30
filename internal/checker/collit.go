@@ -250,7 +250,7 @@ func (c *Checker) lowerCollection(e *ast.CollectionLit, want types.Type) *ast.Bl
 				var t types.Type
 				switch {
 				case first != nil:
-					t = c.info.Types[first]
+					t = types.NoShares(c.info.Types[first])
 					if b, ok := t.(*types.Basic); ok && b.IsUntyped() {
 						t = types.Default(b)
 					}
@@ -322,7 +322,9 @@ func (c *Checker) lowerCollection(e *ast.CollectionLit, want types.Type) *ast.Bl
 			if t == nil {
 				t = types.Typ[types.Invalid]
 			}
-			return t
+			// A closure that may cross tasks says nothing of the
+			// others (#2222).
+			return types.NoShares(t)
 		}
 		typeHoles[fmt.Sprintf("coll__E%d", k)] = et
 	}

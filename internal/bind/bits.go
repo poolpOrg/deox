@@ -50,9 +50,9 @@ func (b *binder) bitSign(t *cType) (isBool, signed bool, err error) {
 		switch t.name {
 		case "bool":
 			return true, false, nil
-		case "size_t", "uintptr_t":
+		case "size_t", "uintptr_t", "__size_t":
 			return false, false, nil
-		case "ssize_t", "intptr_t", "ptrdiff_t":
+		case "ssize_t", "intptr_t", "ptrdiff_t", "__signed_size_t", "__ptrdiff_t":
 			return false, true, nil
 		}
 		if _, ok := ffiTypedefs[t.name]; ok {

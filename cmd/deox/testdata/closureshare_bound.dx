@@ -1,0 +1,33 @@
+// A closure whose captures are shareable, and which changes none of
+// them, given at a generic bound F: shareable and called by two tasks
+// at once (#2222). Each call copies what it captured, a string and a
+// list: their counts move from both threads, atomic only if the
+// closure's environment was marked shared as it crossed.
+import "task"
+
+pub fn twice[F: fn() -> int + shareable](f: F) -> int {
+    let mut a = 0
+    let mut b = 0
+    with s = task.scope() {
+        s.start(fn() {
+            for i in 0..20000 { a += f() }
+            return Ok
+        })
+        s.start(fn() {
+            for i in 0..20000 { b += f() }
+            return Ok
+        })
+        s.wait() or panic("a task failed")
+    }
+    return a + b
+}
+
+fn main() {
+    let k = "a string long enough to live on the heap, not inline"
+    let xs = [k, k, k]
+    println(f"{twice(fn() -> int {
+        let c = k
+        let l = xs
+        return c.len() + l.len()
+    })}")
+}

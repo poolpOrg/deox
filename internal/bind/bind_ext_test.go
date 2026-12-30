@@ -6,6 +6,7 @@ package bind_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -365,4 +366,91 @@ func TestBindVectors(t *testing.T) {
 		}
 	}
 	checkBound(t, text)
+}
+
+// TestBindBuiltins binds testdata/builtins.h, functions clang knows as
+// builtins and parameters marked _Nonnull and _Nullable (#2276). The
+// parameters bind as written with any clang. A builtin's result is
+// what the host's clang writes for it: clang 23 spells it __size_t,
+// bound as ffi.c_size_t; CI's clang 18 and 20 write the type size_t
+// stands for, unsigned long on these hosts, bound as ffi.c_ulong, as
+// on main. So the test asks clang for the spelling (builtinResult) and
+// wants what the binder makes of it, rather than one clang's answer.
+func TestBindBuiltins(t *testing.T) {
+	cc := clang(t)
+	var out bytes.Buffer
+	if err := bind.Bind(bind.Options{Header: "testdata/builtins.h", Clang: cc}, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"fn strlen(s: *ffi.c_char) -> " + builtinResult(t, cc, "testdata/builtins.h", "strlen"),
+		"fn strspn(s: *ffi.c_char, accept: *ffi.c_char) -> " + builtinResult(t, cc, "testdata/builtins.h", "strspn"),
+		"fn printf(format: *ffi.c_char, ...) -> ffi.c_int",
+		"fn snprintf(s: *mut ffi.c_char, n: ffi.c_size_t, format: *ffi.c_char, ...) -> ffi.c_int",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "is not bound") {
+		t.Errorf("something is left out:\n%s", text)
+	}
+}
+
+// builtinResult is the deox type the binder gives the result of the
+// header's own declaration of name, as cc spells it in its AST:
+// clang's __size_t, or the type size_t stands for on the host.
+func builtinResult(t *testing.T, cc, header, name string) string {
+	t.Helper()
+	out, err := exec.Command(cc, "-x", "c", "-fsyntax-only", "-Xclang", "-ast-dump=json", header).Output()
+	if err != nil {
+		t.Fatalf("%s's AST of %s: %v", cc, header, err)
+	}
+	var root struct {
+		Inner []struct {
+			Kind       string `json:"kind"`
+			Name       string `json:"name"`
+			IsImplicit bool   `json:"isImplicit"`
+			Type       struct {
+				QualType string `json:"qualType"`
+			} `json:"type"`
+		} `json:"inner"`
+	}
+	if err := json.Unmarshal(out, &root); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range root.Inner {
+		if d.Kind != "FunctionDecl" || d.Name != name || d.IsImplicit {
+			continue
+		}
+		result, _, _ := strings.Cut(d.Type.QualType, " (")
+		if deox, ok := map[string]string{
+			"__size_t": "ffi.c_size_t", "size_t": "ffi.c_size_t",
+			"unsigned long": "ffi.c_ulong", "unsigned long long": "ffi.c_ulonglong", "unsigned int": "ffi.c_uint",
+		}[result]; ok {
+			if !strings.Contains(result, "size_t") {
+				sizeOfSizeT(t, cc, result)
+			}
+			return deox
+		}
+		t.Fatalf("%s spells %s's result %q, which this test does not know", cc, name, result)
+	}
+	t.Fatalf("no declaration of %s in %s's AST of %s", name, cc, header)
+	return ""
+}
+
+// sizeOfSizeT fails the test unless the C type ctype, which cc wrote
+// for a builtin's size_t result, is as wide as size_t on the host: the
+// binding names it by the type clang wrote, and is right only when that
+// type is size_t's width, which it is on an LP64 host and is not on an
+// LLP64 one, where unsigned long is narrower (syntax's review of #2280).
+func sizeOfSizeT(t *testing.T, cc, ctype string) {
+	t.Helper()
+	src := "#include <stddef.h>\n_Static_assert(sizeof(" + ctype + ") == sizeof(size_t), \"width\");\n"
+	cmd := exec.Command(cc, "-x", "c", "-fsyntax-only", "-")
+	cmd.Stdin = strings.NewReader(src)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("%s writes a builtin's size_t result as %s, which is not size_t's width here: %v\n%s", cc, ctype, err, out)
+	}
 }
