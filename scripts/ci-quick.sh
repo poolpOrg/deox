@@ -119,6 +119,7 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 ^std/.+\.js$ ./cmd/deox TestJSImportForms
 ^examples/wordcount\.dx$ ./internal/cgen TestWordcount
 ^examples/[^/]+\.dx$ ./internal/parser TestExamples
+^examples/[^/]+\.dx$ ./internal/cgen TestEmitStable
 ^examples/ ./internal/checker TestOK
 ^README\.md$ ./cmd/deox TestCommandListInSync
 ^SPEC\.md$ ./internal/tutorial TestSpecFragments|TestReferenceClosedSets|TestReferencePointers

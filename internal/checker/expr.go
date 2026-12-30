@@ -6810,8 +6810,13 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		c.noteCopyChanged(v) // and changes the outer closure's copy
 	}
 	c.info.Closures[e] = ci
-	// Captures.
-	for v, pos := range fs.captures {
+	// Captures, in the order the body first names them: a capture of a
+	// nested closure is added to the enclosing one's here, and the
+	// enclosing closure's environment is laid out in that order, so a
+	// map's order would change the emitted code from one build to the
+	// next (#2248).
+	for _, v := range fs.captureOrder {
+		pos := fs.captures[v]
 		if v.Depth < outer.depth && outer.depth > 0 {
 			c.fn = outer
 			c.capture(v, pos)
