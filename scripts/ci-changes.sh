@@ -111,6 +111,19 @@ scripts/ci-apt.sh
 system_suffix='linux|android|windows|posix|other|darwin|wasi|openbsd|netbsd|freebsd|none'
 arch_suffix='amd64|arm64'
 
+# std_built PATH: whether PATH changes which of std's files a target
+# builds: a std .dx file added or removed (a rename is both), or one
+# whose diff adds or removes an @build line. It needs the range: with
+# paths on stdin there is no diff to read, and only a file no longer in
+# the tree counts.
+std_built() {
+	[[ $1 =~ ^std/.+\.dx$ ]] || return 1
+	[ -e "$1" ] || return 0
+	[[ -n ${before:-} && -n ${after:-} ]] || return 1
+	git cat-file -e "$before:$1" 2> /dev/null || return 0
+	grep -q '^[-+].*@build(' <<< "$(git diff "$before" "$after" -- "$1" 2> /dev/null)"
+}
+
 # job_runs JOB PATH: whether JOB tests PATH.
 job_runs() {
 	local path=$2
@@ -137,8 +150,13 @@ job_runs() {
 	# tests (scripts/test.sh); ui_features: std/ui's own code, which its
 	# per-feature browser tests test (the ui parts, the list's ui); wasi:
 	# the task runtime's files and the packages on them, which only the
-	# wasi job ran (wasi-pr, std/task on wasi/wasm32, std/runtime having
-	# no file for wasi; #1855's deox.c change broke it there).
+	# wasi job ran (wasi-pr, std/task on wasi/wasm32; #1855's deox.c
+	# change broke it there), and a std package whose files a target
+	# builds changed (std_built, below): its tests on wasi/wasm32 (#2266
+	# made std/runtime build for wasi and its tests did not, main's red
+	# until #2285). cross_check: the same std change, and the check's own
+	# script and list: std type-checked for every target (cross-targets'
+	# check leg).
 	# testrun_device: the test runner's batches and its device runs,
 	# which the Android job's emulator runs through and whose timing
 	# arm64's runner shows: the Android job, and the batch tests five
@@ -254,7 +272,13 @@ job_runs() {
 		# deox.c; #1855), the wasm builder whose Asyncify pass parks a
 		# wasi task, and the packages on them.
 		[[ $path == std/task/* || $path == internal/wasmbuild/* ]] && return 0
+		std_built "$path" && return 0
 		[[ $path =~ ^internal/cgen/runtime/(deox_tasks\.c|deox_park\.wat|deox_wasi\.c|deox\.c)$ ]]
+		return
+		;;
+	cross_check)
+		std_built "$path" && return 0
+		[[ $path == scripts/ci-cross-targets.sh || $path == scripts/cross-targets.txt ]]
 		return
 		;;
 	esac
@@ -299,7 +323,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi testrun_device tsan_pr'
+heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi testrun_device tsan_pr cross_check'
 
 frontend=0
 jobs=0
@@ -396,6 +420,15 @@ if [ "$jobs" -eq 1 ]; then
 		[ "$runs" = false ] && echo "nothing the $job job tests changed" >&2
 		echo "$job=$runs"
 	done
+	# The std packages std_built names, still in the tree, for the wasi
+	# part: one line, a space between each (empty: std/task alone).
+	pkgs=$(while IFS= read -r path; do
+		if std_built "$path"; then
+			dir=$(dirname "$path")
+			compgen -G "$dir/*.dx" > /dev/null && echo "$dir"
+		fi
+	done <<< "$paths" | LC_ALL=C sort -u | tr '\n' ' ')
+	echo "wasi_pkgs=${pkgs% }"
 	exit 0
 fi
 if [ "$frontend" -eq 1 ]; then

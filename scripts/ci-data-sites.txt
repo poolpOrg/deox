@@ -371,7 +371,7 @@ library internal/testrun/sim_test.go TestSimForeign
 library internal/testrun/sim_test.go TestSimForeignThread
 library internal/testrun/sim_test.go TestSimLostUpdate
 library internal/testrun/sim_test.go TestSimSeedsAttr
-library internal/testrun/skip_test.go TestErrorsAreNotSkips
+data internal/testrun/skip_test.go TestErrorsAreNotSkips
 library internal/testrun/testrun_test.go copyStd
 library internal/testrun/testrun_test.go TestBench
 library internal/testrun/testrun_test.go TestBenchOptLevel

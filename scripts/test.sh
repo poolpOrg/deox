@@ -993,9 +993,8 @@ job_crypto_o2() {
 # to what a page is built from, hosted by or made of: wasm_web or
 # wasm_ui), ui-K (K of 4: its ui tests, std/ui's per-feature browser
 # tests, for a change to std/ui's code: ui_features) or wasi (std/task
-# on wasi/wasm32, LLVM; std/runtime has no file for wasi, as job_wasi's
-# std/... finds). The full tier runs them all in the driver and wasi
-# jobs.
+# on wasi/wasm32, LLVM, and the std packages in WASI_PKGS on both
+# backends). The full tier runs them all in the driver and wasi jobs.
 #
 # wasm_pr_list: cmd/deox's wasm, web, UI and todo tests, one a line,
 #   SET SECONDS TEST REASON
@@ -1143,6 +1142,25 @@ job_wasm_pr() {
 			echo "wasi: std/task ran no test" >&2
 			status=1
 		}
+		# The std packages whose built files the change moved (WASI_PKGS,
+		# scripts/ci-changes.sh's wasi_pkgs: a .dx file added or removed,
+		# an @build line changed), on both backends: a file the change
+		# builds for wasi that does not compile there is main's wasi job's
+		# red otherwise (#2266). A package wasi does not build is passed
+		# over, as the macOS job's deox check passes one over.
+		local pkg backend
+		for pkg in ${WASI_PKGS:-}; do
+			out=$("$driver" check -target wasi/wasm32 "$pkg" 2>&1) || {
+				if [ "$(grep -c . <<< "$out")" = 1 ] && grep -qE "^deox check: no \.dx files in $pkg for wasi/wasm32\$" <<< "$out"; then
+					echo "wasi: $pkg is not built for wasi/wasm32" >&2
+					continue
+				fi
+			}
+			for backend in llvm c; do
+				echo "+ $driver test -target wasi/wasm32 -backend=$backend $pkg" >&2
+				"$driver" test -target wasi/wasm32 -backend="$backend" "$pkg" || status=1
+			done
+		done
 		return "$status"
 		;;
 	*)

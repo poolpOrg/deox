@@ -182,6 +182,12 @@ jobs:
       # tests, tsan_pr runs tsan-tasks.
       testrun_device: ${{ steps.jobs.outputs.testrun_device }}
       tsan_pr: ${{ steps.jobs.outputs.tsan_pr }}
+      # A std change to what a target builds (a .dx file added or
+      # removed, an @build line): cross_check runs cross-targets' check
+      # leg, and wasi_pkgs names the packages the wasi part tests on
+      # wasi/wasm32 under both backends.
+      cross_check: ${{ steps.jobs.outputs.cross_check }}
+      wasi_pkgs: ${{ steps.jobs.outputs.wasi_pkgs }}
       # The wasm exceptions' parts for wasm-pr, a JSON list: web-1 to
       # web-4 when wasm_web or wasm_ui, ui-1 to ui-4 when ui_features,
       # and wasi when wasi.
@@ -1783,7 +1789,7 @@ jobs:
   cross-targets:
     name: std type-checks for every target (${{ matrix.part }})
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.full == 'true' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && (needs.changes.outputs.full == 'true' || needs.changes.outputs.cross_check == 'true') }}
     # Two legs at once (scripts/test.sh, job_cross_targets):
     #   check: `deox check -target T` over every directory of std, for
     #          each of the 17 targets (scripts/ci-cross-targets.sh): a
@@ -1800,10 +1806,13 @@ jobs:
     # was doing, kept below, and not in a cancel with no log: on #1608
     # the fix leg, 8 to 13 minutes otherwise, passed the job's 20
     # minutes and its log was gone.
+    # A pull request runs the check leg alone, for a std change to what
+    # a target builds or for the check's own files (scripts/ci-changes.sh's
+    # cross_check): #2266 made a file build for wasi, and only main saw it.
     strategy:
       fail-fast: false
       matrix:
-        part: [check, fix]
+        part: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["check","fix"]' || '["check"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -2350,8 +2359,9 @@ jobs:
   # each runs or waits for main, and web-1's summary names those that
   # wait. ui-1 to ui-4, for std/ui's code: its per-feature browser
   # tests, the list's ui, likewise. wasi, for the task runtime's
-  # files and std/task: std/task on wasi/wasm32 (std/runtime has no
-  # file for wasi). With an apt list of its own (below), Node and the
+  # files and std/task: std/task on wasi/wasm32; and for a std change
+  # to what a target builds, the packages it touches (wasi_pkgs) on
+  # both backends. With an apt list of its own (below), Node and the
   # wasm toolchain.
   wasm-pr:
     name: the wasm exceptions (${{ matrix.part }})
@@ -2388,6 +2398,7 @@ jobs:
       - run: scripts/test.sh ci-job wasm-pr
         env:
           WASM_PART: ${{ matrix.part }}
+          WASI_PKGS: ${{ needs.changes.outputs.wasi_pkgs }}
 
   all:
     name: all checks
