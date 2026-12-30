@@ -406,3 +406,45 @@ func TestCArchiveTwoInOneProgram(t *testing.T) {
 		})
 	}
 }
+
+// TestExportHeaderName builds testdata/carchive/hdrname, whose export
+// is named read, as a static and as a shared library on both backends.
+// The C library's headers, which the generated C includes, declare
+// read, so the C compiler refuses the export's C face; the build says
+// so in deox's words, naming the export and where it is written, and
+// not with the C compiler's "conflicting types for 'read'" (#2277).
+func TestExportHeaderName(t *testing.T) {
+	t.Parallel()
+	cache := sharedCache(t)
+	std, _ := filepath.Abs("../../std")
+	pkg, _ := filepath.Abs("testdata/carchive/hdrname")
+	for _, backend := range []string{"c", "llvm"} {
+		for _, mode := range []string{"c-archive", "c-shared"} {
+			t.Run(backend+"/"+mode, func(t *testing.T) {
+				t.Parallel()
+				if backend == "llvm" {
+					if _, err := exec.LookPath("clang"); err != nil {
+						t.Skip("no clang for the LLVM backend")
+					}
+				}
+				lib := filepath.Join(t.TempDir(), "libhdrname.a")
+				if mode == "c-shared" {
+					lib = strings.TrimSuffix(lib, ".a") + ".so"
+				}
+				cmd := exec.Command(driver(t), "build", "-buildmode="+mode, "-backend="+backend, "-o", lib, pkg)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std)
+				out, err := cmd.CombinedOutput()
+				if err == nil {
+					t.Fatalf("an export named read built:\n%s", out)
+				}
+				const want = `hdrname.dx:6:1: @export("read") takes the name of C's read, which the C library's headers declare`
+				if !strings.Contains(string(out), want) {
+					t.Errorf("the build does not say\n%s\nit says:\n%s", want, out)
+				}
+				if strings.Contains(string(out), "conflicting types") {
+					t.Errorf("the build gives the C compiler's message:\n%s", out)
+				}
+			})
+		}
+	}
+}
