@@ -4162,7 +4162,7 @@ static void dx_lib_pin(void) {
 
 static void dx_lib_start(void) {
 #if defined(__APPLE__) && defined(DX_LIB_SHARED)
-	dx_lib_pin();
+	if (0) dx_lib_pin(); /* probe: the pin left out, never to merge */
 #endif
 	dx_init(0, NULL);
 	dx_stack_sizes();
