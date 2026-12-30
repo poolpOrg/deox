@@ -76,6 +76,13 @@ func TestAesGcmFrames(t *testing.T) {
 	t.Setenv("CC", hostCC())
 	t.Setenv("DEOX_TCC", "")
 	row := regexp.MustCompile(`FRAMES n=(\d+) (seal|open): keys (\d+) powers (\d+) plaintext (\d+) reach (-?\d+) deepest (\d+)`)
+	// Every row that found something, held or logged, with its subtest:
+	// logged once more as the test's last line, which is the one line
+	// the macOS frames job's summary prints of a test
+	// (scripts/ci-macos-frames.sh). That line was a row's alone, and
+	// whether its backend was C or LLVM could not be told from it
+	// (run 52821526163).
+	var left []string
 	for _, mask := range masks {
 		for _, backend := range []string{"c", "llvm"} {
 			for _, mode := range []string{"fast", "release"} {
@@ -119,13 +126,22 @@ func TestAesGcmFrames(t *testing.T) {
 						// rows are read, or removed by #2395's fix.
 						if backend == "llvm" && k+x == 0 && (mask != "none" && !arm64 || arm64 && runtime.GOOS == "darwin") {
 							t.Logf("#2395's known red, not held (2026-12-30): %s", r[0])
+							left = append(left, name+" logged "+strings.TrimPrefix(r[0], "FRAMES "))
 							continue
 						}
 						t.Errorf("left below the call: %s", r[0])
+						left = append(left, name+" HELD "+strings.TrimPrefix(r[0], "FRAMES "))
 					}
 				})
 			}
 		}
+	}
+	if len(left) > 0 {
+		shown := left
+		if len(shown) > 40 {
+			shown = shown[:40]
+		}
+		t.Logf("rows that found something, %d (the first %d): %s", len(left), len(shown), strings.Join(shown, "; "))
 	}
 }
 
