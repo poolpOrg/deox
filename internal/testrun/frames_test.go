@@ -114,6 +114,9 @@ func TestAesGcmFrames(t *testing.T) {
 						if k+p+x == 0 {
 							continue
 						}
+						// On macOS arm64 the mask of the row seen on 2026-12-30
+						// (run 52821526163) is not known; narrowed when the
+						// rows are read, or removed by #2395's fix.
 						if backend == "llvm" && k+x == 0 && (mask != "none" && !arm64 || arm64 && runtime.GOOS == "darwin") {
 							t.Logf("#2395's known red, not held (2026-12-30): %s", r[0])
 							continue
