@@ -537,7 +537,11 @@ unless <code>DEOX_TEST_BATCH=0</code> (a launch is half a second, #2203; a test
 that ends the process has its verdict, the rest run in another), which starts it
 elsewhere than the package's directory: a test binary enters
 <code>$DEOX_TEST_DIR</code> first when it is set (<code>emitTestMain</code>), and simctl
-passes it as <code>SIMCTL_CHILD_DEOX_TEST_DIR</code>. No booted simulator is
+passes it as <code>SIMCTL_CHILD_DEOX_TEST_DIR</code>. simctl's path and the
+booted simulator are found once a process, or taken from
+<code>$DEOX_SIMCTL</code> and <code>$DEOX_SIMULATOR</code> (a UDID) when the run found them
+itself, as scripts/test.sh does once for all of std's packages
+(#2203). No booted simulator is
 an error that says how to boot one; a test of <code>ios/arm64</code> itself is
 refused, as a device is not reached. Tested by the tables of step 4
 (<code>TestTriples</code>, <code>TestSelectToolchain</code>, <code>TestTargetErrors</code>,
