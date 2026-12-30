@@ -21,7 +21,7 @@ mkdir -p "$AGENTS/claims"
 | `$AGENTS/queue.md` | leader | the tasks waiting to be taken, in order |
 | `$AGENTS/claims/<slug>/` | the worker that made it | one task taken: see below |
 | `$AGENTS/ci-notes.md` | anyone appends, the CI optimizer reads | CI waste and flakes seen in passing |
-| `$AGENTS/test.lock` | nobody | `flock` on it around every local test run |
+| `$AGENTS/testlock.sh` | nobody | runs every local build, test and probe in a test slot and a memory scope (its locks: test.lock, test2.lock, test3.lock, light.lock) |
 | `$AGENTS/map.md` | leader | the open areas, how close each is to done, what is ready |
 | `$AGENTS/sweep` | leader | the one to three areas the team is finishing now, and why |
 | `$AGENTS/gaps.md` | leader | each persona's "not yet a fit if", and the issue tracking it |
@@ -145,22 +145,28 @@ on with whatever else is yours.
   `go run ./internal/lists platforms` and commit it; draft lint fails
   while it is stale.
 - **Local tests.** Run only the tests your change touches; CI runs the
-  full suite. Run them one at a time across the whole machine, with at
-  most 4 jobs:
+  full suite. Every build, test and probe goes through
+  `$AGENTS/testlock.sh` (lanes.md rule 15), which takes one of the
+  three test slots and runs the command in a 24 GB memory scope
+  (`DEOX_TEST_MEM`), with at most 4 jobs:
 
   ```bash
-  flock "$AGENTS/test.lock" env -u DISPLAY -u WAYLAND_DISPLAY GOMAXPROCS=4 timeout 35m go test -p 4 -timeout 30m ./internal/checker/...
+  env -u DISPLAY -u WAYLAND_DISPLAY GOMAXPROCS=4 "$AGENTS/testlock.sh" timeout 35m go test -p 4 -timeout 30m ./internal/checker/...
   ```
 
   `env -u DISPLAY -u WAYLAND_DISPLAY` keeps GTK and SDL tests off the
   user's screen. internal/checker in full needs `-timeout 30m`: it took
   688 s on CI's amd64 runner and 782 s on arm64 (main's run
   52748225206), and 745 to 888 s on this desk at load, past go test's
-  default 10 minutes; CI gives it 25 (#2352 is to make it faster). Run
-  compiler probes and experiments under a memory limit, `ulimit -v
-  8000000` or `systemd-run --user --scope -p MemoryMax=8G`, and a
-  `timeout`: a runaway compiler once took the machine down. ASan
-  binaries are the exception, since they need the address space.
+  default 10 minutes; CI gives it 25 (#2352 is to make it faster). The
+  outer `timeout` is inside testlock.sh, so the wait for a slot does not
+  count. A stress or repeat loop of a light program takes the light
+  slot instead, with `DEOX_TEST_LIGHT=1`. Never `flock` the slots'
+  locks by hand: testlock.sh takes them, and a bare flock runs without
+  the memory scope. Within it, a compiler probe can add `ulimit -v
+  8000000` and a `timeout`: a runaway compiler once took the machine
+  down. ASan binaries are the exception to `ulimit -v`, since they need
+  the address space.
 - **Design questions.** The tracker's "Decided" section, SPEC.md and
   SYNTAX.md are the spec, with the answers in `$AGENTS/scope.md`. What
   they leave open is the user's to decide: send `BLOCKED`, and never
