@@ -1,3 +1,5 @@
+@build(os != "none" && os != "wasi")
+
 // A key-value server with a line protocol over persistent connections,
 // and a client load test of it in the same program. One task owns the
 // map and answers commands sent over a channel, each with its own reply

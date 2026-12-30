@@ -1,3 +1,5 @@
+@build(os != "none" && os != "wasi")
+
 // chat: a chat broker over TCP with a line protocol.
 //
 //   chat serve PORT   serve on 127.0.0.1:PORT until interrupted
