@@ -137,6 +137,7 @@ func TestFreestanding(t *testing.T) {
 	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
 	fnValues, _ := filepath.Abs("testdata/freestanding/fnvalues.dx")
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
+	stackAgain, _ := filepath.Abs("testdata/freestanding/stackagain.dx")
 	collectAgain, _ := filepath.Abs("testdata/freestanding/collectagain.dx")
 	holdPanic, _ := filepath.Abs("testdata/freestanding/holdpanic.dx")
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
@@ -434,6 +435,20 @@ func TestFreestanding(t *testing.T) {
 						t.Logf("holdpanic.dx: %s", strings.TrimSpace(out))
 					case err != nil || !strings.Contains(out, "host: panic: boom") || !strings.Contains(out, "after the panic: h and p, 0 dropped\n") || strings.Contains(out, "not reached"):
 						t.Errorf("holdpanic.dx ended with %v and printed:\n%s\nwant the panic, then h and p kept by the hold it left", err, out)
+					}
+				}
+				if c.name == runtime.GOARCH {
+					// Two overflows in turn on a host that goes on (#2358):
+					// the first lowers the limit for its panic's way to the
+					// host, the host sets its limit again, and the second
+					// is an overflow's panic again, not the straight path
+					// a limit left lowered gives.
+					out, err := build(stackAgain, c.name+"-stackagain", hooks)
+					const want = "start\nhost: panic: stack overflow\nhost: mark clear\nafter the panic\nhost: panic: stack overflow\n"
+					if strings.Contains(out, "host: this compiler cannot go on after a panic") {
+						t.Logf("stackagain.dx: %s", strings.TrimSpace(out))
+					} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 || out != want {
+						t.Errorf("stackagain.dx ended with %v and printed:\n%s\nwant exit 3 and\n%s", err, out, want)
 					}
 				}
 				if c.name == "no-cleanup" {

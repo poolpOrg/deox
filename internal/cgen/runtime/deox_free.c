@@ -407,17 +407,21 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
  * on that way still keeps half the margin above the stack's end. A
  * second overflow, under the lowered limit, goes to the host's panic
  * with no check left. The scrub and a host that goes on see the limit
- * the host set (dx_limit_set); a host that sets the limit again ends the
- * lowering. */
+ * the host set (dx_limit_set). A host that goes on after the panic sets
+ * its limit again, which ends the lowering: no code of the runtime runs
+ * after dx_host_panic to do it (docs/freestanding.md, "Stacks";
+ * TestFreestanding's stackagain.dx). */
 __attribute__((noreturn)) void dx_stack_overflow(void) {
 	if (dx_overflow_low != 0 && dx_stack_limit == dx_overflow_low) {
 		dx_stack_limit = 0;
 		static const char again[] = "stack overflow while panicking for a stack overflow";
 		dx_host_panic(again, sizeof again - 1);
 	}
-	if (dx_stack_limit > DX_STACK_MARGIN / 2) {
+	if (dx_stack_limit != 0) {
+		/* A limit within half the margin of address 0 goes to 1: a
+		 * limit, so the lowering is seen, under which nothing checks. */
 		dx_overflow_from = dx_stack_limit;
-		dx_overflow_low = dx_stack_limit - DX_STACK_MARGIN / 2;
+		dx_overflow_low = dx_stack_limit > DX_STACK_MARGIN / 2 ? dx_stack_limit - DX_STACK_MARGIN / 2 : 1;
 		dx_stack_limit = dx_overflow_low;
 	}
 	dx_panic_cstr("stack overflow");

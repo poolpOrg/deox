@@ -188,14 +188,13 @@ func TestSplitIR(t *testing.T) {
 			"define internal void @bigvoid__dxbody() #0 noinline {",
 			"call void @bigvoid__dxbody()\n\tret void",
 			"call void @dx_stack_overflow()",
-			"sub i64 %fs.spi, 40016",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("free=%v: no %q in\n%s", free, want, out)
 			}
 		}
-		hosted := []string{"@dx_stack_mask = external hidden global i64", "declare i32 @dx_stack_need_strip(i64)", "icmp slt i64 %fs.d, 65536"}
-		freeOnly := []string{"@dx_stack_limit = external hidden global i64", "@dx_stack_margin = external hidden constant i64", "icmp ne i64 %fs.lim, 0"}
+		hosted := []string{"sub i64 %fs.spi, 40016", "@dx_stack_mask = external hidden global i64", "declare i32 @dx_stack_need_strip(i64)", "icmp slt i64 %fs.d, 65536"}
+		freeOnly := []string{"icmp ult i64 %fs.room, 40016", "@dx_stack_limit = external hidden global i64", "@dx_stack_margin = external hidden constant i64", "icmp ne i64 %fs.lim, 0"}
 		has, hasNot := hosted, freeOnly
 		if free {
 			has, hasNot = freeOnly, hosted

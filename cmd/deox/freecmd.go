@@ -296,7 +296,11 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 // flags, the host's $DEOX_CFLAGS, sets.
 func freeStackMargin(flags []string) int64 {
 	margin := int64(8 * 1024)
-	for _, f := range flags {
+	for i, f := range flags {
+		if f == "-D" && i+1 < len(flags) {
+			// -D DX_STACK_MARGIN=N, the define a word of its own.
+			f = "-D" + flags[i+1]
+		}
 		if v, ok := strings.CutPrefix(f, "-DDX_STACK_MARGIN="); ok {
 			if n, err := strconv.ParseInt(v, 0, 64); err == nil {
 				margin = n

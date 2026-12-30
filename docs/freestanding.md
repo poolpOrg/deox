@@ -283,7 +283,11 @@ panic before it writes below the limit, on both backends
 (`TestCortexMBlink` and `TestRV32VirtBlink`'s stackbig.dx). An
 overflow lowers the limit by half the margin once, so that the panic's
 way to the host may call checked code; a second goes to
-`dx_host_panic` with no check left.
+`dx_host_panic` with no check left. A host that goes on after the
+panic sets `dx_stack_limit` again, as it does when it switches stacks:
+no code of the runtime runs after `dx_host_panic` to do it, and until
+the host does, the limit stays lowered and its next overflow takes the
+straight path (`TestFreestanding`'s stackagain.dx).
 A host that switches between contexts of compiled code does not set
 it by hand:
 `runtime.dx_context_switch` loads the limit of the context it switches

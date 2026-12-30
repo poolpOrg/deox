@@ -186,7 +186,6 @@ func irWrapperFree(header, name, body, ret, params string, need int64, ip string
 	fmt.Fprintf(&b, "%s {\nentry:\n", header)
 	fmt.Fprintf(&b, "\t%s = call ptr @llvm.stacksave.p0()\n", v("sp"))
 	fmt.Fprintf(&b, "\t%s = ptrtoint ptr %s to %s\n", v("spi"), v("sp"), ip)
-	fmt.Fprintf(&b, "\t%s = sub %s %s, %d\n", v("low"), ip, v("spi"), need)
 	fmt.Fprintf(&b, "\t%s = load %s, ptr @dx_stack_limit\n", v("lim"), ip)
 	fmt.Fprintf(&b, "\t%s = load %s, ptr @dx_stack_margin\n", v("mar"), ip)
 	fmt.Fprintf(&b, "\t%s = add %s %s, %s\n", v("floor"), ip, v("lim"), v("mar"))
