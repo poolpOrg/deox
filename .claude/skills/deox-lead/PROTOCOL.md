@@ -128,6 +128,18 @@ on with whatever else is yours.
   ruleset does not ask for that, and each such merge reruns every job
   on a change main's own run already tests (49 of the same 322 runs,
   16% of the minutes).
+- **A stale base.** A pull request's run tests GitHub's
+  refs/pull/N/merge, made at the last push and kept when main moves, so
+  a ready mark's run tests an older main (30 of 54 ready runs on 30
+  December). The changes job's step "The run's base and main's tip"
+  (scripts/ci-stale-base.sh) says how many of main's commits the run's
+  base is behind and which files both sides touched, and fails only
+  when a file is in common; ready.sh refuses the same case before the
+  mark. Then merge `origin/main` into the pull request and push, rule
+  25's reason being "its ready run tested a stale base that overlaps",
+  and the reviewers confirm the new head. The leader's merge check reads
+  that line, and merges the trees by hand only when main moved again,
+  after the ready run, on a file the pull request changes.
 - **GitHub's API budget** (lanes.md rule 27). Every session shares the
   user's token and its hourly limit, which the sessions ran out of on
   30 December. Never run `gh run watch` or `gh pr checks --watch`

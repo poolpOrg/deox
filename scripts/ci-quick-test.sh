@@ -679,6 +679,28 @@ got=$(sw merge_group '+func TestNew(t *testing.T) {' "$w")
 got=$(sw merge_group "+driver_weights='TestSlow=30'" "$w")
 grep -qx 'rc=1' <<< "$got" || { echo "FAIL: stale_weights off main, the change editing driver_weights, does not fail: $got" >&2; status=1; }
 
+# scripts/ci-stale-base.sh: a run whose merge is on main's tip passes; one
+# behind it passes with a warning when no file is in common, and fails
+# naming the files and what to do when one is; one it cannot compare
+# exits 2. git ls-remote and gh's compare are stand-ins.
+mkdir -p "$tmp/stale"
+# shellcheck disable=SC2016 # the stand-ins' own code, expanded when they run
+printf '#!/bin/sh\nif [ "$1" = ls-remote ]; then printf "%%s\\trefs/heads/main\\n" "$STALE_TIP"; exit 0; fi\nexec "$REAL_GIT" "$@"\n' > "$tmp/stale/git"
+# shellcheck disable=SC2016 # the same
+printf '#!/bin/sh\n[ -n "$STALE_CMP" ] || exit 1\nprintf "%%b" "$STALE_CMP"\n' > "$tmp/stale/gh"
+chmod +x "$tmp/stale/git" "$tmp/stale/gh"
+real_git=$(command -v git)
+stale() { printf '%s\n' a.go SPEC.md | REAL_GIT=$real_git PATH="$tmp/stale:$PATH" STALE_TIP=$1 STALE_CMP=$2 GITHUB_ACTIONS='' bash scripts/ci-stale-base.sh "$3" 7; echo "rc=$?"; }
+got=$(stale aaa '' aaa)
+{ grep -qx 'rc=0' <<< "$got" && grep -q "tested merged into main's tip aaa" <<< "$got"; } || { echo "FAIL: ci-stale-base on main's tip: $got" >&2; status=1; }
+got=$(stale ccc 'ahead 2 2\nb.go\nREADME.md\n' bbb)
+{ grep -qx 'rc=0' <<< "$got" && grep -q '2 commits behind main.s tip ccc; files both sides touched: none' <<< "$got"; } || { echo "FAIL: ci-stale-base behind, no file in common: $got" >&2; status=1; }
+got=$(stale ccc 'ahead 1 2\nSPEC.md\nb.go\n' bbb)
+{ grep -qx 'rc=1' <<< "$got" && grep -q '1 commit behind main.s tip ccc; files both sides touched: SPEC.md' <<< "$got" && grep -q 'Merge origin/main into the pull request and push' <<< "$got"; } ||
+	{ echo "FAIL: ci-stale-base behind, a file in common: $got" >&2; status=1; }
+got=$(stale ccc '' bbb)
+grep -qx 'rc=2' <<< "$got" || { echo "FAIL: ci-stale-base with no compare: $got" >&2; status=1; }
+
 # The grammar's rows (editors-any): editors/ runs ./editors whole; a
 # changed .dx under each of the grammar's corpus directories, and an err
 # fixture the grammar parses, is parsed; an err fixture in errSyntax,
