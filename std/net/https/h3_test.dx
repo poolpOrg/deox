@@ -115,6 +115,25 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     return Ok
 }
 
+// Only another socket on the port is a reason to move off it (the
+// leader's review): a bind that fails otherwise, here on an address
+// that is not this machine's (TEST-NET-1, RFC 5737), is the call's
+// error after one try. The stand-in hands in a TCP listener once; a
+// second try would be told by its error.
+@test fn a_pair_does_not_retry_a_bind_that_failed_otherwise() -> ()! {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let mut once = Some(listen("127.0.0.1:0", cfg)?)
+    match listen_pair_with("192.0.2.1:0", cfg, fn(a: string, c: tls.Config) -> tls.Listener! {
+        if let Some(f) = once.take() { return Ok(f) }
+        return Err(Tls(err: tls.Error.Config(detail: "a second try")))
+    }) {
+        Ok(_)  => panic("a QUIC listener bound 192.0.2.1, which is not this machine's")
+        Err(e) => assert(strings.starts_with(e.message(), "http3: quic: listen: bind 192.0.2.1:"), e.message())
+    }
+    return Ok
+}
+
 // A TCP listener on a free port and a UDP socket on the same port: the
 // stand-in for another program's socket that sits on the port.
 fn udp_held(cfg: tls.Config) -> (tls.Listener, net.Udp)! {
