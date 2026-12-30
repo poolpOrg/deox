@@ -5700,7 +5700,13 @@ handler runs on the stack it interrupts. `deox build
 -buildmode=c-archive -o libNAME.a` writes a static library of the
 program's objects and the runtime's, with `libNAME.h` beside it, which
 declares each export with C's standard types (`int32_t`, `double`, the
-`@c` structs it names) and says in a comment what to link with. The
+`@c` structs it names) and says in a comment what to link with. A
+program links at most one deox c-archive: each carries the runtime and
+an entry of its own, so a second fails to link, and the linker names
+`deox_one_c_archive_per_program_build_the_others_c_shared` among the
+symbols it finds twice, as the header's comment says. Two deox
+libraries in one process are built `c-shared`, each with its own
+runtime, as below. The
 package has no `main`, and exports something; a parameter the header
 cannot spell in C (a tuple, a slice, a plain struct) is refused at the
 build, with what it can take. The runtime starts on the first call into
