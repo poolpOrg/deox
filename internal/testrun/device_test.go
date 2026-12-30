@@ -394,12 +394,14 @@ int main(int argc, char **argv) {
 // macOS, whose session and terminal rules are the ones this covers: a
 // small C launcher leads the session, as util-linux's setsid(1) did,
 // and the test asks getsid(0) == getpid(). With O_NOCTTY taken off
-// os.open's path the test fails on both, the batch hung up with its
-// terminal (#2299). That adbd's shell runs the line so is the Android
-// job's to show.
+// os.open's path the test fails on Linux, the batch hung up with its
+// terminal. On macOS it does not: apple.yml's run 52700898382, on a
+// probe branch with DX_NOCTTY 0, passed it, so there it holds the
+// session and the pty and does not detect a missing O_NOCTTY (#2299).
+// That adbd's shell runs the line so is the Android job's to show.
 func TestBatchSessionLeader(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		t.Skip("the fixture's session and terminal are Linux's and macOS's; run on those")
+		t.Skip("the fixture's session launcher and pty are POSIX's, run on Linux and macOS; a missing O_NOCTTY is detected on Linux only (macOS passed without it, apple run 52700898382)")
 	}
 	cc, err := exec.LookPath(target.HostCC(target.OnPath))
 	if err != nil {
