@@ -32,6 +32,11 @@ import (
 // is told so.
 const showFunc = "__repl_show"
 
+// shownParam is the parameter of showFunc: an error about the value an
+// input shows names it, a cascade of the input's own error, and so
+// names showFunc, which drops it beside another (#2265's review).
+const shownParam = showFunc + "n"
+
 // lineRef is how a message names another place in its file: line N,
 // or at N:M.
 var lineRef = regexp.MustCompile(`\b(?:line ([0-9]+)|at ([0-9]+):([0-9]+))\b`)
@@ -441,7 +446,7 @@ func assemble(decls []*decl, stmts []*stmt, save bool) *file {
 		f.text(d.input, d.line, d.col, d.text)
 	}
 	if !save {
-		f.synth("fn " + showFunc + "[T](v: T) {}")
+		f.synth("fn " + showFunc + "[T](" + shownParam + ": T) {}")
 	}
 	f.synth("fn main() -> Result[(), Error] {")
 	depth := 0
@@ -484,7 +489,7 @@ func assemble(decls []*decl, stmts []*stmt, save bool) *file {
 // wrote is given to input.
 func (s *Session) check(decls []*decl, stmts []*stmt, input int) (*checker.Info, []string) {
 	f := assemble(decls, stmts, false)
-	info, cerrs := checker.Check(s.cfg, s.path, []byte(f.b.String()))
+	info, cerrs := checker.Check(s.cfgFor(f), s.path, []byte(f.b.String()))
 	s.lastLocs = f.locs
 	if len(cerrs) == 0 {
 		return info, nil
@@ -514,21 +519,13 @@ func (s *Session) check(decls []*decl, stmts []*stmt, input int) (*checker.Info,
 				msg = fmt.Sprintf("%s is gone: it was a value of input %d, lost when the session restarted; compute it again, or :replay", name, in)
 			}
 		}
-		msg = lineRef.ReplaceAllStringFunc(msg, func(m string) string {
-			sub := lineRef.FindStringSubmatch(m)
-			n, _ := strconv.Atoi(sub[1] + sub[2])
-			if n < 1 || n > len(f.locs) || f.locs[n-1].input == 0 {
-				return m
-			}
-			at := f.locs[n-1]
-			if sub[1] != "" {
-				return fmt.Sprintf("[%d]:%d", at.input, at.line)
-			}
-			col, _ := strconv.Atoi(sub[3])
-			return fmt.Sprintf("at [%d]:%d:%d", at.input, at.line, col+at.col)
-		})
+		msg = inputRefs(msg, f.locs)
 		var text string
-		if l.line == 0 {
+		if at, ok := laterRead(msg, l, input, e.Pos.Col+l.col); ok {
+			// A closure of an earlier input, read by this one: the error
+			// is this input's, where it reads (#2253).
+			text = at
+		} else if l.line == 0 {
 			text = fmt.Sprintf("[%d]: %s", l.input, msg)
 		} else {
 			text = fmt.Sprintf("[%d]:%d:%d: %s", l.input, l.line, e.Pos.Col+l.col, msg)
@@ -676,6 +673,58 @@ func walkInput(info *checker.Info, s *Session, input int, visit func(ast.Stmt)) 
 		}
 	}
 	walk(body)
+}
+
+// cfgFor is the session's configuration for checking f, told which of
+// its lines the session wrote (checker.Config.Synthetic): a read there
+// is the REPL's carry or show of a value, not the program's (#2253).
+func (s *Session) cfgFor(f *file) checker.Config {
+	cfg := s.cfg
+	locs := f.locs
+	cfg.Synthetic = func(p token.Pos) bool {
+		return p.Line >= 1 && p.Line <= len(locs) && locs[p.Line-1].input == 0
+	}
+	return cfg
+}
+
+// inputRefs rewrites the places msg names in the assembled file, line N
+// or at L:C, as the inputs they are in, [I]:L; a place on a line the
+// session wrote is left as it is.
+func inputRefs(msg string, locs []loc) string {
+	return lineRef.ReplaceAllStringFunc(msg, func(m string) string {
+		sub := lineRef.FindStringSubmatch(m)
+		n, _ := strconv.Atoi(sub[1] + sub[2])
+		if n < 1 || n > len(locs) || locs[n-1].input == 0 {
+			return m
+		}
+		at := locs[n-1]
+		if sub[1] != "" {
+			return fmt.Sprintf("[%d]:%d", at.input, at.line)
+		}
+		col, _ := strconv.Atoi(sub[3])
+		return fmt.Sprintf("at [%d]:%d:%d", at.input, at.line, col+at.col)
+	})
+}
+
+// readAt is where a closure's copy refusal names its read once
+// inputRefs has written it as an input's place (closurecopy.go).
+var readAt = regexp.MustCompile(`read at \[([0-9]+)\]:([0-9]+) `)
+
+// laterRead is the refusal msg, of a stored closure at l, col its
+// column, as input's own error when the read it names is in input and
+// the closure in an earlier one: placed at the read, the closure named
+// by its place.
+func laterRead(msg string, l loc, input, col int) (string, bool) {
+	sub := readAt.FindStringSubmatch(msg)
+	if sub == nil || l.input == 0 || l.input == input || !strings.Contains(msg, "inside this closure") {
+		return "", false
+	}
+	if in, _ := strconv.Atoi(sub[1]); in != input {
+		return "", false
+	}
+	msg = strings.Replace(msg, "inside this closure", fmt.Sprintf("inside the closure at [%d]:%d:%d", l.input, l.line, col), 1)
+	msg = strings.Replace(msg, sub[0], "read here ", 1)
+	return fmt.Sprintf("[%s]:%s: %s", sub[1], sub[2], msg), true
 }
 
 // synthetic reports whether the session wrote the line of p.

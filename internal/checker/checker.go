@@ -80,6 +80,12 @@ type Config struct {
 	// the statements of one main, and a later input's let hides an
 	// earlier input's, which a local of a function may not (#1479).
 	Session bool
+	// Synthetic, for a session, reports whether the session wrote the
+	// line of a position rather than an input: a read there, its carry
+	// of a value into the next input or its show of one, is not the
+	// program's, and is not the read after a closure that SPEC §2.9
+	// refuses (#2253).
+	Synthetic func(token.Pos) bool
 	// StdRoot is the directory holding the standard library packages.
 	StdRoot string
 	// Test selects the test build of the entry package: its _test.dx

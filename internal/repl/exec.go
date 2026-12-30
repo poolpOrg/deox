@@ -183,7 +183,7 @@ func assembleInput(decls []*decl, st *stmt, p *program) {
 	for _, path := range paths {
 		f.synth(fmt.Sprintf("import %q", path))
 	}
-	f.synth("fn " + showFunc + "[T](v: T) {}")
+	f.synth("fn " + showFunc + "[T](" + shownParam + ": T) {}")
 	list := func(vs []value, each func(value) string) string {
 		var out []string
 		for _, v := range vs {
@@ -300,7 +300,7 @@ func word(name string) *regexp.Regexp {
 func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 	for try := 0; ; try++ {
 		assembleInput(s.decls, st, p)
-		info, cerrs := checker.Check(s.cfg, s.path, []byte(p.f.b.String()))
+		info, cerrs := checker.Check(s.cfgFor(p.f), s.path, []byte(p.f.b.String()))
 		if len(cerrs) == 0 {
 			return info, nil
 		}
@@ -343,7 +343,7 @@ func (s *Session) checkInput(st *stmt, p *program) (*checker.Info, []string) {
 				if i := e.Pos.Line - 1; e.File == s.path && i >= 0 && i < len(p.f.locs) && p.f.locs[i].input != 0 {
 					l = p.f.locs[i]
 				}
-				msg := e.Msg
+				msg := inputRefs(e.Msg, p.f.locs)
 				if name, ok := strings.CutPrefix(msg, "undefined: "); ok {
 					if in, ok := s.taken[name]; ok {
 						msg = fmt.Sprintf("%s is gone: input %d took it and failed, which ended it; compute it again", name, in)
