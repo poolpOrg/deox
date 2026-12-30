@@ -207,18 +207,19 @@ modes the runtime:
 - does not set `SIGPIPE` to ignored (a program does, `dx_os_init` in
   `deox_os_posix.c`) but asks each socket not to raise it
   (`MSG_NOSIGNAL` on Linux and Android, `SO_NOSIGPIPE` on Darwin);
-- installs no handler for a signal the program did not ask for. The
-  task dump's is armed only when `DEOX_TASKDUMP` names a signal: a
-  program arms it on `SIGQUIT` by default, a library does not (#2375),
-  so the host's `SIGQUIT`, ART's thread dumps included, stays the
-  host's. `SIGPROF` is installed only while a CPU profile runs or a
-  dump is taken. For a signal it asks for with `os.notify`, its handler
-  replaces the host's, an app's own crash reporter included, and does
-  not chain to it (`dx_rt_signal_notify` in `deox_os_posix.c` keeps no
-  previous action; not done, step 2), and nothing puts the host's
-  back. It installs none for `SIGSEGV`, which Android's runtime takes
-  for its own null checks, and none at start: a host's actions are the
-  same after its first calls as before (TestLibrarySignals, and
+- installs no handler for a signal the program did not ask for. In a
+  library the task dump's is armed only when `DEOX_TASKDUMP` names a
+  signal (#2375), so the host's `SIGQUIT`, ART's thread dumps
+  included, stays the host's; a program arms it on `SIGQUIT` by
+  default. `SIGPROF`'s is installed when a CPU profile is started or a
+  dump is taken, both asked for, and stays installed after. For a
+  signal it asks for with `os.notify`, its handler replaces the
+  host's, an app's own crash reporter included, and does not chain to
+  it (`dx_rt_signal_notify` in `deox_os_posix.c` keeps no previous
+  action; not done, step 2), and nothing puts the host's back. It
+  installs none for `SIGSEGV`, which Android's runtime takes for its
+  own null checks, and none at start: a host's actions are the same
+  after its first calls as before (TestLibrarySignals, and
   TestAndroidLibrary on the emulator);
 - reads its `DEOX_*` variables as a program does, which an app never
   sets.
