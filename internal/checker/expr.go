@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/parser"
@@ -835,16 +836,27 @@ func (c *Checker) opQualifier(op *operand) string {
 		return "ffi"
 	}
 	name := op.fn.Name()
-	i := bytes.Index(src[op.pos.Offset:], []byte(name))
-	if i < 0 || i > 2+len(name) {
+	ident := func(b byte) bool {
+		return b == '_' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b >= 0x80
+	}
+	// The operand is at X of X.name, at the dot, or at name itself,
+	// with X before it.
+	at := op.pos.Offset
+	if src[at] == '.' {
+		at++
+	}
+	j := at
+	for j < len(src) && ident(src[j]) {
+		j++
+	}
+	if j > at && j < len(src) && src[j] == '.' && bytes.HasPrefix(src[j+1:], []byte(name)) {
+		return string(src[at:j])
+	}
+	if !bytes.HasPrefix(src[at:], []byte(name)) || at == 0 || src[at-1] != '.' {
 		return "ffi"
 	}
-	at := op.pos.Offset + i
-	if at == 0 || src[at-1] != '.' {
-		return "ffi"
-	}
-	j := at - 1
-	for j > 0 && (src[j-1] == '_' || src[j-1] >= 'a' && src[j-1] <= 'z' || src[j-1] >= 'A' && src[j-1] <= 'Z' || src[j-1] >= '0' && src[j-1] <= '9') {
+	j = at - 1
+	for j > 0 && ident(src[j-1]) {
 		j--
 	}
 	if j == at-1 {
@@ -854,12 +866,19 @@ func (c *Checker) opQualifier(op *operand) string {
 }
 
 // letNameFor is a name for a let of the function name in a message:
-// its first letter.
+// its first letter, past any leading underscores, which alone would bind
+// nothing (_hidden gives h), or f where there is none.
 func letNameFor(name string) string {
-	if name == "" {
-		return "f"
+	for _, r := range name {
+		if r == '_' {
+			continue
+		}
+		if unicode.IsLetter(r) {
+			return string(r)
+		}
+		break
 	}
-	return name[:1]
+	return "f"
 }
 
 // funcValue turns a reference to a named function into a value of its

@@ -376,7 +376,8 @@ assigned, `&` on an argument to a mut parameter, an import nothing
 uses removed, and what another language's spelling becomes in deox:
 `let` for `:=`, `None` for `nil`, `xs.len()` for `xs.len`, an f-string
 for `println("x = {}", x)`. It checks again after each round and prints a line for
-each fix; `deox fix -n` lists them and writes nothing. Your editor
+each fix, and names an error it has no fix for, with status 1; `deox
+fix -n` lists them and writes nothing. Your editor
 offers the same fixes, and the arms a match lacks, as quick fixes.
 
 `deox test DIR/...` tests every package below `DIR`, a line each, and

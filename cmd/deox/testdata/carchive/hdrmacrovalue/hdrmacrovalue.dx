@@ -1,0 +1,6 @@
+// An exported value named after a macro C's headers define (stdint.h's
+// SIZE_MAX), which no hand-kept list of them names (#2331).
+import "ffi"
+
+@export("SIZE_MAX")
+let size_max_named: ffi.c_int = 1

@@ -128,10 +128,6 @@ func (c *Checker) checkNameArg(a *ast.Attr, ident bool) (string, bool) {
 		c.chapterf(chapterLayout, a.At, "@export(%q) would take a C keyword: %s names %s in C, and no symbol can be called so; choose another name (SPEC §9)", s, s, cKeywordWhat(s))
 		return "", false
 	}
-	if ident && cStandardMacros[s] {
-		c.chapterf(chapterLayout, a.At, "@export(%q) would take a name C's standard headers define as a macro: %s; choose another name (SPEC §9)", s, s)
-		return "", false
-	}
 	if ident && runtimeMacros[s] {
 		// deox_core.h defines these as macros over the runtime's own
 		// allocator, so the export's C face would not compile; and a
@@ -167,12 +163,6 @@ func cKeywordWhat(k string) string {
 	}
 	return "a keyword"
 }
-
-// cStandardMacros are the names C's standard headers define as macros
-// that the generated C sees, and that no deox name would mean: an export
-// of one would be rewritten by the preprocessor (#2331).
-var cStandardMacros = map[string]bool{"NULL": true, "EOF": true, "offsetof": true, "assert": true,
-	"va_start": true, "va_arg": true, "va_end": true, "va_copy": true, "setjmp": true}
 
 // runtimeMacros are the C names the runtime's headers define as
 // macros, which the generated C of every unit sees (deox_core.h).

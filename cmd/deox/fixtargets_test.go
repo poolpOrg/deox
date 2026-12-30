@@ -206,6 +206,12 @@ func TestFixOnly(t *testing.T) {
 // TestFixCleanTree checks that deox fix has nothing to do on the tree,
 // on every system the tree is built for (#1511): a fix it would make is
 // either a change that belongs in the tree or a wrong fix.
+//
+// Its status is 1 where an error is left with no fix on every system
+// that checks the file (#2331), and one program of the tree, llamacpp,
+// does not check where llama.h is not installed; its errors, and no
+// others, are taken (cleanTreeLeft). Any other "no fix for" line fails
+// the test: a program that stops checking everywhere is seen.
 func TestFixCleanTree(t *testing.T) {
 	if testing.Short() {
 		t.Skip("checks std on every system")
@@ -215,9 +221,55 @@ func TestFixCleanTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, errs, code := cli(t, t.TempDir(), root, "", "fix", "-n", "-target", "all", "./std/...", "./examples/...")
-	if code != 0 || out != "" {
-		t.Errorf("deox fix -n -target all ./std/... ./examples/...: exit %d\n%s%s", code, out, errs)
+	if out != "" || code != 0 && code != 1 {
+		t.Fatalf("deox fix -n -target all ./std/... ./examples/...: exit %d\n%s%s", code, out, errs)
 	}
+	// A line a message of more than one line continues (the C
+	// compiler's words for a header not found) is its entry's.
+	var entries []string
+	for _, line := range strings.Split(strings.TrimRight(errs, "\n"), "\n") {
+		if strings.HasPrefix(line, "deox fix: ") || len(entries) == 0 {
+			entries = append(entries, line)
+		} else {
+			entries[len(entries)-1] += "\n" + line
+		}
+	}
+	var taken int
+	for _, line := range entries {
+		if line == "" {
+			continue
+		}
+		why := cleanTreeLeft(line)
+		if why == "" {
+			t.Errorf("deox fix -n -target all: a line no program of the tree is known for:\n%s", line)
+			continue
+		}
+		taken++
+		t.Logf("%s (%s)", line, why)
+	}
+	if code == 1 && taken == 0 {
+		t.Errorf("deox fix -n -target all: exit 1 with nothing left to say:\n%s", errs)
+	}
+}
+
+// cleanTreeLeft says why line, an error deox fix leaves on the tree, is
+// expected: llamacpp's, the one program of the tree that does not check
+// on every system that checks it. It is "" for any other line.
+func cleanTreeLeft(line string) string {
+	rest, ok := strings.CutPrefix(line, "deox fix: ")
+	if !ok || !strings.HasPrefix(rest, "examples/llamacpp/main.dx:") {
+		return ""
+	}
+	// import "llama.h" binds llama.cpp's header where it is installed;
+	// without it, the import fails and llama is undefined, as a value
+	// and as a type, on every system.
+	_, msg, _ := strings.Cut(rest, ": no fix for: ")
+	switch {
+	case strings.HasPrefix(msg, `cannot import "llama.h": no header llama.h`),
+		msg == "undefined: llama", msg == "undefined llama":
+		return "llama.h is not installed"
+	}
+	return ""
 }
 
 // TestFixSharedWord checks the break of #608 step 12, part 1: shared is
@@ -304,25 +356,55 @@ fn main() {
 	}
 }
 
-// TestFixSaysNoFix: deox fix on a file whose errors spell no edit, a
-// pointer builtin called outside unsafe, changes nothing and says, for
-// each, that it has no fix, rather than nothing at all (#2331).
+// TestFixSaysNoFix: deox fix's three outcomes (#2331). A file with
+// nothing to fix is left as it is, and the status is 0. A file whose
+// errors all have a fix is fixed, and the status is 0. A file with an
+// error that spells no edit, a pointer builtin called outside unsafe,
+// keeps it: deox fix says, for each, that it has no fix, rather than
+// nothing at all, makes the fixes it has, and the status is 1, as the
+// package still does not check. With several targets an error is said,
+// and the status 1, only where every target that checks the file
+// leaves it; with one, every error is.
 func TestFixSaysNoFix(t *testing.T) {
-	cache, dir := t.TempDir(), t.TempDir()
-	src := "import \"ffi\"\n\nfn main() {\n    let p = ffi.ptr_at[u8](16)\n    discard p\n}\n"
-	path := filepath.Join(dir, "main.dx")
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, errs, code := cli(t, cache, dir, "", "fix", "main.dx")
-	if code != 0 || out != "" {
-		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
-	}
-	const want = "deox fix: main.dx:4:27: no fix for: ffi.ptr_at makes a raw pointer of an integer"
-	if !strings.Contains(errs, want) {
-		t.Errorf("deox fix does not say it has no fix; want %q in:\n%s", want, errs)
-	}
-	if b, _ := os.ReadFile(path); string(b) != src {
-		t.Errorf("deox fix changed the file:\n%s", b)
+	const (
+		clean   = "fn main() {\n    println(\"hi\")\n}\n"
+		fixable = "import \"strings\"\n\nfn main() {\n    println(\"hi\")\n}\n"
+		left    = "import \"ffi\"\nimport \"strings\"\n\nfn main() {\n    let p = ffi.ptr_at[u8](16)\n    discard p\n}\n"
+	)
+	// os has no files for none/amd64: an error of that system only.
+	const oneOfThree = "import \"os\"\n\nfn main() {\n    println(os.args().len())\n}\n"
+	for _, tc := range []struct {
+		name, src, after, says string
+		code                   int
+		args                   []string
+	}{
+		{"nothing to fix", clean, clean, "", 0, nil},
+		{"all fixed", fixable, "fn main() {\n    println(\"hi\")\n}\n", "", 0, nil},
+		{"one left", left, "import \"ffi\"\n\nfn main() {\n    let p = ffi.ptr_at[u8](16)\n    discard p\n}\n",
+			"deox fix: main.dx:4:27: no fix for: ffi.ptr_at makes a raw pointer of an integer", 1, nil},
+		// With several targets, an error is said where every target
+		// that checks the file leaves it, as a fix is made.
+		{"left on every target", left, "import \"ffi\"\n\nfn main() {\n    let p = ffi.ptr_at[u8](16)\n    discard p\n}\n",
+			"deox fix: main.dx:4:27: no fix for: ffi.ptr_at makes a raw pointer of an integer", 1, []string{"-target", "linux/amd64,linux/arm64,none/amd64"}},
+		{"left on one of three", oneOfThree, oneOfThree, "", 0, []string{"-target", "linux/amd64,linux/arm64,none/amd64"}},
+		{"left on the one target", oneOfThree, oneOfThree, "deox fix: main.dx:1:1: no fix for: cannot import \"os\"", 1, []string{"-target", "none/amd64"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cache, dir := t.TempDir(), t.TempDir()
+			path := filepath.Join(dir, "main.dx")
+			if err := os.WriteFile(path, []byte(tc.src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, errs, code := cli(t, cache, dir, "", append(append([]string{"fix"}, tc.args...), "main.dx")...)
+			if code != tc.code {
+				t.Errorf("deox fix: exit %d, want %d\n%s", code, tc.code, errs)
+			}
+			if tc.says == "" && strings.Contains(errs, "no fix for") || tc.says != "" && !strings.Contains(errs, tc.says) {
+				t.Errorf("deox fix: want %q on stderr, which says:\n%s", tc.says, errs)
+			}
+			if b, _ := os.ReadFile(path); string(b) != tc.after {
+				t.Errorf("main.dx after deox fix:\n%s\nwant:\n%s", b, tc.after)
+			}
+		})
 	}
 }
