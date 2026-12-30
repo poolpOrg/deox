@@ -103,8 +103,11 @@ computes nothing on the secret, and only keeps a compiler from
 testing the mask in parts (#1916).</p>
 <p>A private key keeps its vectors in <code>List</code>s, which are wiped when
 they are dropped, and does not keep the matrix Â, which is expanded
-from ρ an entry at a time where it is used, so that signing with
-ML-DSA-87 fits in a task&#39;s stack. The strings a key leaves as are
+from ρ a row at a time where it is used. Key generation, signing and
+verification keep their vectors and the row of Â they are at in one
+workspace on the heap, wiped before they return, and hold a few
+polynomials at a time on the stack: each fits in a task&#39;s stack with
+room, in a fast build too (#2405). The strings a key leaves as are
 not wiped.</p>
 <p>This is portable code with no SIMD; the field elements are u32 in
 [0, q), multiplied by Montgomery reduction, as in Go&#39;s.</p>

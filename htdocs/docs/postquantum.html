@@ -185,13 +185,21 @@ written by multiplication and shift for both values of <code>γ2</code>, as Go's
 is. <code>MakeHint</code> is over secrets, and the hints become public with the
 signature they are part of.</p>
 <p>A private key of ML-DSA-87 holds <code>s1</code>, <code>s2</code> and <code>t0</code> in NTT form, some
-23 KiB, and the matrix <code>A</code> is 56 KiB more. A task's stack is 256 KiB
-(SPEC §6.1) and a key is a value that is passed and copied, so the key
-keeps its vectors in <code>List</code>s, which <code>Secret[T]</code>'s step 4 wipes when
-they are dropped, and <code>A</code> is not stored at all: it is expanded from
-<code>ρ</code> an entry at a time where it is used, as the reference's low-memory
-forms do. That keeps signing within a few tens of KiB of stack. The
-cost is SHAKE128 over <code>ρ</code> on every signature, which Go also pays.</p>
+23 KiB, and the matrix <code>A</code> is 56 KiB more. A task's stack is 256 KiB,
+192 KiB of it above the overflow check's margin (SPEC §6.1), and a key
+is a value that is passed and copied, so the key keeps its vectors in
+<code>List</code>s, which <code>Secret[T]</code>'s step 4 wipes when they are dropped, and
+<code>A</code> is not stored at all: it is expanded from <code>ρ</code> a row at a time
+where it is used, as the reference's low-memory forms do. The cost is
+SHAKE128 over <code>ρ</code> on every signature, which Go also pays. Key
+generation, signing and verification keep their own vectors, and the
+row of <code>A</code> they are at, in one workspace on the heap, made to its full
+size first and wiped before they return, and each row of their work
+is a call of its own (#2405). A fast build, which gives every
+temporary a stack slot of its own, held up to 200 KiB of them on the
+stack before, past a task's 192 KiB with clang; now each operation
+goes under 64 KiB deep at every set, with gcc or clang, which
+cmd/deox's TestCryptoStackDepth holds, and a release build less.</p>
 <h3 id="sha-3-over-secrets"><a href="#sha-3-over-secrets">SHA-3 over secrets</a></h3>
 <p>Both standards feed secrets to SHA-3: ML-KEM's <code>G(d || k)</code> and
 <code>J(z || c)</code> and its PRF, and nearly every call of ML-DSA's <code>H</code>.
