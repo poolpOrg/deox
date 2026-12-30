@@ -36,7 +36,10 @@ struct Named {
 // danglingGpu are the gpu lane's second-adversary probes of #2345 at
 // a7e60d7ba (w-gpu-2345-probes), each a heap-use-after-free under ASan
 // on both backends where it is to be refused, and the shapes it found
-// refused that are not.
+// refused that are not. The owner returned beside its pointer is
+// refused, as on main: its acceptance opened the caller's drop of the
+// owner under the pointer (rename's y_beside_drop, gpu's r_ownerswap,
+// syntax's s1 on #2345), and was withdrawn, a known false refusal.
 var danglingGpu = []struct {
 	name, body string
 	refused    bool
@@ -53,9 +56,14 @@ var danglingGpu = []struct {
 	{"a task of a group declared before the cstring, capturing its pointer (g_task)", "fn run(s: string) {\n    let g = task.group()\n    let c = ffi.to_cstring(s)\n    let p = c.ptr()\n    g.start(fn() {\n        time.sleep(50 * time.millisecond)\n        show(p)\n    })\n}\n", true},
 	{"a field read of a pointer into the local that holds it (g_fieldread)", "fn named(s: string) -> Named {\n    let c = ffi.to_cstring(s)\n    let p = c.ptr()\n    return Named{ c: c, p: p }\n}\n\nfn get(s: string) -> *ffi.c_char {\n    let n = named(s)\n    return n.p\n}\n", true},
 	{"a tuple's pointer into its own cstring, taken apart and the pointer returned (g_tuple)", "fn pair(s: string) -> (ffi.cstring, *ffi.c_char) {\n    let c = ffi.to_cstring(s)\n    let p = c.ptr()\n    return (c, p)\n}\n\nfn get(s: string) -> *ffi.c_char {\n    let (c, p) = pair(s)\n    discard c\n    return p\n}\n", true},
+	{"the owner returned beside its pointer, dropped by the caller under it (rename's y_beside_drop)", "fn pair(s: string) -> (ffi.cstring, *ffi.c_char) {\n    let c = ffi.to_cstring(s)\n    let p = c.ptr()\n    return (c, p)\n}\n\nfn main() {\n    let (_, p) = pair(\"x\")\n    show(p)\n}\n", true},
+	{"the owner returned beside its pointer, replaced in place under it (gpu's r_ownerswap)", "fn named(s: string) -> Named {\n    let c = ffi.to_cstring(s)\n    let p = c.ptr()\n    return Named{ c: c, p: p }\n}\n\nfn main() {\n    let mut n = named(\"x\")\n    n.c = ffi.to_cstring(\"y\")\n    show(n.p)\n}\n", true},
+	{"an owner beside its pointer and a parameter's pointer, all returned (syntax's s1)", "fn mix(p: *ffi.c_char, s: string) -> (ffi.cstring, *ffi.c_char, *ffi.c_char) {\n    let c = ffi.to_cstring(s)\n    return (c, c.ptr(), p)\n}\n\nfn mk(x: string) -> (ffi.cstring, *ffi.c_char, *ffi.c_char) {\n    let c0 = ffi.to_cstring(x)\n    let (cc, a, b) = mix(c0.ptr(), x)\n    return (cc, a, b)\n}\n", true},
+	// Known false refusals: the owner goes back whole beside its
+	// pointer, which is sound here, but a caller may drop it first.
+	{"the cstring returned beside its pointer, in a struct (ok_ownerpair)", "fn named(s: string) -> Named {\n    let c = ffi.to_cstring(s)\n    let p = c.ptr()\n    return Named{ c: c, p: p }\n}\n\nfn main() {\n    let n = named(\"x\")\n    show(n.p)\n}\n", true},
+	{"the cstring returned beside its pointer, in a tuple", "fn pair(s: string) -> (ffi.cstring, *ffi.c_char) {\n    let c = ffi.to_cstring(s)\n    let p = c.ptr()\n    return (c, p)\n}\n", true},
 	// What is accepted.
-	{"the cstring returned beside its pointer, in a struct (ok_ownerpair)", "fn named(s: string) -> Named {\n    let c = ffi.to_cstring(s)\n    let p = c.ptr()\n    return Named{ c: c, p: p }\n}\n\nfn main() {\n    let n = named(\"x\")\n    show(n.p)\n}\n", false},
-	{"the cstring returned beside its pointer, in a tuple", "fn pair(s: string) -> (ffi.cstring, *ffi.c_char) {\n    let c = ffi.to_cstring(s)\n    let p = c.ptr()\n    return (c, p)\n}\n", false},
 	{"a task of a group declared after the cstring (ok_taskorder)", "fn run(s: string) {\n    let c = ffi.to_cstring(s)\n    let p = c.ptr()\n    let g = task.group()\n    g.start(fn() {\n        time.sleep(50 * time.millisecond)\n        show(p)\n    })\n}\n", false},
 	{"a for loop's pointers used where they are made (ok_gpulocal)", "fn run(exts: List[string]) {\n    let cs = exts.map(fn(e) => ffi.to_cstring(e))\n    let mut ptrs = [*ffi.c_char][]\n    for c in cs {\n        ptrs.push(c.ptr())\n    }\n    show(ptrs[0])\n}\n", false},
 }

@@ -169,9 +169,13 @@ func TestDanglingFamily(t *testing.T) {
 // one call with no body whose pointer is not taken to carry its
 // operands; a callee that stores a pointer into another operand into
 // its mut parameter or receiver, which a summary of stores would see
-// (#2357); and a pointer made inside unsafe from ffi.address, unsafe's
-// claim. A row that turns refused is a gap closed: move it into the
-// family, and out of SPEC's list.
+// (#2357); a pointer into a while let's or a match's binding of a value
+// popped or made by a call, kept in a variable declared outside, and a
+// pointer handed with a task's group to a callee that starts the task
+// (gpu's round 2 on #2345, each accepted on main too); and a pointer
+// made inside unsafe from ffi.address, unsafe's claim. A row that turns
+// refused is a gap closed: move it into the family, and out of SPEC's
+// list.
 func TestDanglingNotSeen(t *testing.T) {
 	for _, c := range []struct{ name, src string }{
 		{"a C function that gives back a pointer into its argument", `import "ffi"
@@ -223,6 +227,74 @@ fn mk() -> *int {
     unsafe {
         return ffi.ptr_at[int](ffi.address(&n))
     }
+}
+`},
+		{"a while let's binding of a popped value, its pointer kept outside the loop (gpu's r_whilelet)", `import "ffi"
+
+extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
+
+fn show(p: *ffi.c_char) {
+    unsafe {
+        println(f"{strlen(p)}")
+    }
+}
+
+fn run(xs: List[string]) {
+    let keep = ffi.to_cstring("kept")
+    let mut last = keep.ptr()
+    let mut cs = xs.map(fn(e) => ffi.to_cstring(e))
+    while let Some(c) = cs.pop() {
+        last = c.ptr()
+    }
+    show(last)
+}
+`},
+		{"a match's binding of a call's result, its pointer kept outside the match (gpu's r_matchcall)", `import "ffi"
+
+extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
+
+fn show(p: *ffi.c_char) {
+    unsafe {
+        println(f"{strlen(p)}")
+    }
+}
+
+fn mk(s: string) -> Option[ffi.cstring] => Some(ffi.to_cstring(s))
+
+fn run(s: string) {
+    let keep = ffi.to_cstring("kept")
+    let mut p = keep.ptr()
+    match mk(s) {
+        Some(c) => p = c.ptr()
+        None => println("none")
+    }
+    show(p)
+}
+`},
+		{"a group handed with the pointer to a callee that starts the task (gpu's r_groupparam)", `import "ffi"
+import "task"
+
+extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
+
+fn show(p: *ffi.c_char) {
+    unsafe {
+        println(f"{strlen(p)}")
+    }
+}
+
+fn reader(g: task.Group, p: *ffi.c_char) {
+    g.start(fn() {
+        show(p)
+    })
+}
+
+fn run(s: string) {
+    let g = task.group()
+    {
+        let c = ffi.to_cstring(s)
+        reader(g, c.ptr())
+    }
+    g.wait()
 }
 `},
 	} {
