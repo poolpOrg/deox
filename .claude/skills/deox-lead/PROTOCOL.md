@@ -154,13 +154,13 @@ on with whatever else is yours.
 
   `env -u DISPLAY -u WAYLAND_DISPLAY` keeps GTK and SDL tests off the
   user's screen. internal/checker in full needs `-timeout 30m`: it took
-  688 s on CI's amd64 runner and 782 s on arm64 (main's run 52748225206),
-  and 745 to 888 s on this desk at load, past go test's default 10
-  minutes; CI gives it 25 (#2352 is to make it faster). Run compiler
-  probes and experiments under a memory limit, `ulimit -v 8000000` or
-  `systemd-run --user --scope -p MemoryMax=8G`, and a `timeout`: a
-  runaway compiler once took the machine down. ASan binaries are the
-  exception, since they need the address space.
+  688 s on CI's amd64 runner and 782 s on arm64 (main's run
+  52748225206), and 745 to 888 s on this desk at load, past go test's
+  default 10 minutes; CI gives it 25 (#2352 is to make it faster). Run
+  compiler probes and experiments under a memory limit, `ulimit -v
+  8000000` or `systemd-run --user --scope -p MemoryMax=8G`, and a
+  `timeout`: a runaway compiler once took the machine down. ASan
+  binaries are the exception, since they need the address space.
 - **Design questions.** The tracker's "Decided" section, SPEC.md and
   SYNTAX.md are the spec, with the answers in `$AGENTS/scope.md`. What
   they leave open is the user's to decide: send `BLOCKED`, and never
