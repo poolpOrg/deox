@@ -5546,7 +5546,12 @@ kept past the statement a temporary owner is dropped at; returned when
 the owner is a local of the function or of the closure returning it;
 or assigned to a variable declared outside the block the owner is
 dropped at the end of, a mut parameter and a variable a closure
-changes among them, or to a field of one. Each is seen through a
+changes among them, or to a field of one; a match arm's, an `if let`'s
+or a `for` loop's binding over a local is a part of it; and a pointer
+handed to a value declared before its owner whose drop runs code, a
+task's group or scope or a type with a `drop`, is refused, as the
+drop would read it after the owner is gone. An owner returned whole
+beside its pointer, `(c, c.ptr())`, goes with it. Each is seen through a
 literal's fields and elements and a variant's payload, `Some` and
 `Ok` among them, at any depth, and through calls (#2333): each
 function's and closure's body is summarized, to a fixed point, by which
