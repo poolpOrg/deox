@@ -24,8 +24,9 @@
 #                 changed
 #   fixtures-err  internal/checker's TestErrors, likewise
 #   edited        the share's edited tests, first, with nothing installed:
-#                 for ci.yml, fast=true, driver=true or cgen=true for the
-#                 jobs whose tools those that skipped for a tool need,
+#                 for ci.yml, fast=true, driver=true, cgen=true or
+#                 windows=true for the jobs whose tools those that skipped
+#                 for a tool need,
 #                 which unit then runs again (and only those)
 # With QUICK_ARM64=1 (ci.yml's quick-arm64, on an arm64 runner), edited
 # and unit take the edited tests alone, of the packages main's arm64 job
@@ -507,10 +508,20 @@ frontend_changed() {
 	grep -qE '^(internal/(lexer|token|parser|ast|expand|bind|types|checker)|std)/' <<< "$changed"
 }
 
-# edited PKG: the tests the change edits in PKG's changed _test.go
+# edited PKG: the tests the change edits in PKG (edited_all), less
+# those only a device job runs (device_test): edited_plan names those
+# in an annotation instead, as main's to run.
+edited() {
+	local t
+	edited_all "$1" | while IFS= read -r t; do
+		device_test "$1" "$t" || echo "$t"
+	done
+}
+
+# edited_all PKG: the tests the change edits in PKG's changed _test.go
 # files, one a line: the funcs whose lines the diff adds, changes or
 # deletes, or every func of the file when there is no diff to read.
-edited() {
+edited_all() {
 	local p=${1#./} f lines
 	{
 	guard_edited "$p"
@@ -698,7 +709,11 @@ run() {
 # tier's jobs restore from their caches (python3's modules, Jupyter's):
 # those run there, after the merge. The quick unit job installs the rest
 # of the owning job's tools first (ci.yml, the needs step: needs below).
-eval "$(grep -E '^skips_(fast|sde|driver|cgen)=' scripts/test.sh)"
+eval "$(grep -E '^skips_(fast|sde|driver|cgen|cross)=' scripts/test.sh)"
+# The tests test.sh hands to a job of their own, out of their package's:
+# the mingw-w64 ones to windows-cross, the NDK's and Xcode's to the
+# android and ios jobs, all three main's.
+eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
 # secret-scan's tests, which the heavy part leaves to it.
 eval "$(grep -E '^secret_tests=' scripts/test.sh)"
 # The fast job's tests that main's arm64 job leaves out (job_fast's -skip).
@@ -714,15 +729,64 @@ not_here=': python3 with the [a-z0-9_]+ module is not installed|: jupyter_client
 # shellcheck disable=SC2154 # skips_* are set by the eval of test.sh's lists above
 edited_skips() {
 	case "${1#./}" in
-	cmd/deox) echo "$skips_driver|$not_here" ;;
+	cmd/deox) echo "$skips_driver|$skips_cross|$not_here" ;;
 	internal/cgen) echo "$skips_cgen|$not_here" ;;
 	tools/frontend*) echo "^\$" ;;
 	*) echo "$skips_fast|^TestTreeSitter[A-Za-z]+: tree-sitter is not installed|$not_here" ;;
 	esac
 }
 
-# toolset PKG: the full-tier job whose tools a test of PKG needs.
+# matches_run PATTERN NAME: whether go test's -run PATTERN takes NAME
+# (T, or T/S for a subtest) as its own: each alternative split at "/"
+# as go test splits it, its first part over T and its second over S. An
+# alternative with a subtest part takes only those subtests, never T
+# alone: test.sh gives TestCrossObjects's windows_ subtests to
+# windows-cross and the rest of it to the driver. It splits at every
+# "|", so a pattern with a grouped alternation (^Test(A|B)$) would be
+# misread: ci-quick-test.sh holds test.sh's four lists to having none.
+matches_run() {
+	local alt top sub ntop=${2%%/*} nsub=
+	[[ $2 == */* ]] && nsub=${2#*/}
+	while IFS= read -r alt; do
+		top=${alt%%/*}
+		sub=
+		[[ $alt == */* ]] && sub=${alt#*/}
+		[[ $ntop =~ $top ]] || continue
+		[ -z "$sub" ] && return 0
+		[[ -n $nsub && $nsub =~ $sub ]] && return 0
+	done < <(tr '|' '\n' <<< "$1")
+	return 1
+}
+
+# cross_test PKG TEST: whether test.sh runs TEST of PKG in windows-cross
+# (driver_cross, cgen_cross), not in PKG's job.
+# shellcheck disable=SC2154 # set by the eval of test.sh's lists above
+cross_test() {
+	case "${1#./}" in
+	cmd/deox) matches_run "$driver_cross" "$2" ;;
+	internal/cgen) matches_run "$cgen_cross" "$2" ;;
+	*) return 1 ;;
+	esac
+}
+
+# device_test PKG TEST: whether TEST of PKG is the android or ios job's
+# (driver_android, driver_ios): it needs the NDK and an emulator, or
+# Xcode, which no Linux runner of the quick tier has.
+# shellcheck disable=SC2154 # set by the eval of test.sh's lists above
+device_test() {
+	[ "${1#./}" = cmd/deox ] || return 1
+	matches_run "$driver_android|$driver_ios" "$2"
+}
+
+# toolset PKG [TEST]: the full-tier job whose tools a test of PKG needs:
+# for TEST (a name, T or T/S as a skip line gives it) that test.sh hands
+# to windows-cross (cross_test), windows, whose one tool is the mingw-w64
+# compiler.
 toolset() {
+	if [ -n "${2:-}" ] && cross_test "$1" "$2"; then
+		echo windows
+		return
+	fi
 	case "${1#./}" in
 	cmd/deox) echo driver ;;
 	internal/cgen) echo cgen ;;
@@ -897,6 +961,7 @@ def apt(job, name):
 quick = {st["with"]["name"]: st["with"]["packages"].split()
          for st in jobs["quick"]["steps"] if "actions/apt" in st.get("uses", "")}
 want = {"fast": apt("fast", "fast"), "driver": apt("driver", "driver"),
+        "windows-cross": apt("windows-cross", "windows-cross"),
         "backends-c": [i for i in jobs["backends"]["strategy"]["matrix"]["include"] if i["half"] == "c"][0]["packages"].split()}
 bad = [n for n in want if quick.get(n) != want[n]]
 for n in bad:
@@ -1224,6 +1289,25 @@ plan() {
 	data_plan
 }
 
+# device_edited PKG: an annotation on the run, and a line of the job's
+# summary, for each test the change edits in PKG that only a device job
+# runs, on main (device_test): no runner of a pull request's has the NDK
+# and an emulator, or Xcode, so the test is not run here, and its
+# reviewer is told so by name. Once a change, from the share that holds
+# PKG's edited tests.
+# shellcheck disable=SC2154 # set by the eval of test.sh's lists above
+device_edited() {
+	local t job line
+	edited_all "$1" | while IFS= read -r t; do
+		device_test "$1" "$t" || continue
+		job=android
+		matches_run "$driver_ios" "$t" && job=ios
+		line="$t (${1#./}) is edited by this change and runs on main only, in the $job job: no pull-request runner has its tools. Run it where you have them, or watch main's $job job after the merge."
+		echo "::warning title=An edited test main runs alone::$line" >&2
+		[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+	done
+}
+
 # edited_plan: plan's lines for the packages whose edited tests this
 # share holds, and none other: no go test -list of a package the share
 # has no edited test of (plan's, for every package, is the unit step's),
@@ -1240,6 +1324,7 @@ edited_plan() {
 		i=$((i + 1))
 		[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
 		arm64_takes "$p" || continue
+		device_edited "$p"
 		ed=$(edited "$p")
 		[ -n "$ed" ] || continue
 		s=$(skips "$p" "$ed")
@@ -1301,8 +1386,9 @@ heavy() {
 # skips for another, a tool missing here, is left for unit to run again
 # with that job's tools, the whole test (a subtest's skip names the test
 # it is in), and its job printed for ci.yml's steps: fast=true,
-# driver=true or cgen=true. A test that edits nothing pays nothing more
-# than its own run.
+# driver=true, cgen=true, or windows=true for a test windows-cross runs
+# (toolset). A test that edits nothing pays nothing more than its own
+# run.
 edited_first() {
 	local p mine theirs s allow line name
 	rm -rf "$edited_state"
@@ -1343,10 +1429,10 @@ edited_first() {
 			# matches nothing, the slash being inside the group; the
 			# whole test runs again, as strictly.
 			name=${line%%:*}
+			echo "$(toolset "$p" "$name")=true"
 			name=${name%%/*}
 			grep -qxF "$p"$'\037'"$name" "$edited_state/retry" ||
 				printf '%s\037%s\n' "$p" "$name" >> "$edited_state/retry"
-			echo "$(toolset "$p")=true"
 		done <<< "$last_skipped"
 	done < <(edited_plan)
 	# This share's std packages that link a library this runner lacks

@@ -560,6 +560,43 @@ grep -q 'retry: ./internal/tutorial TestOutputs' <<< "$got" || { echo "FAIL: edi
 grep -q 'ran: .*TestOutputs' <<< "$got" && { echo "FAIL: edited_first ran TestOutputs before the fast list: $got" >&2; status=1; }
 grep -q 'ran: .*TestBlocks' <<< "$got" || { echo "FAIL: edited_first did not run TestBlocks: $got" >&2; status=1; }
 
+# The tests test.sh hands to a job of their own (#2306's red): an
+# edited TestWindows… of cmd/deox, or TestCrossObjects's windows_
+# subtest, asks for windows-cross's list, not the driver's; TestCrossObjects
+# alone stays the driver's; the android and ios jobs' tests are left out
+# of the edited run and named in an annotation as main's.
+# shellcheck disable=SC2034,SC2154,SC2317 # read by, set by or called from what is eval'd from ci-quick.sh and test.sh
+got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
+	eval "$(sed -n '/^matches_run()/,/^}/p; /^cross_test()/,/^}/p; /^device_test()/,/^}/p; /^toolset()/,/^}/p' scripts/ci-quick.sh)"
+	for t in './cmd/deox TestWindowsStdTests' './cmd/deox TestWindowsExamples/grid' './cmd/deox TestCrossObjects/windows_amd64' './cmd/deox TestCrossObjects' './cmd/deox TestCrossObjects/linux_arm64' './cmd/deox TestBuild' './internal/cgen TestWindowsRuntimeWarnings' './internal/cgen TestPrograms' './internal/x TestWindowsY'; do
+		read -r p n <<< "$t"
+		echo "$n=$(toolset "$p" "$n")"
+	done
+	for t in TestAndroidExamples TestAndroidExamples/greet TestIOSExamples TestWindowsStdTests; do
+		device_test ./cmd/deox "$t" && echo "$t=device"
+	done
+	device_test ./internal/cgen TestAndroidExamples && echo cgen=device) | paste -sd' ')
+# matches_run splits a pattern at every "|": none of the four lists
+# may group an alternation, which it would misread.
+# shellcheck disable=SC2154 # set by the eval of test.sh's lines
+for v in $(eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"; printf '%s\n' "$driver_cross" "$cgen_cross" "$driver_android" "$driver_ios"); do
+	case "$v" in *'('*) echo "FAIL: test.sh's list '$v' groups an alternation, which ci-quick.sh's matches_run splits at every |" >&2; status=1 ;; esac
+done
+want='TestWindowsStdTests=windows TestWindowsExamples/grid=windows TestCrossObjects/windows_amd64=windows TestCrossObjects=driver TestCrossObjects/linux_arm64=driver TestBuild=driver TestWindowsRuntimeWarnings=windows TestPrograms=cgen TestWindowsY=fast TestAndroidExamples=device TestAndroidExamples/greet=device TestIOSExamples=device'
+[ "$got" = "$want" ] || { echo "FAIL: toolset and device_test by test:" >&2; echo "  got:  $got" >&2; echo "  want: $want" >&2; status=1; }
+# shellcheck disable=SC2034,SC2154,SC2317 # read by, set by or called from what is eval'd from ci-quick.sh and test.sh
+got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_ios)=' scripts/test.sh)"
+	eval "$(sed -n '/^matches_run()/,/^}/p; /^device_test()/,/^}/p; /^edited()/,/^}/p; /^device_edited()/,/^}/p' scripts/ci-quick.sh)"
+	edited_all() { printf '%s\n' TestAndroidExamples TestBuild TestIOSExamples; }
+	GITHUB_STEP_SUMMARY=
+	echo "edited: $(edited ./cmd/deox | paste -sd' ')"
+	device_edited ./cmd/deox 2>&1) )
+grep -qx 'edited: TestBuild' <<< "$got" || { echo "FAIL: edited keeps a device job's test: $got" >&2; status=1; }
+grep -qxF "::warning title=An edited test main runs alone::TestAndroidExamples (cmd/deox) is edited by this change and runs on main only, in the android job: no pull-request runner has its tools. Run it where you have them, or watch main's android job after the merge." <<< "$got" ||
+	{ echo "FAIL: device_edited's annotation for TestAndroidExamples: $got" >&2; status=1; }
+grep -qF 'TestIOSExamples (cmd/deox) is edited by this change and runs on main only, in the ios job' <<< "$got" || { echo "FAIL: device_edited names no ios job for TestIOSExamples: $got" >&2; status=1; }
+grep -qF 'TestBuild' <<< "$(grep '^::warning' <<< "$got")" && { echo "FAIL: device_edited annotates TestBuild: $got" >&2; status=1; }
+
 # The grammar's rows (editors-any): editors/ runs ./editors whole; a
 # changed .dx under each of the grammar's corpus directories, and an err
 # fixture the grammar parses, is parsed; an err fixture in errSyntax,
