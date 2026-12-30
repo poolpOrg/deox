@@ -264,8 +264,8 @@ fn (a: Vec3[U]) dot(b: Vec3[U]) -> float[U**2] {
   odd exponent has no square root and is refused.
 
 A number with a unit is **not** `numeric`. Today a named number is:
-`fn mean[T: numeric](xs: []T) -> T` accepts a list of `Meters`. But
-`fn square[T: numeric](x: T) -> T { return x * x }` would then claim
+`pub fn mean[T: numeric](xs: []T) -> T` accepts a list of `Meters`. But
+`pub fn square[T: numeric](x: T) -> T { return x * x }` would then claim
 that a square metre is a metre, and the body, checked once, cannot
 know. Generic code over dimensions uses a unit parameter, which is
 what lets the checker see the product.

@@ -128,6 +128,15 @@ on with whatever else is yours.
   ruleset does not ask for that, and each such merge reruns every job
   on a change main's own run already tests (49 of the same 322 runs,
   16% of the minutes).
+- **GitHub's API budget** (lanes.md rule 27). Every session shares the
+  user's token and its hourly limit, which the sessions ran out of on
+  30 December. Never run `gh run watch` or `gh pr checks --watch`
+  without `--interval 90` or more: at its default, one watch reads
+  every 3 seconds and spends about half the hour's budget. Only one
+  session waits on a given PR, reading at most once every 90 seconds,
+  or with `gh event listen`, which waits for an event instead of
+  polling. Run `scripts/ci-red-prs.sh` once per pause, never in a
+  loop.
 - **Generated lists.** `docs/README.md`'s table and `SPEC.md`'s std lists
   come from `go run ./internal/lists`. On a conflict there, take either
   side, then regenerate. Never edit them by hand.
