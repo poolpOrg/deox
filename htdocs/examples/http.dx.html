@@ -34,7 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>http.dx</b></nav>
 <main>
 <p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/http.dx">Run in the playground</a> <a class="btn" href="http.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">// An HTTP server and a client for it, in one program. The server hands
+<pre class="code source" data-lang="dx">@build(os != "none" &amp;&amp; os != "wasi")
+
+// An HTTP server and a client for it, in one program. The server hands
 // each request to a copy of the handler, so the hit counter lives in a
 // task of its own that answers over channels: that is how shared state
 // crosses tasks here.

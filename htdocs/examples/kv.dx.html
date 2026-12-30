@@ -34,7 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>kv.dx</b></nav>
 <main>
 <p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/kv.dx">Run in the playground</a> <a class="btn" href="kv.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">// A key-value server with a line protocol over persistent connections,
+<pre class="code source" data-lang="dx">@build(os != "none" &amp;&amp; os != "wasi")
+
+// A key-value server with a line protocol over persistent connections,
 // and a client load test of it in the same program. One task owns the
 // map and answers commands sent over a channel, each with its own reply
 // channel; every connection is a task that buffers partial reads and

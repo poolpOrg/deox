@@ -34,7 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>fetch.dx</b></nav>
 <main>
 <p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/fetch.dx">Run in the playground</a> <a class="btn" href="fetch.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">// fetch: check a list of URLs over HTTP, several at a time, and print
+<pre class="code source" data-lang="dx">@build(os != "none" &amp;&amp; os != "wasi")
+
+// fetch: check a list of URLs over HTTP, several at a time, and print
 // a table of what each one answered.
 //
 //   fetch [-j N] [-timeout D] [-tries N] [-backoff D] URL...

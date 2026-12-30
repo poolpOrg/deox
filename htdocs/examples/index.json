@@ -46,7 +46,7 @@
  {
   "name": "chat",
   "file": "examples/chat.dx",
-  "title": "A chat broker over TCP with a line protocol.",
+  "title": "",
   "wasm": false,
   "kind": "example"
  },
@@ -112,7 +112,7 @@
  {
   "name": "fetch",
   "file": "examples/fetch.dx",
-  "title": "Check a list of URLs over HTTP, several at a time, and print a table of what each one answered.",
+  "title": "",
   "wasm": false,
   "kind": "example"
  },
@@ -169,7 +169,7 @@
  {
   "name": "http",
   "file": "examples/http.dx",
-  "title": "An HTTP server and a client for it, in one program.",
+  "title": "",
   "wasm": false,
   "kind": "example"
  },
@@ -184,7 +184,7 @@
  {
   "name": "kv",
   "file": "examples/kv.dx",
-  "title": "A key-value server with a line protocol over persistent connections, and a client load test of it in the same program.",
+  "title": "",
   "wasm": false,
   "kind": "example"
  },
@@ -286,7 +286,7 @@
  {
   "name": "mk",
   "file": "examples/mk.dx",
-  "title": "A task runner.",
+  "title": "",
   "wasm": false,
   "kind": "example"
  },
@@ -434,7 +434,7 @@
  {
   "name": "tone",
   "file": "examples/tone.dx",
-  "title": "A sine on the default audio output, at a frequency the main task sets while the audio thread plays it.",
+  "title": "",
   "wasm": false,
   "kind": "example"
  },

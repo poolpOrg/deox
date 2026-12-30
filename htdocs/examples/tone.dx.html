@@ -34,7 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>tone.dx</b></nav>
 <main>
 <p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/tone.dx">Run in the playground</a> <a class="btn" href="tone.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">// tone: a sine on the default audio output, at a frequency the main
+<pre class="code source" data-lang="dx">@build(os != "none" &amp;&amp; os != "wasi")
+
+// tone: a sine on the default audio output, at a frequency the main
 // task sets while the audio thread plays it.
 //
 //   tone HZ...       play each frequency for half a second, in turn

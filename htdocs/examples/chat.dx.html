@@ -34,7 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>chat.dx</b></nav>
 <main>
 <p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/chat.dx">Run in the playground</a> <a class="btn" href="chat.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">// chat: a chat broker over TCP with a line protocol.
+<pre class="code source" data-lang="dx">@build(os != "none" &amp;&amp; os != "wasi")
+
+// chat: a chat broker over TCP with a line protocol.
 //
 //   chat serve PORT   serve on 127.0.0.1:PORT until interrupted
 //   chat selftest     start a broker in-process, run scripted clients
