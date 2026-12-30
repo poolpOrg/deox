@@ -471,6 +471,11 @@ got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scrip
 printf '#!/bin/sh\ncase "$2" in ./docs/...) echo "ok    z"; echo "skip  w (not built for linux/amd64)"; echo "docs/chapters/code/arenas_outside.dx:3:1: refused"; echo "FAIL  docs/chapters/code"; echo "FAIL: 1 of 3 packages failed for linux/amd64, 1 not built"; exit 1 ;; esac\necho "ok    y"\necho "ok: 1 packages for linux/amd64, 0 not built"\n' > "$tmp/trees/deox-quick"
 got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"; QUICK_DEOX=$tmp/trees/deox-quick checker_trees > /dev/null 2>&1; echo $?)
 [ "$got" = 0 ] || { echo "FAIL: checker_trees miscounted a failing tree with a skipped package" >&2; status=1; }
+# A lone program passed over in a directory of programs has a skip line
+# naming its .dx file (#2366): not a package, so 2 of 2, not 3.
+printf '#!/bin/sh\necho "ok    z"\necho "skip  docs/chapters/code/web_fetch_wasi.dx (not built for linux/amd64)"\necho "ok    docs/chapters/code"\necho "ok: 2 packages for linux/amd64, 0 not built"\n' > "$tmp/trees/deox-quick"
+got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"; QUICK_DEOX=$tmp/trees/deox-quick checker_trees > /dev/null 2>&1; echo $?)
+[ "$got" = 0 ] || { echo "FAIL: checker_trees counted a lone program's skip line as a package" >&2; status=1; }
 # A package that fails with no file named (an import cycle) fails.
 printf '#!/bin/sh\necho "ok    a"\necho "import cycle"\necho "FAIL  docs/x/code"\necho "FAIL: 1 of 2 packages failed for linux/amd64, 0 not built"\nexit 1\n' > "$tmp/trees/deox-quick"
 got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p; /^quick_deox() {/,/^}/p' scripts/ci-quick.sh)"; QUICK_DEOX=$tmp/trees/deox-quick checker_trees > /dev/null 2>&1; echo $?)
@@ -569,28 +574,28 @@ grep -q 'ran: .*TestBlocks' <<< "$got" || { echo "FAIL: edited_first did not run
 # alone stays the driver's; the android and ios jobs' tests are left out
 # of the edited run and named in an annotation as main's.
 # shellcheck disable=SC2034,SC2154,SC2317 # read by, set by or called from what is eval'd from ci-quick.sh and test.sh
-got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"
+got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios|driver_macos)=' scripts/test.sh)"
 	eval "$(sed -n '/^matches_run()/,/^}/p; /^cross_test()/,/^}/p; /^device_test()/,/^}/p; /^toolset()/,/^}/p' scripts/ci-quick.sh)"
 	for t in './cmd/deox TestWindowsStdTests' './cmd/deox TestWindowsExamples/grid' './cmd/deox TestCrossObjects/windows_amd64' './cmd/deox TestCrossObjects' './cmd/deox TestCrossObjects/linux_arm64' './cmd/deox TestBuild' './internal/cgen TestWindowsRuntimeWarnings' './internal/cgen TestPrograms' './internal/x TestWindowsY'; do
 		read -r p n <<< "$t"
 		echo "$n=$(toolset "$p" "$n")"
 	done
-	for t in TestAndroidExamples TestAndroidExamples/greet TestAndroidLibrary TestIOSExamples TestWindowsStdTests; do
+	for t in TestAndroidExamples TestAndroidExamples/greet TestAndroidLibrary TestIOSExamples TestHardenedMachO TestWindowsStdTests; do
 		device_test ./cmd/deox "$t" && echo "$t=device"
 	done
 	device_test ./internal/cgen TestAndroidExamples && echo cgen=device) | paste -sd' ')
-# matches_run splits a pattern at every "|": none of the five lists
+# matches_run splits a pattern at every "|": none of the six lists
 # may group an alternation, which it would misread.
 # shellcheck disable=SC2154 # set by the eval of test.sh's lines
-for v in $(eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"; printf '%s\n' "$driver_cross" "$cgen_cross" "$driver_android" "$driver_android_device" "$driver_ios"); do
+for v in $(eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios|driver_macos)=' scripts/test.sh)"; printf '%s\n' "$driver_cross" "$cgen_cross" "$driver_android" "$driver_android_device" "$driver_ios" "$driver_macos"); do
 	case "$v" in *'('*) echo "FAIL: test.sh's list '$v' groups an alternation, which ci-quick.sh's matches_run splits at every |" >&2; status=1 ;; esac
 done
-want='TestWindowsStdTests=windows TestWindowsExamples/grid=windows TestCrossObjects/windows_amd64=windows TestCrossObjects=driver TestCrossObjects/linux_arm64=driver TestBuild=driver TestWindowsRuntimeWarnings=windows TestPrograms=cgen TestWindowsY=fast TestAndroidExamples=device TestAndroidExamples/greet=device TestAndroidLibrary=device TestIOSExamples=device'
+want='TestWindowsStdTests=windows TestWindowsExamples/grid=windows TestCrossObjects/windows_amd64=windows TestCrossObjects=driver TestCrossObjects/linux_arm64=driver TestBuild=driver TestWindowsRuntimeWarnings=windows TestPrograms=cgen TestWindowsY=fast TestAndroidExamples=device TestAndroidExamples/greet=device TestAndroidLibrary=device TestIOSExamples=device TestHardenedMachO=device'
 [ "$got" = "$want" ] || { echo "FAIL: toolset and device_test by test:" >&2; echo "  got:  $got" >&2; echo "  want: $want" >&2; status=1; }
 # shellcheck disable=SC2034,SC2154,SC2317 # read by, set by or called from what is eval'd from ci-quick.sh and test.sh
-got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"
+got=$( (eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios|driver_macos)=' scripts/test.sh)"
 	eval "$(sed -n '/^matches_run()/,/^}/p; /^device_test()/,/^}/p; /^edited()/,/^}/p; /^edited_all()/,/^}/p; /^device_edited()/,/^}/p' scripts/ci-quick.sh)"
-	edited_kinds() { printf '%s own\n' TestAndroidExamples TestBuild TestIOSExamples; }
+	edited_kinds() { printf '%s own\n' TestAndroidExamples TestBuild TestIOSExamples TestHardenedMachO; }
 	left_test() { return 1; }
 	GITHUB_STEP_SUMMARY=
 	echo "edited: $(edited ./cmd/deox | paste -sd' ')"
@@ -599,6 +604,12 @@ grep -qx 'edited: TestBuild' <<< "$got" || { echo "FAIL: edited keeps a device j
 grep -qxF "::warning title=An edited test main runs alone::TestAndroidExamples (cmd/deox) is edited by this change and runs on main only, in the android job: no pull-request runner has its tools. Run it where you have them, or watch main's android job after the merge." <<< "$got" ||
 	{ echo "FAIL: device_edited's annotation for TestAndroidExamples: $got" >&2; status=1; }
 grep -qF 'TestIOSExamples (cmd/deox) is edited by this change and runs on main only, in the ios job' <<< "$got" || { echo "FAIL: device_edited names no ios job for TestIOSExamples: $got" >&2; status=1; }
+grep -qF 'TestHardenedMachO (cmd/deox) is edited by this change and runs on main only, in the macOS job' <<< "$got" || { echo "FAIL: device_edited names no macOS job for TestHardenedMachO: $got" >&2; status=1; }
+# apple.yml's macOS job runs exactly test.sh's driver_macos, the tests
+# the driver and the quick tier leave to it.
+# shellcheck disable=SC2016 # the text grepped for is the workflow's
+mac_run=$(grep -oE "ci-test\.sh \./cmd/deox -timeout [0-9]+m -run '[^']*'" .github/workflows/apple.yml | sed -E "s/.*-run '//; s/'\$//" | grep -xF "$(eval "$(grep -E '^driver_macos=' scripts/test.sh)"; echo "$driver_macos")")
+[ -n "$mac_run" ] || { echo "FAIL: apple.yml's macOS job has no ./cmd/deox step whose -run is test.sh's driver_macos" >&2; status=1; }
 grep -qF 'TestBuild' <<< "$(grep '^::warning' <<< "$got")" && { echo "FAIL: device_edited annotates TestBuild: $got" >&2; status=1; }
 
 # A helper-reached edited test past its share's time is left out of the
@@ -609,7 +620,7 @@ grep -qF 'TestBuild' <<< "$(grep '^::warning' <<< "$got")" && { echo "FAIL: devi
 # nowhere on the pull request.
 # shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from ci-quick.sh
 left_rows() { (eval "$(sed -n '/^matches_run()/,/^}/p; /^device_test()/,/^}/p; /^edited()/,/^}/p; /^left_test()/,/^}/p; /^left_edited()/,/^}/p' scripts/ci-quick.sh)"
-	eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios)=' scripts/test.sh)"
+	eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|driver_ios|driver_macos)=' scripts/test.sh)"
 	edited_budget=28 arm64=$1 GITHUB_STEP_SUMMARY=
 	edited_kinds() { printf '%s\n' 'TestOwnBig own' 'TestOwnSmall own' 'TestReachedBig reached' 'TestReachedSmall reached' 'TestReachedHuge reached'; }
 	cd "$tmp/left" || exit 1
@@ -628,20 +639,23 @@ grep -qx 'edited: TestOwnBig TestOwnSmall TestReachedSmall' <<< "$got" || { echo
 grep -qE '::warning.*TestReachedHuge.*runs nowhere on this pull request' <<< "$got" || { echo "FAIL: arm64's annotation for a reached test neither runs: $got" >&2; status=1; }
 grep -qE '::warning.*(TestOwnBig|TestOwnSmall|TestReachedSmall)' <<< "$got" && { echo "FAIL: an annotation for a test that runs: $got" >&2; status=1; }
 
-# test.sh's stale_weights (the driver job's shard weights, #2327): a
-# push fails on a stale weight either way, the 30 s floor on the larger
-# of time and weight; a run that is not a push warns and passes, unless
-# its own change changed driver_weights or added the test it names.
+# test.sh's stale_weights (the driver job's shard weights, #2327, #2400):
+# a stale weight either way is a warning, never a failure, the 30 s
+# floor on the larger of time and weight; a shard whose go test took
+# three quarters of its timeout or more fails a push, and a run that is
+# not a push only when its own change changed driver_weights or added
+# the test a warning names.
 printf -- '--- PASS: TestSlow (70.00s)\n--- PASS: TestFast (20.00s)\n--- PASS: TestNew (31.00s)\n--- PASS: TestOK (25.00s)\n--- PASS: TestNear (43.00s)\n--- PASS: TestP1 (40.00s)\n--- PASS: TestP2 (40.00s)\n--- PASS: TestP3 (40.00s)\n--- PASS: TestP4 (40.00s)\n--- PASS: TestP5 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 # shellcheck disable=SC2034,SC2317 # read by, or called from, what is eval'd from test.sh
 sw() { (eval "$(sed -n '/^test_times() {/,/^}/p; /^stale_weights() {/,/^}/p; /^weights_own() {/,/^}/p' scripts/test.sh)"
 	weights_diff() { printf '%s' "${diff:-}"; }
-	GITHUB_EVENT_NAME=$1 diff=$2 stale_weights "$tmp/weights.log" "$3" > "$tmp/sw.out" 2>&1; echo "rc=$?"; cat "$tmp/sw.out"); }
+	GITHUB_EVENT_NAME=$1 diff=$2 stale_weights "$tmp/weights.log" "$3" "${4:-}" > "$tmp/sw.out" 2>&1; echo "rc=$?"; cat "$tmp/sw.out"); }
 w='TestSlow=30 TestFast=263 TestOK=24 TestNear=21 TestP1=40 TestP2=40 TestP3=40 TestP4=40 TestP5=40'
 got=$(sw push '' "$w")
-for want in 'rc=1' '::error title=the driver.s shard weights are stale::TestSlow took 70 s, weighted 30' 'TestFast took 20 s, weighted 263' 'TestNew took 31 s and has no weight' "This shard's tests passed: the red is the shard weights alone."; do
-	grep -qE -- "$want" <<< "$got" || { echo "FAIL: stale_weights on a push lacks '$want':" >&2; echo "$got" >&2; status=1; }
+for want in 'rc=0' '::warning title=the driver.s shard weights drift::TestSlow took 70 s, weighted 30' 'TestFast took 20 s, weighted 263' 'TestNew took 31 s and has no weight' 'the driver.s shard weights need a refresh'; do
+	grep -qE -- "$want" <<< "$got" || { echo "FAIL: stale_weights' drift on a push lacks '$want':" >&2; echo "$got" >&2; status=1; }
 done
+grep -q '^::error' <<< "$got" && { echo "FAIL: stale_weights fails on a drift alone: $got" >&2; status=1; }
 grep -qE 'TestOK|TestNear' <<< "$got" && { echo "FAIL: stale_weights flags TestOK (25 s, 24) or TestNear (43 s, 21: under 30 s apart): $got" >&2; status=1; }
 # The shard's pace: every test half again as slow, and one at 2.05
 # times its weight raw (0886093eb's TestUIFocusBrowser, 76 s against 37
@@ -649,7 +663,7 @@ grep -qE 'TestOK|TestNear' <<< "$got" && { echo "FAIL: stale_weights flags TestO
 # fails.
 printf -- '--- PASS: TestFocus (76.00s)\n--- PASS: TestQ1 (60.00s)\n--- PASS: TestQ2 (60.00s)\n--- PASS: TestQ3 (60.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 got=$(sw push '' 'TestFocus=37 TestQ1=40 TestQ2=40 TestQ3=40')
-grep -qx 'rc=0' <<< "$got" || { echo "FAIL: stale_weights fails a test at 2.05x on a shard 1.5x slow: $got" >&2; status=1; }
+grep -q 'TestFocus took' <<< "$got" && { echo "FAIL: stale_weights flags a test at 2.05x on a shard 1.5x slow: $got" >&2; status=1; }
 printf -- '--- PASS: TestFocus (76.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 got=$(sw push '' 'TestFocus=37 TestQ1=40 TestQ2=40 TestQ3=40')
 grep -q 'TestFocus took 76 s, weighted 37' <<< "$got" || { echo "FAIL: stale_weights passes a test at 2.05x on a shard at its weights' pace: $got" >&2; status=1; }
@@ -674,13 +688,32 @@ printf -- '--- PASS: TestR1 (160.00s)\n--- PASS: TestR2 (160.00s)\n--- PASS: Tes
 got=$(sw push '' 'TestR1=40 TestR2=40 TestR3=40')
 grep -q 'TestR1 took 160 s, weighted 40 (80 s at this shard.s pace of 2.00)' <<< "$got" || { echo "FAIL: stale_weights does not hold the pace at 2 for a shard at 4x: $got" >&2; status=1; }
 printf -- '--- PASS: TestSlow (70.00s)\n--- PASS: TestFast (20.00s)\n--- PASS: TestNew (31.00s)\n--- PASS: TestOK (25.00s)\n--- PASS: TestNear (43.00s)\n--- PASS: TestP1 (40.00s)\n--- PASS: TestP2 (40.00s)\n--- PASS: TestP3 (40.00s)\n--- PASS: TestP4 (40.00s)\n--- PASS: TestP5 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
-got=$(sw merge_group '+func TestOther(t *testing.T) {' "$w")
-{ grep -qx 'rc=0' <<< "$got" && grep -q '^::warning title=' <<< "$got" && ! grep -q '^::error' <<< "$got" && grep -q 'the drift is main' <<< "$got"; } ||
+# The harm: a shard at three quarters of its timeout (1350 s of 30m)
+# fails a push, naming its heaviest tests; at 1349 s it passes; a shard
+# whose go test timed out (FAIL) fails, saying its tests did not all
+# pass. Off main it warns, unless the change edited driver_weights or
+# added a test a warning names.
+sed -i 's/^ok  \tx\t1s$/ok  \tx\t1350.2s/' "$tmp/weights.log"
+got=$(sw push '' "$w" 30m)
+{ grep -qx 'rc=1' <<< "$got" && grep -q "^::error title=the driver.s shard nears its timeout::this shard.s go test took 1350 s of its 30m timeout, three quarters or more.*Its heaviest: TestSlow 70 s (weighted 30), " <<< "$got" && grep -q "This shard's tests passed" <<< "$got"; } ||
+	{ echo "FAIL: stale_weights passes a shard at 75% of its timeout: $got" >&2; status=1; }
+sed -i 's/^ok  \tx\t1350.2s$/ok  \tx\t1349s/' "$tmp/weights.log"
+got=$(sw push '' "$w" 30m)
+{ grep -qx 'rc=0' <<< "$got" && ! grep -q '^::error' <<< "$got"; } || { echo "FAIL: stale_weights fails a shard under 75% of its timeout: $got" >&2; status=1; }
+sed -i 's/^ok  \tx\t1349s$/FAIL\tx\t1800.3s/' "$tmp/weights.log"
+got=$(sw push '' "$w" 30m)
+{ grep -qx 'rc=1' <<< "$got" && grep -q "did not all pass" <<< "$got"; } || { echo "FAIL: stale_weights on a shard that timed out: $got" >&2; status=1; }
+sed -i 's/^FAIL\tx\t1800.3s$/ok  \tx\t1400s/' "$tmp/weights.log"
+got=$(sw merge_group '+func TestOther(t *testing.T) {' "$w" 30m)
+{ grep -qx 'rc=0' <<< "$got" && grep -q '^::warning title=the driver.s shard nears its timeout::' <<< "$got" && ! grep -q '^::error' <<< "$got" && grep -q "not this change's" <<< "$got"; } ||
 	{ echo "FAIL: stale_weights off main, the change not the cause, does not warn and pass: $got" >&2; status=1; }
-got=$(sw merge_group '+func TestNew(t *testing.T) {' "$w")
-{ grep -qx 'rc=1' <<< "$got" && grep -q '^::error title=' <<< "$got"; } || { echo "FAIL: stale_weights off main, the change adding TestNew, does not fail: $got" >&2; status=1; }
-got=$(sw merge_group "+driver_weights='TestSlow=30'" "$w")
+got=$(sw merge_group '+func TestNew(t *testing.T) {' "$w" 30m)
+{ grep -qx 'rc=1' <<< "$got" && grep -q '^::error title=the driver.s shard nears its timeout' <<< "$got"; } || { echo "FAIL: stale_weights off main, the change adding TestNew, does not fail: $got" >&2; status=1; }
+got=$(sw merge_group "+driver_weights='TestSlow=30'" "$w" 30m)
 grep -qx 'rc=1' <<< "$got" || { echo "FAIL: stale_weights off main, the change editing driver_weights, does not fail: $got" >&2; status=1; }
+# A timeout it cannot read is refused, not a shard left unchecked.
+got=$(sw push '' "$w" 1h30m)
+{ grep -qx 'rc=1' <<< "$got" && grep -q "cannot read the timeout '1h30m'" <<< "$got"; } || { echo "FAIL: stale_weights passes a timeout it cannot read: $got" >&2; status=1; }
 # A test whose subtests run in parallel reads about 0 s on its own line
 # (TestCheckTrees, 0.04 s, #2389): it counts its leaf subtests' sum over
 # the tests run at once, 160 s over 4 here, so at its weight of 40 it
@@ -690,7 +723,7 @@ grep -qx 'rc=1' <<< "$got" || { echo "FAIL: stale_weights off main, the change e
 # subtests is not counted beside them.
 printf -- '=== RUN   TestTrees\n--- PASS: TestTrees (0.04s)\n    --- PASS: TestTrees/a (40.00s)\n    --- PASS: TestTrees/b (40.00s)\n    --- PASS: TestTrees/c (40.00s)\n    --- PASS: TestTrees/d (20.00s)\n        --- PASS: TestTrees/d/x (20.00s)\n        --- PASS: TestTrees/d/y (20.00s)\n--- PASS: TestSerial (50.00s)\n    --- PASS: TestSerial/a (48.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 got=$(WEIGHTS_PARALLEL=4 sw push '' 'TestTrees=40 TestSerial=50 TestQ1=40 TestQ2=40 TestQ3=40')
-grep -qx 'rc=0' <<< "$got" || { echo "FAIL: stale_weights fails a parallel parent at its subtests' share (160 s over 4, weighted 40): $got" >&2; status=1; }
+grep -q 'TestTrees took' <<< "$got" && { echo "FAIL: stale_weights flags a parallel parent at its subtests' share (160 s over 4, weighted 40): $got" >&2; status=1; }
 got=$(WEIGHTS_PARALLEL=4 sw push '' 'TestTrees=100 TestSerial=50 TestQ1=40 TestQ2=40 TestQ3=40')
 grep -q 'TestTrees took 40 s, weighted 100' <<< "$got" || { echo "FAIL: stale_weights does not read a parallel parent as its subtests' share: $got" >&2; status=1; }
 got=$(WEIGHTS_PARALLEL=4 sw push '' 'TestTrees=40 TestSerial=200 TestQ1=40 TestQ2=40 TestQ3=40')
@@ -703,7 +736,7 @@ grep -q 'TestSerial took 50 s, weighted 200' <<< "$got" || { echo "FAIL: stale_w
 # the serial tests' pace of 1 as it is.
 printf -- '=== RUN   TestHost\n=== PAUSE TestHost\n=== RUN   TestP1\n=== PAUSE TestP1\n=== RUN   TestP2\n=== PAUSE TestP2\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\n=== CONT  TestHost\n--- PASS: TestHost (35.00s)\n--- PASS: TestP1 (14.00s)\n--- PASS: TestP2 (14.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 got=$(sw push '' 'TestHost=80 TestP1=40 TestP2=40 TestQ1=40 TestQ2=40 TestQ3=40')
-grep -qx 'rc=0' <<< "$got" || { echo "FAIL: stale_weights fails a parallel test at 2.3 times off, or lets parallel tests set the pace: $got" >&2; status=1; }
+grep -q 'took' <<< "$got" && { echo "FAIL: stale_weights flags a parallel test at 2.3 times off, or lets parallel tests set the pace: $got" >&2; status=1; }
 sed -i 's/TestHost (35.00s)/TestHost (25.00s)/' "$tmp/weights.log"
 got=$(sw push '' 'TestHost=80 TestP1=40 TestP2=40 TestQ1=40 TestQ2=40 TestQ3=40')
 grep -q 'TestHost took 25 s, weighted 80 (80 s at this shard.s pace of 1.00, a parallel test, off by three times or more)' <<< "$got" || { echo "FAIL: stale_weights passes a parallel test at 3.2 times off: $got" >&2; status=1; }

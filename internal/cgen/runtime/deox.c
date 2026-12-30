@@ -3273,7 +3273,7 @@ static void dx_callback_no_wait(dx_task *t, pthread_mutex_t **unlock, int n) {
 	if (t->callback == 0) return;
 	for (int i = 0; i < n; i++)
 		if (unlock[i] != NULL) pthread_mutex_unlock(unlock[i]);
-	dx_panic_wait("a callback from C cannot wait: no channel, timer or socket operation inside it");
+	dx_panic_wait("a callback from C cannot wait: no channel, timer, socket, mutex or task group wait inside it, a mutex the call that made the callback holds among them");
 }
 
 /* dx_park switches to the worker; the worker releases the given mutexes
