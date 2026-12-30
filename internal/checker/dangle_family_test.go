@@ -207,3 +207,57 @@ fn mk(out: mut List[*ffi.c_char]) {
 		}
 	}
 }
+
+// TestDanglingTakenOut: a value that holds a pointer into a local, and
+// a part taken out of it, by a pattern, a match arm's or an if let's
+// binding, a loop's, a field read or an index (asm's review of #2304,
+// H1, H2 and H5, each a heap-use-after-free under ASan), and a return
+// written as an expression, a bare match arm's or an or's, which H5's
+// form is. Each is refused; a part that cannot hold a pointer, an int
+// beside it, is not.
+func TestDanglingTakenOut(t *testing.T) {
+	const pre = `import "ffi"
+
+struct D {
+    d: *ffi.c_void
+    n: int
+}
+
+struct W {
+    p: *ffi.c_char
+}
+
+`
+	for _, c := range []struct {
+		name, body string
+		refused    bool
+	}{
+		{"a tuple pattern (H1)", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let (p, _) = (c.ptr(), 0)\n    return p\n}\n", true},
+		{"a struct pattern", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let W{ p } = W{ p: c.ptr() }\n    return p\n}\n", true},
+		{"a field assigned, the struct returned (H2)", "fn mk(n: int) -> D {\n    let s = f\"text {n}\"\n    let mut r = D{ d: ffi.string_data(\"x\"), n: 0 }\n    r.d = ffi.string_data(s)\n    return r\n}\n", true},
+		{"a field assigned, the field returned", "fn mk(n: int) -> *ffi.c_void {\n    let s = f\"text {n}\"\n    let mut r = D{ d: ffi.string_data(\"x\"), n: 0 }\n    r.d = ffi.string_data(s)\n    return r.d\n}\n", true},
+		{"a match arm's binding (H5)", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let o = Some(c.ptr())\n    match o {\n        Some(p) => return p\n        None => panic(\"none\")\n    }\n}\n", true},
+		{"an if let's binding", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let o = Some(c.ptr())\n    if let Some(p) = o {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
+		{"a loop's binding", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let a = [c.ptr()]\n    for p in a {\n        return p\n    }\n    panic(\"none\")\n}\n", true},
+		{"an index", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let a = [c.ptr()]\n    return a[0]\n}\n", true},
+		{"a tuple's element", "fn mk(s: string) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let t = (c.ptr(), 1)\n    return t.0\n}\n", true},
+		{"an or's return", "fn mk(s: string, o: Option[int]) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    let n = o or return c.ptr()\n    discard n\n    panic(\"none\")\n}\n", true},
+		{"a bare match arm's return of the local's own", "fn mk(s: string, k: int) -> *ffi.c_char {\n    let c = ffi.to_cstring(s)\n    match k {\n        0 => return c.ptr()\n        _ => panic(\"none\")\n    }\n}\n", true},
+		{"the int beside it, from a pattern", "fn mk(s: string) -> int {\n    let c = ffi.to_cstring(s)\n    let (p, n) = (c.ptr(), s.len())\n    discard p\n    return n\n}\n", false},
+		{"the int beside it, from a field", "fn mk(n: int) -> int {\n    let s = f\"text {n}\"\n    let mut r = D{ d: ffi.string_data(\"x\"), n: n }\n    r.d = ffi.string_data(s)\n    return r.n\n}\n", false},
+		{"the int beside it, from a match arm", "fn mk(s: string) -> int {\n    let c = ffi.to_cstring(s)\n    let t = Some((c.ptr(), s.len()))\n    match t {\n        Some((_, n)) => return n\n        None => return 0\n    }\n}\n", false},
+	} {
+		_, errs := Check(Config{StdRoot: stdRoot}, "taken.dx", []byte(pre+c.body))
+		refused := false
+		var got []string
+		for _, e := range errs {
+			got = append(got, e.Pos.String()+": "+e.Msg)
+			if strings.Contains(e.Msg, "is a local of this function, dropped as it returns") {
+				refused = true
+			}
+		}
+		if refused != c.refused || (!c.refused && len(errs) != 0) {
+			t.Errorf("%s: refused %v, want %v\n%s\n%s", c.name, refused, c.refused, strings.Join(got, "\n"), c.body)
+		}
+	}
+}
