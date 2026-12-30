@@ -20,9 +20,10 @@ import (
 // into it (main's review): std/log's level and stamps,
 // internal/frames' buffer. The copies are the hosted test main's alone
 // (dx_batch_reset): a page has no batch. Any other binding of an
-// imported package that can change, a raw pointer or a value @export or
-// @section gives a host, keeps the tests a process each (testrun's
-// batchRefusal), as one of the package's own does.
+// imported package that can change, a raw pointer, a value @export or
+// @section gives a host, or one that holds a secret, which a copy would
+// leave unwiped, keeps the tests a process each, as before the batch
+// (testrun's batchRefusal), as one of the package's own does.
 
 // BatchResets is the package-level let muts of the packages the tests
 // of info import, the package under test left out, that the batch sets
@@ -55,17 +56,26 @@ func (g *Gen) batchReset(v *types.Var) bool {
 	if vd == nil || !vd.Mutable || hasAttrNamed(vd.Attrs, "section") || hasAttrNamed(vd.Attrs, "export") {
 		return false
 	}
+	// A value that holds a secret is not copied aside: the copy would sit
+	// in the batch's static storage, which nothing wipes (the leader's
+	// review of #2263). Its package's tests keep a process each.
+	if types.HoldsSecret(v.Type) || types.StoresSecret(v.Type) {
+		return false
+	}
 	return snapshotable(v.Type)
 }
 
 // snapshotable says whether a value of t is what its bytes say, so that
 // copying them back restores it: a number, a bool or a rune, named or
-// not, or an array or a struct of them. A raw pointer is not: what it
-// points at may have changed.
+// not, or an array or a struct of them. A raw pointer is not, what it
+// points at may have changed; nor a string or bytes, a counted buffer.
 func snapshotable(t types.Type) bool {
 	switch u := types.Underlying(t).(type) {
 	case *types.Basic:
-		return u.Kind != types.String
+		// A number, a bool or a rune: a string or bytes is a counted
+		// buffer, whose handle copied back would point at one a test may
+		// have dropped (values' review of #2263).
+		return u.IsNumeric() || u.Kind == types.Bool || u.Kind == types.Rune
 	case *types.Array:
 		return snapshotable(u.Elem)
 	case *types.Struct:
