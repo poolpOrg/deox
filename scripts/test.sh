@@ -492,7 +492,9 @@ job_driver() {
 # after the tests, as a step of its own (test.sh driver-weights).
 # warn_weights warned of TestWebJSPI's 263 s on every run for a week
 # before its shard timed out (#2319): a failure is read. A main red
-# from this step alone holds no merge (PROTOCOL.md).
+# from this step alone holds no merge (PROTOCOL.md). A run that is not a
+# push to main only warns, unless its own change is the cause
+# (weights_own): a merge group's drift is main's.
 stale_weights() {
 	local log=$1 weights=$2 out tests
 	if [ ! -f "$log" ]; then
@@ -506,13 +508,22 @@ stale_weights() {
 			{ big = ($2 > weight[$1]) ? $2 : weight[$1]; gap = $2 - weight[$1]; if (gap < 0) gap = -gap }
 			big >= 30 && gap >= 30 && ($2 >= 2 * weight[$1] || $2 <= weight[$1] / 2) { printf "%s took %.0f s, weighted %s\n", $1, $2, weight[$1] }')
 	[ -n "$out" ] || return 0
+	# A push (main's run, a desk's) fails. Any other run (a merge group, a
+	# run by hand) is a change not yet on main: it fails only when the
+	# change is the cause, its diff from WEIGHTS_BASE changing
+	# driver_weights or adding a test the list names; else the drift is
+	# main's, and it warns and passes.
+	local level=error status=1 why="the red is"
+	if [ "${GITHUB_EVENT_NAME:-push}" != push ] && ! weights_own "$out"; then
+		level=warning status=0 why="this is a warning, not a failure: the drift is main's, not this change's; it is"
+	fi
 	if grep -qE '^ok  	' "$log"; then
-		tests="This shard's tests passed: the red is the shard weights alone."
+		tests="This shard's tests passed: $why the shard weights alone."
 	else
 		tests="This shard's tests did not all pass either: see the step before."
 	fi
 	printf '%s\n' "$out" | while IFS= read -r line; do
-		echo "::error title=the driver's shard weights are stale::$line. $tests Fix: measure driver_weights in scripts/test.sh again."
+		echo "::$level title=the driver's shard weights are stale::$line. $tests Fix: measure driver_weights in scripts/test.sh again."
 	done
 	echo
 	echo "the driver's shard weights (scripts/test.sh, driver_weights) are stale:"
@@ -522,6 +533,29 @@ stale_weights() {
 	echo "median over main's last three green runs, every test of 10 s or more, heaviest first,"
 	echo "from their \"--- PASS: TestX (Ns)\" lines in the test ./cmd/deox jobs (#2319 did it so)."
 	echo "A main red from this step alone holds no merge (PROTOCOL.md)."
+	return "$status"
+}
+
+# weights_diff: the change's diff from WEIGHTS_BASE (the merge group's or
+# pull request's base) of scripts/test.sh and cmd/deox's test files,
+# fetching the base when the checkout lacks it; nothing without one.
+weights_diff() {
+	[ -n "${WEIGHTS_BASE:-}" ] || return 0
+	git cat-file -e "$WEIGHTS_BASE^{commit}" 2> /dev/null || git fetch -q --depth=1 origin "$WEIGHTS_BASE" 2> /dev/null || return 0
+	git diff "$WEIGHTS_BASE" HEAD -- scripts/test.sh 'cmd/deox/*_test.go' 2> /dev/null
+}
+
+# weights_own LINES: whether the change itself makes stale_weights'
+# LINES true: it changed driver_weights, or added a func of a test the
+# lines name.
+weights_own() {
+	local diff name
+	diff=$(weights_diff)
+	[ -n "$diff" ] || return 1
+	grep -qE '^[-+]driver_weights=' <<< "$diff" && return 0
+	for name in $(awk '{ print $1 }' <<< "$1"); do
+		grep -qE "^\+func $name\(" <<< "$diff" && return 0
+	done
 	return 1
 }
 
