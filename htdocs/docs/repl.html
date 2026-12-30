@@ -451,7 +451,12 @@ of one, <code>(1, s)</code> for a string <code>s</code>. A value an input moves 
 or one still borrowed when the input ends, is found the same way and
 not passed on, or passed borrowed. A value of an input that hides a
 parameter's name is read, before the input's own <code>let</code>, through a
-borrow of the parameter under another name. A shown value is
+borrow of the parameter under another name. A value that leaves the
+session without leaving the host's frame, hidden by an input the
+evaluator answered or taken by an input that failed, keeps its place
+among the parameters, under a name no input writes, until an input
+runs and its frame leaves it out: the next input reads the frame by
+position (#2253). A shown value is
 formatted by <code>pushShown</code> (<code>internal/cgen/repl.go</code>) in the input's
 code and written to descriptor 4; the driver prints it after the
 type, <code>T = text</code>, or <code>name: T = text</code> for each name a <code>let</code>
@@ -491,7 +496,10 @@ that prints.</p>
 <p><em>Done.</em> A host that ends, by a panic
 or a signal, leaves the session with its declarations and none of
 its values: the driver says <code>the session restarted:</code>, names the
-values that were live, and keeps the inputs of statements it had
+values that were live (and, for a signal other than a panic's
+abort, which signal ended it: <code>the session restarted, its process
+killed by a signal (segmentation fault):</code>), and keeps the inputs of
+statements it had
 for <code>:replay</code>; the next input starts a new host, and since each
 input's unit holds the session's declarations, nothing has to be
 loaded again. The panic and its trace are the runtime's, on the
