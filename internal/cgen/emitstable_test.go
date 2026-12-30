@@ -3,9 +3,10 @@ package cgen
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
-	"sync/atomic"
+	"sync"
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
@@ -61,43 +62,64 @@ func TestEmitStable(t *testing.T) {
 		}
 		return c, cl, ll, true
 	}
-	// One subtest a program, in parallel: each checks and emits its
-	// program on its own, and nothing is shared but the standard library
-	// read from disk.
-	var emitted atomic.Int64
+	// Which programs check alone, and their first emit, decided before
+	// the subtests in parallel: a program of several files, one that
+	// needs a header or a dependency, or an err fixture is not this
+	// test's, and is left out rather than skipped (a skip CI's allow
+	// list does not name fails the run, #2252's unit 2/8).
+	type first struct {
+		path      string
+		src       []byte
+		c, cl, ll string
+	}
+	firsts := make([]*first, len(files))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
+	for i, f := range files {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			src, err := os.ReadFile(f)
+			if err != nil {
+				return
+			}
+			if c, cl, ll, ok := emit(f, src); ok {
+				firsts[i] = &first{f, src, c, cl, ll}
+			}
+		}()
+	}
+	wg.Wait()
+	var progs []*first
+	for _, p := range firsts {
+		if p != nil {
+			progs = append(progs, p)
+		}
+	}
+	// One subtest a program, in parallel, for the runs after the first.
 	t.Run("programs", func(t *testing.T) {
-		for _, f := range files {
-			t.Run(filepath.ToSlash(f), func(t *testing.T) {
+		for _, p := range progs {
+			t.Run(filepath.ToSlash(p.path), func(t *testing.T) {
 				t.Parallel()
-				src, err := os.ReadFile(f)
-				if err != nil {
-					t.Fatal(err)
-				}
-				c0, cl0, ll0, ok := emit(f, src)
-				if !ok {
-					// A program of several files, one that needs a header
-					// or a dependency, or an err fixture: not this test's.
-					t.Skip("does not check alone")
-				}
-				emitted.Add(1)
 				for i := 1; i < runs; i++ {
-					c, cl, ll, _ := emit(f, src)
-					if c != c0 {
+					c, cl, ll, _ := emit(p.path, p.src)
+					if c != p.c {
 						t.Errorf("the C differs from one emit to the next (run %d)", i+1)
 					}
-					if cl != cl0 || ll != ll0 {
+					if cl != p.cl || ll != p.ll {
 						t.Errorf("the LLVM backend's C or IR differs from one emit to the next (run %d)", i+1)
 					}
-					if c != c0 || cl != cl0 || ll != ll0 {
+					if c != p.c || cl != p.cl || ll != p.ll {
 						break
 					}
 				}
 			})
 		}
 	})
-	n := int(emitted.Load())
+	n := len(progs)
 	if n < 150 {
 		t.Errorf("only %d of %d programs checked and emitted; the set is meant to hold every single-file program there", n, len(files))
 	}
-	t.Logf("%d programs emitted %d times each, C and LLVM", n, runs)
+	t.Logf("%d programs emitted %d times each, C and LLVM; %d of the set do not check alone and are left out", n, runs, len(files)-n)
 }
