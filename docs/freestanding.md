@@ -772,8 +772,9 @@ contexts.
 docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an `extern "c"` function written in
 assembly, an interrupt entry an `extern "interrupt"` one, and its tests
-switch two contexts on six architectures by a call (`TestFreestanding`,
-under qemu's user mode), and by a timer's interrupt on three boards,
+switch two contexts by a call (asmswitch.dx: `TestAsmFuncSwitch` on the
+host's architecture, its `linux/386` and `linux/arm` builds, and the
+M33 in `TestCortexMBlink`), and by a timer's interrupt on three boards,
 qemu's mps2-an505 and micro:bit and riscv32's virt machine (irqswitch,
 `TestCortexMBlink` and `TestRV32VirtBlink`). In every one of those
 tests the second context is itself
