@@ -15,6 +15,11 @@ import (
 // library's own initialisers, through C (#2273).
 const libInitCallsBack = "panic: an export of this library was called while its initialisers run"
 
+// libInitWaited is the panic of the initialisers' task waiting for a
+// task of a group that called the library back through C, which waits
+// for the start that waits for the initialisers (#2293).
+const libInitWaited = "panic: the library's initialisers wait for a task that called the library back through C"
+
 // TestLibInitCallsBack builds testdata/carchive/pinit, whose
 // initialiser calls C that calls one of its exports back, as a static
 // and as a shared library under both backends, and runs a host that
@@ -24,19 +29,34 @@ const libInitCallsBack = "panic: an export of this library was called while its 
 // message, before (SPEC §9, docs/mobile.md). testdata/carchive/pinitbg's
 // initialiser starts a task it does not wait for, whose call back
 // through C waits for the start to end and then runs: the host ends
-// well, as on main.
+// well, as on main. testdata/carchive/pinitwaita and pinitwaitb's
+// initialisers join a group whose task calls back through C, in either
+// order (#2293): the task recorded before the initialisers' task parks
+// in the join (a), and the initialisers' task parked before the task
+// records itself (b, whose C hook waits first). Each panics, where it
+// hung with no message, and each runs plain and under ThreadSanitizer,
+// which must report nothing of the check's own.
 func TestLibInitCallsBack(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the host is linked with cc")
 	}
 	std, _ := filepath.Abs("../../std")
-	for _, name := range []string{"pinit", "pinitbg"} {
+	type variant struct{ name, san string }
+	var variants []variant
+	for _, name := range []string{"pinit", "pinitbg", "pinitwaita", "pinitwaitb"} {
+		variants = append(variants, variant{name, ""})
+	}
+	for _, name := range []string{"pinitwaita", "pinitwaitb"} {
+		variants = append(variants, variant{name, "tsan"})
+	}
+	for _, vr := range variants {
+		name := vr.name
 		pkg, _ := filepath.Abs("testdata/carchive/" + name)
 		host, _ := filepath.Abs("testdata/carchive/" + name + "_host.c")
 		for _, backend := range []string{"c", "llvm"} {
 			for _, mode := range []string{"c-archive", "c-shared"} {
-				t.Run(name+"/"+backend+"/"+mode, func(t *testing.T) {
+				t.Run(name+"/"+backend+"/"+mode+"/"+vr.san, func(t *testing.T) {
 					t.Parallel()
 					if backend == "llvm" {
 						if _, err := exec.LookPath("clang"); err != nil {
@@ -53,11 +73,19 @@ func TestLibInitCallsBack(t *testing.T) {
 					}
 					build := exec.Command(driver(t), "build", "-buildmode="+mode, "-backend="+backend, "-o", lib, pkg)
 					build.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
+					var sanFlags []string
+					if vr.san == "tsan" {
+						build.Env = append(build.Env, "DEOX_CFLAGS=-fsanitize=thread -g")
+						sanFlags = []string{"-fsanitize=thread", "-g"}
+					}
 					if out, err := build.CombinedOutput(); err != nil {
+						if vr.san != "" && strings.Contains(string(out), "sanitize") {
+							t.Skipf("no ThreadSanitizer to build with:\n%s", out)
+						}
 						t.Fatalf("deox build: %v\n%s", err, out)
 					}
 					bin := filepath.Join(dir, "host")
-					args := []string{"-Wall", "-Werror", "-std=c11", "-I", dir, "-o", bin, host}
+					args := append([]string{"-Wall", "-Werror", "-std=c11", "-I", dir, "-o", bin, host}, sanFlags...)
 					if mode == "c-archive" {
 						args = append(args, lib, "-lm", "-lpthread")
 					} else {
@@ -79,13 +107,19 @@ func TestLibInitCallsBack(t *testing.T) {
 						}
 						return
 					}
+					want := libInitCallsBack
+					if strings.HasPrefix(name, "pinitwait") {
+						want = libInitWaited
+					}
 					switch {
 					case ctx.Err() != nil:
-						t.Fatalf("the host hung, as it did when the export waited for the start it was called from:\n%s", out)
+						t.Fatalf("the host hung, as it did when the start and the task it waited for waited for each other:\n%s", out)
 					case err == nil:
-						t.Errorf("the host ended well, where the export should panic:\n%s", out)
-					case !strings.Contains(string(out), libInitCallsBack):
-						t.Errorf("the host's output does not say %q:\n%s", libInitCallsBack, out)
+						t.Errorf("the host ended well, where it should panic:\n%s", out)
+					case !strings.Contains(string(out), want):
+						t.Errorf("the host's output does not say %q:\n%s", want, out)
+					case strings.Contains(string(out), "WARNING: ThreadSanitizer"):
+						t.Errorf("ThreadSanitizer reports:\n%s", out)
 					}
 					if strings.Contains(string(out), "hook: seven") {
 						t.Errorf("the export ran inside the initialiser:\n%s", out)
