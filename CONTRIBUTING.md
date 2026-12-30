@@ -185,6 +185,20 @@ lists/refresh, which is merged like any other once its checks pass.
 files say, and names the command; on a pull request it skips.
 `go run ./internal/lists` still writes them on a desk, to see them.
 
+A third is the other way round: scripts/std-platforms.txt, each std
+`.dx` file and the platform targets that build it (linux/amd64,
+linux/arm64, android/arm64, ios/arm64, windows/amd64), as the checker
+reads its name and its `@build` lines. scripts/ci-changes.sh picks a
+pull request's arm64, Android, iOS and Windows jobs by it, so a pull
+request that adds, removes or renames a std file, or changes an
+`@build` line, writes it itself:
+
+    go run ./internal/lists platforms
+
+which leaves the other two lists alone. The quick tier's lint part and
+`go test ./internal/lists` fail on a pull request whose list is stale,
+and a std file with no line in it runs every platform job.
+
 ## Adding a standard package
 
 1. Create `std/NAME/NAME.dx`. Open the file with a `//` comment: that

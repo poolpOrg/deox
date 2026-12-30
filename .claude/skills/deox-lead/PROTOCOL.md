@@ -139,7 +139,11 @@ on with whatever else is yours.
   loop.
 - **Generated lists.** `docs/README.md`'s table and `SPEC.md`'s std lists
   come from `go run ./internal/lists`. On a conflict there, take either
-  side, then regenerate. Never edit them by hand.
+  side, then regenerate. Never edit them by hand. scripts/std-platforms.txt
+  is the exception a pull request writes itself: after adding, removing
+  or renaming a std `.dx` file or changing an `@build` line, run
+  `go run ./internal/lists platforms` and commit it; draft lint fails
+  while it is stale.
 - **Local tests.** Run only the tests your change touches; CI runs the
   full suite. Run them one at a time across the whole machine, with at
   most 4 jobs:

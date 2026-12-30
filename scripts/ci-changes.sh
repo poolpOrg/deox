@@ -124,6 +124,64 @@ std_built() {
 	grep -q '^[-+].*@build(' <<< "$(git diff "$before" "$after" -- "$1" 2> /dev/null)"
 }
 
+# platform_line PATH [before]: PATH's line of scripts/std-platforms.txt,
+# the platform targets a build for which takes the std file (go run
+# ./internal/lists writes it, from the checker's reading of its name
+# and @build lines), in the list after the change, or before it with
+# "before" (empty when the list did not have it then). A file the
+# change removed is read before the change. Empty: no line.
+platforms_after=
+platforms_before=
+platforms_read=0
+platform_line() {
+	if [ "$platforms_read" -eq 0 ]; then
+		platforms_after=$(grep '^std/' scripts/std-platforms.txt 2> /dev/null || true)
+		if [[ -n ${before:-} ]]; then
+			platforms_before=$(git show "$before:scripts/std-platforms.txt" 2> /dev/null | grep '^std/' || true)
+		fi
+		platforms_read=1
+	fi
+	if [ -e "$1" ] && [ "${2:-}" != before ]; then
+		awk -v f="$1" '$1 == f' <<< "$platforms_after"
+	else
+		awk -v f="$1" '$1 == f' <<< "$platforms_before"
+	fi
+}
+
+# builds LINE TARGET: whether the list's LINE names TARGET.
+builds() {
+	[[ " $1 " == *" $2 "* ]]
+}
+
+# platform_differs TARGET PATH: whether TARGET's job sees the std file
+# at PATH otherwise than the host's tests do: a build for TARGET takes
+# it and one for linux/amd64, the quick tier's host, does not, or the
+# other way round, before the change or after it; or the change made
+# TARGET take it or leave it, the host aside (a file newly built for
+# arm64 beside another that defines the same name, as #2266's was for
+# wasi). A negated condition (os != "linux") counts as the checker
+# reads it.
+platform_differs() {
+	local now was
+	now=$(platform_line "$2")
+	was=$(platform_line "$2" before)
+	if builds "$now" linux/amd64; then builds "$now" "$1" || return 0; else builds "$now" "$1" && return 0; fi
+	[ -n "$was" ] || return 1
+	if builds "$was" linux/amd64; then builds "$was" "$1" || return 0; else builds "$was" "$1" && return 0; fi
+	if builds "$was" "$1"; then builds "$now" "$1" || return 0; else builds "$now" "$1" && return 0; fi
+	return 1
+}
+
+# job_target JOB: the target scripts/std-platforms.txt names for the
+# platform job JOB.
+job_target() {
+	case "$1" in
+	android) echo android/arm64 ;;
+	ios) echo ios/arm64 ;;
+	windows_cross) echo windows/amd64 ;;
+	esac
+}
+
 # job_runs JOB PATH: whether JOB tests PATH.
 job_runs() {
 	local path=$2
@@ -287,12 +345,16 @@ job_runs() {
 	android | ios | windows_cross)
 		[[ $path =~ ^std/.*_($system_suffix)(_test)?\.dx$ ]] && return 0
 		[[ $path == examples/* ]] && return 0
+		# A std file the job's target and the host build differently,
+		# by an @build line as by a name (#2294's std/ffi/char_*.dx).
+		[[ $path =~ ^std/.+\.dx$ ]] && platform_differs "$(job_target "$1")" "$path" && return 0
 		;;
 	arm64)
 		# std's tests on arm64: its kernels of an architecture, and the
 		# packages with SIMD and assembly paths.
 		[[ $path =~ ^std/.*_($arch_suffix)(_test)?\.dx$ ]] && return 0
 		[[ $path == std/crypto/* || $path == std/tensor/* || $path == std/simd/* ]] && return 0
+		[[ $path =~ ^std/.+\.dx$ ]] && platform_differs linux/arm64 "$path" && return 0
 		;;
 	blas)
 		[[ $path == std/linalg/* || $path == std/tensor/* || $path == std/ode/* ]] && return 0
@@ -408,6 +470,14 @@ if [ -z "$paths" ]; then
 	unknown "no path was listed"
 fi
 if [ "$jobs" -eq 1 ]; then
+	# A std file scripts/std-platforms.txt has no line for (added, and
+	# the list not made again): its platform jobs cannot be told, so all
+	# of them run, and the list's stale check fails the draft's lint.
+	while IFS= read -r path; do
+		if [[ $path =~ ^std/.+\.dx$ && -z $(platform_line "$path") ]]; then
+			unknown "$path has no line in scripts/std-platforms.txt (go run ./internal/lists platforms)"
+		fi
+	done <<< "$paths"
 	for job in $heavy_jobs; do
 		runs=false
 		while IFS= read -r path; do
