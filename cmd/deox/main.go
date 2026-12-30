@@ -624,7 +624,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// Not for a library: what tcc compiles needs its libtcc1.a, which
 	// the host's link would not have.
 	if fast && !library && !profile && cov == nil && sysroot == "" && cpuLevel == "" && !tc.cross && target.TCCTarget(tc.target) {
-		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" {
+		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" && !framesplit.TCCMeasured {
+			warnTCC(errors.New(framesplit.TCCNotMeasured))
+		} else if tcc != "" {
 			tflags := target.TCCFlags(cflags)
 			if obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt); err != nil {
 				warnTCC(err)
@@ -838,12 +840,13 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 						}
 					}
 					made := map[string]int64{}
+					var linked map[string]bool
 					if len(cFns) > 0 {
 						if wholeBC == "" {
 							return "", nil, fmt.Errorf("no definition of @%s in the module", slices.Sorted(maps.Keys(cFns))[0])
 						}
 						// From the unit as generated, as the IR is (Measure).
-						newC, bodies, err := framesplit.SplitC(units[0].C, cFns)
+						newC, bodies, copies, err := framesplit.SplitCLinked(units[0].C, cFns)
 						if err != nil {
 							return "", nil, err
 						}
@@ -858,8 +861,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 						}
 						wholeBC = bc
 						maps.Copy(made, bodies)
+						linked = copies
 					}
-					c, bodies, err := framesplit.SplitIR(c, irFns, ip, framesplit.HostedMargin, false)
+					c, bodies, err := framesplit.SplitIRWith(c, irFns, ip, framesplit.HostedMargin, false, linked)
 					if err != nil {
 						return "", nil, err
 					}

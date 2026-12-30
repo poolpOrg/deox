@@ -417,11 +417,20 @@ __attribute__((noreturn)) void dx_stack_overflow(void) {
 		static const char again[] = "stack overflow while panicking for a stack overflow";
 		dx_host_panic(again, sizeof again - 1);
 	}
+	if (dx_stack_limit != 0 && dx_stack_limit <= DX_STACK_MARGIN / 2) {
+		/* A limit within half the margin of address 0 cannot be
+		 * lowered: the panic's checked calls would come back here, so
+		 * the host is told directly, as for a second overflow. No
+		 * target deox builds for has a stack there (hosted systems map
+		 * nothing, and the boards' RAM is far above it), so no test
+		 * reaches it; stackagain.dx's second overflow takes this path. */
+		dx_stack_limit = 0;
+		static const char low[] = "stack overflow";
+		dx_host_panic(low, sizeof low - 1);
+	}
 	if (dx_stack_limit != 0) {
-		/* A limit within half the margin of address 0 goes to 1: a
-		 * limit, so the lowering is seen, under which nothing checks. */
 		dx_overflow_from = dx_stack_limit;
-		dx_overflow_low = dx_stack_limit > DX_STACK_MARGIN / 2 ? dx_stack_limit - DX_STACK_MARGIN / 2 : 1;
+		dx_overflow_low = dx_stack_limit - DX_STACK_MARGIN / 2;
 		dx_stack_limit = dx_overflow_low;
 	}
 	dx_panic_cstr("stack overflow");

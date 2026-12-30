@@ -62,3 +62,64 @@ func TestWasiStackEngine(t *testing.T) {
 		}
 	}
 }
+
+// wasiBig calls, in a task, a function whose local is larger than the
+// task's stack, and uses it, so that the frame is made.
+const wasiBig = `import "task"
+
+fn big(k: int) -> int {
+    let mut a = [307200]u8{}
+    let mut i = 0
+    while i < 307200 {
+        a[i] = u8.truncate(i + k)
+        i += 4096
+    }
+    let mut s = 0
+    i = k
+    while i < 307200 {
+        s += a[i] as int
+        i += 8192
+    }
+    return s
+}
+
+fn main() {
+    println("start")
+    let res = chan int(1)
+    let g = task.group()
+    g.start(fn() { res <- big(3) })
+    println(f"{<-res or -1}")
+    g.wait()
+}
+`
+
+// TestWasiStackFrame: a frame larger than a task's stack ends in
+// deox's "stack overflow" panic on WASI too (#2358): the build measures
+// each frame of the program's C and IR and splits one over half the
+// margin, so the wrapper checks the whole frame against the task
+// stack's limit before it exists; a task's stack is linear memory
+// beside the heap. Both backends. The main stack is the first thing in
+// linear memory (--stack-first), with a limit of 0 that checks nothing:
+// a frame past it wraps below address 0 and the engine traps on the
+// access, before anything else is written.
+func TestWasiStackFrame(t *testing.T) {
+	if why := wasmMissing(); why != "" {
+		t.Skip(why)
+	}
+	cache := sharedCache(t)
+	dir := t.TempDir()
+	src := filepath.Join(dir, "big.dx")
+	if err := os.WriteFile(src, []byte(wasiBig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		bin := filepath.Join(dir, "big-"+backend+".wasm")
+		if out, err := deox(t, cache, nil, "build", "-backend="+backend, "-target", "wasi/wasm32", "-o", bin, src); err != nil {
+			t.Fatalf("%s: build: %v\n%s", backend, err, out)
+		}
+		out, err := exec.Command("wasmtime", "run", bin).CombinedOutput()
+		if err == nil || !strings.HasPrefix(string(out), "start\n") || !strings.Contains(string(out), "panic: stack overflow") {
+			t.Errorf("%s: %v, want start and the overflow's panic:\n%s", backend, err, out)
+		}
+	}
+}

@@ -803,6 +803,10 @@ func fastInputs(opts Options, level string, cflags []string, tmp, name, h, rt st
 	if tcc == "" {
 		return nil
 	}
+	if !framesplit.TCCMeasured {
+		fmt.Fprintf(out, "warning: tcc cannot compile %s; compiling with cc %s instead\n", framesplit.TCCNotMeasured, target.FastLevel)
+		return nil
+	}
 	flags := target.TCCFlags(cflags)
 	runtime, err := runtimeObjectErr(tcc, flags, tmp, h, rt)
 	if err == nil {

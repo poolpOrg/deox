@@ -379,10 +379,10 @@ void dx_note_c_faces(void);
  * prologue; units with inline assembly are compiled -masm=intel, hence
  * both dialects on x86. */
 #if defined(__TINYC__)
-/* tcc, a -fast build's compiler: no dialect alternatives in its inline
- * assembly, and no prologue it moves. The local's address is in the
- * frame. Its units are not measured (no -fstack-usage), so a frame of
- * its larger than half the margin is not split (#2358). */
+/* tcc: no dialect alternatives in its inline assembly, and no prologue
+ * it moves, so the local's address is in the frame. A build leaves tcc
+ * out while its frames cannot be measured (framesplit.TCCMeasured,
+ * #2358); this keeps the runtime compilable by it. */
 #define DX_READ_SP(v, p) ((v) = (uintptr_t)(p))
 #elif defined(__x86_64__)
 #define DX_READ_SP(v, p) __asm__ volatile("{mov %%rsp, %0|mov %0, rsp}" : "=r"(v) : "r"(p))

@@ -2688,9 +2688,9 @@ copying, which is what a tracing collector would be needed for.
   inlined. The wrapper checks that the body's whole frame fits above
   the margin of the stack it runs on before the body exists, so a frame
   larger than a stride, or than the stack, is refused before anything
-  is written (#2358). A compiler that reports no frames is not measured:
-  tcc, which a `-fast` build may use, checks each function at its stack
-  pointer only. A stack of
+  is written (#2358). A compiler that reports no frames compiles
+  nothing: a `-fast` build that finds tcc compiles with cc at `-O0`
+  instead (§10). A stack of
   the default size is aligned to its size, and the check is exact. A
   larger stack is a whole number of default-sized strides, and in it
   the same check also fires in the lowest 64 KiB of every stride; the
@@ -2715,7 +2715,12 @@ copying, which is what a tracing collector would be needed for.
   "panic: stack overflow" on both backends: on the LLVM backend the
   check fires first there and the cleanups run; on the C backend the
   host turns the engine's error into the same panic and says that no
-  cleanup ran (docs/chapters/web.md, #1431).
+  cleanup ran (docs/chapters/web.md, #1431). A large frame is measured
+  and split there as elsewhere (#2358): a task's stack is linear memory
+  beside the heap, and a frame larger than it ends in the panic. The
+  main stack is the first thing in linear memory, with no limit to
+  check: a frame past its bottom wraps below address 0, and the engine
+  traps on the access before anything else is written.
 - **A leaf goes unchecked.** A function that passes its check is
   entered with at least the margin below it, 64 KiB, in which its own
   frame and the runtime's C functions run. A small function that calls
@@ -6045,11 +6050,13 @@ docs/mobile.md's later steps.
   not been run yet (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
-  time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
-  or when tcc is on PATH and `$CC` names no other compiler. Whatever
-  tcc cannot compile, cc compiles at `-O0`, and the build says so in a
-  line; today that is everything, since the runtime and the generated
-  code use `__int128`, which tcc lacks. `build` is a release build,
+  time (bench/RESULTS.md). It would use tcc when `$DEOX_TCC` names one,
+  or when tcc is on PATH and `$CC` names no other compiler, but tcc
+  compiles nothing: it reports no frames, and a frame over half the
+  stack's margin must be measured to be split (§6.1, #2358), so cc
+  compiles at `-O0` what tcc would have, and the build says so in a
+  line. tcc could not have compiled any of it either: the runtime and
+  the generated code use `__int128`, which tcc lacks. `build` is a release build,
   `run` and `test` fast ones; `-fast` and `-O` (or `-release`) choose,
   and `$DEOX_MODE` (`fast` or `release`) sets the default of all
   three. `test -bench` builds for release in either mode, so that the
@@ -7435,8 +7442,7 @@ deadlocked: a daemon that only waits for a signal says so with
 Implementation status: in, except that closing a closed channel does
 nothing. A frame of any size ends in the `stack overflow` panic before
 it writes below the stack: one larger than half the margin is split
-and checked before it exists (§6.1), on hosted targets and on none,
-except in a unit tcc compiles, whose frames are not measured.
+and checked before it exists (§6.1), on hosted targets and on none.
 
 ### 11.17 Initialisation inside a package
 

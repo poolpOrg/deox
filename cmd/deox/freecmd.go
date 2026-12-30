@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/board"
@@ -101,7 +100,7 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	// Every frame measured: a function whose frame is over half the
 	// margin split, its check made before its frame exists, and the
 	// runtime's frames within that half (#2358, internal/framesplit).
-	margin := freeStackMargin(flags)
+	margin := framesplit.FreeMargin(flags)
 	flags = append(flags, "-fstack-usage")
 	var objs []string
 	for _, unit := range []string{"prog", "deox_rt"} {
@@ -289,25 +288,6 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 		quit(1)
 	}
 	return measured
-}
-
-// freeStackMargin is DX_STACK_MARGIN of the freestanding runtime as the
-// C is compiled: 8 KiB (deox_free.h), or what -DDX_STACK_MARGIN=N among
-// flags, the host's $DEOX_CFLAGS, sets.
-func freeStackMargin(flags []string) int64 {
-	margin := int64(8 * 1024)
-	for i, f := range flags {
-		if f == "-D" && i+1 < len(flags) {
-			// -D DX_STACK_MARGIN=N, the define a word of its own.
-			f = "-D" + flags[i+1]
-		}
-		if v, ok := strings.CutPrefix(f, "-DDX_STACK_MARGIN="); ok {
-			if n, err := strconv.ParseInt(v, 0, 64); err == nil {
-				margin = n
-			}
-		}
-	}
-	return margin
 }
 
 // freestandingCCHint is what a freestanding build adds when the C

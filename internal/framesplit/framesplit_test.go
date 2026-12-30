@@ -49,14 +49,20 @@ func TestCheck(t *testing.T) {
 		{Func: "grew" + BodySuffix, Bytes: 300000},
 		{Func: "entry", Bytes: 32500, Dynamic: true},
 		{Func: "dx_scrub_below", Bytes: 64, Dynamic: true},
+		// Wrappers: a few words, or a frame of copies (over WrapperMax).
+		{Func: "lean", Bytes: 24},
+		{Func: "copying", Bytes: 131080},
+		// An inline copy's standalone definition is not checked (Inlined
+		// shows that nothing calls it).
+		{Func: "big" + InlineSuffix, Bytes: 140000},
 	}
-	bodies := map[string]int64{"big" + BodySuffix: 131072, "grew" + BodySuffix: 131072}
+	bodies := map[string]int64{"big" + BodySuffix: 131072, "grew" + BodySuffix: 131072, "lean" + BodySuffix: 131072, "copying" + BodySuffix: 131072}
 	over := Check(frames, 32768, 65536, bodies)
 	var names []string
 	for _, o := range over {
 		names = append(names, o.Func)
 	}
-	if got, want := strings.Join(names, " "), "big entry grew"+BodySuffix; got != want {
+	if got, want := strings.Join(names, " "), "big copying entry grew"+BodySuffix; got != want {
 		t.Errorf("over: %q, want %q", got, want)
 	}
 }
@@ -66,6 +72,7 @@ typedef int64_t dx_int;
 typedef struct { dx_int a[4096]; } dxt_arr4096_int;
 static dx_int dxe_main_f_big(dx_int p_k, dxt_arr4096_int *restrict p_x);
 static void dxe_main_f_fill(dx_int p_k);
+static dx_int dxe_main_f_byval(dxt_arr4096_int p_a, dx_int p_k);
 
 static dx_int dxe_main_f_big(dx_int p_k, dxt_arr4096_int *restrict p_x) {
 	DX_STACK_CHECK();
@@ -81,7 +88,14 @@ static void dxe_main_f_fill(dx_int p_k) {
 	(void)a_1.a[0];
 }
 
-dx_int use(dx_int k, dxt_arr4096_int *x) { dxe_main_f_fill(k); return dxe_main_f_big(k, x); }
+static dx_int dxe_main_f_byval(dxt_arr4096_int p_a, dx_int p_k) {
+	DX_STACK_CHECK();
+	dxe_main_f_fill(p_k);
+	p_a.a[p_k & 4095] = p_k;
+	return p_a.a[(p_k + 3) & 4095];
+}
+
+dx_int use(dx_int k, dxt_arr4096_int *x) { dxe_main_f_fill(k); return dxe_main_f_big(k, x) + dxe_main_f_byval(*x, k); }
 void dxb_1_first(dxt_arr4096_int *out, dxt_arr4096_int const *a0) { if (a0->a[0]) { *out = *a0; } }
 void dxc_c3(dx_int a0) { dxe_main_f_fill(a0); }
 `
@@ -90,7 +104,7 @@ void dxc_c3(dx_int a0) { dxe_main_f_fill(a0); }
 // not: the wrapper keeps the name and signature and calls the body
 // through its parameters; the body is new, and the output compiles.
 func TestSplitC(t *testing.T) {
-	got, bodies, err := SplitC(unit, map[string]int64{"dxe_main_f_big": 32800, "dxe_main_f_fill": 32800, "dxb_1_first": 32800, "dxc_c3": 32800})
+	got, bodies, err := SplitC(unit, map[string]int64{"dxe_main_f_big": 32800, "dxe_main_f_fill": 32800, "dxb_1_first": 32800, "dxc_c3": 32800, "dxe_main_f_byval": 32800})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,13 +116,24 @@ func TestSplitC(t *testing.T) {
 		// thunks; the call of dxe_main_f_fill in dxc_c3 is not its header.
 		"static DX_FRAME_BODY void dxb_1_first" + BodySuffix + "(dxt_arr4096_int *out, dxt_arr4096_int const *a0) { if (a0->a[0]) { *out = *a0; } }\n",
 		"void dxb_1_first(dxt_arr4096_int *out, dxt_arr4096_int const *a0) {\n\tDX_FRAME_NEED(32800);\n\tdxb_1_first" + BodySuffix + "(out, a0);\n}\n",
-		"static DX_FRAME_BODY void dxc_c3" + BodySuffix + "(dx_int a0) { dxe_main_f_fill(a0); }\n",
+		// dxc_c3's body calls dxe_main_f_fill's inline copy, declared
+		// before it: the fill's frame merges into the body's, as it did
+		// before the split, and the body's wrapper checks the whole.
+		"static inline __attribute__((always_inline)) void dxe_main_f_fill" + InlineSuffix + "(dx_int p_k);\nstatic DX_FRAME_BODY void dxc_c3" + BodySuffix + "(dx_int a0) { dxe_main_f_fill" + InlineSuffix + "(a0); }\n",
+		"static inline __attribute__((always_inline)) void dxe_main_f_fill" + InlineSuffix + "(dx_int p_k) {\n\tDX_STACK_CHECK();",
+		// A structure passed by value reaches the body by its address,
+		// under its own name, which stands for it there; the copy's
+		// prototype comes before that name is defined.
+		"static inline __attribute__((always_inline)) void dxe_main_f_fill" + InlineSuffix + "(dx_int p_k);\n#define p_a (*" + ParamPrefix + "p_a)\nstatic DX_FRAME_BODY dx_int dxe_main_f_byval" + BodySuffix + "(dxt_arr4096_int *restrict " + ParamPrefix + "p_a, dx_int p_k) {\n\tDX_STACK_CHECK();\n\tdxe_main_f_fill" + InlineSuffix + "(p_k);",
+		"#undef p_a\n\nstatic dx_int dxe_main_f_byval(dxt_arr4096_int p_a, dx_int p_k) {\n\tDX_FRAME_NEED(32800);\n\treturn dxe_main_f_byval" + BodySuffix + "(&p_a, p_k);\n}\n",
+		// use, which is not split, still calls the wrappers.
+		"dx_int use(dx_int k, dxt_arr4096_int *x) { dxe_main_f_fill(k); return dxe_main_f_big(k, x) + dxe_main_f_byval(*x, k); }\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the split unit lacks\n%s\nin\n%s", want, got)
 		}
 	}
-	if len(bodies) != 4 || bodies["dxe_main_f_big"+BodySuffix] != 32800 {
+	if len(bodies) != 5 || bodies["dxe_main_f_big"+BodySuffix] != 32800 {
 		t.Errorf("bodies: %v", bodies)
 	}
 	if _, _, err := SplitC(unit, map[string]int64{"dxe_main_f_missing": 1}); err == nil {

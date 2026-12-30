@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -13,6 +15,17 @@ import (
 // frame may take half of it unsplit; the other half is where the check's
 // own calls run when it fires (#2358).
 const HostedMargin = 64 * 1024
+
+// TCCMeasured says whether a unit tcc compiles has its frames measured.
+// It does not: tcc gives no -fstack-usage report, and no other compiler's
+// report bounds tcc's frames, so a frame over half the margin could not
+// be split. Until one does, a fast build compiles with cc (-O0) what tcc
+// would have (TCCNotMeasured, #2358).
+const TCCMeasured = false
+
+// TCCNotMeasured is why a fast build does not use tcc, as the build's
+// warning "tcc cannot compile ..." finishes it.
+const TCCNotMeasured = "a unit whose frames are measured: it gives no -fstack-usage report, and a frame over half the stack's margin must be split (#2358)"
 
 // SU is the report a compile with -fstack-usage writes for the object
 // obj: gcc and clang both name it after the object, its last extension
@@ -86,6 +99,11 @@ func Measure(cacheObj func(c string) string, src, c string, margin int64, compil
 	check:
 		over := Check(frames, threshold, margin, bodies)
 		if len(over) == 0 {
+			if strings.Contains(c, InlineSuffix) {
+				if err := Inlined(obj); err != nil {
+					return "", out, err
+				}
+			}
 			return obj, out, nil
 		}
 		var why []string
@@ -143,4 +161,53 @@ func CheckObject(obj string, threshold int64) error {
 		why = append(why, o.String())
 	}
 	return errors.New("internal: frame estimate: " + strings.Join(why, "; "))
+}
+
+// Inlined says whether every call of a split function's inline copy in
+// the object obj was inlined (SplitC, SplitIR): the copies' frames are
+// not checked, as each merges into a split body whose wrapper checks the
+// whole, which holds only if no instruction still calls one. It reads
+// the object's disassembly with llvm-objdump, or objdump, and returns an
+// "internal: frame estimate" error naming a copy still called, or saying
+// that neither tool is there to show it.
+func Inlined(obj string) error {
+	var dis []byte
+	var err error
+	for _, tool := range []string{"llvm-objdump", "objdump"} {
+		if path, e := exec.LookPath(tool); e == nil {
+			if dis, err = exec.Command(path, "-d", obj).Output(); err == nil {
+				break
+			}
+		}
+	}
+	if dis == nil {
+		return fmt.Errorf("internal: frame estimate: %s has inline copies of split functions, and neither llvm-objdump nor objdump is on the PATH to show that each was inlined: %v", obj, err)
+	}
+	for _, line := range strings.Split(string(dis), "\n") {
+		// A label is "ADDR <name>:"; an instruction that names a copy
+		// is a call, a jump or an address taken of it.
+		if i := strings.Index(line, InlineSuffix+">"); i >= 0 && !strings.HasSuffix(strings.TrimSpace(line), ">:") {
+			return fmt.Errorf("internal: frame estimate: an inline copy is still called, not inlined, in %s: %s", obj, strings.TrimSpace(line))
+		}
+	}
+	return nil
+}
+
+// FreeMargin is DX_STACK_MARGIN of the freestanding runtime as the
+// C is compiled: 8 KiB (deox_free.h), or what -DDX_STACK_MARGIN=N among
+// flags, the host's $DEOX_CFLAGS, sets.
+func FreeMargin(flags []string) int64 {
+	margin := int64(8 * 1024)
+	for i, f := range flags {
+		if f == "-D" && i+1 < len(flags) {
+			// -D DX_STACK_MARGIN=N, the define a word of its own.
+			f = "-D" + flags[i+1]
+		}
+		if v, ok := strings.CutPrefix(f, "-DDX_STACK_MARGIN="); ok {
+			if n, err := strconv.ParseInt(v, 0, 64); err == nil {
+				margin = n
+			}
+		}
+	}
+	return margin
 }

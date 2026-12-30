@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/framesplit"
 )
 
 // TestFastCache checks that a fast build and a release build of one
@@ -129,6 +131,21 @@ func TestFastTCC(t *testing.T) {
 			t.Fatalf("deox build -fast with DEOX_TCC=%s: %v\n%s", tcc, err, out)
 		}
 		return string(out)
+	}
+	if !framesplit.TCCMeasured {
+		// tcc's frames are not measured, so a fast build leaves it out
+		// and says so, even for a tcc that compiles (#2358): it compiles
+		// nothing, and cc builds the program.
+		for _, tcc := range []string{good, bad} {
+			out := build(tcc)
+			if strings.Count(out, "\n") != 1 || !strings.Contains(out, "warning: tcc cannot compile "+framesplit.TCCNotMeasured+"; compiling with cc -O0 instead") {
+				t.Errorf("the build with DEOX_TCC=%s said:\n%s", tcc, out)
+			}
+		}
+		if data, _ := os.ReadFile(log); len(data) != 0 {
+			t.Errorf("tcc compiled, though its frames are not measured:\n%s", data)
+		}
+		return
 	}
 	if out := build(good); out != "" {
 		t.Errorf("the build with tcc said:\n%s", out)

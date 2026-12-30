@@ -32,9 +32,12 @@ import (
 // BodySuffix is appended to a split function's name to name its body.
 const BodySuffix = "__dxbody"
 
+// WrapperMax is the largest frame a split function's wrapper may have.
+const WrapperMax = 512
+
 // Rounds is how many times a build measures, splits and compiles again
 // before a frame still over its limit is an error.
-const Rounds = 3
+const Rounds = 4
 
 // Frame is one line of a -fstack-usage report.
 type Frame struct {
@@ -118,6 +121,8 @@ func (o Over) String() string {
 	what := "a function that is not split"
 	if o.Body {
 		what = "a split body"
+	} else if o.Limit == WrapperMax {
+		what = "a split function's wrapper"
 	}
 	if o.Dynamic && !o.Bounded {
 		return fmt.Sprintf("%s (%s) has a frame of %d bytes and a scrub pad of %d, over the %d of %s", o.Func, o.Where, o.Bytes, ScrubPad, o.Limit, what)
@@ -134,10 +139,22 @@ func Check(frames []Frame, threshold, margin int64, bodies map[string]int64) []O
 		if _, ok := Exempt[Source(f.Func)]; ok {
 			continue
 		}
+		if strings.HasSuffix(Source(f.Func), InlineSuffix) {
+			// An inline copy's standalone definition, which no code
+			// calls: Inlined shows that each call of it was inlined.
+			continue
+		}
 		need, body := bodies[Source(f.Func)]
+		_, wrapper := bodies[Source(f.Func)+BodySuffix]
 		limit := threshold
-		if body {
+		switch {
+		case body:
 			limit = need + margin
+		case wrapper:
+			// A wrapper adds a few words to the stack, never a frame: a
+			// by-value operand or result copied through it would make
+			// the split cost what it splits (TestStackUse).
+			limit = WrapperMax
 		}
 		bytes := f.Bytes
 		if f.Dynamic && !f.Bounded {
@@ -162,39 +179,209 @@ func Check(frames []Frame, threshold, margin int64, bodies map[string]int64) []O
 // bodies made, by name; an error for a function it cannot find or whose
 // header it cannot read, which the caller reports as an internal one.
 func SplitC(src string, fns map[string]int64) (string, map[string]int64, error) {
+	src, bodies, _, err := splitC(src, fns, false)
+	return src, bodies, err
+}
+
+// SplitCLinked is SplitC for a unit linked into an IR module as bitcode
+// (the driver's whole-bitcode path): the inline copies are external, so
+// that the module's split bodies call them too (SplitIRWith), and it
+// returns the functions that have one.
+func SplitCLinked(src string, fns map[string]int64) (string, map[string]int64, map[string]bool, error) {
+	return splitC(src, fns, true)
+}
+
+func splitC(src string, fns map[string]int64, linked bool) (string, map[string]int64, map[string]bool, error) {
 	names := make([]string, 0, len(fns))
 	for n := range fns {
 		names = append(names, n)
 	}
 	sort.Strings(names)
 	bodies := map[string]int64{}
+	inlined := map[string]string{} // a function with an inline copy: its prototype
 	for _, name := range names {
 		need := fns[name]
 		start, end, header, err := findDefinition(src, name)
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
 		ret, params, err := splitHeader(header, name)
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
 		args, err := paramNames(params)
 		if err != nil {
-			return "", nil, fmt.Errorf("%s: %v", name, err)
+			return "", nil, nil, fmt.Errorf("%s: %v", name, err)
 		}
 		body := name + BodySuffix
 		def := src[start:end]
-		bodyDef := "static DX_FRAME_BODY " + ret + " " + body + "(" + params + ")" + def[len(header):]
-		call := body + "(" + strings.Join(args, ", ") + ")"
+		// A structure passed by value is passed on by its address: the
+		// body reads the wrapper's own argument, where the caller put it,
+		// through a name that stands for it, and nothing is copied. A
+		// wrapper that passed it on by value copied it into its own frame
+		// where the compiler made no tail call (gcc's, for a parameter
+		// on the stack), and the split cost what it splits.
+		bodyParams, callArgs, aliases := byAddress(params, args)
+		var defines, undefs strings.Builder
+		for _, a := range aliases {
+			fmt.Fprintf(&defines, "#define %s (*%s%s)\n", a, ParamPrefix, a)
+			fmt.Fprintf(&undefs, "#undef %s\n", a)
+		}
+		bodyDef := defines.String() + "static DX_FRAME_BODY " + ret + " " + body + "(" + bodyParams + ")" + def[len(header):] + undefs.String()
+		call := body + "(" + strings.Join(callArgs, ", ") + ")"
 		stmt := "\treturn " + call + ";\n"
 		if strings.TrimSpace(ret) == "void" {
 			stmt = "\t" + call + ";\n"
 		}
 		wrapper := header + " {\n\tDX_FRAME_NEED(" + strconv.FormatInt(need, 10) + ");\n" + stmt + "}\n"
-		src = src[:start] + bodyDef + "\n" + wrapper + src[end:]
+		inl := ""
+		if inlinableC(header, def) {
+			proto := "static inline __attribute__((always_inline)) " + ret + " " + name + InlineSuffix + "(" + params + ")"
+			if linked {
+				// Reached from the IR module too, which links this unit
+				// in: an external definition, always inlined there.
+				proto = "__attribute__((always_inline)) " + ret + " " + name + InlineSuffix + "(" + params + ")"
+			}
+			inl = proto + def[len(header):] + "\n"
+			inlined[name] = proto + ";\n"
+		}
+		src = src[:start] + inl + bodyDef + "\n" + wrapper + src[end:]
 		bodies[body] = need
 	}
-	return src, bodies, nil
+	// A split function's direct calls of another are to its inline copy:
+	// the callee's frame merges into the body's, as it did before the
+	// split, and the body's wrapper checks the whole of it. Each copy
+	// calls the others by their wrapper, so no inlining recurses.
+	for _, name := range names {
+		start, end, header, err := findDefinition(src, name+BodySuffix)
+		if err != nil {
+			return "", nil, nil, err
+		}
+		text := src[start+len(header) : end]
+		var protos []string
+		for _, callee := range names {
+			proto, ok := inlined[callee]
+			if !ok || callee == name {
+				continue
+			}
+			if renamed := renameCalls(text, callee, callee+InlineSuffix); renamed != text {
+				text = renamed
+				protos = append(protos, proto)
+			}
+		}
+		// The copies' prototypes before the body, which may come
+		// before their definitions, and before the names its by-address
+		// parameters stand for, which would rewrite theirs.
+		at := start
+		for at > 0 {
+			ls := strings.LastIndexByte(src[:at-1], '\n') + 1
+			if !strings.HasPrefix(src[ls:at], "#define ") || !strings.Contains(src[ls:at], "(*"+ParamPrefix) {
+				break
+			}
+			at = ls
+		}
+		src = src[:at] + strings.Join(protos, "") + src[at:start+len(header)] + text + src[end:]
+	}
+	has := map[string]bool{}
+	for name := range inlined {
+		has[name] = true
+	}
+	return src, bodies, has, nil
+}
+
+// ParamPrefix names a split body's parameter that holds the address of a
+// structure the wrapper was passed by value.
+const ParamPrefix = "dxfp_"
+
+// byAddress returns a body's parameter list, the wrapper's arguments to
+// it, and the names of the parameters passed by address: a structure
+// type of the generated code (dxt_...) passed by value.
+func byAddress(params string, names []string) (string, []string, []string) {
+	parts := splitParamList(params)
+	if len(parts) != len(names) {
+		return params, names, nil
+	}
+	var out, args, aliases []string
+	for i, part := range parts {
+		p := strings.TrimSpace(part)
+		typ := strings.TrimSpace(strings.TrimSuffix(p, names[i]))
+		if strings.HasPrefix(typ, "dxt_") && !strings.ContainsAny(typ, "*[(") {
+			out = append(out, typ+" *restrict "+ParamPrefix+names[i])
+			args = append(args, "&"+names[i])
+			aliases = append(aliases, names[i])
+			continue
+		}
+		out = append(out, p)
+		args = append(args, names[i])
+	}
+	return strings.Join(out, ", "), args, aliases
+}
+
+// splitParamList splits a C parameter list at its commas outside
+// brackets and parentheses.
+func splitParamList(params string) []string {
+	p := strings.TrimSpace(params)
+	if p == "" || p == "void" {
+		return nil
+	}
+	var parts []string
+	depth, from := 0, 0
+	for i := 0; i < len(p); i++ {
+		switch p[i] {
+		case '(', '[':
+			depth++
+		case ')', ']':
+			depth--
+		case ',':
+			if depth == 0 {
+				parts = append(parts, p[from:i])
+				from = i + 1
+			}
+		}
+	}
+	return append(parts, p[from:])
+}
+
+// InlineSuffix names a split function's inline copy: its code as it was,
+// always inlined, which the other split functions' bodies call (SplitC,
+// SplitIR).
+const InlineSuffix = "__dxinl"
+
+// inlinableC says whether a function's C may be copied and always
+// inlined: not one written @noinline or cold, nor one whose frame is
+// marked or measured for the scrub (DX_SCRUB_*), sized at run time, or
+// holding inline assembly, whose labels would be defined twice.
+func inlinableC(header, def string) bool {
+	if strings.Contains(header, "noinline") || strings.Contains(header, "cold") {
+		return false
+	}
+	for _, s := range []string{"DX_SCRUB", "__asm__", "asm(", "asm volatile", "alloca", "setjmp", "va_start"} {
+		if strings.Contains(def, s) {
+			return false
+		}
+	}
+	return true
+}
+
+// renameCalls replaces the calls of from in text by calls of to: from
+// followed by "(", as a whole identifier.
+func renameCalls(text, from, to string) string {
+	var b strings.Builder
+	for {
+		i := strings.Index(text, from+"(")
+		if i < 0 {
+			b.WriteString(text)
+			return b.String()
+		}
+		if i > 0 && isIdent(text[i-1]) {
+			b.WriteString(text[:i+len(from)])
+			text = text[i+len(from):]
+			continue
+		}
+		b.WriteString(text[:i])
+		b.WriteString(to)
+		text = text[i+len(from):]
+	}
 }
 
 // findDefinition finds the function name's definition, at the start of

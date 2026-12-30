@@ -5,6 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -75,5 +78,62 @@ func TestStackWrap(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestStackUse: splitting large frames does not make a program use
+// more stack (#2358). testdata/stackwrap/stackuse.dx runs six shapes in
+// a fresh task of a 512 KiB stack and prints the deepest byte it
+// touched: four over a 128 KiB array (a local, a generic instance's, a
+// parameter's, a result's), and two recursions of 64 KiB frames to a
+// depth of 3, one by itself and one through another split function,
+// which go through their wrappers. C's generic shape at the merge base
+// (507,904 bytes, rename's figure) ends in a panic on a 512 KiB stack. Before the inline copies the split cost twice the
+// frame on LLVM, four times through a generic instance's bridge, as each
+// body was called rather than inlined into a split caller. The bounds
+// are each shape's use at the merge base the split was measured against
+// (eb3c470de), with 3% over it.
+func TestStackUse(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program per backend")
+	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the bounds are those measured on Linux amd64")
+	}
+	std, _ := filepath.Abs("../../std")
+	src, _ := filepath.Abs("testdata/stackwrap/stackuse.dx")
+	base := map[string]map[string]int{
+		"c":    {"local": 262552, "generic": 507904, "param": 262552, "ret": 262552, "rec": 262632, "mutual": 262664},
+		"llvm": {"local": 131544, "generic": 131560, "param": 131544, "ret": 131544, "rec": 262728, "mutual": 262728},
+	}
+	used := regexp.MustCompile(`^(\w+) -?\d+ used (\d+)\n$`)
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			if backend == "llvm" {
+				if _, err := exec.LookPath("clang"); err != nil {
+					t.Skip("no clang")
+				}
+			}
+			bin := filepath.Join(t.TempDir(), "stackuse")
+			cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, src)
+			cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("build: %v\n%s", err, out)
+			}
+			for shape, was := range base[backend] {
+				run := exec.Command(bin, shape)
+				run.Env = append(os.Environ(), "DEOX_STACK=524288")
+				out, err := run.CombinedOutput()
+				m := used.FindStringSubmatch(string(out))
+				if err != nil || m == nil || m[1] != shape {
+					t.Errorf("%s: %v\n%s", shape, err, out)
+					continue
+				}
+				n, _ := strconv.Atoi(m[2])
+				if limit := was + was*3/100; n > limit {
+					t.Errorf("%s uses %d bytes of stack, over the merge base's %d and 3%% (%d)", shape, n, was, limit)
+				}
+			}
+		})
 	}
 }

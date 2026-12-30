@@ -2,6 +2,7 @@ package framesplit
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -31,12 +32,21 @@ var irRetAttrs = map[string]bool{
 // (deox.h). With free, the wrapper checks as deox_free.h's DX_FRAME_NEED
 // does, against dx_stack_limit and dx_stack_margin, and margin is unused.
 func SplitIR(src string, fns map[string]int64, ip string, margin int64, free bool) (string, map[string]int64, error) {
+	return SplitIRWith(src, fns, ip, margin, free, nil)
+}
+
+// SplitIRWith is SplitIR, with the functions of a C unit linked into the
+// module that have an inline copy there (SplitCLinked): the split bodies'
+// calls of them are to their copies too, declared as the functions are.
+func SplitIRWith(src string, fns map[string]int64, ip string, margin int64, free bool, linked map[string]bool) (string, map[string]int64, error) {
 	names := make([]string, 0, len(fns))
 	for n := range fns {
 		names = append(names, n)
 	}
 	sort.Strings(names)
 	bodies := map[string]int64{}
+	inlined := map[string]bool{}
+	used := map[string]bool{} // linked functions whose copies the bodies call
 	for _, name := range names {
 		need := fns[name]
 		start, end, header, err := findIRDefinition(src, name)
@@ -59,14 +69,118 @@ func SplitIR(src string, fns map[string]int64, ip string, margin int64, free boo
 		if free {
 			wrapper = irWrapperFree(header, name, body, ret, params, need, ip)
 		}
-		src = src[:start] + bodyDef + "\n" + wrapper + src[end:]
+		inl := ""
+		if irInlinable(src, header, attrs, def) {
+			inlAttrs := strings.TrimSpace(strings.ReplaceAll(" "+attrs+" ", " noinline ", " ") + " alwaysinline")
+			inl = "define internal " + irCallConv(header, name) + ret + " @" + name + InlineSuffix + "(" + params + ") " + inlAttrs + " {" + def[len(header)+2:] + "\n"
+			inlined[name] = true
+		}
+		src = src[:start] + inl + bodyDef + "\n" + wrapper + src[end:]
 		bodies[body] = need
+	}
+	// A split function's direct calls of another are to its inline copy,
+	// as in SplitC: the callee's frame merges into the body's, which the
+	// body's wrapper checks whole.
+	for _, name := range names {
+		start, end, header, err := findIRDefinition(src, name+BodySuffix)
+		if err != nil {
+			return "", nil, err
+		}
+		text := src[start+len(header) : end]
+		for _, callee := range names {
+			if inlined[callee] && callee != name {
+				text = strings.ReplaceAll(text, " @"+callee+"(", " @"+callee+InlineSuffix+"(")
+			}
+		}
+		for callee := range linked {
+			if renamed := strings.ReplaceAll(text, " @"+callee+"(", " @"+callee+InlineSuffix+"("); renamed != text {
+				text = renamed
+				used[callee] = true
+			}
+		}
+		src = src[:start+len(header)] + text + src[end:]
+	}
+	// The linked copies, declared as the functions they copy are.
+	var decls []string
+	for _, callee := range sortedKeys(used) {
+		for _, line := range strings.Split(src, "\n") {
+			if strings.HasPrefix(line, "declare ") && strings.Contains(line, " @"+callee+"(") {
+				decls = append(decls, strings.Replace(line, " @"+callee+"(", " @"+callee+InlineSuffix+"(", 1))
+				break
+			}
+		}
+	}
+	if len(decls) > 0 {
+		src += "\n" + strings.Join(decls, "\n") + "\n"
 	}
 	if len(names) > 0 {
 		src = irDeclare(src, ip, free)
 	}
 	return src, bodies, nil
 }
+
+// irCallConv is the calling convention a definition's header names, with
+// a space after it, or "": the inline copy keeps it, as the call sites
+// renamed to it name it.
+func irCallConv(header, name string) string {
+	i := strings.Index(header, " @"+name+"(")
+	if i < 0 {
+		return ""
+	}
+	for _, w := range strings.Fields(header[:i]) {
+		switch w {
+		case "fastcc", "coldcc", "tailcc", "preserve_mostcc", "preserve_allcc", "swiftcc":
+			return w + " "
+		}
+	}
+	return ""
+}
+
+// irInlinable says whether a function's IR may be copied and always
+// inlined: not one marked noinline, optnone, naked or cold, by itself
+// or its attribute group; not one with debug information, whose
+// subprogram a copy would share; nor one holding inline assembly, an
+// alloca sized at run time, or a call of the scrub. The prologue's own
+// check reads llvm.stacksave, which inlines as well as any call.
+func irInlinable(src, header, attrs, def string) bool {
+	if strings.Contains(header, "!dbg") {
+		return false
+	}
+	bad := []string{"noinline", "optnone", "naked", "cold"}
+	for _, w := range strings.Fields(attrs) {
+		for _, b := range bad {
+			if w == b {
+				return false
+			}
+		}
+		if strings.HasPrefix(w, "#") {
+			if i := strings.Index(src, "\nattributes "+w+" = {"); i >= 0 {
+				line := src[i+1:]
+				if j := strings.IndexByte(line, '\n'); j >= 0 {
+					line = line[:j]
+				}
+				for _, b := range bad {
+					if strings.Contains(line, " "+b+" ") || strings.Contains(line, "{ "+b+" ") {
+						return false
+					}
+				}
+			}
+		}
+	}
+	if irDynamicAlloca.MatchString(def) {
+		return false
+	}
+	for _, s := range []string{" asm ", "dx_scrub", "@llvm.frameaddress"} {
+		if strings.Contains(def, s) {
+			return false
+		}
+	}
+	return true
+}
+
+// irDynamicAlloca matches an alloca whose count is a value, not a
+// constant.
+var irDynamicAlloca = regexp.MustCompile(`= alloca [^,\n]+, i\d+ %`)
 
 // DefinesIR says whether the module src defines @name.
 func DefinesIR(src, name string) bool {
@@ -265,4 +379,13 @@ func irDeclare(src, ip string, free bool) string {
 		return src
 	}
 	return src + "\n" + strings.Join(add, "\n") + "\n"
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
