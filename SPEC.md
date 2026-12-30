@@ -4311,7 +4311,10 @@ name); `runtime` (collect_cycles, live_boxes, with_stack and
 with_stack_get, which run a closure on a larger stack, §6.1,
 stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
-§10); `runtime/sim` (what a test sees of the simulator, §6.2:
+§10; under WASI collect_cycles and live_boxes alone: its one thread
+has no main thread to move to and no signal to profile by, and its
+recursion is bounded by the engine's call stack, §6.1, which neither
+with_stack nor stack_remaining can reach); `runtime/sim` (what a test sees of the simulator, §6.2:
 network, with the latency of its deliveries, its faults and its
 partitions, the task's host, the disk's faults, and buggify); `ffi`;
 `tls` (a binding to the system's OpenSSL: a Config, whose groups name

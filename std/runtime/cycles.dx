@@ -1,0 +1,16 @@
+// The cycle collector's window: runtime.collect_cycles and
+// runtime.live_boxes, which every build with the hosted runtime has,
+// and a WebAssembly one under WASI, whose runtime collects cycles as a
+// hosted one does (SPEC §2.4, #2254). The rest of the package is the
+// hosted runtime's (runtime.dx): WASI has one thread, no signals to
+// profile by, and a recursion there is bounded by the engine's call
+// stack, which neither with_stack nor stack_remaining can reach.
+
+@build(os != "none")
+
+/// Collects reference cycles left by this task now, instead of at the
+/// runtime's next threshold (SPEC §2.4).
+@builtin pub fn collect_cycles()
+
+/// The number of ref boxes currently alive in the program. For tests.
+@builtin pub fn live_boxes() -> int
