@@ -322,6 +322,7 @@ library internal/repl/packages_test.go runSessionIn
 library internal/repl/repl_test.go newSession
 library internal/repl/repl_test.go TestSave
 library internal/testrun/batch_test.go TestBatchEntryHostedOnly
+library internal/testrun/batch_test.go TestBatchImportedSnapshot
 library internal/testrun/batch_test.go TestBatchImportedState
 library internal/testrun/batch_test.go TestBatchPackages
 library internal/testrun/batch_test.go TestBatchProcessState

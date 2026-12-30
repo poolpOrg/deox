@@ -662,7 +662,23 @@ pub fn set(b: bool) => on = b
 		{"an array with values", `let mut seen: [2]int = [1, 2]
 
 pub fn set(n: int) => seen[0] = n
-`, "the package-level let mut seen of example.com/m/dep", ""},
+`, "", "seen"},
+		// main's probe of #2263: another initialiser stores into level;
+		// the batch keeps what the initialisers left, not the declared 1.
+		{"set by another initialiser", `pub let mut level = 1
+
+fn boot() -> int {
+    level = 5
+    return 0
+}
+
+let booted = boot()
+
+pub fn get() -> int => level + booted
+`, "", "level"},
+		{"an exported let mut, which its host may write", `@export("lvl")
+let mut lvl: i32 = 1
+`, "the package-level let mut lvl of example.com/m/dep", ""},
 		{"a mutex", `import "sync"
 
 let guard = sync.mutex(0)
@@ -689,6 +705,65 @@ pub fn get() -> int => guard.get(fn(x: mut int) -> int => x)
 		}
 		if got := strings.Join(names, " "); got != tc.reset {
 			t.Errorf("%s: set back before each test: %q, want %q", tc.name, got, tc.reset)
+		}
+	}
+}
+
+// TestBatchImportedSnapshot: a let mut of an imported package is, at the
+// start of each test of a batch, what the package's initialisers left
+// in it, as a process of its own finds it, though an initialiser other
+// than its own stored into it (main's probe of #2263): a_sets changes it,
+// b_reads wants the initialisers' 5, in order and reversed.
+func TestBatchImportedSnapshot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the launch logger is a shell script")
+	}
+	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
+		t.Skipf("no C compiler: %v", err)
+	}
+	log := filepath.Join(t.TempDir(), "launches")
+	logged := launchLogger(t, log)
+	root := batchFixture(t, map[string]string{
+		"deox.mod": "module example.com/m\n",
+		"p/p.dx": `pub let mut level = 1
+
+fn boot() -> int {
+    level = 5
+    return 0
+}
+
+let booted = boot()
+
+pub fn get() -> int => level + booted
+
+pub fn set(n: int) {
+    level = n
+}
+`,
+		"t/t_test.dx": `import "example.com/m/p"
+
+@test fn a_sets() {
+    p.set(9)
+    assert(p.get() == 9)
+}
+
+@test fn b_reads() {
+    assert(p.get() == 5, f"saw {p.get()}, want 5 as a process of its own does")
+}
+`,
+	})
+	for _, mode := range []string{"", "1", "reverse"} {
+		t.Setenv("DEOX_TEST_BATCH", mode)
+		var out strings.Builder
+		if _, err := Run(Options{StdRoot: "../../std", Exec: logged}, filepath.Join(root, "t"), &out); err != nil {
+			t.Fatalf("DEOX_TEST_BATCH=%q: %v\n%s", mode, err, out.String())
+		}
+		got, _ := keyedLaunches(t, log)
+		if v := verdicts(out.String()); v["a_sets"] != "ok" || v["b_reads"] != "ok" {
+			t.Errorf("DEOX_TEST_BATCH=%q: %v:\n%s", mode, v, out.String())
+		}
+		if mode != "" && len(got) != 1 {
+			t.Errorf("DEOX_TEST_BATCH=%s: launches %q, want the one batch", mode, got)
 		}
 	}
 }
