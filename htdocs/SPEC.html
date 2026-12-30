@@ -433,7 +433,11 @@ release-mode wrapping overflow.)</p>
 <h3 id="27-unsafe"><a href="#27-unsafe">2.7 Unsafe</a></h3>
 <p>Low-level code that needs raw pointers, manual allocation, unchecked indexing,
 or foreign calls lives in <code>unsafe</code> regions. Inside them the language is
-roughly C with better types. Outside them raw pointers do not exist.</p>
+roughly C with better types. Outside them a raw pointer is a value and
+nothing more: <code>cstring.ptr()</code>, <code>ffi.string_data</code> and <code>ffi.c_strdup</code>
+make one, and it may be kept, passed on, returned and compared with
+another pointer, but is compared with <code>nil</code>, read through, converted or
+handed to C only inside one (§11.19).</p>
 <p>Every unsafe region is syntactically marked so that a codebase can be audited
 by grepping for them. Calling a foreign function is unsafe by definition.</p>
 <p>Two packages give unsafe code what device registers and lock-free
@@ -5257,17 +5261,39 @@ kept past the statement a temporary owner is dropped at; returned when
 the owner is a local of the function or of the closure returning it;
 or assigned to a variable declared outside the block the owner is
 dropped at the end of, a mut parameter and a variable a closure
-changes among them, or to a field of one. Each is seen through a
+changes among them, or to a field of one; a match arm's, an <code>if let</code>'s
+or a <code>for</code> loop's binding over a local is a part of it; and a pointer
+handed to a method of a value declared before its owner whose drop
+runs code, a task's group or scope or a type with a <code>drop</code>, is
+refused, as the drop would read it after the owner is gone. An owner
+returned beside its pointer, <code>(c, c.ptr())</code>, is refused as well,
+though it goes back whole: a caller may drop it and keep the pointer.
+Each is seen through a
 literal's fields and elements and a variant's payload, <code>Some</code> and
-<code>Ok</code> among them, at any depth. What a call gives back is not followed,
-since a signature does not say where its pointer points, and so these
-are the program's to get right: a pointer a function or a method
-returns into its argument or receiver (a wrapper's <code>p()</code> of a local,
-C's <code>strchr</code> of <code>c.ptr()</code>), a pointer a closure returns into what it
-captured, its own copy, kept past the closure (<code>let p = mk()()</code>), one
-handed to a method or a C function that keeps it (a list's <code>push</code>,
-C's <code>BIO_new_mem_buf</code>), and one made through <code>ffi.address</code>, inside
-<code>unsafe</code>; <code>ffi.c_strdup(s)</code> is the copy C keeps, in
+<code>Ok</code> among them, at any depth, and through calls (#2333): each
+function's and closure's body is summarized, to a fixed point, by which
+of its parameters, its receiver among them, a raw-pointer result can
+carry, so <code>id(c.ptr())</code> and a method's <code>h.p()</code> into a local are
+refused and a wrapper whose pointer comes from C is not; a pointer
+passed beside a <code>mut</code> argument or receiver is stored there, as a list's
+<code>push</code> stores it. A summary says whether the result carries an
+operand through, the pointer it holds, or into, its own buffer, so a
+C object's handle passed to a constructor is no owner of what the
+result holds. A call with no body to read, through a function value or
+an interface's method, carries every argument and the receiver where
+its result can hold a raw pointer; a builtin method, a list's <code>first</code>, a
+map's <code>get</code>, <code>copy</code>, carries what its receiver holds, never a pointer
+into it; <code>ffi.as_ptr</code> and <code>ffi.as_void</code> carry what they are given. These are the program's to get right: a C
+function's result (C's <code>strchr</code> of <code>c.ptr()</code>), a pointer a closure
+returns into what it captured, its own copy, kept past the closure
+(<code>let p = mk()()</code>), one a callee stores into a <code>mut</code> parameter or
+receiver from another of its operands (<code>stash(&amp;l, c)</code> pushing
+<code>c.ptr()</code> into <code>l</code>, #2357), one into a <code>while let</code>'s or a match's
+binding of a value a call gives, <code>cs.pop()</code> or <code>mk(s)</code>, kept in a
+variable declared outside, one handed with a task's group to a callee
+that starts the task (<code>reader(g, c.ptr())</code>), one made through <code>ffi.address</code>, inside
+<code>unsafe</code>, and one a C function keeps (<code>BIO_new_mem_buf</code>);
+<code>ffi.c_strdup(s)</code> is the copy C keeps, in
 the C library's memory for C to free, and is not in a build for
 <code>none</code>, which has no C library; <code>link</code> directives become <code>-l</code> flags, collected from the
 packages a program imports and from no others.
