@@ -557,8 +557,10 @@ By promise, the timing tests in the table. Beyond them, by kind:
   secret (#608 step 12, part 9): every kernel now marks the stack, and
   the scrub reaches its frame.
   `TestAesGcmFrames` (internal/testrun) holds the C backend's builds
-  to this on amd64 and macOS arm64; its LLVM rows do not yet cover the
-  call (#2395, below); Linux arm64 still logs its rows.
+  to this on amd64; its LLVM rows do not yet cover the call (#2395,
+  below). On macOS arm64, with a scan that covers the call, the test
+  fails, and which builds it fails for is not yet read (below); Linux
+  arm64 still logs its rows.
   Found on 2026-12-30 (#2395), not yet fixed: on amd64, on the LLVM
   backend, a seal or a forged open leaves a copy of the whole cipher
   on the stack, at every size class, fast and release: 50 or 51 of
@@ -574,12 +576,13 @@ By promise, the timing tests in the table. Beyond them, by kind:
   run below the scanned window, until #2395's first PR keeps that
   array out of line), and the keys it searches for are the hardware
   round keys or the raw key, which the portable schedule does not
-  contain. On macOS arm64 the residue shows too: with a scan that
-  covers the call (#2395's first PR, CI run 52821526163), a forged
-  open of 16 KiB under LLVM leaves 2 pieces of H's powers 560 bytes
-  down, so its held LLVM rows do not hold; that run's other rows have
-  not been read. Linux arm64 has not been measured with a covering
-  window.
+  contain. On macOS arm64, with a scan that covers the call (#2395's
+  first PR, CI run 52821526163), `TestAesGcmFrames` fails: a forged
+  open of 16 KiB leaves 2 pieces of H's powers 560 bytes down. The row
+  seen names neither the backend nor the CPU mask, and that run's
+  other rows have not been read; the cause found on amd64 is in the
+  LLVM backend's bridge. Linux arm64 has not been measured with a
+  covering window.
   With clang 23.1 as the C compiler, the C backend's fast build, which
   `deox test` and `deox run` make, left 1 piece of the round keys, 4 of
   H's powers and 4 to 5 of the plaintext about 11 KB down after a seal

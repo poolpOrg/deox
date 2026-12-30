@@ -1899,10 +1899,11 @@ Each step stands alone, with its own test:
      above the entry's scrub; no plaintext was found. The test's LLVM
      rows do not yet cover the call they scan, until #2395's first PR,
      and the keys it searches for are not the portable schedule's.
-     macOS arm64 shows it too: with a covering scan (CI run
-     52821526163), a forged open of 16 KiB under LLVM leaves 2 pieces
-     of H's powers 560 bytes down; that run's other rows have not been
-     read. Linux arm64 has not been measured with a covering window.
+     On macOS arm64, with a covering scan (CI run 52821526163), the
+     test fails: a forged open of 16 KiB leaves 2 pieces of H's powers
+     560 bytes down, in a row that names neither the backend nor the
+     CPU mask; that run's other rows have not been read. Linux arm64
+     has not been measured with a covering window.
      The C backend's fast build on the 512-bit kernels was the
      exception, from the tail kernel, which read the schedule and the
      powers through their box and so made no mark, until reading a
