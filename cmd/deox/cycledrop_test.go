@@ -82,6 +82,9 @@ func TestCycleDropPhases(t *testing.T) {
 		{file: "deepenv.dx", out: "head 29999\ndropped\n"},
 		{file: "deepiface.dx", out: "head 29999\ndropped\n"},
 		{file: "deepgeneric.dx", out: "head 29999\ndropped\n"},
+		// A ring thirty thousand long, garbage: collect_white walks it
+		// whole, and each member's drop runs (gpu's review of #2270).
+		{file: "deepring.dx", out: "drop 0\nlive 0\n"},
 		// Cycles closed by a moved last handle, past the threshold: an
 		// offer that collected freed the cycle while the statement still
 		// used it, a push's hold or the store's place (#1992).

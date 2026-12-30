@@ -29,6 +29,10 @@ func TestDeepCollectWasi(t *testing.T) {
 		// instance.
 		{"deepcollect_iface.dx", "built\ndropped\n"},
 		{"deepcollect_generic.dx", "built\ndropped\n"},
+		// gpu's: six garbage rings, which the threshold's collections
+		// walk whole through collect_white and the members' drops; one
+		// thread and a fixed threshold, so the order is the same each run.
+		{"deepcollect_ring.dx", strings.Repeat("drop 0\n", 5) + "done\ndrop 0\n"},
 	}
 	for _, backend := range wasmBackends {
 		for _, p := range progs {
