@@ -1,0 +1,21 @@
+// A library whose initialiser calls into C, and C calls one of the
+// library's exports back before the initialiser is done (#2273, the
+// syntax lane's probe): its start is still running, so the export
+// panics, where it waited for that start for ever.
+import "ffi"
+
+extern "c" fn host_hook() -> ffi.c_int
+
+fn setup() -> int {
+    let mut v: ffi.c_int = 0
+    unsafe { v = host_hook() }
+    return v as int + 100
+}
+
+let table = setup()
+
+@export("pinit_get")
+fn get() -> int => table
+
+@export("pinit_seven")
+fn seven() -> int => 7

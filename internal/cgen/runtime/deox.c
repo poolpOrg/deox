@@ -3956,9 +3956,17 @@ static void dx_lib_handoff(void (*fn)(void *), void *arg) {
 	pthread_mutex_destroy(&j.mu);
 }
 
+/* The task that runs the initialisers, while it runs them (#2273): the
+ * one task whose call back into the library cannot wait for the start,
+ * since the start waits for it. Set by the task itself and cleared
+ * before it ends, so no later task at the same address matches. */
+static _Atomic(dx_task *) dx_lib_init_task;
+
 static void dx_lib_inits_task(void *arg) {
 	(void)arg;
+	atomic_store_explicit(&dx_lib_init_task, dx_current(), memory_order_release);
 	dx_lib_inits();
+	atomic_store_explicit(&dx_lib_init_task, NULL, memory_order_release);
 }
 
 static void dx_lib_start(void) {
@@ -3976,6 +3984,17 @@ static void dx_lib_start(void) {
 static pthread_once_t dx_lib_once = PTHREAD_ONCE_INIT;
 
 static void dx_lib_enter(void) {
+	/* An export entered from the initialisers' own task, through C,
+	 * would wait in the once for the start that waits for that task,
+	 * for ever: it panics instead (SPEC §9). Any other caller waits for
+	 * the start to end, as it always has: a thread of the host's, or a
+	 * task the initialisers started on a worker. */
+	dx_task *init = atomic_load_explicit(&dx_lib_init_task, memory_order_acquire);
+	if (__builtin_expect(init != NULL, 0)) {
+		dx_worker *w = dx_worker_now();
+		if (w != NULL && w->current == init)
+			dx_panic_cstr("an export of this library was called while its initialisers run: they called C, which called the library back before its start was done (SPEC §9)");
+	}
 	pthread_once(&dx_lib_once, dx_lib_start);
 }
 #endif
