@@ -375,11 +375,14 @@ import "os/term"
 import "strings"
 
 // The batch's binary leads its session, as an exec'd adb shell's
-// does: /proc/self/stat's first field is the pid, its sixth the
-// session's id.
+// does: /proc/self/stat's first field is the pid, and after the
+// command's name in parentheses, which may hold spaces, the state, the
+// parent, the group, then the session's id.
 @test fn a_leads_its_session() -> Result[(), io.Error] {
-    let f = strings.split(os.read_file("/proc/self/stat")?, " ")
-    assert(f.len() > 5 && f[0] == f[5], "the batch leads its session")
+    let stat = os.read_file("/proc/self/stat")?
+    let k = strings.last_index(stat, ")") or 0
+    let f = strings.split(stat[k + 2..], " ")
+    assert(f.len() > 3 && strings.split(stat, " ")[0] == f[3], "the batch leads its session")
     return Ok
 }
 
