@@ -98,6 +98,16 @@ var isaBase = map[string]map[string]bool{
 		"pand", "pandn", "por", "pxor", "xorps", "andps", "orps",
 		"pshufd", "pslld", "psrld", "psrldq", "pslldq", "psrlw", "psllw", "psrlq", "psllq",
 		"punpcklbw", "punpcklwd", "punpckldq", "punpcklqdq",
+		// punpckhqdq, the high quadwords of the two sources interleaved,
+		// punpcklqdq's twin: which lanes go where is fixed by the opcode,
+		// so nothing of a value chooses a path or a source, and it runs at
+		// one latency on the shuffle unit whatever the lanes hold. It is
+		// in Intel's list of data operand independent timing (DOIT)
+		// instructions, from memory, to verify against that list and the
+		// SDM's PUNPCKHBW/PUNPCKHWD/PUNPCKHDQ/PUNPCKHQDQ page. First seen
+		// in Apple clang's swap_sb on the macOS frames job (#2197 box 5,
+		// run 52666399729).
+		"punpckhqdq",
 		"pcmpeqb", "pcmpeqw", "pcmpeqd", "pmovmskb", "movmskps",
 	),
 	"arm64": set(
@@ -132,6 +142,14 @@ var isaBase = map[string]map[string]bool{
 		// flag (values's and asm's review of #1946). Its membership of
 		// Arm's DIT list is from memory, and to verify.
 		"umaxv",
+		// zip1 and zip2, the lower and the upper halves of two vectors'
+		// lanes interleaved: a permutation the opcode fixes, so no value
+		// chooses a lane, a path or a source, as ext's offset is fixed.
+		// Arm ARM C7.2, ZIP1 and ZIP2 (vector), and in FEAT_DIT's list of
+		// data-independent-timing instructions, both from memory, to
+		// verify. First seen in Apple clang's swap_sb on the macOS frames
+		// job (#2197 box 5, run 52666399729).
+		"zip1", "zip2",
 	),
 }
 
