@@ -88,8 +88,8 @@ backend's IR unit gets the flag with the other `-m` flags
   EL1 kernel's data accesses are Device memory, where an exclusive may
   fault or never succeed. A host calls deox code that shares a count
   only once its memory is that; the helpers' own fallback had the same
-  need. This is the architecture's rule, which only hardware shows:
-  qemu's TCG does not model it, and `TestBoot` boots with the MMU on.
+  need. This is the architecture's rule, which no test here shows:
+  `TestBoot` boots with the MMU on.
 - A host whose cores all have LSE (ARMv8.1-A) adds `-march=armv8.1-a`,
   or the `-mcpu` of such a core, through `$DEOX_CFLAGS`, which reaches
   the C units and the IR unit, and the same atomics are `ldadd` and
@@ -192,9 +192,10 @@ which the runtime defines as a load and a store inside the host's
 critical section (`dx_host_critical_enter`), atomic on a single core
 (deox_free.c). testdata/freestanding/prog.dx makes, copies, reads and
 drops one on every target TestFreestanding runs, the Cortex-M0+ among
-them, under qemu's user mode (`-cpu cortex-m0`, and `rv32,a=false` for
-the ESP32-C3), and atomics.dx runs on the micro:bit's machine and on
-riscv32's virt machine. No chip has run it: not a micro:bit, and no
+them, under qemu's user mode (`-cpu cortex-m0`, and
+`rv32,a=false,zawrs=false` for the ESP32-C3), and atomics.dx runs on
+the micro:bit's machine, where the bare-metal gcc's libgcc is there
+(it skips without it), and on riscv32's virt machine. No chip has run it: not a micro:bit, and no
 ESP32-C3.
 
 `print` stays, and writes through `dx_host_write`.
