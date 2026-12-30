@@ -8,6 +8,10 @@
 // keys and values, so that its tokens are examples/llama's on the same
 // file. It prints the prompt's tokens, the tokens it made and their
 // text in the lines examples/llama prints.
+//
+// No CI job checks or runs this program: none installs llama.cpp, whose
+// C API moves between releases. Run it by hand where llama.cpp is
+// installed; internal/cgen's TestLlamaCpp does so, and skips elsewhere.
 import "ffi"
 import "os"
 import "strings"
