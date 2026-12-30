@@ -5396,8 +5396,13 @@ on sockets as any task does, unless the exported function is
 <code>@noblock</code>, written or inferred (§6.1): nothing it reaches
 parks, so it runs on the calling thread as a guest, as above, for the
 cost of a stack switch instead of a hand-off to a worker and back. A
-call from a task that is in a foreign call is a callback, as above. A
-panic in a library aborts the process, as in a program. A library
+call from a task that is in a foreign call is a callback, as above.
+While the library is starting, an export called from the
+initialisers' own task, through C that calls the library back,
+panics, since it would wait for the start that waits for it; any
+other caller, a task they started included, waits for the start to
+end. One the initialisers wait for still waits for good, with no
+message. A panic in a library aborts the process, as in a program. A library
 leaves the process's signals to its host: it does not ignore
 <code>SIGPIPE</code> as a program does, and a write to a closed pipe or socket on
 its threads, which block the signal (and on Darwin, where a socket's
