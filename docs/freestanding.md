@@ -930,8 +930,10 @@ of its way:
   (`none/arm`, by PRIMASK) and the 32-bit RISC-V ones (`none/riscv32`,
   by mstatus.MIE), it runs with them masked. Preemption is supported
   on those two alone for now: on the 64-bit `none` targets the runtime
-  masks nothing and has no critical section of its own, and a kernel
-  there that switches from an interrupt masks around these itself.
+  masks nothing and has no critical section of its own (deox_free.c
+  defines the mask for `riscv32` and `arm` alone), and a kernel there
+  that switches from an interrupt masks around these itself; no test
+  preempts a 64-bit `none` program.
   With interrupts masked, a collection's drops, a panic's cleanups and
   the host's `dx_host_panic` run: none of them may wait for an
   interrupt. A panic masks them from its
@@ -940,7 +942,7 @@ of its way:
   meanwhile. Its message is written into a buffer of the runtime's
   before the mask (a failed check's, an assertion's): one interrupted
   there may be garbled by the other context's, which is a message and
-  not a memory fault.
+  not a memory fault; no test makes it happen.
 - **The host's: its allocator.** `dx_host_alloc`, `dx_host_free` and
   `dx_host_realloc` may be called from two contexts at once in a
   program whose stacks an interrupt switches, and must be safe for it;
@@ -956,7 +958,8 @@ of its way:
 - **Values two contexts both hold.** A box's count is plain, not
   atomic, unless the value crossed a task, which a freestanding
   program has none of: two contexts that both hold one and both drop
-  handles to it can lose a count. A package-level `let` is the
+  handles to it can lose a count, which no test shows. A package-level
+  `let` is the
   exception: what it holds is frozen when it is initialised, before
   any second context runs, so contexts copying one never move its
   count (#1575; `testdata/freestanding/sharedglobal`, on the M33 and
@@ -977,10 +980,12 @@ of its way:
   context's roots and cell list are made the first time it is switched
   to, and its `Context` names them from then on: a copy of it made
   after that shares them, and two contexts switched with copies of one
-  `Context` share one list, the state step 3 exists to keep apart (the
-  test's mutation that faults). And a context that is given up keeps
+  `Context` share one list, the state step 3 exists to keep apart (a
+  mutation of the test faulted; it is not in the tree). And a context
+  that is given up keeps
   them: its block, its roots and any cycles on them are never freed nor
-  collected, as nothing collects them but that context.
+  collected, as nothing collects them but that context; no test gives
+  one up.
 
 The entry that calls `runtime.dx_context_switch` saves the interrupted
 context's registers first, those a function may change included (a
@@ -1007,7 +1012,9 @@ hold each to at least 16). A build that masks interrupts across
 `dx_cbox_release` lands them at 4 to 10 places, its edges, and fails.
 With one state for both contexts, every one of the four runs fails (a
 fault, or a hang); with only the cells shared, all four; with only the
-roots, three of four.
+roots, three of four. Those three are runs of mutations made once,
+while step 3 was written, and are not in the tree; the test holds the
+unmutated program alone.
 
 ### Floating-point and vector registers in an entry
 
@@ -1045,12 +1052,14 @@ does not.
    (`TestRV32VirtBlink`), under both backends, where it stopped with
    "stack overflow" before; `TestFreestanding` runs it as before. Not on
    the M0+: the micro:bit's 16 KiB of RAM has no room for a second stack
-   above the runtime's 8 KiB margin.
+   above the runtime's 8 KiB margin (its board host gives main a 12 KiB
+   stack, docs/microcontrollers.md).
 2. **The cleanups.** *Done.* switchpads.dx: main and the second context
    each hold a value whose drop prints across a switch, and main
    panics; only main's cleanup runs. On the same boards. With the
-   operation not switching `dx_pads`, the board prints the second
-   context's cleanup first, as the notes' program did.
+   operation not switching `dx_pads`, the board printed the second
+   context's cleanup first, as the notes' program did: a mutation run
+   once, not in the tree.
 3. **Preemption.** *Done.* irqswitchdx: two compiled contexts switched
    by a timer's interrupt, whose entries call
    `runtime.dx_context_switch` by `sym`, on the M33 and riscv32, under
@@ -1065,8 +1074,9 @@ does not.
    whatever the compiler makes of the frames, within the slack the
    scrub reaches; main's wipe leaves none of it whether or not the
    worker held a secret. With `dx_scrub_low` left out of
-   `runtime.dx_context_switch`, all 32 words are left when the worker
-   held one ("The scrub's mark", above).
+   `runtime.dx_context_switch`, all 32 words were left when the worker
+   held one ("The scrub's mark", above): a mutation run once, not in
+   the tree.
 5. **The float recipe**, per architecture, and its test. *Done.*
    docs/asm.md, "Floating point in an entry": the M33's PendSV keeps
    `s16` to `s31` where the return word says the context used the
@@ -1176,15 +1186,16 @@ runtime's margin under it: `pick`'s bound, which the build prints, is
   none/riscv64` (TestSwitchOtherArch), not at the link. The
   Cortex-M0+, also `arm`, is not served: the entry is Thumb-2 with the
   FPU's registers, and its assembler refuses it. riscv32's entry is for
-  an integer core, rv32imac; one with F or D has floating-point
-  registers it does not save.
+  an integer core, rv32imac; one with F or D would have floating-point
+  registers it does not save, and no target builds for one (the
+  riscv32 targets are rv32imc and rv32imac, internal/target/cc.go).
 - **The scrub's reach, across an interrupt.** An interrupt that lands
   in a function holding no secret, called by one that does and deeper
   than the 1 KiB slack under that one's mark, saves the registers it
   finds there, secret ones included, on that stack and out of the
   scrub's reach. It is the scrub's known gap of reach (docs/secrets.md,
   step 11; docs/threat-model.md), met by an interrupt instead of a
-  call.
+  call; no test lands an interrupt there.
 
 **Tests.** irqswitchdx and irqswitchfp are rewritten on the package,
 their own entries deleted: on the M33 and riscv32 under both backends,
