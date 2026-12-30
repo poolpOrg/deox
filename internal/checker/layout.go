@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -120,7 +121,80 @@ func (c *Checker) checkNameArg(a *ast.Attr, ident bool) (string, bool) {
 		c.chapterf(chapterLayout, a.At, "@export(%q) would take a name the runtime defines: names starting with dx and main are its own; choose another", s)
 		return "", false
 	}
+	if ident && runtimeMacros[s] {
+		// deox_core.h defines these as macros over the runtime's own
+		// allocator, so the export's C face would not compile; and a
+		// symbol of the name would be C's allocator for the program.
+		c.chapterf(chapterLayout, a.At, "@export(%q) would take a name the runtime's headers define: the runtime's allocator, malloc, calloc, realloc and free, is C's for the whole program; choose another", s)
+		return "", false
+	}
 	return s, true
+}
+
+// runtimeMacros are the C names the runtime's headers define as
+// macros, which the generated C of every unit sees (deox_core.h).
+var runtimeMacros = map[string]bool{"malloc": true, "calloc": true, "realloc": true, "free": true}
+
+// cExport is where a C symbol of an @export is written.
+type cExport struct {
+	file string
+	at   token.Pos
+}
+
+// recordCExport notes a C symbol an @export defines, for
+// checkExportsTakeNoExtern.
+func (c *Checker) recordCExport(a *ast.Attr, name string) {
+	if c.cExports == nil {
+		c.cExports = map[string]cExport{}
+	}
+	if _, ok := c.cExports[name]; !ok {
+		c.cExports[name] = cExport{c.file, a.At}
+	}
+}
+
+// checkExportsTakeNoExtern refuses an @export whose C name is that of
+// an extern "c" function a package of the program declares, std's
+// included: the export's symbol would be the one the program's own
+// calls reach, in every object linked with it (#2277). Run once every
+// package is checked, whatever order they were loaded in.
+func (c *Checker) checkExportsTakeNoExtern() {
+	if len(c.cExports) == 0 {
+		return
+	}
+	externs := map[string]string{}
+	paths := make([]string, 0, len(c.pkgs))
+	for path := range c.pkgs {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		p := c.pkgs[path]
+		for _, fd := range p.funcs {
+			d := fd.decl
+			if d == nil || d.Extern != "c" || d.Body != nil || d.Asm != nil || d.Receiver != nil || d.Owner != nil {
+				// A function written in assembly is the program's own
+				// definition, not a call of C's.
+				continue
+			}
+			if _, ok := externs[d.Name]; !ok {
+				externs[d.Name] = p.Path
+			}
+		}
+	}
+	names := make([]string, 0, len(c.cExports))
+	for name := range c.cExports {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		path, ok := externs[name]
+		if !ok {
+			continue
+		}
+		e := c.cExports[name]
+		c.file = e.file
+		c.chapterf(chapterLayout, e.at, "@export(%q): the program itself declares C's %s, extern in %s, and an export of that name would take it over for the whole program; choose another name (SPEC §9)", name, name, path)
+	}
 }
 
 // checkExportName records an exported symbol, which the whole program
@@ -398,6 +472,7 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 		c.exportCrossing(d, sig)
 	}
 	c.checkExportName(a, name)
+	c.recordCExport(a, name)
 }
 
 // checkValuePlacement checks @align, @section and @export on a
@@ -417,6 +492,7 @@ func (c *Checker) checkValuePlacement(vd *valueDecl) {
 	if a != nil {
 		if name, ok := c.checkNameArg(a, true); ok {
 			c.checkExportName(a, name)
+			c.recordCExport(a, name)
 		}
 	}
 	if v.Type == nil || hasAttr(d.Attrs, "embed") {

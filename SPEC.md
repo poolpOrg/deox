@@ -5490,6 +5490,22 @@ Calling C is a first-class, zero-marshalling operation:
   `.text.boot`: a Mach-O object names a section by its segment too, so
   `@section` is an error when the target is darwin (or iOS). A value placed or exported is in the object
   with its value, which is a constant.
+  An export's name is the program's C symbol for every object linked
+  with it, so it must not be one C already gives a meaning:
+  - **Refused at check:** the runtime's own names (those starting
+    with `dx`, `main`, and its allocator `malloc`, `calloc`,
+    `realloc` and `free`, which its headers define as macros), and the
+    name of an `extern "c"` function any package of the program
+    declares, std's included, whether or not anything calls it, since
+    the export would take over the program's own calls of it (#2277).
+  - **Refused at the build, in deox's words:** a name the C library's
+    headers declare, which the generated C includes, a function's
+    (`read`, `write`, `printf`) or a value's (`stdout`, `errno`), where
+    the C compiler refuses the export's C face.
+  - **Not detected:** a name the C library defines and nothing in the
+    program declares (`inet_pton`). Such an export takes the C
+    library's function for the whole program, the host's calls
+    included, and nothing warns; it is the program's to avoid.
 - Foreign calls run on the OS thread's system stack, not the task's (§6.1).
   A callback from C into deox runs on that system stack with a
   borrowed task context, as Go does; the mechanics belong to the runtime
@@ -5733,8 +5749,16 @@ While the library is starting, an export called from the
 initialisers' own task, through C that calls the library back,
 panics, since it would wait for the start that waits for it; any
 other caller, a task they started included, waits for the start to
-end. One the initialisers wait for still waits for good, with no
-message. A panic in a library aborts the process, as in a program. A library
+end; and when the initialisers join the group or scope of a task that
+waits so, in either order, the program panics, as the two would wait
+for each other. The tasks waiting so are noted however many they are;
+where there is no memory to note one, a later join panics saying so,
+a panic that may be false rather than a wait for good. What still
+waits for good, with no message, is the
+initialisers waiting on a channel such a task would send on, a thread
+of C's they start and join that calls the library back, and a task
+started by such a task rather than by the group they join (#2293). A
+panic in a library aborts the process, as in a program. A library
 leaves the process's signals to its host: it does not ignore
 `SIGPIPE` as a program does, and a write to a closed pipe or socket on
 its threads, which block the signal (and on Darwin, where a socket's

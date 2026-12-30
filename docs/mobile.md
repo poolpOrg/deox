@@ -139,9 +139,16 @@ calls one of the library's exports back would wait in that once for
 the start that waits for it, for ever: an export entered from the
 initialisers' own task panics instead, saying so (#2273,
 `TestLibInitCallsBack`). A task the initialisers started waits for
-the start to end and then runs, as before; one they wait for still
-waits for good, which a park on the start's end in place of the once
-would turn into the scheduler's deadlock report.
+the start to end and then runs, as before. When the initialisers join
+the group of a task that waits so, in either order, the program
+panics: each side, the task coming to wait and the initialisers
+coming to join, looks for the other under one lock (#2293). A task
+cannot park in a callback C made during its own foreign call, its
+stack holding C's frames, so a park on the start's end in place of
+the once is no way out. What still waits for good is the initialisers
+waiting on a channel such a task would send on, a thread of C's they
+start and join that calls the library back, and a task started by
+such a task rather than by the group they join.
 
 Not a constructor, as Go has. Work in a static initialiser runs before
 the app's `main`, in an order the app does not choose, and Apple asks
@@ -535,7 +542,11 @@ Each step stands alone, with its own test:
    that ends the process has its verdict, the rest run in another), which starts it
    elsewhere than the package's directory: a test binary enters
    `$DEOX_TEST_DIR` first when it is set (`emitTestMain`), and simctl
-   passes it as `SIMCTL_CHILD_DEOX_TEST_DIR`. No booted simulator is
+   passes it as `SIMCTL_CHILD_DEOX_TEST_DIR`. simctl's path and the
+   booted simulator are found once a process, or taken from
+   `$DEOX_SIMCTL` and `$DEOX_SIMULATOR` (a UDID) when the run found them
+   itself, as scripts/test.sh does once for all of std's packages
+   (#2203). No booted simulator is
    an error that says how to boot one; a test of `ios/arm64` itself is
    refused, as a device is not reached. Tested by the tables of step 4
    (`TestTriples`, `TestSelectToolchain`, `TestTargetErrors`,

@@ -1472,6 +1472,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "read handle_field, a heap string long enough\ndrop replaced\nread handle_index first, a heap string long enough\ndrop handle_index, a heap string long enough\nread handle_call first, a heap string long enough\ndrop handle_call, a heap string long enough\nread handle_opt opt, a heap string long enough\ndrop handle_opt, a heap string long enough\nread handle_get second, a heap string long enough\ndrop handle_get, a heap string long enough\nread local first, a heap string long enough 0\nread as_argument, a heap string long enough\ndrop replaced\ninside 2\nread statements_before, a heap string long enough\ndrop replaced\nread made inside, a heap string long enough\nread block local, a heap string long enough\nread if_tail, a heap string long enough\nread made 1, a heap string long enough\ndrop replaced\nread returned, a heap string long enough\ndrop replaced\nread nested, a heap string long enough\ndrop replaced\nread block_in_if_arm, a heap string long enough\nread made 1, a heap string long enough\ndrop replaced\nread if_in_tail, a heap string long enough\nread if_in_tail first, a heap string long enough\ndrop replaced\nread assigned, a heap string long enough\ndrop replaced\nread in_struct, a heap string long enough\ndrop replaced\nread in_tuple, a heap string long enough\ndrop replaced\nread in_list, a heap string long enough in_list first, a heap string long enough\ndrop replaced\nread in_some, a heap string long enough\ndrop replaced\nread pushed, a heap string long enough pushed first, a heap string long enough\ndrop replaced\nend\n",
 		},
 		{
+			file:    "branchfuncs.dx",
+			dir:     "testdata",
+			wantOut: "true 11 20 11\nfalse 20 11 20\n0 11\n1 20\n2 8\n15 tag 7\n",
+		},
+		{
 			file:    "ownlies.dx",
 			dir:     "testdata",
 			wantOut: "tag 1, a heap string long enough | tag 1, a heap string long enough | replaced 2, a heap string long enough\n37 37 44\nend\n",

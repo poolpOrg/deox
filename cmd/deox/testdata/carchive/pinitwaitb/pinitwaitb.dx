@@ -1,0 +1,28 @@
+// A library whose initialiser starts a task and joins the group at
+// once; the task calls C, which waits before it calls an export back
+// (#2293, order b): the initialisers' task is parked in the join when
+// the task records itself as waiting for the start, and that side
+// panics, where both waited for good.
+import "ffi"
+import "task"
+
+extern "c" fn host_hook() -> ffi.c_int
+
+fn mk() -> int {
+    let g = task.group()
+    g.start(fn() {
+        let mut v: ffi.c_int = 0
+        unsafe { v = host_hook() }
+        println(f"task: hook gave {v}")
+    })
+    g.wait()
+    return 1
+}
+
+let ready = mk()
+
+@export("pinitwaitb_get")
+fn get() -> int => ready
+
+@export("pinitwaitb_seven")
+fn seven() -> int => 7

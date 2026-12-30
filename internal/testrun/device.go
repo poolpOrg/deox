@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/poolpOrg/deox/internal/cgen"
@@ -291,21 +292,72 @@ func (a *adb) batch() (argv, env []string, most int) {
 // files: the binary runs where it was built, told the package's
 // directory by $DEOX_TEST_DIR (simctl starts it elsewhere), with a
 // scratch $TMPDIR of its own. simctl passes the variables it is given
-// with SIMCTL_CHILD_ before their names.
+// with SIMCTL_CHILD_ before their names. simctl and the device it
+// spawns on are found once a process (simctlOnce).
 type simulator struct {
-	bin, dir, tmp string
+	bin, dir, tmp  string
+	simctl, device string
+}
+
+// simctlFound is simctl's path and the device a spawn names, found once
+// a process: a launch of xcrun to find simctl and one of simctl to see
+// that a simulator is booted, which every package paid before (#2203).
+// $DEOX_SIMCTL and $DEOX_SIMULATOR give them from a run that found
+// them itself, as scripts/test.sh's ios-simulator job does once for all
+// its packages: simctl's path, from xcrun --find simctl, and the UDID
+// of a booted simulator, which is then not asked again, so one shut
+// down under the run is simctl's own error at the spawn.
+type simctlFound struct {
+	path, device string
+	err          error
+}
+
+var (
+	simctlMu   sync.Mutex
+	simctlDone bool
+	simctlRes  simctlFound
+)
+
+// simctlOnce finds simctl and the device, once a process.
+func simctlOnce() simctlFound {
+	simctlMu.Lock()
+	defer simctlMu.Unlock()
+	if simctlDone {
+		return simctlRes
+	}
+	simctlDone = true
+	r := simctlFound{path: os.Getenv("DEOX_SIMCTL"), device: os.Getenv("DEOX_SIMULATOR")}
+	if r.path == "" {
+		out, err := exec.Command("xcrun", "--find", "simctl").Output()
+		r.path = strings.TrimSpace(string(out))
+		if err != nil || r.path == "" {
+			r.err = fmt.Errorf("the tests for iossimulator run through simctl, which xcrun --find simctl does not find: install Xcode and select it with xcode-select")
+			simctlRes = r
+			return r
+		}
+	}
+	if r.device == "" {
+		booted, err := exec.Command(r.path, "list", "devices", "booted").Output()
+		if err != nil || !strings.Contains(string(booted), "(Booted)") {
+			r.err = fmt.Errorf("the tests for iossimulator run in a booted simulator, and none is: boot one with `xcrun simctl boot NAME` (`xcrun simctl list devices available` names them) or open Simulator.app")
+		}
+		r.device = "booted"
+	}
+	simctlRes = r
+	return r
 }
 
 func (s *simulator) setup(bin, dir string) error {
-	booted, err := exec.Command("xcrun", "simctl", "list", "devices", "booted").Output()
-	if err != nil || !strings.Contains(string(booted), "(Booted)") {
-		return fmt.Errorf("the tests for iossimulator run in a booted simulator, and none is: boot one with `xcrun simctl boot NAME` (`xcrun simctl list devices available` names them) or open Simulator.app")
+	found := simctlOnce()
+	if found.err != nil {
+		return found.err
 	}
 	tmp, err := os.MkdirTemp("", "deox-simtest-")
 	if err != nil {
 		return err
 	}
 	s.bin, s.dir, s.tmp = bin, dir, tmp
+	s.simctl, s.device = found.path, found.device
 	return nil
 }
 
@@ -314,7 +366,7 @@ func (s *simulator) run(ctx context.Context, test string, args ...string) ([]byt
 	if err := os.MkdirAll(scratch, 0o755); err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, "xcrun", append([]string{"simctl", "spawn", "booted", s.bin}, args...)...)
+	cmd := exec.CommandContext(ctx, s.simctl, append([]string{"spawn", s.device, s.bin}, args...)...)
 	cmd.Env = append(os.Environ(), "SIMCTL_CHILD_DEOX_TEST_DIR="+s.dir, "SIMCTL_CHILD_TMPDIR="+scratch)
 	return cmd.CombinedOutput()
 }
@@ -327,7 +379,7 @@ func (s *simulator) cleanup() { os.RemoveAll(s.tmp) }
 // process's argument space (ARG_MAX, 1 MiB on macOS), and std's most
 // for one package is 15 KB: no bound is needed.
 func (s *simulator) batch() (argv, env []string, most int) {
-	return []string{"xcrun", "simctl", "spawn", "booted", s.bin}, append(os.Environ(), "SIMCTL_CHILD_DEOX_TEST_DIR="+s.dir, "SIMCTL_CHILD_TMPDIR="+s.tmp, "SIMCTL_CHILD_DEOX_TEST_TMPBASE="+s.tmp), 0
+	return []string{s.simctl, "spawn", s.device, s.bin}, append(os.Environ(), "SIMCTL_CHILD_DEOX_TEST_DIR="+s.dir, "SIMCTL_CHILD_TMPDIR="+s.tmp, "SIMCTL_CHILD_DEOX_TEST_TMPBASE="+s.tmp), 0
 }
 
 func fileExists(p string) bool {

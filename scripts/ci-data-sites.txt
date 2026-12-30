@@ -26,6 +26,7 @@ library cmd/deox/carchive_test.go TestCArchiveCTypes
 library cmd/deox/carchive_test.go TestCArchiveMainThread
 library cmd/deox/carchive_test.go TestCArchiveRefused
 library cmd/deox/carchive_test.go TestCArchiveTwoInOneProgram
+library cmd/deox/carchive_test.go TestExportHeaderName
 library cmd/deox/checkstd_test.go TestCheckStdTree
 library cmd/deox/clap_test.go clapLibrary
 library cmd/deox/clap_test.go TestCLAPPlugin
