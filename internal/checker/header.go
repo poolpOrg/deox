@@ -224,9 +224,10 @@ func boundHeader(header, dir, clang string, flags []string) ([]byte, HeaderInput
 	if target.ChangedSince(files, start) {
 		// Written while, or just before, clang read it: the state may
 		// be of the edit and the text of the file before it. Not kept,
-		// and its State made one no file has, so that a holder of this
-		// check (the language server) checks again (DepCache's rule).
-		e.in.State = ""
+		// and its State made one no set of files has, an empty one
+		// included, so that a holder of this check (the language
+		// server) checks again (DepCache's rule; rename's review).
+		e.in.State = "\x00unkept"
 		return e.text, e.in, nil
 	}
 	bound.Store(key, e)

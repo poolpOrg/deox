@@ -95,7 +95,11 @@ func TestIncludedHeader(t *testing.T) {
 //   - kept: y.h edited with its size and time of last write kept, seen
 //     by its change time alone;
 //   - shadowing: y.h found along a pkg-config -I directory, and a y.h
-//     put beside the package, which the compiler searches first.
+//     put beside the package, which the compiler searches first;
+//   - shadowing-relative: the same, with the -I directory relative and
+//     the include four names deep, <shadowing-relative/a/b/c/y.h>: the
+//     directory must be taken absolute for the names along it to be
+//     held (rename's review of #2493).
 //
 // Before, a binding was kept by x.h's own path, size and time: every row
 // but own gave 7741 again. The first check waits out the slack a file's
@@ -108,15 +112,24 @@ func TestBoundHeaderFollowsIncludes(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the pkg-config stand-in is a shell script")
 	}
-	// The shadowing row's pkg-config, which says -I inc: the process's
-	// environment, set once for the rows.
-	inc := t.TempDir()
+	// The shadowing rows' pkg-config, which says -I inc and -I deep,
+	// deep relative to this process's directory, where clang runs: the
+	// process's environment, set once for the rows.
+	inc, deep := t.TempDir(), t.TempDir()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relDeep, err := filepath.Rel(wd, deep)
+	if err != nil {
+		t.Fatal(err)
+	}
 	pc := filepath.Join(t.TempDir(), "pkg-config")
-	if err := os.WriteFile(pc, []byte("#!/bin/sh\ncase \" $* \" in *--cflags*) printf '%s\\n' '-I"+inc+"' ;; *) printf '\\n' ;; esac\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(pc, []byte("#!/bin/sh\ncase \" $* \" in *--cflags*) printf '%s\\n' '-I"+inc+" -I"+relDeep+"' ;; *) printf '\\n' ;; esac\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PKG_CONFIG", pc)
-	for _, row := range []string{"own", "included", "kept", "shadowing"} {
+	for _, row := range []string{"own", "included", "kept", "shadowing", "shadowing-relative"} {
 		t.Run(row, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
@@ -132,8 +145,17 @@ func TestBoundHeaderFollowsIncludes(t *testing.T) {
 			}
 			yh := filepath.Join(pkg, "y.h")
 			include := `"y.h"`
-			if row == "shadowing" {
+			switch row {
+			case "shadowing":
 				yh, include = filepath.Join(inc, "y.h"), "<y.h>"
+			case "shadowing-relative":
+				// Four names deep, past the last three by which a file
+				// found under no search directory is held: found under
+				// the relative -I deep, which must be taken as one.
+				yh, include = filepath.Join(deep, row, "a", "b", "c", "y.h"), "<"+row+"/a/b/c/y.h>"
+				if err := os.MkdirAll(filepath.Dir(yh), 0o755); err != nil {
+					t.Fatal(err)
+				}
 			}
 			xh := filepath.Join(pkg, "x.h")
 			if row == "own" {
@@ -143,7 +165,7 @@ func TestBoundHeaderFollowsIncludes(t *testing.T) {
 				write(yh, "#define Y 7741\n")
 			}
 			src := "import \"x.h\"\n\nfn main() {\n    println(f\"{x.V}\")\n}\n"
-			if row == "shadowing" {
+			if strings.HasPrefix(row, "shadowing") {
 				src = "import \"x.h\"\n\nlink \"pkg-config:deoxpc\"\n\nfn main() {\n    println(f\"{x.V}\")\n}\n"
 			}
 			path := filepath.Join(pkg, "main.dx")
@@ -200,6 +222,12 @@ func TestBoundHeaderFollowsIncludes(t *testing.T) {
 				}
 			case "shadowing":
 				write(filepath.Join(pkg, "y.h"), "#define Y 7742\n")
+			case "shadowing-relative":
+				ahead := filepath.Join(pkg, row, "a", "b", "c", "y.h")
+				if err := os.MkdirAll(filepath.Dir(ahead), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				write(ahead, "#define Y 7742\n")
 			}
 			if first.HeadersCurrent() {
 				t.Errorf("after the edit, the first check's headers are still current: a language server would keep it")

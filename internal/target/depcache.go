@@ -111,8 +111,20 @@ var changeTimeOf = changeTime
 // includes by a quoted name would be found beside that one first: each
 // directory a header of the set was found in holds the names of the
 // others, absent.
+//
+// A relative directory is taken against this process's directory, where
+// the files a set holds are made absolute too (depFiles, RuleFiles):
+// left relative, no file would be found under it, and the names a
+// header put ahead along it would have were not held (rename's review
+// of #2493: a relative -I, or a $CPATH element such as "inc" or the
+// empty one, "."). A compile that runs elsewhere reads such a directory
+// from there, and its files are not under this one: they are held as
+// found elsewhere, by their last names, as before.
 func (d *DepCache) Dirs(dirs ...string) *DepCache {
 	for _, dir := range dirs {
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
 		d.dirs = append(d.dirs, filepath.Clean(dir))
 	}
 	return d
@@ -154,17 +166,23 @@ func (d *DepCache) absent(files []string) []string {
 		}
 	}
 	for _, f := range files {
-		found := -1
+		// Every search directory f is under: one may be under another
+		// (the directory the compiler runs in, $CPATH's empty element,
+		// holds any directory below it), and which one the compiler
+		// found f in, by what name, the set does not say. The names it
+		// would have under each are all held, so that a header put
+		// ahead of it along any is seen (the leader's review of #2493:
+		// with the first alone, a header found in b of CPATH=":b" was
+		// taken as b/y.h in ".", and one put in "." as y.h was not).
+		inDirs := false
 		for i, dir := range d.dirs {
-			if strings.HasPrefix(f, dir+sep) {
-				found = i
-				break
+			if !strings.HasPrefix(f, dir+sep) {
+				continue
 			}
-		}
-		if found >= 0 {
-			rel := strings.TrimPrefix(f, d.dirs[found]+sep)
-			for _, dir := range d.dirs[:found] {
-				note(filepath.Join(dir, rel))
+			inDirs = true
+			rel := strings.TrimPrefix(f, dir+sep)
+			for _, before := range d.dirs[:i] {
+				note(filepath.Join(before, rel))
 			}
 			// A quoted include looks beside its includer first: each
 			// directory a header of the set was found in, along the
@@ -175,6 +193,8 @@ func (d *DepCache) absent(files []string) []string {
 					note(filepath.Join(inc, rel))
 				}
 			}
+		}
+		if inDirs {
 			continue
 		}
 		parts := strings.Split(f, sep)
