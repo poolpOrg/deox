@@ -222,7 +222,6 @@ pub fn interrupt_stack_used() -> int {
     }
 }
 
-
 /// Stops the timer and the interrupts; the context that calls it goes
 /// on alone. Callable from any context.
 pub fn stop() => timer_off()
