@@ -640,7 +640,7 @@ grep -q "FAIL_RUN: .*the edited tests' retry, with their job's tools, ran out of
 # skipped is not in the tool's line, and the pass with the job's tools
 # says nothing of the kind.
 # shellcheck disable=SC2016,SC2034,SC2317 # the stub's $CI_TEST_LOG is its own; read by the functions eval'd from ci-quick.sh; the stubs are called by them
-mt() { (eval "$(sed -n '/^ere_quote()/,/^}/p; /^missing_tools()/,/^}/p; /^test_failure()/,/^}/p; /^go_test()/,/^}/p' scripts/ci-quick.sh)"
+mt() { (eval "$(sed -n '/^ere_quote()/,/^}/p; /^missing_tools()/,/^}/p; /^missing_line()/,/^}/p; /^test_failure()/,/^}/p; /^go_test()/,/^}/p' scripts/ci-quick.sh)"
 	printf '#!/usr/bin/env bash\ncat "%s" | tee "$CI_TEST_LOG"\nexit 1\n' "$tmp/mt.log" > "$tmp/mt-test"
 	chmod +x "$tmp/mt-test"
 	ci_test=$tmp/mt-test edited_state=$tmp/mt-state
@@ -676,6 +676,18 @@ got=$(go_test_cap=3m mt "edited by this change, before any install")
 printf '=== RUN   TestF\n    f_test.go:1: wrong\n--- FAIL: TestF (0.10s)\n=== RUN   TestB\npanic: test timed out after 3m0s\n\trunning tests:\n\t\tTestB (3m0s)\n\n' > "$tmp/mt.log"
 got=$(go_test_cap=3m mt "edited by this change, before any install")
 grep -q '^FAIL_RUN: .*failed: TestF' <<< "$got" || { echo "FAIL: a draft check cut by its cap hides a test that failed before it: $got" >&2; status=1; }
+# A parent the cap cut, whose subtest failed for a tool not found: go
+# test -v prints no --- FAIL for it, and it still fails, as the first
+# pass's line (asm's probe on #2469); and a cut parent with a subtest's
+# --- FAIL printed fails too.
+# shellcheck disable=SC2016 # $PATH is go test's text
+printf '=== RUN   TestRows\n=== RUN   TestRows/needs-tool\n    rows_test.go:9: exec: "ld.lld": executable file not found in $PATH\n=== RUN   TestRows/long\npanic: test timed out after 3m0s\n\trunning tests:\n\t\tTestRows (3m0s)\n\t\tTestRows/long (2m59s)\n\n' > "$tmp/mt.log"
+got=$(go_test_cap=3m mt "edited by this change, before any install")
+{ grep -qF 'FAIL_RUN: edited by this change, before any install: go test ./internal/x: TestRows failed with a tool not found (ld.lld)' <<< "$got" && ! grep -q 'not checked here' <<< "$got"; } ||
+	{ echo "FAIL: a draft check cut by its cap hides a subtest that failed for a tool not found: $got" >&2; status=1; }
+printf '=== RUN   TestRows\n=== RUN   TestRows/a\n    a_test.go:3: wrong\n    --- FAIL: TestRows/a (0.10s)\n=== RUN   TestRows/long\npanic: test timed out after 3m0s\n\trunning tests:\n\t\tTestRows (3m0s)\n\n' > "$tmp/mt.log"
+got=$(go_test_cap=3m mt "edited by this change, before any install")
+grep -q '^FAIL_RUN' <<< "$got" || { echo "FAIL: a draft check cut by its cap hides a subtest's printed failure: $got" >&2; status=1; }
 # shellcheck disable=SC2016 # $PATH is go test's text
 printf '=== RUN   TestLLD\n    lld_test.go:20: exec: "ld.lld": executable file not found in $PATH\n--- FAIL: TestLLD (0.01s)\nFAIL\n' > "$tmp/mt.log"
 got=$(go_test_cap=3m mt "edited by this change, before any install")

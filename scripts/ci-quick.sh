@@ -915,9 +915,12 @@ ere_quote() {
 # found in $PATH"), a line "TestX tool…" each: a test that wants a host
 # tool and fails without it, where it should skip (t.Skipf("no %s")),
 # so that the tools pass runs it (#2388, #2396, #2446). go test -v
-# prints a test's output under its === RUN, NAME or CONT line.
+# prints a test's output under its === RUN, NAME or CONT line. RUNNING,
+# a second argument, names tests a timeout cut, which count as failed:
+# go test -v prints a subtest's --- FAIL only when its parent ends, and
+# a parent the timeout cut never does (asm's probe on #2469).
 missing_tools() {
-	awk '
+	awk -v running=" ${2:-} " '
 		/^=== (RUN|NAME|CONT) / { cur = $3; sub(/\/.*/, "", cur); next }
 		/executable file not found in \$PATH/ {
 			tool = $0
@@ -932,8 +935,14 @@ missing_tools() {
 			next
 		}
 		/^--- FAIL: / { failed[$3] = 1 }
-		END { for (t in tools) if (t in failed) print t, tools[t] }
+		END { for (t in tools) if ((t in failed) || index(running, " " t " ")) print t, tools[t] }
 	' "$1" | sort
+}
+
+# missing_line MISSING: the line for missing_tools' tests.
+missing_line() {
+	awk '{ t = $1; $1 = ""; sub(/^ /, ""); printf "%s%s failed with a tool not found (%s)", (NR > 1 ? "; " : ""), t, $0 }' <<< "$1"
+	printf '%s' ": a test that needs a tool skips without it, t.Skipf(\"no %s\", tool) when exec.LookPath finds none, and the pass with its job's tools will run it; if the tool is not why it failed, its log says what is"
 }
 test_failure() {
 	local rc=$1 allow=$2 log=$3 skipped=$4 why=() names
@@ -1022,11 +1031,17 @@ go_test() {
 		# A draft's look ahead (draft_first) under its cap: what did not
 		# finish is not checked here, never a failure; the ready run's
 		# first pass runs it whole. A test that failed before the cap
-		# still fails.
-		local late
+		# still fails: a --- FAIL at any depth, and a test the cap cut
+		# whose output says a tool was not found (its subtests' FAIL
+		# lines never print: missing_tools' RUNNING).
+		local late capmiss rest_late
 		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
-		echo "::notice title=not checked here::${late:-an edited test} did not finish in this draft check's $go_test_cap: not checked here; the ready run's first pass runs it whole"
-		grep -q '^--- FAIL: ' "$log" || rc=0
+		capmiss=''
+		[ "$kind" = "edited by this change, before any install" ] && capmiss=$(missing_tools "$log" "$late")
+		[ -z "$capmiss" ] || fail_run "$kind: go test $1: $(missing_line "$capmiss")"
+		rest_late=$(tr ' ' '\n' <<< "$late" | grep -vxF -f <(cut -d' ' -f1 <<< "${capmiss:-^}") | paste -sd' ')
+		[ -z "$rest_late" ] || echo "::notice title=not checked here::$rest_late did not finish in this draft check's $go_test_cap: not checked here; the ready run's first pass runs it whole"
+		grep -qE '^ *--- FAIL: ' "$log" || rc=0
 	fi
 	if [ -n "${go_test_cap:-}" ] && [ "$rc" -eq 0 ]; then
 		:
@@ -1051,7 +1066,7 @@ go_test() {
 		local missing=''
 		[ "$kind" = "edited by this change, before any install" ] && missing=$(missing_tools "$log")
 		if [ -n "$missing" ]; then
-			fail_run "$kind: go test $1: $(awk '{ t = $1; $1 = ""; sub(/^ /, ""); printf "%s%s failed with a tool not found (%s)", (NR > 1 ? "; " : ""), t, $0 }' <<< "$missing"): a test that needs a tool skips without it, t.Skipf(\"no %s\", tool) when exec.LookPath finds none, and the pass with its job's tools will run it; if the tool is not why it failed, its log says what is"
+			fail_run "$kind: go test $1: $(missing_line "$missing")"
 			# The rest of test_failure's line stays: another test's
 			# failure, a build failure, a timeout, a skip not allowed.
 			local part rest='' generic
