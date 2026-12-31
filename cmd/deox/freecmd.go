@@ -96,7 +96,7 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		// keeps only what the program reaches.
 		flags = append(flags, "-ffunction-sections", "-fdata-sections")
 	}
-	flags = append(flags, strings.Fields(os.Getenv("DEOX_CFLAGS"))...)
+	flags = append(flags, userCFlags()...)
 	// Every frame measured: a function whose frame is over half the
 	// margin split, its check made before its frame exists, and the
 	// runtime's frames within that half (#2358, internal/framesplit).
@@ -370,7 +370,7 @@ func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".wasm"
 	}
-	cflags := strings.Fields(os.Getenv("DEOX_CFLAGS"))
+	cflags := userCFlags()
 	if tests {
 		// A page of tests reports what deox test does: a failed check
 		// with its values and place (deox_core.h, DX_SITES).
