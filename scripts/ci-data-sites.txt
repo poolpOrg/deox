@@ -99,6 +99,7 @@ library cmd/deox/schedstats_test.go TestSchedStatsThreadSanitizer
 library cmd/deox/scopes_test.go TestScopePanicJoins
 library cmd/deox/scrubforeign_test.go TestScrubMarkKeptByForeignCall
 library cmd/deox/scrubpark_test.go TestScrubMarkFollowsTask
+library cmd/deox/sdkkey_test.go TestSDKRootRebuilds
 library cmd/deox/simd_test.go TestCPULevel
 library cmd/deox/sim_test.go buildSim
 library cmd/deox/sim_test.go TestSimSqlite
