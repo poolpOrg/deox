@@ -6337,6 +6337,13 @@ bool dx_rt_errno_temporary(int e) {
 	return e == EMFILE || e == ENFILE || e == ENOBUFS || e == ENOMEM || e == EAGAIN || e == EWOULDBLOCK || e == EINTR;
 }
 
+/* net.addr_in_use: another socket holds the address, as this system's C
+ * library numbers it (on Windows, WSAEADDRINUSE comes as EADDRINUSE,
+ * deox_os_windows.c). */
+bool dx_rt_errno_addr_in_use(int e) {
+	return e == EADDRINUSE;
+}
+
 /* An error of accept(2) that is about the connection that was waiting,
  * not about the listener: the peer gave up before it was accepted, or,
  * on Linux, an error was already pending on the new socket. The next

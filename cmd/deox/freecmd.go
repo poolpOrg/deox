@@ -177,7 +177,7 @@ func writeImage(elfOut string) {
 	if err != nil {
 		fatal(fmt.Errorf("the app image of %s: %v", elfOut, err))
 	}
-	if err := os.WriteFile(img, b, 0o644); err != nil {
+	if err := writeOutput(img, b, 0o644); err != nil {
 		fatal(err)
 	}
 }

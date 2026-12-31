@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // HostedMargin is DX_STACK_MARGIN of the hosted runtime (deox.h):
@@ -91,11 +93,20 @@ func Measure(cacheObj func(c string) string, src, c string, margin int64, compil
 			if frames, err = Parse(data); err != nil {
 				return "", out, fmt.Errorf("internal: frame estimate: %s: %v", SU(tmp), err)
 			}
-			if e := os.WriteFile(su, data, 0o644); e != nil {
+			// The report first, then the object, each put in place whole
+			// and never over an entry already there (target.PlaceCached,
+			// #2415): a build that finds the object reads the report
+			// beside it. An entry is keyed by the unit's text as compiled,
+			// the split's own text for a split unit, which is not the
+			// unit's as generated: two builds that compile one text both
+			// place it, and the first one's stays.
+			if e := target.PlaceCached(SU(tmp), su); e != nil {
+				os.Remove(tmp)
 				return "", out, e
 			}
-			os.Remove(SU(tmp))
-			os.Rename(tmp, obj)
+			if e := target.PlaceCached(tmp, obj); e != nil {
+				return "", out, e
+			}
 		}
 	check:
 		if testUnsplit {

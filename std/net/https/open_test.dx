@@ -218,9 +218,8 @@ fn serve_live_all(l: tls.Listener, q: quic.Listener, h: Live) {
 @test fn a_body_that_stalls_while_read_times_out_over_http3() -> ()! {
     let dir = pki() or return Ok
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
-    let l = listen("127.0.0.1:0", cfg)?
+    let (l, q) = listen_pair("127.0.0.1:0", cfg)?
     let port = port_of(l.addr())
-    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
     let turn = chan ()(1)
     let g = task.group()
     let mut listeners = Some((l, q))
