@@ -5,7 +5,11 @@
 // stack's end would. The next switch finds it gone and panics,
 // naming the interrupt stack. On the Cortex-M33 and riscv32's virt
 // (TestSwitchCanary). The board's vector table has no interrupt of a
-// host's own to overrun it with: the program's write stands for one.
+// host's own to overrun it with (only PendSV and SysTick, both the
+// package's): the program's write stands for one, and the detection is
+// the path a real overrun takes, the next switch's interrupt finding
+// the canary gone and panicking from inside that interrupt. #2447 keeps
+// a box for a real host handler on a board whose table a test extends.
 
 import "ffi"
 import "runtime/switch"
