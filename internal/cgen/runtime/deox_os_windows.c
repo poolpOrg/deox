@@ -1407,15 +1407,35 @@ static ssize_t dx_w_readlink(const char *path, char *buf, size_t cap) {
 	return (ssize_t)len;
 }
 
+/* The wide path is on the heap, as long as the call says it is: a
+ * buffer for the longest, 32767 characters, is a frame of 64 KiB, over
+ * the 32 KiB the runtime's functions may take (framesplit's limit),
+ * and getcwd runs on the stack of whichever task calls it (#2439).
+ * The directory can change between the two calls: then it is asked
+ * again, for its new length. */
 static char *dx_w_getcwd(char *buf, size_t cap) {
-	wchar_t w[32768];
-	DWORD n = GetCurrentDirectoryW(32768, w);
-	if (n == 0 || n >= 32768) {
-		errno = n == 0 ? dx_w_errno(GetLastError()) : ENAMETOOLONG;
+	wchar_t *w = NULL;
+	DWORD n = 0;
+	for (DWORD want = GetCurrentDirectoryW(0, NULL); want != 0;) {
+		wchar_t *grown = realloc(w, (size_t)want * sizeof(wchar_t));
+		if (grown == NULL) {
+			free(w);
+			errno = ENOMEM;
+			return NULL;
+		}
+		w = grown;
+		n = GetCurrentDirectoryW(want, w);
+		if (n < want) break; /* written, n characters before the NUL */
+		want = n;            /* grown since: the size it needs now */
+	}
+	if (n == 0) {
+		errno = dx_w_errno(GetLastError());
+		free(w);
 		return NULL;
 	}
 	size_t len;
 	char *s = dx_w_utf8(w, n, &len);
+	free(w);
 	if (s == NULL) return NULL;
 	if (len >= cap) {
 		free(s);
@@ -2344,7 +2364,16 @@ static const uint8_t *dx_w_section(HANDLE h, dx_wt_pe_section sec) {
 static void dx_w_exe_load(void) {
 	if (dx_w_exe.tried) return;
 	dx_w_exe.tried = true;
-	wchar_t path[32768];
+	/* Static: 32768 wide characters on the stack were a frame of 64
+	 * KiB, over the runtime's 32 KiB, on the stack of the task whose
+	 * panic or fault is traced (#2439); and the heap may be what failed,
+	 * out of memory or a fault inside malloc with its lock held, where a
+	 * malloc here would lose the trace its names or wait forever. Both
+	 * callers hold the lock of the trace being printed, and tried makes
+	 * this run once, so one buffer serves. The sections read below are
+	 * malloc'd, as before: without them the trace has no files and
+	 * lines. */
+	static wchar_t path[32768];
 	DWORD plen = GetModuleFileNameW(NULL, path, 32768);
 	if (plen == 0 || plen >= 32768) return;
 	HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);

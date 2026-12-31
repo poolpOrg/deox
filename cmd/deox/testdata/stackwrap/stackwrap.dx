@@ -11,7 +11,13 @@
 //   - lowest300: the first task of a slab, whose stack is the slab's
 //     lowest, calls the 300 KiB one, which reaches below the slab;
 //   - main9m: the main task, on its own 8 MiB, calls a function with a
-//     9 MiB local.
+//     9 MiB local;
+//   - params300: a task calls a 300 KiB one that keeps a resource of over
+//     360 bytes and a function, both taken by value, of its five
+//     parameters, which its body takes by address from its wrapper: ASan
+//     gives the wrapper a copy of each between redzones, and the frame
+//     was over the wrapper's allowance (#2439, std/net/quic's
+//     client_machine).
 import "os"
 import "task"
 
@@ -43,10 +49,37 @@ fn big9m(k: int) -> int {
     return a[k % 1179648]
 }
 
+struct Cfg { a: int, b: int, c: int, d: int, name: string, table: [40]int }
+
+// A drop makes a Cfg a resource, which a body that keeps it owns.
+fn (c: own Cfg) drop() { }
+
+struct Out { x: int, cfg: Cfg, pick: fn(int) -> int, label: string }
+
+struct Negative { }
+
+fn (n: Negative) message() -> string => "negative"
+
+// Its configuration and its function are taken by value and kept in
+// the result, so its body takes them by address from its wrapper.
+@noinline
+fn many300(cfg: Cfg, pick: fn(int) -> int, s: string, t: string, n: int) -> Out! {
+    let mut a: [38400]int = [38400]int{}
+    for i in 0..38400 { a[i] = cfg.a + cfg.table[i % 40] + s.len() + t.len() + n + i }
+    let k = pick(cfg.name.len()) % 38400
+    if k < 0 { return Err(Negative{}) }
+    return Ok(Out{ x: a[k], cfg: cfg, pick: pick, label: t })
+}
+
 fn call(which: string) -> int {
     if which == "victim256" { return big256(3) }
     if which == "victim300" || which == "lowest300" { return big300(3) }
     if which == "victim512" { return big512(3) }
+    if which == "params300" {
+        let c = Cfg{ a: 1, b: 2, c: 3, d: 4, name: "first", table: [40]int{} }
+        let o = many300(c, fn(k: int) => k * 3, "s", "tt", 9) or return 0
+        return o.x
+    }
     return 0
 }
 
