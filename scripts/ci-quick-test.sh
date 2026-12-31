@@ -752,8 +752,9 @@ fi
 # shellcheck disable=SC2016 # the text grepped for is ci-quick.sh's code
 sed -n '/^go_test() {/,/^}/p' scripts/ci-quick.sh | grep -qF 'weights_note "$log"' || { echo "FAIL: go_test does not call weights_note" >&2; status=1; }
 # shellcheck disable=SC2016 # the text grepped for is the workflow's
-if ! grep -qF 'name: quick-weights-${{ strategy.job-index }}' .github/workflows/ci.yml || ! grep -qF 'pattern: quick-weights-*' .github/workflows/ci.yml; then
-	echo "FAIL: ci.yml does not carry quick's quick-weights artifacts to all checks" >&2
+if [ "$(sed -n '/^  quick:/,/^    steps:/p' .github/workflows/ci.yml | grep -cE '^      weights_[1-8]: \$\{\{ steps\.weights\.outputs\.weights_[1-8] \}\}$')" != 8 ] ||
+	! grep -qF 'echo "weights_${QUICK_SHARD%/*}=' .github/workflows/ci.yml || ! grep -qF "WEIGHTS: \${{ join(needs.quick.outputs.*, ' ## ') }}" .github/workflows/ci.yml; then
+	echo "FAIL: ci.yml does not carry quick's weights_1 to 8 outputs to all checks" >&2
 	status=1
 fi
 # The shard's pace: every test half again as slow, and one at 2.05

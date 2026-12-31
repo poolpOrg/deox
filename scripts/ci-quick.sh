@@ -937,7 +937,8 @@ test_failure() {
 # place of a warning on main's first run after the merge and the bot's
 # refresh issue (#2427, #2432). An annotation, a line of the step's
 # summary, and a line of QUICK_WEIGHTS ($RUNNER_TEMP/quick-weights.txt),
-# which ci.yml hands to "all checks" to say again. Not a red: this
+# which ci.yml hands to "all checks" to say again (quick's outputs
+# weights_1 to 8). Not a red: this
 # runner's pace is not a shard's, and main's weights step stays the
 # check.
 # shellcheck disable=SC2154 # driver_weights is set by the eval of test.sh's above
