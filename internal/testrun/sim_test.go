@@ -308,7 +308,7 @@ func TestSimForeignThread(t *testing.T) {
 			// on the call's task's stack, not the thread's.
 			"ok   cycle_on_low_c_stack (",
 			"FAIL wait_on_c_thread (",
-			"     panic: a callback from C cannot wait: no channel, timer or socket operation inside it\n",
+			"     panic: a callback from C cannot wait: no channel, timer, socket, mutex or task group wait inside it, a mutex the call that made the callback holds among them\n",
 			"FAIL offered_to_c_thread (",
 			"FAIL start_on_c_thread (",
 			"ok   foreign_call_on_c_thread (",
@@ -322,9 +322,10 @@ func TestSimForeignThread(t *testing.T) {
 				"ok   busy_c_thread (", "     C's thread: 1999 from C, a case of true\n     the parked task got 9\n",
 				"ok   clock_on_c_thread (", "     C's thread read the clock: true\n     joined\n")
 			passed += 3
-			// A guest starts its task; its wait, then its group's drop
-			// in the cleanup, are a callback's, refused.
-			waits += 2
+			// A guest starts its task; its wait is a callback's, refused,
+			// and its group's drop in the cleanup meets the same refusal,
+			// which is not said again (#2334).
+			waits++
 		} else {
 			// The simulator's queue and clock are its thread's alone.
 			want = append(want,

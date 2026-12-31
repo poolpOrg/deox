@@ -22,4 +22,7 @@ import "strings"
 }
 
 @noinline
-fn frame_call(key: string, msg: string) -> string => sign(key, msg) or panic("sign")
+fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
+    return sign(key, msg) or panic("sign")
+}

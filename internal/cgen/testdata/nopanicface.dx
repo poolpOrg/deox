@@ -1,0 +1,66 @@
+// Function values in a @nopanic tree (#2418, TestNopanicFace): a
+// function or a closure that a @nopanic body passes to a callee of the
+// set is passed as a face, which calls its unchecked body, and the
+// caller's bound counts it on top of the callee's. A parameter the
+// callee uses in a closure keeps the checked thunk, and so does what a
+// call of a value is passed; each is counted all the same, so that its
+// entry's check cannot fail. A recursion through the argument counts
+// the callee's chain on every level.
+
+@nopanic
+fn double(x: int) -> int {
+    let mut a: [2000]int = [2000]int{}
+    for i in 0..a.len() { a[i] = int.wrapping_add(x, i) }
+    return a[1999]
+}
+
+@nopanic
+fn big(x: int) -> int {
+    let mut a: [1000]int = [1000]int{}
+    for i in 0..a.len() { a[i] = int.wrapping_add(x, i) }
+    return a[999]
+}
+
+@nopanic
+fn triple(x: int) -> int => int.wrapping_mul(x, 3)
+
+@nopanic
+fn apply(f: fn(int) -> int, x: int) -> int => f(x)
+
+@nopanic
+fn twice(f: fn(int) -> int, x: int) -> int => apply(f, apply(f, x))
+
+/// f is called in a closure: it is passed on as the checked thunk.
+@nopanic
+fn wrap(f: fn(int) -> int, x: int) -> int => apply(fn(y: int) -> int => f(y), x)
+
+/// What f is passed is called during the call: double is counted.
+@nopanic
+fn hof(f: fn(fn(int) -> int) -> int) -> int => f(double)
+
+/// Through apply, four levels: apply's chain on each.
+@nopanic @bound(4)
+fn sink(x: int) -> int {
+    if x <= 0 { return 0 }
+    return int.wrapping_add(apply(sink, int.wrapping_sub(x, 1)), 1)
+}
+
+@nopanic
+pub fn applyb[F: fn(int) -> int + nopanic](f: F, x: int) -> int => f(x)
+
+@nopanic
+fn top(k: int) -> int {
+    let a = apply(double, 7)
+    let b = twice(double, 1)
+    let c = apply(fn(x: int) -> int => int.wrapping_add(big(x), k), 8)
+    let d = wrap(triple, 2)
+    let e = applyb(double, 4)
+    let g = hof(fn(h: fn(int) -> int) -> int => h(3))
+    let s = sink(3)
+    return int.wrapping_add(int.wrapping_add(int.wrapping_add(a, b), int.wrapping_add(c, d)), int.wrapping_add(e, int.wrapping_add(g, s)))
+}
+
+fn main() {
+    println(f"{top(5)}")
+    println(f"{apply(double, 3)}")
+}

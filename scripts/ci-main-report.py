@@ -20,19 +20,65 @@ a run on main, a merge group or a run by hand:
   began failing, and the range since main was last green, which is where
   the culprit is; reverts for those merges only, and no comment on the
   pull requests merged after the red began;
-- on a green: a comment on the open "main is red" issue, which it closes.
+- on a green: a comment on the open "main is red" issue, which it closes;
+- on a push to main, red or green: the driver's shard weights. A test
+  the weights step warned of (scripts/test.sh's stale_weights, "the
+  driver's shard weights drift") in this run and in the finished run
+  before it keeps one issue, "the driver's shard weights need a
+  refresh", open, commented on; a run where no test drifts twice
+  closes it. Its title is not a red's, so a query for "is red" does not
+  find it.
+
+With REPORT_WORKFLOW=apple.yml it is apple.yml's report instead, after
+its macOS and iOS jobs on a push to main: the same red and green, from
+apple.yml's own runs on main, on an issue of its own, "main's apple run
+is red", which ci.yml's report never closes nor the other way round; no
+test table and no slow list.
 
 Run with GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA,
 GITHUB_EVENT_NAME, GITHUB_STEP_SUMMARY, and RESULT, "all checks"'s
 result (success, failure, or cancelled, which is neither); with DRY_RUN set it posts nothing and prints
-what it would. Writes slow-tests.txt in the working directory."""
+what it would. With REPORT_RUN set to a finished run's id, it reports
+that run, its sha, event and conclusion read from the API, in place of
+GITHUB_RUN_ID's: with DRY_RUN, a report shown again by hand, or by
+apple.yml's dispatch with jobs: report. Writes slow-tests.txt in the
+working directory (ci.yml's report only)."""
 import json, os, re, subprocess, sys, collections
 
+
+def apple_result(needs):
+    """apple.yml's verdict on a push to main, from toJSON(needs): its
+    macOS and frames jobs by name. iOS reports without failing the run
+    (continue-on-error), and what a failed continue-on-error job reads
+    as in needs is not relied on: its result is never read here, so an
+    iOS failure alone is no red (failed_jobs still names it when the run
+    is red). A failure is red; anything else not a success (cancelled,
+    skipped, missing) is neither, and posts nothing."""
+    results = [needs.get(job, {}).get("result", "") for job in ("macos", "macos-frames")]
+    if "failure" in results:
+        return "failure"
+    return "success" if all(r == "success" for r in results) else "cancelled"
+
+
+if sys.argv[1:] == ["--apple-result"]:
+    # NEEDS in, the verdict out: apple.yml's rule, for ci-quick-test.sh.
+    print(apple_result(json.loads(os.environ.get("NEEDS") or "{}")))
+    sys.exit(0)
+
 REPO = os.environ["GITHUB_REPOSITORY"]
-RUN = os.environ["GITHUB_RUN_ID"]
-SHA = os.environ["GITHUB_SHA"]
+RUN = os.environ.get("REPORT_RUN") or os.environ["GITHUB_RUN_ID"]
+SHA = os.environ.get("GITHUB_SHA", "")
 EVENT = os.environ.get("GITHUB_EVENT_NAME", "")
 RESULT = os.environ.get("RESULT", "")
+WORKFLOW = os.environ.get("REPORT_WORKFLOW") or "ci.yml"
+APPLE = WORKFLOW == "apple.yml"
+# The open issue's title begins with this; the two reports' titles do
+# not begin with each other's, so neither closes the other's issue.
+RED = "main's apple run is red" if APPLE else "main is red"
+RUN_NAME = "main's apple run (macOS, iOS)" if APPLE else "main's full run"
+# The weights issue's title begins with this: not a red's.
+STALE = "the driver's shard weights need a refresh"
+GREEN = "main's apple run" if APPLE else "main"
 SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY", "/dev/stderr")
 # A test is slow over this many seconds of work: the larger of its own
 # time and its leaf subtests' sum. A test whose subtests run in parallel
@@ -55,6 +101,16 @@ def api(path):
 
 
 IGNORED_JOBS = ("all checks", "report")
+
+
+if os.environ.get("REPORT_RUN"):
+    # A finished run reported again: its own sha, event and conclusion.
+    _me = json.loads(gh("api", f"repos/{REPO}/actions/runs/{RUN}") or "{}")
+    SHA, EVENT = _me.get("head_sha", ""), _me.get("event", "")
+    RESULT = RESULT or _me.get("conclusion") or ""
+elif APPLE and not RESULT:
+    # apple.yml's report on a push to main: the verdict from its needs.
+    RESULT = apple_result(json.loads(os.environ.get("NEEDS") or "{}"))
 
 
 def compare(base, head):
@@ -129,7 +185,7 @@ def main_history():
     if EVENT != "push":
         return []
     me = api(f"repos/{REPO}/actions/runs/{RUN}")
-    runs = api(f"repos/{REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=50")
+    runs = api(f"repos/{REPO}/actions/workflows/{WORKFLOW}/runs?branch=main&event=push&status=completed&per_page=50")
     return [{"id": r["id"], "sha": r["head_sha"], "url": r["html_url"], "conclusion": r["conclusion"]}
             for r in (runs or {}).get("workflow_runs", [])
             if r["id"] != int(RUN) and r["created_at"] < me["created_at"] and r["conclusion"] in ("success", "failure")]
@@ -173,6 +229,39 @@ def red_began(history, failed):
     return ongoing, start, green
 
 
+# The driver's shards' jobs, and the tests their weights step warned
+# of in this run (job_tests fills it from the logs it reads).
+DRIVER_JOB = "test ./cmd/deox ("
+DRIFT = set()
+# Whether this run has a driver job that finished: without one, no
+# drift is no news, and the weights issue stays as it is.
+DRIVER_SEEN = []
+
+
+def drift_in(log):
+    """The tests a driver job's log has a weights drift annotation for,
+    as the log shows it ("##[warning]TestX took N s, weighted ..." or
+    "... and has no weight"); before the warnings, the step's red said
+    the same as an error, which counts too."""
+    return set(re.findall(r"##\[(?:warning|error)\](Test\w+) took \d+ s(?:, weighted| and has no weight)", log))
+
+
+def drift_of(run_id):
+    """drift_in over a finished run's driver jobs."""
+    names, page = set(), 1
+    while True:
+        d = api(f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100&page={page}")
+        if not d:
+            break
+        for j in d["jobs"]:
+            if j["name"].startswith(DRIVER_JOB) and j["conclusion"] in ("success", "failure"):
+                names |= drift_in(gh("api", "--allow-escape-sequences", f"repos/{REPO}/actions/jobs/{j['id']}/logs") or "")
+        if len(d["jobs"]) < 100:
+            break
+        page += 1
+    return names
+
+
 def job_tests():
     """({package: {test: (work, result, own)}}, [failed job]) from this
     run's job logs (scripts/test.sh runs go test -v): work, in seconds, is
@@ -197,6 +286,9 @@ def job_tests():
         log = gh("api", "--allow-escape-sequences", f"repos/{REPO}/actions/jobs/{j['id']}/logs")
         if not log:
             continue
+        if j["name"].startswith(DRIVER_JOB):
+            DRIVER_SEEN.append(j["name"])
+            DRIFT.update(drift_in(log))
         pend = []
         subs = {}
         for line in log.splitlines():
@@ -251,10 +343,13 @@ def slow_list():
 def main():
     history = main_history()
     base, commits = merges_covered(history)
-    tests, failed = job_tests()
+    if APPLE:
+        tests, failed = {}, sorted(failed_jobs(RUN))
+    else:
+        tests, failed = job_tests()
     out = []
     verdict = {"success": "green", "failure": "red"}.get(RESULT, RESULT or "unknown")
-    out.append(f"### The full tier: {verdict}")
+    out.append(f"### {RUN_NAME[0].upper() + RUN_NAME[1:] if APPLE else 'The full tier'}: {verdict}")
     if base:
         out.append(f"\nMerges covered since {base[:9]}, the last finished run on main ({len(commits)}):\n")
         for sha, subj in commits:
@@ -263,6 +358,29 @@ def main():
             out.append(cut_note(base, SHA))
     elif EVENT == "push":
         out.append("\nNo earlier finished run on main was found: the merges covered are not known.")
+    if not APPLE:
+        out += tests_and_slow_list(tests)
+    # Red is a failure only: a cancelled run (by hand, or a timeout's
+    # cancel) posts nothing, and its partial slow list is not uploaded
+    # (ci.yml's upload step checks the same).
+    if RESULT == "failure":
+        out.append(f"\nFailed jobs: {', '.join(failed) or 'see the run'}")
+        if commits:
+            out += report_red(base, commits, failed, history)
+    elif RESULT == "success":
+        if EVENT == "push":
+            out += report_green()
+    else:
+        out.append(f"\nThe run ended {RESULT}: nothing posted{'' if APPLE else ', and its slow list is not uploaded'}.")
+    if not APPLE and EVENT == "push" and RESULT in ("success", "failure"):
+        out += report_weights(history)
+    with open(SUMMARY, "a") as f:
+        f.write("\n".join(out) + "\n")
+
+
+def tests_and_slow_list(tests):
+    """The slow tests' table for the summary; writes slow-tests.txt."""
+    out = []
     slow = slow_list()
     out.append(f"\nThe {len(slow)} tests the quick tier skips on a pull request (scripts/ci-slow-tests.txt), here:\n")
     out.append("| package | test | result | seconds |")
@@ -294,20 +412,7 @@ def main():
                     f.write(f"{pkg} {name} {work:.0f}{' pr' if own <= SLOW_SECONDS else ''}\n")
                     n += 1
     out.append(f"\nslow-tests.txt made again from this run: {n} tests over {SLOW_SECONDS:.0f} s of work (artifact slow-tests).")
-    # Red is a failure only: a cancelled run (by hand, or a timeout's
-    # cancel) posts nothing, and its partial slow list is not uploaded
-    # (ci.yml's upload step checks the same).
-    if RESULT == "failure":
-        out.append(f"\nFailed jobs: {', '.join(failed) or 'see the run'}")
-        if commits:
-            out += report_red(base, commits, failed, history)
-    elif RESULT == "success":
-        if EVENT == "push":
-            out += report_green()
-    else:
-        out.append(f"\nThe run ended {RESULT}: nothing posted, and its slow list is not uploaded.")
-    with open(SUMMARY, "a") as f:
-        f.write("\n".join(out) + "\n")
+    return out
 
 
 def post(*args):
@@ -322,9 +427,44 @@ def pr_of(subject):
     return m.group(1) if m else None
 
 
-def red_issue():
+def red_issue(prefix=None):
     found = api(f"repos/{REPO}/issues?state=open&per_page=50")
-    return next((i for i in (found or []) if i["title"].startswith("main is red") and "pull_request" not in i), None)
+    return next((i for i in (found or []) if i["title"].startswith(prefix or RED) and "pull_request" not in i), None)
+
+
+def report_weights(history):
+    """The weights issue (STALE): open, or commented on, while a test
+    drifts in this run and in the finished run before it; closed on a
+    run where none does. Lines for the summary."""
+    if not history or not DRIVER_SEEN:
+        return []
+    prev = history[0]
+    url = f"https://github.com/{REPO}/actions/runs/{RUN}"
+    twice = sorted(DRIFT & drift_of(prev["id"]))
+    issue = red_issue(STALE)
+    if twice:
+        body = (f"{', '.join(twice)} drifted from driver_weights on two finished main runs in a row: "
+                f"{prev['sha'][:9]} ({prev['url']}) and {SHA[:9]} ({url}); the weights step's warnings, "
+                "\"the driver's shard weights drift\", name each with its time and weight. No red: the shards "
+                "are dealt on figures no longer true, and a shard near its timeout is the step's red. The fix "
+                "is the refresh of driver_weights in scripts/test.sh; this closes on the first main run where "
+                "no test drifts twice.")
+        if issue:
+            # Once per set of tests: a run that finds the same tests as
+            # the issue's last word adds nothing to it.
+            n = issue.get("comments", 0)
+            last = (api(f"repos/{REPO}/issues/{issue['number']}/comments?per_page=1&page={n}") or [{}])[-1].get("body", "") if n else issue.get("body", "")
+            if not last.startswith(f"{', '.join(twice)} drifted"):
+                post("api", "-X", "POST", f"repos/{REPO}/issues/{issue['number']}/comments", "-f", f"body={body}")
+        else:
+            post("api", "-X", "POST", f"repos/{REPO}/issues", "-f", f"title={STALE}: {', '.join(twice)}", "-f", f"body={body}")
+        return [f"\nThe driver's weights drift twice running: {', '.join(twice)} ({'#' + str(issue['number']) if issue else 'a new issue'})."]
+    if issue:
+        post("api", "-X", "POST", f"repos/{REPO}/issues/{issue['number']}/comments", "-f",
+             f"body=No test drifted from driver_weights on two main runs in a row at {SHA[:9]} ({url}): closing.")
+        post("api", "-X", "PATCH", f"repos/{REPO}/issues/{issue['number']}", "-f", "state=closed")
+        return [f"\nThe driver's weights: no test drifts twice; #{issue['number']} closed."]
+    return []
 
 
 def report_red(base, commits, failed, history):
@@ -333,13 +473,13 @@ def report_red(base, commits, failed, history):
     ongoing, start, green = red_began(history, failed)
     new = [j for j in failed if j not in ongoing]
     lines = []
-    body = f"main is red at {SHA[:9]} ({url}): {', '.join(failed) or 'see the run'}.\n\n"
+    body = f"{RED} at {SHA[:9]} ({url}): {', '.join(failed) or 'see the run'}.\n\n"
     if ongoing:
         # Already red: the culprit is in the merges from the last green
         # run up to the run where these jobs began failing, not in this
         # run's newest merges, which came after the red began.
         since = f"already red since {start['sha'][:9]} ({start['url']}) on {', '.join(sorted(ongoing))}"
-        lines.append(f"\nmain is {since}.")
+        lines.append(f"\n{GREEN} is {since}.")
         body += f"It was {since}.\n\n"
         if green:
             culprits = compare(green["sha"], start["sha"])
@@ -368,26 +508,26 @@ def report_red(base, commits, failed, history):
             num = pr_of(subj)
             if num:
                 post("api", "-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f",
-                     f"body=main's full run after this merge is red ({url}): {', '.join(new)}. It covers {len(commits)} merge(s); this one is among the candidates.")
+                     f"body={RUN_NAME} after this merge is red ({url}): {', '.join(new)}. It covers {len(commits)} merge(s); this one is among the candidates.")
     issue = red_issue()
     if issue:
         post("api", "-X", "POST", f"repos/{REPO}/issues/{issue['number']}/comments", "-f", f"body={body}")
     else:
-        title = f"main is red since {start['sha'][:9]}" if ongoing and not new else f"main is red at {SHA[:9]}"
+        title = f"{RED} since {start['sha'][:9]}" if ongoing and not new else f"{RED} at {SHA[:9]}"
         post("api", "-X", "POST", f"repos/{REPO}/issues", "-f", f"title={title}", "-f", f"body={body}")
     return lines
 
 
 def report_green():
-    """A green run on main closes the open "main is red" issue."""
+    """A green run on main closes the open red issue (RED)."""
     issue = red_issue()
     if not issue:
         return []
     url = f"https://github.com/{REPO}/actions/runs/{RUN}"
     post("api", "-X", "POST", f"repos/{REPO}/issues/{issue['number']}/comments", "-f",
-         f"body=main is green again at {SHA[:9]} ({url}): closing.")
+         f"body={GREEN} is green again at {SHA[:9]} ({url}): closing.")
     post("api", "-X", "PATCH", f"repos/{REPO}/issues/{issue['number']}", "-f", "state=closed")
-    return [f"\nmain is green again: #{issue['number']} commented on and closed."]
+    return [f"\n{GREEN} is green again: #{issue['number']} commented on and closed."]
 
 
 if __name__ == "__main__":

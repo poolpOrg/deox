@@ -1,0 +1,8 @@
+// The same index through a let (#2490).
+fn main() {
+    let mut a = [200]u8{}
+    a[0] = 7
+    let i = i8.truncate(130) as int
+    println(f"before {a[0]} {i}")
+    println(f"{a[i]}")
+}

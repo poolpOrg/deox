@@ -16,8 +16,9 @@ import (
 //     TestDanglingTakenOut, which refuses a pointer kept through it;
 //   - "refused:SRC|||WORDS", a binding that cannot hold a raw pointer at
 //     all, which the checker refuses with WORDS, checked here on SRC;
-//   - "call:WHY", a binding at a call's boundary, what a call takes or
-//     gives back, the one gap SPEC §9 states;
+//   - "call:WHY", a binding at a call's boundary, which the callee's
+//     summary of its body covers (#2333), and SPEC §9 names where there
+//     is none;
 //   - "none:WHY", a kind that names no value: a type's parameters.
 //
 // TestDanglingBindingKinds fails on a kind that binds and is not here,
@@ -38,9 +39,9 @@ var danglingBindingKinds = map[string]string{
 	"OrPat":       "refused:fn f(o: Option[int]) -> int {\n    match o {\n        Some(p) | Some(p) => return p\n        None => return 0\n    }\n}\n|||an alternative in an or-pattern cannot bind names",
 	"WithBinding": "refused:import \"ffi\"\n\nfn f(s: string) {\n    let c = ffi.to_cstring(s)\n    with p = c.ptr() {\n        discard p\n    }\n}\n|||with binds a task scope or an arena",
 	"SelectCase":  "refused:import \"ffi\"\n\nfn f() {\n    let ch = chan *ffi.c_char(1)\n    discard ch\n}\n|||are not shareable and cannot be sent between tasks",
-	"FuncDecl":    "call:a parameter is what its caller passes, and the caller's to keep alive; what the function gives back is a call's result",
-	"FuncLit":     "call:a closure's parameter is what its call passes; what the closure gives back is a call's result",
-	"Arg":         "call:an argument is used inside the call's statement; what the call keeps is the callee's contract",
+	"FuncDecl":    "call:a parameter is what its caller passes; what the function gives back of it is its summary (#2333)",
+	"FuncLit":     "call:a closure's parameter is what its call passes; a closure written here is summarized where it is called (#2333)",
+	"Arg":         "call:an argument is used inside the call's statement, and what the call gives back of it is the callee's summary (#2333)",
 	"FuncType":    "none:a function type's parameters name no value",
 	"ValueDecl":   "taken:a package-level let of a temporary's pointer",
 }

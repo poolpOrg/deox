@@ -1,0 +1,71 @@
+// A tick that lands while a context is deep in its stack (#2447): a
+// context goes down in checked frames until less than 4 KiB is left
+// above the runtime's margin, which its checks allow, and stays there
+// while the timer's interrupts come, each switching to main and back.
+// The interrupt's own use must not count against that room: before
+// #2447 the switch's entries called pick through its checked entry,
+// which wanted pick's bound free above the margin, and the first tick
+// there was a stack-overflow panic in the handler. On the Cortex-M33
+// and riscv32's virt (TestSwitchDeepContext), which also reads how much
+// of the interrupt's own stack the deepest interrupt used.
+
+import "ffi"
+import "runtime"
+import "runtime/switch"
+import "volatile"
+
+/// The deep context's stack: 32 KiB, of which its frames take all but
+/// the margin and under 4 KiB.
+@align(16) let mut stack1: [8192]u32 = [8192]u32{}
+
+/// How deep the context went, the room it left, and the interrupts it
+/// was there for.
+@export("levels") let mut levels: u32 = 0
+@export("room") let mut room: u32 = 0
+@export("ticks_deep") let mut ticks_deep: u32 = 0
+@export("done") let mut done: u32 = 0
+
+/// The address of the deepest frame, kept where any call may read it,
+/// so that each level has its frame.
+let mut down_at: int = 0
+
+@noinline
+fn down(low: int, depth: u32) -> u32 {
+    let mut pad = [64]u32{}
+    pad[0] = depth
+    unsafe { down_at = ffi.address(&pad[0]) }
+    if down_at - low > runtime.stack_margin() + 4096 {
+        return down(low, depth + 1) + pad[1]
+    }
+    unsafe {
+        volatile.write(&levels, depth)
+        volatile.write(&room, (down_at - low - runtime.stack_margin()) as u32)
+        // Stay here for 50 interrupts.
+        let start = switch.interrupts()
+        while switch.interrupts() - start < 50 { }
+        volatile.write(&ticks_deep, switch.interrupts() - start)
+    }
+    return pad[1]
+}
+
+/// The deep context's entry.
+@export("deep") fn deep() {
+    unsafe {
+        discard down(ffi.address(&stack1[0]), 0)
+        volatile.write(&done, 1)
+    }
+    loop { }
+}
+
+fn main() {
+    unsafe { discard switch.start(ffi.address(&stack1[0]), 8192 * 4, deep) }
+    switch.run(period, 0)
+    unsafe {
+        while volatile.read(&done) == 0 { }
+    }
+    switch.stop()
+    unsafe { println(f"deep: {volatile.read(&ticks_deep)} interrupts with {volatile.read(&room)} bytes above the margin, {volatile.read(&levels)} levels down") }
+    // The painted interrupt stack's high-water mark: what the deepest
+    // interrupt wrote of the package's 2 KiB.
+    println(f"the interrupt stack: {switch.interrupt_stack_used()} of {switch.interrupt_stack_bytes} bytes used")
+}

@@ -1,3 +1,5 @@
+@build(os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
+
 // End-to-end timing includes preparation, transfers and readback. The
 // GPU device and pipelines are warm after the first iteration.
 import "gpu"

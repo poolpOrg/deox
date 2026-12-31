@@ -59,8 +59,24 @@ on:
   # and the macOS and iOS jobs), so that a change to one of them is seen
   # before it merges (#1807: the Safari job could not be run on a pull
   # request, nor on `platforms`, where the driver job is left out).
+  #
+  # With tier quick, a draft verdict: the jobs a pull request's ready run
+  # would run, on the branch merged into main's tip in each checkout
+  # (.github/actions/dispatch-merge), so that a lane sees CI's verdict on
+  # a draft, with the runners' tools, before its reviews. The leader
+  # dispatches it on a lane's request, one per head (PROTOCOL.md):
+  # gh workflow run ci.yml --ref BRANCH -f tier=quick. A dispatch's
+  # verdict job is "draft verdict (dispatch)", either tier, never "all
+  # checks": its check runs land on the branch's head, a pull request's
+  # head, and a green "all checks" there could stand for the required
+  # check of a draft that never had a ready run.
   workflow_dispatch:
     inputs:
+      tier:
+        description: full (main's run) or quick (a ready run's jobs, the branch merged into main's tip)
+        type: choice
+        options: [full, quick]
+        default: full
       platforms:
         description: also run the jobs only main runs (Safari, macOS, iOS)
         type: boolean
@@ -177,11 +193,18 @@ jobs:
       crypto: ${{ steps.jobs.outputs.crypto }}
       secret: ${{ steps.jobs.outputs.secret }}
       runtime: ${{ steps.jobs.outputs.runtime }}
+      # A pull request's change to what every build goes through (the
+      # runtime's C, internal/framesplit, internal/target, cmd/deox's own
+      # code): asan, windows-cross and the driver's five shards, as on
+      # main (#2396), on a pull request's run only: a quick dispatch stays
+      # quick, and the full one runs them anyway.
+      build_path: ${{ steps.jobs.outputs.build_path }}
       # A pull request's main-only jobs by path (scripts/ci-changes.sh):
       # testrun_device runs the Android job and quick-arm64's batch
-      # tests, tsan_pr runs tsan-tasks.
+      # tests, tsan_pr runs tsan-tasks, android_tests runs the Android job.
       testrun_device: ${{ steps.jobs.outputs.testrun_device }}
       tsan_pr: ${{ steps.jobs.outputs.tsan_pr }}
+      android_tests: ${{ steps.jobs.outputs.android_tests }}
       # A std change to what a target builds (a .dx file added or
       # removed, an @build line): cross_check runs cross-targets' check
       # leg, and wasi_pkgs names the packages the wasi part tests on
@@ -194,6 +217,9 @@ jobs:
       wasm_parts: ${{ steps.jobs.outputs.wasm_parts }}
       full: ${{ steps.jobs.outputs.full }}
       tested: ${{ steps.jobs.outputs.tested }}
+      # On a quick dispatch, the main its merge was made with: every
+      # other job merges onto this one sha, so the run tests one tree.
+      dispatch_main: ${{ steps.jobs.outputs.dispatch_main }}
     steps:
       - name: Is the pull request ready?
         id: ready
@@ -218,12 +244,31 @@ jobs:
           # The merge commit and its parents: a pull request's change is
           # the merge commit's difference from its first parent.
           fetch-depth: 2
+      - if: steps.ready.outputs.ready == 'true'
+        uses: ./.github/actions/dispatch-merge
+      # The merge this run tests against main's tip (scripts/ci-stale-base.sh):
+      # GitHub makes refs/pull/N/merge at a push and keeps it when main
+      # moves, so a ready mark's run tests an older main (30 of 54 ready
+      # runs on 30 December). A line always; a failure, with what to do,
+      # only when main's missed merges touched a file the pull request
+      # changes. Exit 2 (it could not tell) passes.
+      - name: The run's base and main's tip
+        if: steps.ready.outputs.ready == 'true' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          rc=0
+          git diff --name-only HEAD^1 HEAD | scripts/ci-stale-base.sh "$(git rev-parse HEAD^1)" "$PR" || rc=$?
+          [ "$rc" -ne 1 ]
       - id: jobs
         if: steps.ready.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          TIER: ${{ inputs.tier }}
           REF: ${{ github.ref }}
           # The merge commit checked out (github.sha): its difference
           # from its first parent, main's tip when the merge was made, is
@@ -237,6 +282,13 @@ jobs:
         run: |
           # When the parent cannot be read, BEFORE is empty, which
           # ci-changes.sh takes as "not known" and runs every job.
+          # A quick dispatch is a pull request's run on the merge its
+          # checkout made (dispatch-merge): HEAD, not github.sha.
+          if [ "$EVENT" = workflow_dispatch ] && [ "$TIER" = quick ]; then
+            EVENT=pull_request
+            AFTER=$(git rev-parse HEAD)
+            echo "dispatch_main=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+          fi
           if [ "$EVENT" = pull_request ]; then
             BEFORE=$(git rev-parse -q --verify "$AFTER^1") || BEFORE=
           fi
@@ -290,6 +342,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: lint
@@ -319,7 +374,7 @@ jobs:
   quick:
     name: quick (${{ matrix.part }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && inputs.tier == 'quick') }}
     # The quick tier of a pull request (scripts/ci-quick.sh): what its
     # change touches, in about a minute, on GitHub's runners (its lint
     # part is quick-lint, below, which a draft runs too); unit, in
@@ -352,6 +407,18 @@ jobs:
           - {part: heavy, shard: 1/3}
           - {part: heavy, shard: 2/3}
           - {part: heavy, shard: 3/3}
+    # A name for each unit share's weights line (the weights step): a
+    # matrix's legs share the job's outputs, and a leg sets only its own,
+    # an empty one not being set, so none overwrites another's.
+    outputs:
+      weights_1: ${{ steps.weights.outputs.weights_1 }}
+      weights_2: ${{ steps.weights.outputs.weights_2 }}
+      weights_3: ${{ steps.weights.outputs.weights_3 }}
+      weights_4: ${{ steps.weights.outputs.weights_4 }}
+      weights_5: ${{ steps.weights.outputs.weights_5 }}
+      weights_6: ${{ steps.weights.outputs.weights_6 }}
+      weights_7: ${{ steps.weights.outputs.weights_7 }}
+      weights_8: ${{ steps.weights.outputs.weights_8 }}
     runs-on: ubuntu-24.04
     # 35: a test the change edits runs whole (go test -timeout 20m) after
     # the share's -short run (5m), and its tools may be installed first.
@@ -367,6 +434,9 @@ jobs:
           # The merge commit and its first parent: the diff's hunks say
           # which tests the change edits (scripts/ci-quick.sh).
           fetch-depth: 2
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - name: The slow list of main's latest run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -376,7 +446,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-        run: gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+        # A quick dispatch has no pull request: its merge's diff.
+        run: |
+          if [ -n "$PR" ]; then
+            gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename'
+          else
+            git diff --name-only HEAD^1 HEAD
+          fi > "$RUNNER_TEMP/changed.txt"
       # A heavy share sets up nothing when no package the change touches
       # has a pr test on the slow list (heavy-any, without Go).
       - name: Whether a heavy share has a test to run
@@ -485,6 +561,22 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           QUICK_SHARD: ${{ matrix.shard }}
+      # An edited driver test of 30 s or more with no weight in
+      # driver_weights (scripts/ci-quick.sh, weights_note): its lines, as
+      # the job's output weights_K for unit share K, one line with " ## "
+      # between them, for "all checks" to say again where authors and the
+      # leader read.
+      - name: The driver weights this share's tests need
+        id: weights
+        if: ${{ always() && matrix.part == 'unit' }}
+        # Never a red of quick, which is required.
+        continue-on-error: true
+        env:
+          QUICK_SHARD: ${{ matrix.shard }}
+        run: |
+          f=$RUNNER_TEMP/quick-weights.txt
+          [ -s "$f" ] || exit 0
+          echo "weights_${QUICK_SHARD%/*}=$(sort -u "$f" | awk 'NR > 1 { printf " ## " } { printf "%s", $0 }')" >> "$GITHUB_OUTPUT"
 
   # quick's lint part (scripts/ci-quick.sh lint: deox fmt on the changed
   # files, the lists the scripts keep in agreement, ci-quick-test), as a
@@ -494,7 +586,7 @@ jobs:
   quick-lint:
     name: quick (lint)
     needs: changes
-    if: ${{ github.event_name == 'pull_request' }}
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && inputs.tier == 'quick') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -506,6 +598,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       # A warning, never a failure: this run's merge was made with an
       # older main whose CI files have changed since (#2091's ready run
       # tested a main from before #2089's guard row).
@@ -523,11 +618,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-        run: gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+        # A quick dispatch has no pull request: its merge's diff.
+        run: |
+          if [ -n "$PR" ]; then
+            gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename'
+          else
+            git diff --name-only HEAD^1 HEAD
+          fi > "$RUNNER_TEMP/changed.txt"
       - uses: ./.github/actions/go
         with:
           name: quick
       - run: scripts/ci-quick.sh lint - < "$RUNNER_TEMP/changed.txt"
+      # On a draft, the edited tests of cmd/deox as its ready run's first
+      # pass will run them, on this image's PATH before any install
+      # (scripts/ci-quick.sh draft-first): a test that fails for a tool
+      # it should skip for shows here, not on the ready run. Under a
+      # 3-minute cap; past it, a notice and never a failure. Not on a
+      # quick dispatch, which the changes job calls ready (it has no pull
+      # request) and which runs the whole quick tier.
+      - name: The edited driver tests, as the ready run's first pass runs them
+        if: ${{ !cancelled() && needs.changes.outputs.ready != 'true' }}
+        run: scripts/ci-quick.sh draft-first - < "$RUNNER_TEMP/changed.txt"
       # The grammar under editors/ against the change (scripts/ci-quick.sh
       # editors): ./editors whole when editors/ changed (#2160's grammar
       # reached the merge with no pull-request job running it), else
@@ -567,7 +678,7 @@ jobs:
   quick-arm64:
     name: quick (edited tests, arm64)
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && github.event.repository.private == false && (needs.changes.outputs.arm64_edited == 'true' || needs.changes.outputs.testrun_device == 'true') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && inputs.tier == 'quick') && github.event.repository.private == false && (needs.changes.outputs.arm64_edited == 'true' || needs.changes.outputs.testrun_device == 'true') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 35
     permissions:
@@ -581,6 +692,9 @@ jobs:
           # The merge commit and its first parent: the diff's hunks say
           # which tests the change edits (scripts/ci-quick.sh).
           fetch-depth: 2
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: quick-arm64
@@ -593,7 +707,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-        run: gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+        # A quick dispatch has no pull request: its merge's diff.
+        run: |
+          if [ -n "$PR" ]; then
+            gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename'
+          else
+            git diff --name-only HEAD^1 HEAD
+          fi > "$RUNNER_TEMP/changed.txt"
       - name: The edited tests, first, and the tools they skipped for
         id: edited
         env:
@@ -621,7 +741,7 @@ jobs:
   secret-scan:
     name: the secret and scrub tests (${{ matrix.part }})
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.secret == 'true' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && inputs.tier == 'quick') && needs.changes.outputs.secret == 'true' }}
     # An exception of the quick tier: a pull request that changes the
     # code generator (any file but its tests), the types' layouts or the
     # checker's rules on what a frame holds runs the secret and scrub
@@ -644,6 +764,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: secret-scan
@@ -692,6 +815,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: fast-${{ matrix.shard }}
@@ -765,10 +891,14 @@ jobs:
           persist-credentials: false
           # The merge commit's first parent, as in the changes job.
           fetch-depth: 2
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - id: changes
         name: Whether a path it compares changed
         env:
           EVENT: ${{ github.event_name }}
+          TIER: ${{ inputs.tier }}
           # For a pull request, github.sha is the merge commit checked
           # out, whose difference from its first parent is the pull
           # request's (the changes job says why not base.sha).
@@ -777,6 +907,10 @@ jobs:
         # --frontend); every full run (main, a merge group, by hand) runs
         # it whole.
         run: |
+          if [ "$EVENT" = workflow_dispatch ] && [ "$TIER" = quick ]; then
+            EVENT=pull_request
+            AFTER=$(git rev-parse HEAD)
+          fi
           if [ "$EVENT" != pull_request ]; then
             echo "frontend=true" >> "$GITHUB_OUTPUT"
           else
@@ -827,15 +961,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: site
       - run: scripts/test.sh ci-job site
 
   driver:
-    name: test ./cmd/deox (${{ matrix.shard }}/3)
+    name: test ./cmd/deox (${{ matrix.shard }}/5)
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.full == 'true' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && (needs.changes.outputs.full == 'true' || github.event_name == 'pull_request' && needs.changes.outputs.build_path == 'true') }}
     # On GitHub's runners, for pull requests as for main, whatever
     # LOCAL_RUNNER_ALL says: the driver's tests assemble asm blocks
     # with the runner's C compiler, clang there and gcc on the local
@@ -850,16 +987,26 @@ jobs:
     # job_driver) plus about 4 minutes of setup stay under this one, so
     # go test's own timeout, listing what was still running, fires first.
     timeout-minutes: 40
-    # Three shards, run at once (SHARD in scripts/test.sh): together
-    # they run the job's tests, each test in one of them.
+    # Five shards, run at once (SHARD in scripts/test.sh): together
+    # they run the job's tests, each test in one of them. Three ran at 61,
+    # 77 and 79 % of go test's 30 minutes on 56e09bba0 with fresh weights,
+    # GitHub's runners varying by a fifth (#2319). Four came to about
+    # 1100 s each (61 %), and a runner at 1.35 times the weights' pace
+    # took one to 1407 s, past the weights step's three quarters
+    # (87f1891b2, #2406); 30 December's paces reached 1.35, and
+    # 0886093eb's 1.46. Five come to about 880 s (49 %): three quarters
+    # at a pace of 1.54, the timeout at 2.05.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: driver
@@ -957,11 +1104,25 @@ jobs:
           key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
       - run: scripts/test.sh ci-job driver
         env:
-          SHARD: ${{ matrix.shard }}/3
+          SHARD: ${{ matrix.shard }}/5
           # TestWebBrowser copies the page it built here, and the
           # component tests theirs under ui/, for the safari job, which
           # has no WebAssembly toolchain.
           DEOX_WEB_SITE_OUT: ${{ runner.temp }}/web-site
+      # The shard against its timeout and its tests against
+      # driver_weights (test.sh's stale_weights), a step of its own: red
+      # when the shard's go test took three quarters of its timeout or
+      # more; a warning for each test off its weight, which main's report
+      # turns into the issue "the driver's shard weights need a refresh"
+      # when the same test drifts on two runs in a row.
+      - name: The shard weights against this shard's times
+        if: ${{ !cancelled() }}
+        run: scripts/test.sh driver-weights "test-driver-${{ matrix.shard }}.log"
+        env:
+          # A change not yet on main (a merge group, a pull request) is
+          # red on a shard's time only when it is the cause (test.sh's
+          # weights_own); a push to main is red on any.
+          WEIGHTS_BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || '' }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -990,7 +1151,7 @@ jobs:
     # every TestUI*Browser, with DEOX_WEB_SITE. Each test go lists must
     # show a passing safari subtest, so none drops out unseen. A macOS
     # runner, so when the macos job runs.
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' && inputs.tier != 'quick' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
     needs: [driver, changes]
     runs-on: macos-15
     timeout-minutes: 15
@@ -998,6 +1159,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: safari
@@ -1087,6 +1251,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: backends
@@ -1282,6 +1449,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: backends
@@ -1443,6 +1613,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: blas
@@ -1489,6 +1662,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: ct-msan
@@ -1547,6 +1723,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: crypto-o2-${{ matrix.backend }}
@@ -1600,6 +1779,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: crypto-frames
@@ -1645,6 +1827,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: cpu-masks
@@ -1674,13 +1859,16 @@ jobs:
     # (4 CPUs) it took 13 to 26 minutes. All 145 packages passed on
     # 6 December; a failure here is a real one.
     needs: changes
-    if: ${{ needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.tier != 'quick' || github.event_name == 'pull_request' && needs.changes.outputs.ready == 'true' && needs.changes.outputs.build_path == 'true') }}
     runs-on: ${{ vars.LOCAL_RUNNER == '1' && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: asan
@@ -1717,7 +1905,7 @@ jobs:
     # std/net/quic with its two dependents about five. On LLVM, ASan
     # instruments the backend's IR (#1371); UBSan, a C front end's
     # checks, covers the runtime's C alone.
-    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.runtime == 'true' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && inputs.tier == 'quick') && needs.changes.outputs.runtime == 'true' }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     permissions:
@@ -1727,13 +1915,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - name: The changed paths
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+        # A quick dispatch has no pull request: its merge's diff.
         run: |
-          gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+          if [ -n "$PR" ]; then
+            gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename'
+          else
+            git diff --name-only HEAD^1 HEAD
+          fi > "$RUNNER_TEMP/changed.txt"
           grep '^std/' "$RUNNER_TEMP/changed.txt" || echo "no path under std/"
       - uses: ./.github/actions/go
         with:
@@ -1777,6 +1973,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: tsan-tasks
@@ -1828,6 +2027,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: cross-targets-${{ matrix.part }}
@@ -1861,6 +2063,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: wasi
@@ -1881,6 +2086,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: sdl
@@ -1934,14 +2142,23 @@ jobs:
     # the repository variable CI_PLATFORMS is `on` (billed at a multiple
     # of a Linux minute).
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && inputs.tier != 'quick' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
     uses: ./.github/workflows/apple.yml
+    # The most apple.yml's jobs may have: GitHub checks a called
+    # workflow's every job against it, run or not, and apple.yml's report
+    # (main's push runs only, never a call) posts. apple.yml's other
+    # jobs keep its own contents: read.
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
     with:
       jobs: macos
 
   windows-cross:
     name: Windows, cross-built on Linux
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.windows_cross != 'false' && needs.changes.outputs.full == 'true' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (needs.changes.outputs.windows_cross != 'false' && needs.changes.outputs.full == 'true' || github.event_name == 'pull_request' && needs.changes.outputs.build_path == 'true') }}
     needs: changes
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
@@ -1956,6 +2173,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: windows-cross
@@ -2025,6 +2245,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: windows
@@ -2175,10 +2398,11 @@ jobs:
 
   android:
     name: Android (builds, and the tests in an emulator)
-    if: ${{ needs.changes.outputs.ready == 'true' && (needs.changes.outputs.android != 'false' && needs.changes.outputs.full == 'true' || needs.changes.outputs.testrun_device == 'true') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (needs.changes.outputs.android != 'false' && needs.changes.outputs.full == 'true' || needs.changes.outputs.testrun_device == 'true' || needs.changes.outputs.android_tests == 'true') }}
     needs: changes
     # On a pull request too when it changes the test runner's batches
-    # or device runs (scripts/ci-changes.sh, testrun_device), which the
+    # or device runs (scripts/ci-changes.sh, testrun_device), or cmd/deox's
+    # Android tests and the library test's fixtures (android_tests), which the
     # emulator's tests run through: #2239 passed its pull request and
     # main's emulator failed std/os/pty (768d3dcb8). About 11 minutes
     # (671 s on 30 December), for those few pull requests.
@@ -2197,6 +2421,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: android
@@ -2265,8 +2492,17 @@ jobs:
     # the examples and the sample app (#780), which fails the pull
     # request; and whole everywhere once CI_PLATFORMS is `on`.
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && inputs.tier != 'quick' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms && inputs.tier != 'quick') }}
     uses: ./.github/workflows/apple.yml
+    # The most apple.yml's jobs may have: GitHub checks a called
+    # workflow's every job against it, run or not, and apple.yml's report
+    # (main's push runs only, never a call) posts. apple.yml's other
+    # jobs keep its own contents: read.
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
     with:
       jobs: ios
 
@@ -2290,6 +2526,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: fast-${{ matrix.shard }}
@@ -2342,6 +2581,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # No needs, so no changes job's main: it runs on a push to main,
+      # where dispatch-merge does nothing.
+      - uses: ./.github/actions/dispatch-merge
       - uses: ./.github/actions/apt
         with:
           name: wasm-pr
@@ -2375,7 +2617,7 @@ jobs:
   wasm-pr:
     name: the wasm exceptions (${{ matrix.part }})
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.wasm_parts != '[]' && needs.changes.outputs.wasm_parts != '' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && inputs.tier == 'quick') && needs.changes.outputs.wasm_parts != '[]' && needs.changes.outputs.wasm_parts != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -2386,6 +2628,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - uses: ./.github/actions/go
         with:
           name: driver
@@ -2410,7 +2655,9 @@ jobs:
           WASI_PKGS: ${{ needs.changes.outputs.wasi_pkgs }}
 
   all:
-    name: all checks
+    # A dispatch's verdict never bears the required check's name (the
+    # workflow_dispatch comment above says why); ci-quick-test.sh holds it.
+    name: ${{ github.event_name == 'workflow_dispatch' && 'draft verdict (dispatch)' || 'all checks' }}
     if: ${{ always() }}
     needs: [changes, lint, quick-lint, quick, quick-arm64, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, backends-arm64, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
@@ -2428,6 +2675,25 @@ jobs:
     # 5-minute timeout on 15 December, #1816).
     timeout-minutes: 2
     steps:
+      # The quick unit shares' weightless driver tests (weights_note in
+      # scripts/ci-quick.sh, through quick's outputs weights_1 to 8): a
+      # warning here and a line of the verdict's summary, never a red,
+      # nor a skip of the verdict's steps below (it goes on on error).
+      - name: The driver weights this change's tests need
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          # Quoted: " #" would begin a YAML comment, cutting the expression.
+          WEIGHTS: "${{ join(needs.quick.outputs.*, ' ## ') }}"
+        run: |
+          w=$WEIGHTS
+          while [ -n "$w" ]; do
+            line=${w%% ## *}
+            case "$w" in *' ## '*) w=${w#* ## } ;; *) w= ;; esac
+            [ -n "$line" ] || continue
+            echo "::warning title=driver weights::$line"
+            printf '%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+          done
       # Never skipped: GitHub counts a skipped required check as passed,
       # and on 7 December #1051 merged on its draft run's skipped
       # "all checks" while the real run had not started. A draft's
@@ -2501,6 +2767,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
       - name: The slow list the quick tier used
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,3 +1,5 @@
+@build(os != "none" && os != "wasi")
+
 // An HTTP server and a client for it, in one program. The server hands
 // each request to a copy of the handler, so the hit counter lives in a
 // task of its own that answers over channels: that is how shared state

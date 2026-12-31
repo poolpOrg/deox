@@ -1,0 +1,29 @@
+// Functions with a frame over half the margin, split into a wrapper and
+// a body (TestStackTrace, #2396). loud panics: its trace names it once,
+// with its line. calm is not @noinline: the split adds noinline to its
+// body, which under LLVM's -g once came after the body's debug
+// attachment and did not parse.
+fn calm(k: int) -> int {
+    let mut a = [40000]u8{}
+    a[k & 1023] = 1
+    let mut s = 0
+    for i in 0..40000 { s = int.wrapping_add(s, a[i] as int) }
+    return s
+}
+
+@noinline
+fn loud(k: int) -> int {
+    let mut a = [40000]u8{}
+    a[k & 1023] = 1
+    let mut s = 0
+    for i in 0..40000 { s = int.wrapping_add(s, a[i] as int) }
+    if s > 0 {
+        panic("loud")
+    }
+    return s
+}
+
+fn main() {
+    println(f"{calm(3)}")
+    println(f"{loud(3)}")
+}

@@ -1,0 +1,69 @@
+// panicmask on riscv32's virt, in machine mode: the machine timer, its
+// compare register at 0x2004000 and its count at 0x200BFF8, each of 64
+// bits, its interrupt taken by a trap that counts and sets the compare
+// 100 of its 10 MHz ticks on.
+
+@build(arch == "riscv32")
+
+/// The timer's trap, which mtvec points at: it counts, and takes its
+/// interrupt back by moving the compare on.
+extern "interrupt" fn tick() asm {
+    riscv32 {
+        "addi sp, sp, -16"
+        "sw t0, 0(sp)"
+        "sw t1, 4(sp)"
+        "sw t2, 8(sp)"
+        "sw t3, 12(sp)"
+        "la t0, {ticks}"
+        "lw t1, 0(t0)"
+        "addi t1, t1, 1"
+        "sw t1, 0(t0)"
+        "li t0, 0x200BFF8"
+        "lw t1, 0(t0)"
+        "lw t2, 4(t0)"
+        "addi t3, t1, 100"
+        "sltu t1, t3, t1"
+        "add t2, t2, t1"
+        "li t0, 0x2004000"
+        "li t1, -1"
+        "sw t1, 4(t0)"
+        "sw t3, 0(t0)"
+        "sw t2, 4(t0)"
+        "lw t0, 0(sp)"
+        "lw t1, 4(sp)"
+        "lw t2, 8(sp)"
+        "lw t3, 12(sp)"
+        "addi sp, sp, 16"
+        "mret"
+        ticks = sym(ticks)
+    }
+}
+
+/// Points mtvec at the trap, sets the compare 100 ticks on, and lets
+/// the timer's interrupt in.
+extern "c" fn timer_start() asm {
+    riscv32 {
+        "la t0, {entry}"
+        "csrw mtvec, t0"
+        "li t0, 0x200BFF8"
+        "lw t1, 0(t0)"
+        "lw t2, 4(t0)"
+        "addi t3, t1, 100"
+        "sltu t1, t3, t1"
+        "add t2, t2, t1"
+        "li t0, 0x2004000"
+        "li t1, -1"
+        "sw t1, 4(t0)"
+        "sw t3, 0(t0)"
+        "sw t2, 4(t0)"
+        "li t0, 0x80"  // mie.MTIE
+        "csrs mie, t0"
+        "csrsi mstatus, 8"  // mstatus.MIE
+        "ret"
+        entry = sym(tick)
+    }
+}
+
+fn timer_on() {
+    unsafe { timer_start() }
+}

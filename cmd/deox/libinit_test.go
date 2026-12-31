@@ -15,6 +15,10 @@ import (
 // library's own initialisers, through C (#2273).
 const libInitCallsBack = "panic: an export of this library was called while its initialisers run"
 
+// libInitOverflowed is the panic of a join while the record of tasks
+// waiting for the start could not grow (#2312, its overflow branch).
+const libInitOverflowed = "panic: the library's initialisers wait while more tasks wait for the start than the runtime had memory to note"
+
 // libInitWaited is the panic of the initialisers' task waiting for a
 // task of a group that called the library back through C, which waits
 // for the start that waits for the initialisers (#2293).
@@ -46,13 +50,26 @@ func TestLibInitCallsBack(t *testing.T) {
 		t.Skip("the host is linked with cc")
 	}
 	std, _ := filepath.Abs("../../std")
-	type variant struct{ name, san string }
+	// site refuses an allocation by its function (DEOX_TEST_ALLOC_SITE),
+	// in a build with the test runtime's refusal, and want is then the
+	// panic it must still come to (#2320).
+	type variant struct{ name, san, site, want string }
 	var variants []variant
 	for _, name := range []string{"pinit", "pinitbg", "pinitwaita", "pinitwaitb", "pinitwaitmany"} {
-		variants = append(variants, variant{name, ""})
+		variants = append(variants, variant{name: name})
 	}
 	for _, name := range []string{"pinitwaita", "pinitwaitb"} {
-		variants = append(variants, variant{name, "tsan"})
+		variants = append(variants, variant{name: name, san: "tsan"})
+	}
+	if runtime.GOOS == "linux" {
+		variants = append(variants,
+			// A spare thread refused once: tried again, and the waited
+			// case is still said (#2320).
+			variant{name: "pinitwaitmany", site: "dx_mon_hand@1!", want: libInitWaited},
+			// The record of waiting tasks cannot grow: the join says so
+			// (#2312's overflow branch, which nothing reached before).
+			variant{name: "pinitwaita", site: "dx_lib_note", want: libInitOverflowed},
+		)
 	}
 	for _, vr := range variants {
 		name := vr.name
@@ -60,7 +77,7 @@ func TestLibInitCallsBack(t *testing.T) {
 		host, _ := filepath.Abs("testdata/carchive/" + name + "_host.c")
 		for _, backend := range []string{"c", "llvm"} {
 			for _, mode := range []string{"c-archive", "c-shared"} {
-				t.Run(name+"/"+backend+"/"+mode+"/"+vr.san, func(t *testing.T) {
+				t.Run(name+"/"+backend+"/"+mode+"/"+vr.san+vr.site, func(t *testing.T) {
 					t.Parallel()
 					if backend == "llvm" {
 						if _, err := exec.LookPath("clang"); err != nil {
@@ -81,6 +98,9 @@ func TestLibInitCallsBack(t *testing.T) {
 					if vr.san == "tsan" {
 						build.Env = append(build.Env, "DEOX_CFLAGS=-fsanitize=thread -g")
 						sanFlags = []string{"-fsanitize=thread", "-g"}
+					}
+					if vr.site != "" {
+						build.Env = append(build.Env, "DEOX_CFLAGS=-DDX_TEST_ALLOC_FAIL")
 					}
 					if out, err := build.CombinedOutput(); err != nil {
 						if vr.san != "" && strings.Contains(string(out), "sanitize") {
@@ -104,7 +124,11 @@ func TestLibInitCallsBack(t *testing.T) {
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 					defer cancel()
-					out, err := exec.CommandContext(ctx, bin).CombinedOutput()
+					run := exec.CommandContext(ctx, bin)
+					if vr.site != "" {
+						run.Env = append(os.Environ(), "DEOX_TEST_ALLOC_SITE="+vr.site)
+					}
+					out, err := run.CombinedOutput()
 					if name == "pinitbg" {
 						if ctx.Err() != nil || err != nil || !strings.Contains(string(out), "hook: seven 7") || !strings.Contains(string(out), "bg task: hook gave 7") {
 							t.Errorf("the host: %v, want the background task's call back to wait for the start and run:\n%s", err, out)
@@ -115,13 +139,19 @@ func TestLibInitCallsBack(t *testing.T) {
 					if strings.HasPrefix(name, "pinitwait") {
 						want = libInitWaited
 					}
+					if vr.want != "" {
+						want = vr.want
+					}
 					switch {
 					case ctx.Err() != nil:
 						t.Fatalf("the host hung, as it did when the start and the task it waited for waited for each other:\n%s", out)
 					case err == nil:
 						t.Errorf("the host ended well, where it should panic:\n%s", out)
-					case !strings.Contains(string(out), want):
-						t.Errorf("the host's output does not say %q:\n%s", want, out)
+					case strings.Count(string(out), want) != 1:
+						// Once: the drop of a group on the way out of the
+						// panicking wait meets the same wait, and is not to
+						// say it again (#2334).
+						t.Errorf("the host's output says %q %d times, want once:\n%s", want, strings.Count(string(out), want), out)
 					case strings.Contains(string(out), "WARNING: ThreadSanitizer"):
 						t.Errorf("ThreadSanitizer reports:\n%s", out)
 					}

@@ -320,8 +320,9 @@ void *dx_xmalloc_ext(size_t n);
  * library's own where DX_LIBC_SITE names it, is a site,
  * its function and line, kept in the section dx_asites: the table the
  * build itself makes, which a new call joins without being named.
- * $DEOX_TEST_ALLOC_SITE=FUNC[:LINE][@K[!]] refuses the sites of FUNC (at
- * LINE) from their K-th call on, as the C library out of memory does,
+ * $DEOX_TEST_ALLOC_SITE=FUNC[:LINE][@K[-L|!]] refuses the sites of FUNC
+ * (at LINE) from their K-th call on, as the C library out of memory
+ * does, or with -L from the K-th to the L-th and the later ones made,
  * or with ! the K-th alone;
  * =list prints the table, and each site the first time it is reached
  * (deox.c, dx_asite_refused; cmd/deox, TestAllocSites). No build the
@@ -738,6 +739,7 @@ struct dx_pad;
 /* A panic's cleanup: a collection whose member's drop panicked is over,
  * unless its pad, on the list pads heads, ends it (deox_core.c). */
 void dx_collect_unwound(struct dx_pad *pads);
+void dx_collect_over(void);
 
 /* The cells of recursive values whose last count went while another
  * cell was being freed: freed by the outermost release, one after

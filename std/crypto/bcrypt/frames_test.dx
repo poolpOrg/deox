@@ -23,5 +23,6 @@ import "strings"
 
 @noinline
 fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
     return hash_with_salt(key, 4, msg[..16]) or panic("hash")
 }

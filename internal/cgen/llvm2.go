@@ -1719,8 +1719,14 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 		fn.retIR = ret
 	}
 	params = append(params, "ptr %env")
-	// Prologue: the stack check.
-	l.stackCheck("start", l.emit, l.block)
+	// Prologue: the stack check, but in a face, whose call's bound
+	// counts it (nopanic.go).
+	if lit != nil && !task && !l.closureScrub && l.g.faceLit(lit) {
+		fn.noPanic = true
+		l.emit("br label %%start")
+	} else {
+		l.stackCheck("start", l.emit, l.block)
+	}
 	l.block("start")
 	if l.closureScrub {
 		// A closure that holds a secret (closureScrubs): its C thunk
@@ -2399,6 +2405,15 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		l.pushScope()
 		at := l.tmp()
 		l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", at, el.size, items, cur)
+		if ii.Kind == checker.IterArray && l.g.sharedGlobal(s.Iter) != nil {
+			// An array of a package-level let mut: each element is read
+			// a word at a time into a slot of its own, as the C
+			// backend's loop reads it (SPEC §11.18, #2328).
+			size, chunk := l.sharedLayout(elem)
+			slot := l.allocaFor(elem, "gel")
+			l.sharedCopy(slot, at, size, chunk, true)
+			at = slot
+		}
 		if ii.Enumerated {
 			// for (i, x) in enumerate(xs): the index, from a slot of
 			// its own so that the body never reaches the counter, then

@@ -1,0 +1,52 @@
+// A host's own interrupt handler that overruns the interrupt stack
+// (#2447's ninth box): the host's IRQ0 handler, in C and out of the
+// program's objects, which the build's sum of the interrupt's chain
+// cannot see, fills a local larger than the stack. The program gives
+// the switch a stack of 2 KiB in the upper half of a 4 KiB buffer, so
+// that what the handler writes past the stack's end lands in the
+// buffer, and pends IRQ0 once the switch runs: the next switch's
+// interrupt finds the canary gone and panics, naming the interrupt
+// stack. On the Cortex-M33, whose vector table the test extends
+// (TestSwitchHostHandlerOverrun, testdata/freestanding/hostirq.c).
+
+@build(arch == "arm")
+
+import "ffi"
+import "runtime/switch"
+import "volatile"
+
+/// The interrupt stack, in the buffer's upper half, and the room under
+/// it that an overrun writes.
+@align(16) let mut irqbuf: [1024]u32 = [1024]u32{}
+
+/// A context for the switch to switch to.
+@align(16) let mut stack1: [4096]u32 = [4096]u32{}
+
+/// The NVIC's set-enable and set-pending registers for IRQ0 to 31.
+const nvic_iser0: int = 0xE000_E100
+const nvic_ispr0: int = 0xE000_E200
+
+@export("spinner") fn spinner() {
+    loop { }
+}
+
+fn main() {
+    unsafe {
+        switch.interrupt_stack(ffi.address(&irqbuf[512]), 2048)
+        discard switch.start(ffi.address(&stack1[0]), 4096 * 4, spinner)
+    }
+    switch.run(period, 0)
+    // A few switches first, each within the stack.
+    let first = switch.interrupts()
+    while switch.interrupts() - first < 3 { }
+    println(f"before: the interrupt stack used {switch.interrupt_stack_used() > 0}")
+    unsafe {
+        volatile.write(ffi.ptr_at[u32](nvic_iser0), 1)
+        volatile.write(ffi.ptr_at[u32](nvic_ispr0), 1)
+    }
+    // The next switch panics; were it not to, main would end here.
+    let start = switch.interrupts()
+    while switch.interrupts() - start < 20 { }
+    switch.stop()
+    println("after: no panic")
+}

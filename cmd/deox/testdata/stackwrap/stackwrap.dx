@@ -1,0 +1,122 @@
+// Frames near the size of a task's stack (TestStackWrap, #2358). A
+// task's stack is 256 KiB, aligned to its size, 32 to a slab with no
+// guard page between them, and the prologue check found the stack's base
+// by masking the stack pointer. A frame that took the stack pointer into
+// the neighbouring stack, above that stack's own margin, passed the check
+// and wrote over the neighbour. Each scenario must end in "panic: stack
+// overflow":
+//   - victim256, victim300, victim512: a task whose stack is just above
+//     a victim task's calls a function with a 256, 300 or 512 KiB local;
+//     the victim checks a canary near its stack's top afterwards;
+//   - lowest300: the first task of a slab, whose stack is the slab's
+//     lowest, calls the 300 KiB one, which reaches below the slab;
+//   - main9m: the main task, on its own 8 MiB, calls a function with a
+//     9 MiB local;
+//   - params300: a task calls a 300 KiB one that keeps a resource of over
+//     360 bytes and a function, both taken by value, of its five
+//     parameters, which its body takes by address from its wrapper: ASan
+//     gives the wrapper a copy of each between redzones, and the frame
+//     was over the wrapper's allowance (#2439, std/net/quic's
+//     client_machine).
+import "os"
+import "task"
+
+@noinline
+fn big256(k: int) -> int {
+    let mut a: [32768]int = [32768]int{}
+    for i in 0..32768 { a[i] = k + i }
+    return a[k % 32768]
+}
+
+@noinline
+fn big300(k: int) -> int {
+    let mut a: [38400]int = [38400]int{}
+    for i in 0..38400 { a[i] = k + i }
+    return a[k % 38400]
+}
+
+@noinline
+fn big512(k: int) -> int {
+    let mut a: [65536]int = [65536]int{}
+    for i in 0..65536 { a[i] = k + i }
+    return a[k % 65536]
+}
+
+@noinline
+fn big9m(k: int) -> int {
+    let mut a: [1179648]int = [1179648]int{}
+    for i in 0..1179648 { a[i] = k + i }
+    return a[k % 1179648]
+}
+
+struct Cfg { a: int, b: int, c: int, d: int, name: string, table: [40]int }
+
+// A drop makes a Cfg a resource, which a body that keeps it owns.
+fn (c: own Cfg) drop() { }
+
+struct Out { x: int, cfg: Cfg, pick: fn(int) -> int, label: string }
+
+struct Negative { }
+
+fn (n: Negative) message() -> string => "negative"
+
+// Its configuration and its function are taken by value and kept in
+// the result, so its body takes them by address from its wrapper.
+@noinline
+fn many300(cfg: Cfg, pick: fn(int) -> int, s: string, t: string, n: int) -> Out! {
+    let mut a: [38400]int = [38400]int{}
+    for i in 0..38400 { a[i] = cfg.a + cfg.table[i % 40] + s.len() + t.len() + n + i }
+    let k = pick(cfg.name.len()) % 38400
+    if k < 0 { return Err(Negative{}) }
+    return Ok(Out{ x: a[k], cfg: cfg, pick: pick, label: t })
+}
+
+fn call(which: string) -> int {
+    if which == "victim256" { return big256(3) }
+    if which == "victim300" || which == "lowest300" { return big300(3) }
+    if which == "victim512" { return big512(3) }
+    if which == "params300" {
+        let c = Cfg{ a: 1, b: 2, c: 3, d: 4, name: "first", table: [40]int{} }
+        let o = many300(c, fn(k: int) => k * 3, "s", "tt", 9) or return 0
+        return o.x
+    }
+    return 0
+}
+
+fn victim(ready: chan int, done: chan int) {
+    let mut canary: [64]int = [64]int{}
+    for i in 0..64 { canary[i] = 7777 }
+    ready <- 1
+    discard <-done
+    let mut ok = true
+    for i in 0..64 {
+        if canary[i] != 7777 { ok = false }
+    }
+    println(if ok { "victim canary intact" } else { "VICTIM CANARY OVERWRITTEN" })
+}
+
+fn main() {
+    let args = os.args()
+    let which = args.get(1) or ""
+    if which == "main9m" {
+        println(f"returned {big9m(3) % 2}")
+        return
+    }
+    let g = task.group()
+    if which == "lowest300" {
+        g.start(fn() { println(f"returned {call(which) % 2}") })
+        g.wait()
+        return
+    }
+    let ready = chan int()
+    let done = chan int()
+    let (r1, d1) = (ready, done)
+    g.start(fn() { victim(r1, d1) })
+    discard <-ready
+    let d2 = done
+    g.start(fn() {
+        println(f"returned {call(which) % 2}")
+        d2 <- 1
+    })
+    g.wait()
+}

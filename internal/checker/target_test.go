@@ -446,6 +446,50 @@ func TestBuildConditionInPackage(t *testing.T) {
 	}
 }
 
+// TestNoTestFilesForNone checks that a target of the system none has no
+// test build (#2344): deox test cannot run there, so a package's
+// _test.dx files are not read for it, a chip's or a core's target
+// included, whatever their names or conditions say. A test file that
+// imports what none has no files for (os) and sends on a channel is
+// passed over, where before it was checked and left its errors; other
+// targets read it as before.
+func TestNoTestFilesForNone(t *testing.T) {
+	none := []target.Target{{OS: "none", Arch: "arm"}, {OS: "none", Arch: "riscv64"}, {OS: "none", Arch: "riscv32", Board: "esp32c3"}}
+	for _, tg := range none {
+		for _, name := range []string{"a_test.dx", "a_none_test.dx", "a_" + tg.Arch + "_test.dx"} {
+			if TestFileSelectedFor(tg, name) {
+				t.Errorf("%s: %s is a test file of its test build", tg, name)
+			}
+			if FileBuiltFor(tg, name, []byte("@build(os == \"none\")\n\n@test fn t() {}\n")) {
+				t.Errorf("%s: a build takes %s", tg, name)
+			}
+		}
+	}
+	for _, tg := range []target.Target{target.Host(), {OS: "wasi", Arch: "wasm32"}, {OS: "linux", Arch: "arm"}} {
+		if !TestFileSelectedFor(tg, "a_test.dx") || !FileBuiltFor(tg, "a_test.dx", []byte("@test fn t() {}\n")) {
+			t.Errorf("%s: a_test.dx is not a test file of its test build", tg)
+		}
+	}
+	dir := writePkg(t, map[string]string{
+		"p.dx":      "pub fn one() -> int => 1\n",
+		"p_test.dx": "import \"os\"\n\n@test fn t_one() {\n\tlet ch = chan int(1)\n\tch <- one()\n\tassert(os.args().len() > 0, \"args\")\n}\n",
+	})
+	for _, tg := range none {
+		if _, errs := CheckDir(Config{StdRoot: stdRoot, Test: true, Target: tg}, dir); len(errs) != 0 {
+			t.Errorf("%s: the test build read its test file: %v", tg, errs)
+		}
+	}
+	if _, errs := CheckDir(Config{StdRoot: stdRoot, Test: true}, dir); len(errs) != 0 {
+		t.Errorf("the host's test build: %v", errs)
+	}
+	// A Go test may ask for the test files on none all the same
+	// (FreestandingTests, #2371): then p_test.dx is read, and its import
+	// of os, which none has no files for, is said.
+	if _, errs := CheckDir(Config{StdRoot: stdRoot, Test: true, Target: none[0], FreestandingTests: true}, dir); len(errs) == 0 || !strings.Contains(errs[0].Msg, `cannot import "os"`) {
+		t.Errorf("none/arm with FreestandingTests: %v, want p_test.dx read and its import of os refused", errs)
+	}
+}
+
 // TestStdChecksForEveryTarget checks a program that reaches the
 // platform-specific corners of the standard library (std/ffi's C types)
 // for every target that has them.

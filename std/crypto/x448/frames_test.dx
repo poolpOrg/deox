@@ -23,6 +23,7 @@ import "strings"
 
 @noinline
 fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
     let peer = public_key(msg[..56]) or panic("public")
     return agree(key, peer) or panic("agree")
 }

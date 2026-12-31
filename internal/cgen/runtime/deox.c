@@ -758,6 +758,8 @@ void dx_init(int argc, char **argv) {
 
 static void dx_unwind(const char *msg, size_t len);
 static void dx_backtrace(void);
+static bool dx_panic_again(const char *msg);
+__attribute__((noreturn)) static void dx_panic_wait(const char *msg);
 
 /* The profiler and the task dump live in their own section at the end of
  * this file; these are its hooks in the rest of the runtime. */
@@ -811,17 +813,26 @@ static void dx_panic_log(const char *msg, int len) {
 static void dx_sched_report_if(void);
 #endif
 
-__attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
+static void dx_panic_note_wait(const char *msg);
+
+/* wait: msg refuses a wait (dx_panic_wait). */
+__attribute__((noreturn)) static void dx_panic_at(const char *msg, bool wait) {
 	DX_FX_CHECK(4, "panics");
 	DX_FX_PANICKING();
 	fflush(stdout);
-	fprintf(stderr, "panic: %s\n", msg);
-	dx_panic_log(msg, (int)strlen(msg));
-	fflush(stderr);
-	dx_backtrace();
+	/* A refused wait met again by a cleanup of its own unwind: said
+	 * once, and the cleanups left run as the first panic's would have. */
+	bool again = dx_panic_again(msg);
+	if (wait && !again) dx_panic_note_wait(msg);
+	if (!again) {
+		fprintf(stderr, "panic: %s\n", msg);
+		dx_panic_log(msg, (int)strlen(msg));
+		fflush(stderr);
+		dx_backtrace();
 #ifdef DX_SIM
-	dx_sim_report();
+		dx_sim_report();
 #endif
+	}
 	dx_unwind(msg, strlen(msg));
 	fflush(stdout);
 	dx_cov_flush();
@@ -831,6 +842,8 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 #endif
 	abort();
 }
+
+__attribute__((noreturn)) void dx_panic_cstr(const char *msg) { dx_panic_at(msg, false); }
 
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
 	DX_FX_CHECK(4, "panics");
@@ -1160,6 +1173,11 @@ struct dx_task {
 	/* gpu.cpu(): the group of a kernel's invocation the task runs, or
 	 * NULL (dx_gpu_group_run). */
 	struct dx_gpu_group *gpu;
+	/* The wait the task's panic refused (dx_panic_wait), or NULL: a
+	 * cleanup of that panic's unwind that meets the same refusal again,
+	 * a group's drop joining the group whose wait panicked, ends the
+	 * same way without saying it a second time (#2334). */
+	const char *panicked;
 #ifdef DX_SIM
 	int sim_host; /* the simulated host it runs as (sim.host), 0 for 127.0.0.1 */
 #endif
@@ -1227,6 +1245,7 @@ typedef struct dx_proc {
 	void *stacks[16];
 	int nstacks;
 	struct dx_proc *pending; /* dx_mon.pending's link */
+	bool refused;            /* pending for a refused thread (dx_mon.nrefused) */
 } dx_proc;
 
 typedef struct dx_worker {
@@ -1636,6 +1655,15 @@ __attribute__((noinline, used)) int dx_stack_strip_c(uintptr_t sp) {
 	dx_task *t = w->current;
 	if (t == NULL) return 1;
 	return sp - (uintptr_t)t->stack < DX_STACK_MARGIN || sp - (uintptr_t)t->stack >= t->stack_size;
+}
+
+/* A split function's wrapper asks this when the stack pointer less its
+ * body's frame (low) falls under the margin of a stride's base
+ * (DX_STACK_NEED, #2358): the same question as dx_stack_strip_c's, for
+ * low. An ordinary call, from a frame that is small, with half the
+ * margin under it at least. */
+int dx_stack_need_strip(uintptr_t low) {
+	return dx_stack_strip_c(low);
 }
 
 static inline void dx_cpu_relax(void) {
@@ -2491,6 +2519,30 @@ static void dx_unwind(const char *msg, size_t len) {
 	}
 }
 
+/* Whether msg is the refusal of a wait that the running task's panic
+ * already said (dx_panic_wait), met again by one of the cleanups its
+ * unwind runs: a group's drop that joins the group whose wait panicked,
+ * in a library's initialisers (DX_LIB_WAITED) or in a callback from C
+ * (dx_callback_no_wait). Any other panic of a cleanup is said, the same
+ * text or not: a second lock poisoned is a second panic (#2334). */
+static bool dx_panic_again(const char *msg) {
+	dx_worker *w = dx_worker_now();
+	if (w == NULL || w->current == NULL) return false;
+	dx_task *t = w->current;
+	return t->panicked != NULL && strcmp(t->panicked, msg) == 0;
+}
+
+/* msg noted on the running task as the wait its panic refused. */
+static void dx_panic_note_wait(const char *msg) {
+	dx_worker *w = dx_worker_now();
+	if (w != NULL && w->current != NULL && w->current->panicked == NULL) w->current->panicked = msg;
+}
+
+/* A wait refused: the panic, the refusal noted on the task, so that
+ * the same refusal met again by the unwind's cleanups is not said
+ * again. */
+__attribute__((noreturn)) static void dx_panic_wait(const char *msg) { dx_panic_at(msg, true); }
+
 /* t is the running task. Most tasks end with no root: one load. */
 static inline void dx_collect_at_end(dx_task *t) {
 	if (t->gc.nroots > 0) dx_collect_rounds(&t->gc);
@@ -3221,7 +3273,7 @@ static void dx_callback_no_wait(dx_task *t, pthread_mutex_t **unlock, int n) {
 	if (t->callback == 0) return;
 	for (int i = 0; i < n; i++)
 		if (unlock[i] != NULL) pthread_mutex_unlock(unlock[i]);
-	dx_panic_cstr("a callback from C cannot wait: no channel, timer or socket operation inside it");
+	dx_panic_wait("a callback from C cannot wait: no channel, timer, socket, mutex or task group wait inside it, a mutex the call that made the callback holds among them");
 }
 
 /* dx_park switches to the worker; the worker releases the given mutexes
@@ -3274,6 +3326,13 @@ static struct {
 	dx_worker *spares;
 	dx_proc *pending;
 	int nthreads, max_threads;
+	/* The pending procs whose thread could not be started for want of
+	 * memory or of the system's leave, not at the limit, each marked
+	 * (dx_proc.refused): the monitor tries one again at its next look
+	 * until each has a thread or a spare took it (#2320). Counted and
+	 * marked under mu wherever a proc joins or leaves the list, so a
+	 * start for one proc says nothing of another's (#2325's review). */
+	int nrefused;
 	_Atomic int armed;  /* the monitor is scanning, or will: no kick needed */
 	_Atomic int kicked; /* a kick it has not seen yet */
 	/* The monitor's own: the call each proc was in at the last scan,
@@ -3416,6 +3475,10 @@ static bool dx_spare_wait(dx_worker *w) {
 	if (dx_mon.pending != NULL) {
 		w->p = dx_mon.pending;
 		dx_mon.pending = w->p->pending;
+		if (w->p->refused) {
+			w->p->refused = false;
+			dx_mon.nrefused--;
+		}
 	} else {
 		w->spare_next = dx_mon.spares;
 		dx_mon.spares = w;
@@ -3433,8 +3496,27 @@ static bool dx_spare_wait(dx_worker *w) {
 
 static void *dx_worker_main(void *p);
 
+/* pthread_create for a thread that takes a proc from foreign code: its
+ * own allocation site in a test build, so that a test refuses the
+ * system's leave by name, as it refuses an allocation (#2320). */
+static int dx_mon_thread(pthread_t *th, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+#ifdef DX_ASITES
+	if (DX_ASITE_REFUSED()) return EAGAIN;
+#endif
+	return pthread_create(th, attr, fn, arg);
+}
+
 /* Gives a proc the monitor took to a thread: a spare, or a new one.
- * False when there is neither, and the proc is left pending. */
+ * False when there is neither, and the proc is left pending. A thread
+ * refused for want of memory or by the system is no limit: the proc is
+ * left pending, the monitor tries again, less often each time
+ * (DX_MON_REFUSED_MAX_NS), and the run says once why its tasks wait
+ * (#2320). A thread that is never started leaves the proc to the first
+ * thread whose call returns, and the tasks wait until then, however
+ * long. A thread in a foreign call may
+ * return at any time and give the proc its thread, so this is not a
+ * deadlock the runtime can call one, and a panic here could end a
+ * program that was only slow. */
 static bool dx_mon_hand(dx_proc *p) {
 	pthread_mutex_lock(&dx_mon.mu);
 	dx_worker *w = dx_mon.spares;
@@ -3446,7 +3528,9 @@ static bool dx_mon_hand(dx_proc *p) {
 		return true;
 	}
 	bool made = false;
+	int failed = 0;
 	w = calloc(1, sizeof *w);
+	if (w == NULL) failed = ENOMEM;
 	if (w != NULL) {
 		pthread_cond_init(&w->cv, NULL);
 		w->p = p;
@@ -3458,11 +3542,14 @@ static bool dx_mon_hand(dx_proc *p) {
 		pthread_mutex_lock(&dx_stop.mu);
 		if (!dx_stopping() && dx_mon.nthreads < dx_mon.max_threads) {
 			w->id = dx_stop.n;
-			if (pthread_create(&dx_stop.threads[w->id].th, &attr, dx_worker_main, w) == 0) {
+			int e = dx_mon_thread(&dx_stop.threads[w->id].th, &attr, dx_worker_main, w);
+			if (e == 0) {
 				dx_stop.threads[w->id].started = true;
 				dx_stop.n++;
 				dx_mon.nthreads++;
 				made = true;
+			} else {
+				failed = e;
 			}
 		}
 		pthread_mutex_unlock(&dx_stop.mu);
@@ -3475,8 +3562,17 @@ static bool dx_mon_hand(dx_proc *p) {
 	if (!made) {
 		p->pending = dx_mon.pending;
 		dx_mon.pending = p;
-		/* No more threads to be had: as at the limit. */
-		dx_mon.max_threads = dx_mon.nthreads;
+		if (failed != 0) {
+			p->refused = true;
+			dx_mon.nrefused++;
+			static bool said;
+			if (!said) {
+				said = true;
+				char b[256];
+				int n = snprintf(b, sizeof b, "deox: no thread could be started to run tasks while the others are in foreign calls (%s); the runtime tries again\n", strerror(failed));
+				if (n > 0) (void)!write(2, b, n < (int)sizeof b ? (size_t)n : sizeof b - 1);
+			}
+		}
 	}
 	pthread_mutex_unlock(&dx_mon.mu);
 	return made;
@@ -3500,6 +3596,13 @@ static bool dx_mon_hand(dx_proc *p) {
  * where it gives way to what waits. It then pays the requeueing once in
  * that many scans, and only while something waits. */
 #define DX_MON_STREAK 4
+/* The longest wait between two tries at a refused thread (#2320): the
+ * first comes DX_MON_SLOW_NS after the refusal and each later one twice
+ * as long after the last, up to this, so a system that keeps refusing
+ * is asked some fifteen times a second, not a thousand. A thread whose
+ * foreign call returns takes the pending proc meanwhile (dx_spare_wait),
+ * whatever the wait. */
+#define DX_MON_REFUSED_MAX_NS 64000000
 
 static bool dx_dump_active(void);
 
@@ -3513,6 +3616,39 @@ static bool dx_dump_active(void);
  * that threads are made as the work asks and no faster. */
 static int64_t dx_mon_scan(void) {
 	if (dx_stopping() || dx_dump_active()) return DX_MON_SLOW_NS;
+	/* A proc left pending by a refused thread, the first of them in
+	 * the list: given again, and looked at again until it has one
+	 * (dx_mon_hand). A proc pending at the limit is not one: it waits
+	 * for a spare, and the scan goes on. */
+	pthread_mutex_lock(&dx_mon.mu);
+	dx_proc *again = NULL;
+	if (dx_mon.nrefused > 0) {
+		dx_proc **at = &dx_mon.pending;
+		while (*at != NULL && !(*at)->refused) at = &(*at)->pending;
+		if (*at != NULL) {
+			again = *at;
+			*at = again->pending;
+			again->refused = false;
+			dx_mon.nrefused--;
+		}
+	}
+	pthread_mutex_unlock(&dx_mon.mu);
+	static int64_t backoff; /* the wait before the next try, or 0 */
+	if (again != NULL) {
+		bool made = dx_mon_hand(again);
+		pthread_mutex_lock(&dx_mon.mu);
+		bool still = !made && again->refused;
+		pthread_mutex_unlock(&dx_mon.mu);
+		if (still) {
+			backoff = backoff == 0 ? DX_MON_SLOW_NS : backoff * 2;
+			if (backoff > DX_MON_REFUSED_MAX_NS) backoff = DX_MON_REFUSED_MAX_NS;
+			return backoff;
+		}
+	}
+	/* Nothing refused waits, or the retry started, or a spare took it:
+	 * the next refusal waits a millisecond first, as the first did
+	 * (asm's review of #2325). */
+	backoff = 0;
 	int n = dx_sched.nworkers, nforeign = 0;
 	bool demand = !dx_global_seems_empty();
 	dx_proc *take = NULL;
@@ -3540,6 +3676,14 @@ static int64_t dx_mon_scan(void) {
 	quiet++;
 	if (take != NULL) {
 		pthread_mutex_lock(&dx_mon.mu);
+		/* A take that passes this gate meets no limit in dx_mon_hand:
+		 * only this thread hands, nthreads only grows there, and a spare
+		 * is made only by dx_spare_wait, which takes a pending proc
+		 * first. So a take fails only by a refusal (or at the end), and
+		 * with one take a look and none while a retry is refused, a
+		 * refused proc and a proc pending at the limit are not the same
+		 * one. The count of refused procs (dx_mon.nrefused) keeps that
+		 * true without resting on this gate (#2325's review). */
 		bool can = dx_mon.spares != NULL || dx_mon.nthreads < dx_mon.max_threads;
 		pthread_mutex_unlock(&dx_mon.mu);
 		uint32_t was = dx_mon.seen[take->id]; /* this scan's reading */
@@ -4026,13 +4170,13 @@ static void dx_lib_join(struct dx_wg *w) {
 	if (dx_lib_overflowed) {
 		pthread_mutex_unlock(&dx_lib_mu);
 		pthread_mutex_unlock(&w->mu);
-		dx_panic_cstr(DX_LIB_OVERFLOWED);
+		dx_panic_wait(DX_LIB_OVERFLOWED);
 	}
 	for (int i = 0; i < dx_lib_nblocked; i++) {
 		if (dx_lib_blocked[i]->counted_in == w) {
 			pthread_mutex_unlock(&dx_lib_mu);
 			pthread_mutex_unlock(&w->mu);
-			dx_panic_cstr(DX_LIB_WAITED);
+			dx_panic_wait(DX_LIB_WAITED);
 		}
 	}
 	dx_lib_init_wait = w;
@@ -4265,6 +4409,15 @@ static bool dx_bt_demangle(const char *sym, dx_bt_buf *b) {
 	if (inplace != NULL && inplace[8] == '\0' && (size_t)(inplace - sym) < sizeof whole) {
 		memmove(whole, sym, (size_t)(inplace - sym));
 		whole[inplace - sym] = '\0';
+		sym = whole;
+	}
+	/* The body of a function whose frame was split, below the wrapper
+	 * that checks the stack for it (internal/framesplit, #2358): it is
+	 * the function. */
+	const char *body = strstr(sym, "__dxbody");
+	if (body != NULL && body[8] == '\0' && (size_t)(body - sym) < sizeof whole) {
+		memmove(whole, sym, (size_t)(body - sym));
+		whole[body - sym] = '\0';
 		sym = whole;
 	}
 	dx_bt_prefix(&sym, "ll_"); /* the LLVM backend's definitions */
@@ -4800,6 +4953,10 @@ static void dx_bt_lines(const dx_bt_image *im, dx_bt_frame *fr, int n, bool sort
 static bool dx_bt_entry_of(const char *prev, const char *sym) {
 	if (sym == NULL || prev == NULL) return false;
 	if (strncmp(prev, "ll_", 3) == 0 && strcmp(prev + 3, sym) == 0) return true;
+	/* A split function's wrapper above its body, X above X__dxbody
+	 * (#2358): one frame, the body's, whose line is the call's. */
+	size_t sl = strlen(sym);
+	if (strncmp(prev, sym, sl) == 0 && strncmp(prev + sl, "__dxbody", 8) == 0 && (prev[sl + 8] == '\0' || prev[sl + 8] == '.')) return true;
 	if (strncmp(prev, "dxc_fnll", 8) != 0 || strncmp(sym, "dxc_c", 5) != 0) return false;
 	const char *a = prev + 8, *b = sym + 5;
 	while (*a >= '0' && *a <= '9' && *a == *b) a++, b++;
@@ -5030,7 +5187,10 @@ dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *)) 
 	if (c == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(&c->hdr);
 	if (cap > 0) {
-		c->buf = malloc(elem_size * cap);
+		/* A byte at least: a channel of a zero-sized value (a [0]T,
+		 * #2492) has cap slots of 0 bytes, and malloc(0) may return
+		 * NULL. */
+		c->buf = malloc(elem_size * cap > 0 ? elem_size * cap : 1);
 		if (c->buf == NULL) dx_panic_cstr("out of memory");
 	}
 	c->elem = elem_size;
@@ -5708,7 +5868,7 @@ static void dx_poll_unregister(int fd, int events, dx_pollwait *w) {
  * other descriptor, a pipe or a terminal, would wait for ever, and is
  * refused where it begins, with the reason. */
 __attribute__((noreturn)) static void dx_sim_no_wait(void) {
-	dx_panic_cstr("cannot wait on a descriptor under simulation: only sockets are simulated, and a pipe or a terminal is not one; run this test without -sched");
+	dx_panic_wait("cannot wait on a descriptor under simulation: only sockets are simulated, and a pipe or a terminal is not one; run this test without -sched");
 }
 
 /* A simulated socket's descriptor is DX_SIM_FD0 or more, far above
@@ -6178,6 +6338,13 @@ int dx_rt_listen(dx_string addr, int *fd_out) {
 /* io.Error.is_temporary: the errors of a shortage that may pass. */
 bool dx_rt_errno_temporary(int e) {
 	return e == EMFILE || e == ENFILE || e == ENOBUFS || e == ENOMEM || e == EAGAIN || e == EWOULDBLOCK || e == EINTR;
+}
+
+/* net.addr_in_use: another socket holds the address, as this system's C
+ * library numbers it (on Windows, WSAEADDRINUSE comes as EADDRINUSE,
+ * deox_os_windows.c). */
+bool dx_rt_errno_addr_in_use(int e) {
+	return e == EADDRINUSE;
 }
 
 /* An error of accept(2) that is about the connection that was waiting,
@@ -12176,6 +12343,10 @@ static pthread_once_t dx_asite_once = PTHREAD_ONCE_INIT;
 static int dx_asite_mode = -1;
 static char dx_asite_func[128];
 static int dx_asite_line, dx_asite_from = 1;
+/* FUNC...@K-L refuses the K-th call to the L-th, and makes the later
+ * ones: a refusal that lasts a while and then ends, a thread the system
+ * refused for a time (#2325). 0 when no L was given. */
+static int dx_asite_to;
 /* FUNC...@K! refuses the K-th call alone: what a refusal left is then
  * met by code that can allocate, a collection in the panic's cleanup
  * among them (TestAllocSiteRows). */
@@ -12214,6 +12385,7 @@ static void dx_asite_init(void) {
 	v += n;
 	if (*v == ':') dx_asite_line = (int)strtol(v + 1, (char **)&v, 10);
 	if (*v == '@') dx_asite_from = (int)strtol(v + 1, (char **)&v, 10);
+	if (*v == '-') dx_asite_to = (int)strtol(v + 1, (char **)&v, 10);
 	if (*v == '!') dx_asite_only = true;
 	if (dx_asite_from < 1) dx_asite_from = 1;
 	dx_asite_mode = 1;
@@ -12228,9 +12400,12 @@ bool dx_asite_refused(dx_asite *s) {
 		if ((hits & (hits - 1)) == 0) dx_asite_say("hit", s, hits);
 		return false;
 	}
-	if (hits < dx_asite_from || (dx_asite_only && hits != dx_asite_from) || strcmp(s->func, dx_asite_func) != 0) return false;
+	if (hits < dx_asite_from || (dx_asite_only && hits != dx_asite_from) || (dx_asite_to != 0 && hits > dx_asite_to) || strcmp(s->func, dx_asite_func) != 0) return false;
 	if (dx_asite_line != 0 && s->line != dx_asite_line) return false;
-	if (hits == dx_asite_from) dx_asite_say("refused", s, hits);
+	/* Its 1st, 2nd, 4th... refusal, so that a run can tell how often a
+	 * refused site was tried again (#2320) without a line for each. */
+	int nth = hits - dx_asite_from + 1;
+	if ((nth & (nth - 1)) == 0) dx_asite_say("refused", s, hits);
 	return true;
 }
 #endif
@@ -12686,6 +12861,12 @@ void dx_dump_tasks(void) {
 static void dx_prof_init(void) {
 	const char *env = getenv("DEOX_TASKDUMP");
 	int signo = SIGQUIT;
+#if defined(DX_LIB)
+	/* A library's signals are its host's: SIGQUIT is Android's thread
+	 * dump, a JVM's and a Go host's. Its dump is armed only when
+	 * DEOX_TASKDUMP asks for it (#2375). */
+	if (env == NULL) signo = 0;
+#endif
 	if (env != NULL) {
 		if (strcmp(env, "0") == 0 || strcmp(env, "off") == 0 || env[0] == '\0') signo = 0;
 		else if (strcmp(env, "QUIT") == 0) signo = SIGQUIT;

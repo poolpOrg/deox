@@ -1,0 +1,13 @@
+// TestAndroidLibrary's library that panics (docs/mobile.md: a panic in
+// a library aborts the app, its message on standard error and, on
+// Android, in logcat). The token is the run's own, so that the line
+// logcat holds is this run's and not an earlier one's.
+import "ffi"
+
+@export("panicky_go")
+fn go(token: ffi.c_int) -> ffi.c_int {
+    if token > 0 {
+        panic(f"panicky token {token}")
+    }
+    return token
+}

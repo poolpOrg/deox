@@ -1,3 +1,5 @@
+@build(os != "none" && os != "wasi")
+
 // fetch: check a list of URLs over HTTP, several at a time, and print
 // a table of what each one answered.
 //

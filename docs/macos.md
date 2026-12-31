@@ -85,18 +85,27 @@ moves out of the function (`f.cold.1`); a trace names the function.
 
 ## What is tested
 
-When `main` is pushed to the branch `platforms` (not on every push:
-runner minutes are billed), a macOS machine (Apple silicon) builds the driver,
-builds and runs hello, type-checks the library and the examples, runs
-the tests of every standard package and the selftest of every
-example; the job fails the workflow when it fails. Weekly, and on
-pushes to the `platforms` branch, the driver's Go tests and the
-backends' program suite under both backends run there too, reporting
-without failing anything until they have been green; each job prints
-what failed and uploads its log.
+For every push to `main` that changes code (not for a pull request,
+unless the repository variable `CI_PLATFORMS` is on: macOS runner
+minutes are scarce), the `macos` job of `.github/workflows/apple.yml`
+runs on a macOS machine (Apple silicon), and fails its workflow when
+it fails. It runs:
 
-Actions is billed for this repository and starts no job at the moment,
-so `scripts/test.sh full` on a Mac is the check: on 2026-11-20 every
-job of it passed on macOS 27.2 (Apple silicon, Apple clang 21,
-Homebrew's OpenSSL 3 and 4), the Windows builds skipped for want of a
-C compiler for Windows.
+- the driver's build, hello built and run, and the library and the
+  examples type-checked;
+- the tests of the standard packages (`go test ./internal/testrun`,
+  but for `TestCtMsan` and the frame tests);
+- the library modes, in `go test ./cmd/deox`: `TestCShared*`,
+  `TestCSharedUnload` among them, `TestCArchive*`,
+  `TestLibInitCallsBack` and `TestExportHeaderName`, through
+  `scripts/ci-test.sh`, which fails on a skip it does not allow;
+- `std/gpu`'s tests and `TestPrograms`' integers and workgroups
+  kernels on MoltenVK;
+- the selftest of every example;
+- `TestSDLMainThread` and `TestGrid` in Cocoa windows, with
+  Homebrew's SDL3, and `examples/grid` checked against its headers.
+
+Beside it, `macos-frames` runs the frame tests. The driver's other Go
+tests and the rest of the backends' program suite do not run on a
+Mac: `platforms.yml`'s weekly `macos-suite` is gated off, and its own
+comment says it has never run on a GitHub macOS runner.

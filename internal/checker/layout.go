@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -121,6 +122,13 @@ func (c *Checker) checkNameArg(a *ast.Attr, ident bool) (string, bool) {
 		c.chapterf(chapterLayout, a.At, "@export(%q) would take a name the runtime defines: names starting with dx and main are its own; choose another", s)
 		return "", false
 	}
+	if ident && cKeywords[s] {
+		// C's own words: the export's C face is no declaration at all
+		// (int int(void)), and the C compiler's words would blame a
+		// header (#2331).
+		c.chapterf(chapterLayout, a.At, "@export(%q) would take a C keyword: %s names %s in C, and no symbol can be called so; choose another name (SPEC §9)", s, s, cKeywordWhat(s))
+		return "", false
+	}
 	if ident && runtimeMacros[s] {
 		// deox_core.h defines these as macros over the runtime's own
 		// allocator, so the export's C face would not compile; and a
@@ -129,6 +137,32 @@ func (c *Checker) checkNameArg(a *ast.Attr, ident bool) (string, bool) {
 		return "", false
 	}
 	return s, true
+}
+
+// cKeywords are C's keywords, C11's and C23's: no C symbol can be
+// named one (#2331).
+var cKeywords = map[string]bool{}
+
+func init() {
+	for _, k := range strings.Fields(`auto break case char const continue default do double else enum extern
+		float for goto if inline int long register restrict return short signed sizeof static struct
+		switch typedef union unsigned void volatile while _Alignas _Alignof _Atomic _Bool _Complex
+		_Generic _Imaginary _Noreturn _Static_assert _Thread_local alignas alignof bool constexpr false
+		nullptr static_assert thread_local true typeof typeof_unqual _BitInt _Decimal32 _Decimal64 _Decimal128`) {
+		cKeywords[k] = true
+	}
+}
+
+// cKeywordWhat says what a C keyword is, for the refusal of an export
+// so named.
+func cKeywordWhat(k string) string {
+	switch k {
+	case "char", "double", "float", "int", "long", "short", "signed", "unsigned", "void", "bool", "_Bool", "_Complex", "_Imaginary", "_BitInt", "_Decimal32", "_Decimal64", "_Decimal128":
+		return "a type"
+	case "true", "false", "nullptr":
+		return "a constant"
+	}
+	return "a keyword"
 }
 
 // runtimeMacros are the C names the runtime's headers define as
@@ -469,6 +503,21 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 			c.chapterf(chapterLayout, a.At, "@export: %s returns %s, which C cannot hold: return a value with C's representation%s", d.Name, sig.Result, recursiveInC(sig.Result))
 			return
 		}
+		// What a library's header declares: refused here in the
+		// build's words, where the build alone refused it (#2391). A
+		// program's exports are its own C's or assembly's.
+		for _, p := range c.libraryParams(sig) {
+			if err := SpeltInC(p.Type); err != nil {
+				c.chapterf(chapterLayout, a.At, "@export(%q): parameter %s is %s, %v", name, p.Name, p.Type, err)
+				return
+			}
+		}
+		if sig.Result != nil && c.cfg.Library {
+			if err := SpeltInC(sig.Result); err != nil {
+				c.chapterf(chapterLayout, a.At, "@export(%q): the result is %s, %v", name, sig.Result, err)
+				return
+			}
+		}
 		c.exportCrossing(d, sig)
 	}
 	c.checkExportName(a, name)
@@ -507,6 +556,122 @@ func (c *Checker) checkValuePlacement(vd *valueDecl) {
 			return
 		}
 	}
+	// An exported value is declared in a library's header: a type it
+	// cannot spell is refused here in the build's words (#2391). A
+	// @section alone declares nothing, and may place an array, and a
+	// program's exported value is its own C's or assembly's.
+	if a != nil && c.cfg.Library {
+		if name, ok := AttrString(d.Attrs, "export"); ok {
+			if err := SpeltInC(v.Type); err != nil {
+				c.chapterf(chapterLayout, a.At, "@export(%q) is %s, %v", name, v.Type, err)
+			}
+		}
+	}
+}
+
+// libraryParams are sig's parameters whose C spelling a library's check
+// asks for: all of them in a library, none in a program.
+func (c *Checker) libraryParams(sig *types.Signature) []*types.Param {
+	if !c.cfg.Library {
+		return nil
+	}
+	return sig.Params
+}
+
+// NotSpeltInC ends the refusal of an export whose type a library's C
+// header cannot spell; cgen's LibraryHeader says the same words.
+const NotSpeltInC = "which a C header cannot spell: use a number, a bool, a raw pointer, an extern \"c\" fn or a @c struct"
+
+// cSpeltBasics are the basic kinds a C header spells (cgen's basicC).
+var cSpeltBasics = map[types.BasicKind]bool{
+	types.Bool: true, types.Int: true, types.Uint: true, types.Size: true, types.Offset: true,
+	types.I8: true, types.I16: true, types.I32: true, types.I64: true,
+	types.U8: true, types.U16: true, types.U32: true, types.U64: true,
+	types.F32: true, types.F64: true, types.Float: true, types.Rune: true,
+	types.F16: true, types.BF16: true,
+}
+
+// cSpeltFFI are ffi's types a C header spells under C's names (cgen's
+// cNames).
+var cSpeltFFI = map[string]bool{
+	"c_char": true, "c_uchar": true, "c_short": true, "c_ushort": true,
+	"c_int": true, "c_uint": true, "c_long": true, "c_ulong": true,
+	"c_longlong": true, "c_ulonglong": true, "c_float": true, "c_double": true,
+	"c_size_t": true, "c_ssize_t": true, "c_void": true,
+}
+
+// SpeltInC is nil when a library's C header can spell t, which is what
+// cgen's header spells: a number or a bool, ffi's C types, a raw pointer
+// to one of those (not an arena's borrow), an extern "c" fn of them, a
+// @c struct that is not generic whose fields are (arrays of) them, and
+// a named type over a number or an extern "c" fn. Otherwise it is the
+// build's words, a @c struct's field named first when it is the field
+// that cannot be spelt.
+func SpeltInC(t types.Type) error {
+	return speltInC(t, map[*types.Named]bool{})
+}
+
+func speltInC(t types.Type, seen map[*types.Named]bool) error {
+	switch x := t.(type) {
+	case *types.Basic:
+		if cSpeltBasics[x.Kind] {
+			return nil
+		}
+	case *types.Ptr:
+		if !x.Arena {
+			return speltInC(x.Elem, seen)
+		}
+	case *types.Signature:
+		if x.Extern == "" {
+			break
+		}
+		if x.Result != nil {
+			if err := speltInC(x.Result, seen); err != nil {
+				return err
+			}
+		}
+		for _, p := range x.Params {
+			if err := speltInC(p.Type, seen); err != nil {
+				return err
+			}
+		}
+		return nil
+	case *types.Named:
+		if x.Obj.Pkg != nil && x.Obj.Pkg.Path == "ffi" && cSpeltFFI[x.Obj.Name()] {
+			return nil
+		}
+		if x.Origin().Attrs["c"] && len(x.Args) == 0 {
+			if seen[x] {
+				return nil
+			}
+			seen[x] = true
+			st, ok := x.Underlying().(*types.Struct)
+			if !ok {
+				break
+			}
+			for _, f := range st.Fields {
+				ft := f.Type
+				for {
+					a, ok := ft.(*types.Array)
+					if !ok {
+						break
+					}
+					ft = a.Elem
+				}
+				if err := speltInC(ft, seen); err != nil {
+					return fmt.Errorf("its field %s is %s, %v", f.Name, f.Type, err)
+				}
+			}
+			return nil
+		}
+		if u, ok := x.Underlying().(*types.Basic); ok {
+			return speltInC(u, seen)
+		}
+		if u, ok := x.Underlying().(*types.Signature); ok && u.Extern != "" {
+			return speltInC(u, seen)
+		}
+	}
+	return errors.New(NotSpeltInC)
 }
 
 // placedDecl says whether a package-level value is one @export or

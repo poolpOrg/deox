@@ -421,7 +421,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// The table at the size it would have grown to: a power of two
 		// that n entries fill to three quarters at most (mapGrow).
 		mt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s m; memset(&m, 0, sizeof m);\n\tif (p_n == 0) return m;\n\tif ((size_t)p_n > SIZE_MAX / 8 / sizeof(%s_ent)) dx_panic_cstr(\"a map of more entries than memory can hold\");\n\tdx_size cap = 8;\n\twhile (cap * 3 < (p_n + 1) * 4) cap *= 2;\n\tm.ents = dx_list_alloc(cap, sizeof(%s_ent), false); m.used = calloc(cap, 1);\n\tif (m.used == NULL) dx_panic_cstr(\"out of memory\");\n\tm.cap = cap;\n\treturn m;", mt, mt, mt)
+		body = fmt.Sprintf("%s m; memset(&m, 0, sizeof m);\n\tif (p_n == 0) return m;\n\tif (sizeof(%s_ent) != 0 && (size_t)p_n > SIZE_MAX / 8 / (sizeof(%s_ent) ? sizeof(%s_ent) : 1)) dx_panic_cstr(\"a map of more entries than memory can hold\");\n\tdx_size cap = 8;\n\twhile (cap * 3 < (p_n + 1) * 4) cap *= 2;\n\tm.ents = dx_list_alloc(cap, sizeof(%s_ent), false); m.used = calloc(cap, 1);\n\tif (m.used == NULL) dx_panic_cstr(\"out of memory\");\n\tm.cap = cap;\n\treturn m;", mt, mt, mt, mt, mt)
 	case "prelude.List.with_capacity", "prelude.List.filled":
 		// One allocation of exactly n elements. A fill with a value
 		// that is all zero bytes asks for zeroed memory instead of
@@ -430,7 +430,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		lt := sig.Result.(*types.Named)
 		et := g.cType(lt.Args[0])
 		var sb strings.Builder
-		fmt.Fprintf(&sb, "%s l = { NULL, 0, 0 };\n\tif (p_n == 0) return l;\n\tif ((size_t)p_n > SIZE_MAX / sizeof(%s)) dx_panic_cstr(\"a list of more elements than memory can hold\");\n", g.cType(lt), et)
+		// A zero-sized element (a [0]T, #2492) divides by 1: any count of
+		// it fits, and sizeof is 0 there, a division by zero at compile
+		// time.
+		fmt.Fprintf(&sb, "%s l = { NULL, 0, 0 };\n\tif (p_n == 0) return l;\n\tif (sizeof(%s) != 0 && (size_t)p_n > SIZE_MAX / (sizeof(%s) ? sizeof(%s) : 1)) dx_panic_cstr(\"a list of more elements than memory can hold\");\n", g.cType(lt), et, et, et)
 		if fn.Name() == "with_capacity" {
 			fmt.Fprintf(&sb, "\tl.items = dx_list_alloc(p_n, sizeof(%s), false);\n\tl.cap = p_n;\n\treturn l;", et)
 		} else {
@@ -1045,6 +1048,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return %s(p_x);", fn.Name())
 	case "io..temporary":
 		body = "return dx_rt_errno_temporary((int)p_code);"
+	case "net..errno_addr_in_use":
+		body = "return dx_rt_errno_addr_in_use((int)p_code);"
 	case "io..describe":
 		body = "const char *m = dx_rt_strerror((int)p_code);\n\treturn dx_str_from(m, strlen(m));"
 	case "math..hypot":

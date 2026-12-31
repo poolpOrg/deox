@@ -1,0 +1,73 @@
+// An interrupt-time panic does not unwind (#2447): main holds a
+// cleanup that would print and a chain 2,000 links deep, and the
+// interrupt stack's canary is overwritten; the next switch's panic is
+// told at once, with neither the cleanup nor the secret's wipe run, nor the chain dropped on
+// the interrupt stack. On the Cortex-M33 and riscv32's virt
+// (TestSwitchPanicInInterrupt).
+
+import "ffi"
+import "runtime/switch"
+import "volatile"
+
+@align(16) let mut stack1: [4096]u32 = [4096]u32{}
+@align(16) let mut irq: [512]u32 = [512]u32{}
+
+/// A cleanup that would print: an interrupt-time panic must not run it.
+struct Loud {
+    n: int
+}
+
+fn (x: own Loud) drop() => println(f"the interrupted context's cleanup ran ({x.n})")
+
+/// A secret the interrupted context holds, whose drop, the wipe a
+/// cleanup would make, says so: an interrupt-time panic does not run it,
+/// and the secret stays in the context's frames (docs/freestanding.md).
+struct Vault {
+    key: Secret[u64]
+}
+
+fn (v: own Vault) drop() => println("the interrupted context's secret was wiped")
+
+/// A chain 2,000 links deep, whose drop, were it run in the handler,
+/// would run on the interrupt stack.
+enum Chain {
+    End
+    Link(v: int, rest: Chain)
+}
+
+fn deep(n: int) -> Chain {
+    let mut c = Chain.End
+    for i in 0..n {
+        c = Chain.Link(v: i, rest: c)
+    }
+    return c
+}
+
+fn made(c: Chain) -> bool {
+    match c {
+        End        => return false
+        Link(v, _) => return v == 1999
+    }
+}
+
+@export("spinner") fn spinner() {
+    loop { }
+}
+
+fn main() {
+    let loud = Loud{ n: 1 }
+    let k: Secret[u64] = 0x5ca1ab1e
+    let vault = Vault{ key: k }
+    let chain = deep(2000)
+    unsafe {
+        switch.interrupt_stack(ffi.address(&irq[0]), 2048)
+        discard switch.start(ffi.address(&stack1[0]), 4096 * 4, spinner)
+    }
+    switch.run(period, 0)
+    while switch.interrupts() < 20 { }
+    println(f"before: the chain made {made(chain)}, cleanup {loud.n}")
+    unsafe { volatile.write(&irq[0], 0 as u32) }
+    let start = switch.interrupts()
+    while switch.interrupts() - start < 20 { }
+    println("after: the canary is gone and nothing said so")
+}

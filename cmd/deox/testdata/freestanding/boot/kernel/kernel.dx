@@ -5,13 +5,19 @@
 // finds the initrd the boot loader loaded and sets initrd_base and
 // initrd_len before it calls dx_start. main decompresses the initrd,
 // a zstd-compressed tar archive, prints its listing to the serial
-// port, takes three timer interrupts, and then overflows a u8 on
-// purpose: the panic's message must reach the serial port too.
+// port, takes three timer interrupts, one more with its own stack all
+// but used, computes in floats across twenty more (floats.dx), and then
+// has the last one's handler overflow a u8 on purpose: the panic's
+// message must reach the serial port too, and main, which it
+// interrupted, is not unwound (#2447). Each interrupt runs on the
+// handler's own stack, irq_stack.
 import "archive/tar"
 import "atomic"
 import "compress/zstd"
 import "ffi"
 import "io"
+import "runtime"
+import "volatile"
 
 /// Where the boot loader put the initrd, and its length in bytes; the
 /// host sets both.
@@ -30,12 +36,89 @@ fn count_sent() {
 let mut ticks: u64 = 0
 
 /// What each kernel's interrupt entry calls, by this name: it counts
-/// the interrupt and has the machine raise the next.
+/// the interrupt, computes in floats as a handler may (floats.dx), and
+/// has the machine raise the next.
 @export("on_timer")
 fn on_timer() {
+    // A handler that uses its stack: 1 KiB of its own, more than the
+    // interrupted code may have left (deep_tick), so that where it runs
+    // shows (#2447).
+    let mut scratch = [1024]u8{}
+    scratch[0] = 1
+    unsafe { handler_scratch = ffi.address[u8](&scratch[0]) }
+    // The limit the handler's checks see: its own stack's (host.c).
+    unsafe { handler_limit = host_stack_limit() }
     unsafe { discard atomic.fetch_add(&ticks, 1, atomic.Order.Relaxed) }
+    float_noise()
+    unsafe {
+        if atomic.load(&panic_in_handler, atomic.Order.Acquire) != 0 {
+            // Overflows a u8 on purpose, in the handler: the host is told
+            // at once, and main, which this tick interrupted, is not
+            // unwound (#2447): its Guard's cleanup does not run.
+            let room: u8 = 253
+            let more = u8.truncate(atomic.load(&ticks, atomic.Order.Relaxed) & 0) + 3
+            discard room + more
+        }
+    }
     timer_again()
 }
+
+/// What host_stack_limit said in the handler, last.
+let mut handler_limit: u64 = 0
+
+/// The limit the running code's checks see (host.c).
+extern "c" fn host_stack_limit() -> u64
+
+/// Set by main for the last tick, whose handler panics.
+let mut panic_in_handler: u32 = 0
+
+/// The handler's own stack (#2447): each kernel's entry moves to it
+/// and makes its low end the limit on_timer's checks see
+/// (runtime.dx_interrupt_enter), so that the handler never runs in what
+/// the interrupted code left. The margin, which every checked frame
+/// keeps under it, and what the handler uses: its 1 KiB of scratch,
+/// float_noise, the entry's saves and a panic's way to the host.
+/// The entries add it to irq_stack's address, which must keep the top
+/// 16-aligned (@align(16) and a multiple of 16), and arm64's
+/// `add x1, x1, #{irq_bytes}` takes it as an immediate: under 4096, or
+/// a multiple of 4096 (#2470's review).
+const irq_stack_bytes: int = 16384
+
+@align(16) @export("irq_stack") let mut irq_stack: [16384]u8 = [16384]u8{}
+
+const irq_paint: u8 = 0xA5
+
+/// Paints the handler's stack, so that irq_stack_used can tell how far
+/// the deepest interrupt wrote.
+fn irq_stack_paint() {
+    unsafe {
+        let low = ffi.address[u8](&irq_stack[0])
+        for i in 0..irq_stack_bytes { volatile.write(ffi.ptr_at[u8](low + i), irq_paint) }
+    }
+}
+
+/// The bytes of the handler's stack any interrupt has written so far,
+/// counted down from its top.
+fn irq_stack_used() -> int {
+    let mut i = 0
+    unsafe {
+        let low = ffi.address[u8](&irq_stack[0])
+        while i < irq_stack_bytes && volatile.read(ffi.ptr_at[u8](low + i)) == irq_paint { i += 1 }
+    }
+    return irq_stack_bytes - i
+}
+
+/// What main holds while the last tick's handler panics: its cleanup
+/// would say so, were main unwound from the interrupt.
+struct Guard {
+    name: string
+}
+
+fn (g: own Guard) drop() => println(f"{g.name} cleanup ran")
+
+/// The address of on_timer's scratch, kept so that the array is in its
+/// frame.
+let mut handler_scratch: int = 0
 
 /// Takes n timer interrupts, each through the entry written in
 /// assembly in boot_ARCH.dx (docs/asm.md, #963), and lets no more in.
@@ -45,6 +128,36 @@ fn take_ticks(n: u64) {
         while atomic.load(&ticks, atomic.Order.Acquire) < n { wait() }
     }
     timer_stop()
+}
+
+/// The address of deep_tick's last frame, kept so that each level
+/// keeps its frame: the recursion is not made a loop (#2450).
+let mut deep_at: int = 0
+
+/// Goes down main's stack until less than room bytes are left above the
+/// margin, then takes one timer interrupt there: the handler must not
+/// run in what is left (#2447). True when the tick came.
+@noinline
+fn deep_tick(room: int) -> bool {
+    let mut pad = [64]u8{}
+    pad[0] = 1
+    // What is left above the margin: the host makes boot_stack's low
+    // end the stack's limit (host.c).
+    let mut left: int = 0
+    unsafe { left = ffi.address[u8](&pad[0]) - ffi.address[u8](&boot_stack[0]) - runtime.stack_margin() }
+    if left > room {
+        let r = deep_tick(room)
+        unsafe { deep_at = ffi.address[u8](&pad[0]) }
+        return r && pad[1] == 0
+    }
+    let mut before: u64 = 0
+    unsafe { before = atomic.load(&ticks, atomic.Order.Acquire) }
+    timer_start()
+    unsafe {
+        while atomic.load(&ticks, atomic.Order.Acquire) == before { wait() }
+    }
+    timer_stop()
+    return pad[1] == 0
 }
 
 fn main() {
@@ -71,9 +184,18 @@ fn main() {
     unsafe {
         println(f"{members} members, {bytes} bytes; {atomic.load(&sent, atomic.Order.Acquire)} bytes sent before this line")
     }
+    irq_stack_paint()
     take_ticks(3)
     println("3 timer interrupts taken")
-    // One member per byte to spare: three members overflow it.
-    let room: u8 = 253
-    println(f"{room + members as u8}")
+    println(f"a tick taken with main's stack all but used: {deep_tick(900)}")
+    unsafe { println(f"the handler's checks see its own stack: {handler_limit == ffi.address[u8](&irq_stack[0]) as u64}") }
+    println(f"floats kept across 20 timer interrupts: {float_ticks(20)}")
+    println(f"the interrupt stack: {irq_stack_used()} of {irq_stack_bytes} bytes used")
+    // The last tick's handler panics while main holds a cleanup.
+    let g = Guard{ name: "main's" }
+    println(f"a panic in the handler, {members} members kept")
+    unsafe { atomic.store(&panic_in_handler, 1, atomic.Order.Release) }
+    unsafe { take_ticks(atomic.load(&ticks, atomic.Order.Acquire) + 1) }
+    // Not reached: the handler's panic ends the kernel.
+    println(f"{g.name} handler returned")
 }

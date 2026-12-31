@@ -1,3 +1,5 @@
+@build(arch == "amd64" || arch == "arm64" || arch == "riscv64")
+
 // clap: a gain, as a CLAP plug-in (docs/audio.md, step 4).
 //
 //   deox build -buildmode=c-shared -o gain.clap ./examples/clap

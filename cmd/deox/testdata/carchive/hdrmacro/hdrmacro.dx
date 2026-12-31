@@ -1,0 +1,7 @@
+// An exported function named after a macro C's headers define
+// (stddef.h's NULL): the build says so in deox's words, as the
+// compiler's preprocessor gives the name (#2331).
+import "ffi"
+
+@export("NULL")
+fn null_named() -> ffi.c_int => 1 as ffi.c_int

@@ -10,9 +10,23 @@ function plants markers at both ends of a frame, and the scan must see
 its deep marker and a shallow marker within 512 bytes. The blind zone is
 logged for each build.
 
+The control proves the scan reads a frame, not that it reads the
+operation's. Each probe's helper therefore calls `frames.calls()` first,
+which records where the frames of the helper's own calls begin, and each
+row prints that depth below the test's frame as `reach`. The Go tests
+require a reach of 0 to 32 KiB, inside the 64 KiB read; a row read from
+another task's stack has none. Before this, AES-GCM's helper inlined a
+64 KiB array under LLVM, its seal and open ran below the read, and every
+row was clean for that reason alone
+([#2395](https://github.com/poolpOrg/deox/issues/2395)).
+
 `TestCryptoFrames` runs each probe under C and LLVM, fast and release,
 with native CPU features and with `DEOX_CPU=none`. Existing packages
-also retain their intermediate amd64 kernel masks. A clean row becomes
+also retain their intermediate amd64 kernel masks. Each package is
+built once per backend and mode, and that binary runs under each mask,
+its fuzz corpora too: the runtime reads `DEOX_CPU` when the program
+starts, and no part of a build reads it
+([#2436](https://github.com/poolpOrg/deox/issues/2436)). A clean row becomes
 an assertion after measurement; a finding remains visible in the log
 with its issue. No test treats a scanner failure as secret residue or
 as a successful control.
@@ -84,7 +98,26 @@ amd64 and arm64 targets. Its hosted frame probe is excluded there because
 it reads environment variables; the instruction inspection still runs.
 AES-GCM's forged-open regression uses this same scanner and distributed
 control, including on Android, with its plaintext checks retained for
-CPUs that provide the 512-bit kernels.
+CPUs that provide the 512-bit kernels. Found on 2026-12-30 (#2395):
+its LLVM rows did not cover the call they scanned (the test's helper
+inlined a 64 KiB array) until #2395's first PR kept that array out of
+line, and the keys it searched for were the hardware round keys or the
+raw key, which the portable schedule does not contain. A probe that
+covered the call and searched for the cipher's own bytes found that,
+under the LLVM backend, a seal or a forged open left a copy of the
+whole cipher: on amd64 50 or 51 of its sixteen-byte pieces with the
+hardware kernels (the AES key schedule, the secret h fields and H's
+powers), 49 with `DEOX_CPU=none` (the schedule and the h fields), and
+on macOS arm64 pieces of H's powers (CI run 52821526163). The bridge
+from LLVM-built code into the cipher's C entry copied it by value,
+above the entry's scrub, until #2395's second PR passed it by address;
+`TestBridgeCopies` (internal/cgen) holds the bridges of these packages
+to no such copy. Each row of `TestAesGcmFrames` now counts the
+cipher's own bytes too, and every row of both backends is held and
+clean on amd64 and on macOS arm64 (CI run 52831265587). No plaintext
+was found. Linux arm64's rows, logged and not held until then, read
+all clean with a covering read in main's run of f9793ff61 (CI run
+52843558830), and are held there since.
 
 
 ### Reused QUIC task stacks

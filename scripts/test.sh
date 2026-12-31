@@ -77,6 +77,15 @@ cgen_cross='^TestWindowsRuntimeWarnings$'
 # as the Windows ones do in theirs.
 driver_android='^TestAndroidExamples$'
 driver_ios='^TestIOSExamples$'
+# The c-shared libraries run on the emulator through adb
+# (TestAndroidLibrary), in the android-emulator job and nowhere else.
+driver_android_device='^TestAndroidLibrary$'
+# The tests that read what only a Mac builds (Mach-O executables, the
+# iOS SDK's, a framework's link) run in apple.yml's macOS job, which names them in a -run of
+# its own (ci-quick-test.sh holds the two equal), and skip anywhere
+# else: the driver leaves them out, as it does the device jobs' tests,
+# and the quick tier names them as main's (#2386).
+driver_macos='^TestHardenedMachO$|^TestLinkFramework$'
 # TestFixCleanTree, `deox fix -n -target all` over std and the
 # examples on every target: 439 s on a runner, a third of a driver
 # shard by itself, and the cross-targets job's kind of check, so it
@@ -109,7 +118,7 @@ skips_fast="$skips_fast|$skips_sde"
 # wasmtime, a WASI sysroot, binaryen and node. No job installs zig, which
 # TestBuildWithoutCC builds with when it is there, and frameworks are
 # macOS's.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^TestLinkFramework: frameworks are macOS|^Test(WebBrowser|UI[A-Za-z]*Browser|TodoBrowser|WebSocketBrowser)/safari: Safari runs where DEOX_SAFARI_DRIVER'
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^Test(WebBrowser|UI[A-Za-z]*Browser|TodoBrowser|WebSocketBrowser)/safari: Safari runs where DEOX_SAFARI_DRIVER'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
@@ -123,7 +132,11 @@ skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library head
 # compare std/crypto/mlkem and std/crypto/mldsa with the openssl command
 # run on macOS, whose OpenSSL is Homebrew's. No job installs llama.cpp,
 # which examples/llama's Q8_0 model is held to when it is there
-# (docs/tensors.md, step 7) and examples/llamacpp runs on (step 8).
+# (docs/tensors.md, step 7) and examples/llamacpp runs on (step 8):
+# no job has llama.h, so none sees past examples/llamacpp's import of
+# it, and an error elsewhere in the file is masked (TestFixCleanTree
+# passes it over); it is checked and run by hand where llama.cpp is
+# installed (its C API moves; the leader's call, #2350).
 # Ubuntu's curl has no HTTP/3, so TestHTTP3Interop's curl half has none
 # to talk to.
 skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestLlama/llama\.cpp: llama\.cpp is not installed|^TestLlamaCpp: no llama\.cpp|^TestHTTP3Interop/curl: curl with HTTP/3 is not installed|^TestCtDifferential: an audit run by hand'
@@ -187,24 +200,62 @@ shard_pattern() {
 			END { print "^(" out ")$" }'
 }
 
-# warn_weights LOG WEIGHTS: a warning, never a failure, for each test of
-# a go test -v log whose time WEIGHTS no longer says: one it does not
-# name that took over 20 seconds, or one it names that took more than
-# twice or less than half its weight. The list is printed, and on
-# GitHub each is an annotation of the run.
-warn_weights() {
-	local log=$1 weights=$2 out
-	[ -f "$log" ] || return 0
-	out=$(sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/\2 \3/p' "$log" |
-		awk -v w="$weights" '
-			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
-			!($1 in weight) && $2 > 20 { printf "%s took %.0fs and has no weight\n", $1, $2 }
-			($1 in weight) && ($2 > 2 * weight[$1] || $2 < weight[$1] / 2) { printf "%s took %.0fs, weighted %s\n", $1, $2, weight[$1] }')
-	[ -n "$out" ] || return 0
-	echo "the shards' weights are out of date (scripts/test.sh, driver_weights):" >&2
-	printf '%s\n' "$out" | while IFS= read -r line; do
-		echo "::warning title=shard weights::$line"
-	done
+# test_times LOG: each top-level test of a go test -v log and the
+# seconds it held its shard, a line each. A test whose subtests run in
+# parallel (t.Parallel) reports about 0 s on its own line, since go test
+# leaves the wait for them out of it: TestCheckTrees read 0.04 s while
+# its 23 subtests held shard 2 for 185 s, 717 s of work on 4 CPUs
+# (run 52783184926). Its seconds are then its leaf subtests' sum over
+# the number go test runs at once (-parallel, GOMAXPROCS by default:
+# the CPUs), when that is more: 179 s there, and no less than its
+# longest leaf, which held the shard that long whatever ran beside it
+# (TestCryptoStackDepth's gcc and clang, 23 and 25 s beside each other,
+# read 12 s as 48 over 4 on a42b82ca1). A test with serial subtests
+# keeps its own time, which their sum does not pass.
+# WEIGHTS_PARALLEL sets the number (ci-quick-test.sh).
+#
+# A browser starts cold in the shard's first test that runs it (its
+# WebDriver process is the run's, driverProc), so a subtest named for
+# chromium or firefox that took more than twice that browser's median
+# over the shard's later subtests counts there as that median, its test
+# the less by as much, but by no more than the browser's start-up
+# (starts, below): the start-up is the shard's, not the test's, and a
+# first test whose browser work is long keeps all but it. #2437:
+# TestUIDropBrowser, first in its shard, took 75 s, its chromium 9.8 s
+# and firefox 23 s against 0.8 and 3.7 s one test on; on 15 main shard
+# logs of 31 December a first test's excess was up to 8.7 s for
+# chromium and 10 to 22 s for firefox. The first is the first in the
+# log, where a test prints when it ends: the first to start, as the
+# driver's browser tests run one at a time (none is t.Parallel). The
+# others are left whole: webkitgtk takes 8 to 29 s in every test.
+test_times() {
+	local par=${WEIGHTS_PARALLEL:-${GOMAXPROCS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 1)}}
+	local starts='chromium=10 firefox=22'
+	sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/T \2 \3/p; s/^[[:space:]]+--- (PASS|FAIL): (Test[A-Za-z0-9_]+\/[^ ]+) \(([0-9.]+)s\)$/S \2 \3/p' "$1" |
+		awk -v par="$par" -v starts="$starts" '
+			BEGIN { c = split(starts, ss, " "); for (i = 1; i <= c; i++) { split(ss[i], kv, "="); start[kv[1]] = kv[2] } }
+			$1 == "T" { name[++n] = $2; own[$2] = $3; next }
+			{ subs[$2] = $3; order[++ns] = $2; p = $2; sub(/\/[^\/]*$/, "", p); parent[p] = 1 }
+			END {
+				# Each browser'\''s first leaf subtest, in the log'\''s order, and
+				# its later ones'\'' times.
+				for (i = 1; i <= ns; i++) {
+					s = order[i]; if (s in parent) continue
+					b = s; sub(/.*\//, "", b); if (!(b in start)) continue
+					if (!(b in first)) first[b] = s; else later[b, ++cnt[b]] = subs[s]
+				}
+				for (b in first) {
+					m = cnt[b]; if (m < 1) continue
+					for (i = 1; i <= m; i++) r[i] = later[b, i]
+					for (i = 2; i <= m; i++) { x = r[i]; for (j = i - 1; j >= 1 && r[j] > x; j--) r[j + 1] = r[j]; r[j + 1] = x }
+					med = (m % 2) ? r[(m + 1) / 2] : (r[m / 2] + r[m / 2 + 1]) / 2
+					s = first[b]; if (subs[s] <= 2 * med) continue; ex = subs[s] - med; if (ex > start[b]) ex = start[b]
+					subs[s] -= ex; top = s; sub(/\/.*/, "", top); own[top] -= ex
+				}
+				for (s in subs) if (!(s in parent)) { top = s; sub(/\/.*/, "", top); leaves[top] += subs[s]; if (subs[s] > longest[top]) longest[top] = subs[s] }
+				if (par < 1) par = 1
+				for (i = 1; i <= n; i++) { t = own[name[i]]; l = leaves[name[i]] / par; if (longest[name[i]] > l) l = longest[name[i]]; print name[i], (l > t ? l : t) }
+			}'
 }
 
 build_driver() {
@@ -455,14 +506,31 @@ job_frontend() {
 # runner (each the median of three green runs of main, 30 December:
 # 52679555288, 52694894356, 52695471626), which spread its shards
 # evenly (shard_pattern); the others count three (they average two).
-# The old ones (13 December) had gone stale: TestWebJSPI weighed 23 and
-# took 263, TestCycleDropPhases 16 and 109, and four tests of 40 to 73
-# s had no weight. That left shard 3 at 1599 to 1670 of its 1800 s on
-# those runs, against 932 to 1397 for the others, and it timed out on
-# 439686914 (run 52703310353). With these weights the three shards'
-# medians sum to 1250, 1323 and 1293 s. warn_weights says when they go
-# stale again.
-driver_weights='TestWebJSPI=263 TestFreestanding=198 TestThreadSanitizerSeesTasks=180 TestBackendsAgreeOnExamples=153 TestCycleDropPhases=109 TestCrossBuildRuns=105 TestHostTargetIsIdentical=80 TestCortexMBlink=79 TestClosureSharesUnderSanitizers=73 TestWebJSPIBrowser=67 TestUIRouteBrowser=66 TestWasmExamples=64 TestWeb=55 TestUIBrowser=54 TestWebBrowser=50 TestDeadlock=48 TestDropPanicOnce=48 TestParallelUnits=48 TestUITodoServedBrowser=46 TestUIInputsBrowser=45 TestTodoBrowser=44 TestUIOpsBrowser=43 TestMutexPoison=40 TestUILinkBrowser=40 TestUIOrderBrowser=39 TestUIEventsBrowser=38 TestUIHydrateBrowser=38 TestWebSocketBrowser=38 TestUIDefaultsBrowser=37 TestUIFocusBrowser=37 TestUISVGBrowser=37 TestUIFloodBrowser=36 TestUILiveBrowser=36 TestUIBurstBrowser=35 TestCWords=32 TestUIDropBrowser=29 TestWebSocket=29 TestWasmTests=27 TestWasmTasks=26 TestWasmPageNoPrintf=25 TestOptionOrder=24 TestWebPageLoadsItsJS=24 TestJupyter=23 TestUIHydrateBench=23 TestAllocFailure=22 TestBoot=22 TestAllocSites=21 TestUINestedBrowser=21 TestAllocSiteRows=20 TestHandoffStress=20 TestRV32VirtBlink=20 TestBackendsAgree=19 TestFreeAsm=19 TestSimQuic=19 TestUnusedTablesAreDropped=19 TestWasmSim=19 TestCacheIsPerTarget=18 TestPanicKeepsHolds=18 TestUIBench=18 TestWasmEndCollect=18 TestWebPageBudget=18 TestBuildCover=17 TestStreamNamedFields=16 TestCoverLLVMBuild=15 TestGlobalsAtomic=15 TestHTTPSender=15 TestLandingPads=15 TestSimdWasm=15 TestWasmTraceNames=14 TestFastCache=13 TestSchedStatsThreadSanitizer=13 TestTypedJSON=13 TestWebJSComments=13 TestAllocSiteRowsSim=12 TestCArchiveMainThread=12 TestConstHeap=12 TestVersion=12 TestBuildValues=11 TestCPUProfileTasks=11 TestDebugCache=11 TestDeepCollectWasi=11 TestParkDropNative=11 TestWebTests=11 TestAudit=10 TestCPUProfileHotFunction=10'
+# The ones of 13 December had gone stale (TestWebJSPI weighed 23 and
+# took 263) and left one shard of three at 1599 to 1670 of its 1800 s,
+# until it timed out on 439686914 (#2319). TestCheckTrees, whose 23
+# subtests run in parallel, is its RUN-to-PASS span in main's run
+# 52783184926 (185 s; its own line reads 0.04 s, test_times), and
+# four more whose subtests run in parallel read there by test_times
+# (TestCrossObjects 32, TestLibInitCallsBack 22, TestReproducibleBuilds
+# 14, TestSimStdNet 10), until then dealt at 3. These weights, unweighted
+# tests at three, deal main's tree at 6ad3f7622 into five shards of 882,
+# 882, 879, 879 and 881 s (ci.yml's driver job says why five).
+# TestCryptoStackDepth (#2405), added since, took 36 and 39 s on main's
+# runs 52881754628 and 52882458771 (#2427); its 38 joins without a new
+# deal, as does TestDebugObjectsOneContent's 47 (#2419: 57 and 37 s on
+# 52882458771 and 52898377699, #2432), and TestBoardAllocFail's 63 (#2374:
+# 63 s on #2434's quick dispatch 52905499702, a quick runner's figure).
+# TestFreestandingQemuUser (#2431) took 91 s on main's run 52918493622
+# and joins at 91. TestSimStdNet's 10 was test_times reading 52 s of
+# parallel subtests as 13; it is 42, the median of 39, 52 and 42 s on
+# 52918493622, 52915366028 and 52904443219 (#2437). stale_weights warns
+# when one is off by twice or more again, and fails when a shard nears
+# driver_timeout.
+driver_weights='TestWebJSPI=263 TestFreestanding=198 TestCheckTrees=185 TestThreadSanitizerSeesTasks=180 TestBackendsAgreeOnExamples=153 TestCycleDropPhases=109 TestCrossBuildRuns=105 TestFreestandingQemuUser=91 TestHostTargetIsIdentical=80 TestCortexMBlink=79 TestClosureSharesUnderSanitizers=73 TestWebJSPIBrowser=67 TestUIRouteBrowser=66 TestWasmExamples=64 TestBoardAllocFail=63 TestWeb=55 TestUIBrowser=54 TestWebBrowser=50 TestDeadlock=48 TestDropPanicOnce=48 TestParallelUnits=48 TestDebugObjectsOneContent=47 TestUITodoServedBrowser=46 TestUIInputsBrowser=45 TestTodoBrowser=44 TestUIOpsBrowser=43 TestSimStdNet=42 TestMutexPoison=40 TestUILinkBrowser=40 TestUIOrderBrowser=39 TestCryptoStackDepth=38 TestUIEventsBrowser=38 TestUIHydrateBrowser=38 TestWebSocketBrowser=38 TestUIDefaultsBrowser=37 TestUIFocusBrowser=37 TestUISVGBrowser=37 TestUIFloodBrowser=36 TestUILiveBrowser=36 TestUIBurstBrowser=35 TestCWords=32 TestCrossObjects=32 TestUIDropBrowser=29 TestWebSocket=29 TestWasmTests=27 TestWasmTasks=26 TestWasmPageNoPrintf=25 TestOptionOrder=24 TestWebPageLoadsItsJS=24 TestJupyter=23 TestUIHydrateBench=23 TestAllocFailure=22 TestBoot=22 TestLibInitCallsBack=22 TestAllocSites=21 TestUINestedBrowser=21 TestAllocSiteRows=20 TestHandoffStress=20 TestRV32VirtBlink=20 TestBackendsAgree=19 TestFreeAsm=19 TestSimQuic=19 TestUnusedTablesAreDropped=19 TestWasmSim=19 TestCacheIsPerTarget=18 TestPanicKeepsHolds=18 TestUIBench=18 TestWasmEndCollect=18 TestWebPageBudget=18 TestBuildCover=17 TestStreamNamedFields=16 TestCoverLLVMBuild=15 TestGlobalsAtomic=15 TestHTTPSender=15 TestLandingPads=15 TestSimdWasm=15 TestWasmTraceNames=14 TestReproducibleBuilds=14 TestFastCache=13 TestSchedStatsThreadSanitizer=13 TestTypedJSON=13 TestWebJSComments=13 TestAllocSiteRowsSim=12 TestCArchiveMainThread=12 TestConstHeap=12 TestVersion=12 TestBuildValues=11 TestCPUProfileTasks=11 TestDebugCache=11 TestDeepCollectWasi=11 TestParkDropNative=11 TestWebTests=11 TestAudit=10 TestCPUProfileHotFunction=10'
+# The driver's go test -timeout, which stale_weights measures each
+# shard's time against.
+driver_timeout=30m
 job_driver() {
 	local part run=() k n
 	part=$(shard_part)
@@ -477,8 +545,147 @@ job_driver() {
 	# the last three (GitHub's runners varying by a quarter), and timed
 	# out at 20 minutes on 41a5709b6. A stopgap: the shards' balance
 	# (driver_weights, 13 December) is its own change.
-	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 30m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
-	warn_weights "test-driver${part:+-$k}.log" "$driver_weights"
+	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout "$driver_timeout" "${run[@]}" -skip "$driver_cross|$driver_android|$driver_android_device|$driver_ios|$driver_macos|$driver_fix"
+}
+
+# stale_weights LOG WEIGHTS TIMEOUT: the shard's time against TIMEOUT,
+# go test's -timeout (driver_timeout), and each test's against WEIGHTS.
+#
+# It fails on the harm: a shard whose go test took three quarters of
+# TIMEOUT or more (its package line, "ok  <pkg> <N>s"), when one slow
+# runner more would time it out. #2319's shard, dealt on TestWebJSPI
+# weighted 23 while it took 263, ran 1599 to 1670 of its 1800 s until it
+# timed out; on 30 December main's 28 shard runs took 43 to 67 % of
+# theirs, but one, 79 %, whose TestCheckTrees weighed 84 for 185 s
+# (#2390). The red names the shard's heaviest tests against their
+# weights, and the fix is the weights, or a shard more.
+#
+# It warns on the drift (an annotation titled "the driver's shard
+# weights drift", on every run, a pull request's too): a test of 30 s or
+# more with no weight, or one off its weight by twice or more and by
+# 30 s or more, either way. A weighted test is measured against its
+# weight times the shard's pace, the median of time over weight of the
+# shard's serial tests weighted 20 s or more, three of them at least
+# (else 1), and between 0.5 and 2: a shard's runner slows every test
+# alike (0886093eb's shard 4 at 1.46). A top-level t.Parallel test (its
+# "=== PAUSE TestX" in the log) runs beside its shard's other parallel
+# tests and takes their time as well as its own (TestHostTargetIsIdentical,
+# the same eight builds, 35 to 70 s on 30 December), so it is off at
+# three times, not two. One excursion is no fault: a WebDriver restart
+# doubled TestUIDropBrowser's 29 once (7d81b2450). ci-main-report.py
+# keeps one issue, "the driver's shard weights need a refresh", while
+# the same test drifts on two finished main runs in a row, and closes it
+# on a run where none does; its fix is the refresh of driver_weights.
+#
+# ci.yml's driver job runs it after the tests, as a step of its own
+# (test.sh driver-weights). A run that is not a push to main is red on
+# a shard's time only when its own change is the cause (weights_own): a
+# merge group's drift is main's. A main red from this step holds no
+# merge (PROTOCOL.md).
+stale_weights() {
+	local log=$1 weights=$2 timeout=${3:-} out tests took limit heavy
+	if [ ! -f "$log" ]; then
+		echo "stale_weights: no log $log (the tests step left none)" >&2
+		return 1
+	fi
+	out=$(test_times "$log" |
+		awk -v w="$weights" -v p="$(sed -nE 's/^=== PAUSE (Test[A-Za-z0-9_]+)$/\1/p' "$log" | paste -sd' ' -)" '
+			BEGIN {
+				c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] }
+				c = split(p, ps, " "); for (i = 1; i <= c; i++) parallel[ps[i]] = 1
+			}
+			{ name[NR] = $1; took[NR] = $2 }
+			# The shard'\''s pace: the median, over its serial tests weighted
+			# 20 s or more, of time over weight.
+			($1 in weight) && weight[$1] >= 20 && !($1 in parallel) { r[++m] = $2 / weight[$1] }
+			END {
+				for (i = 2; i <= m; i++) { x = r[i]; for (j = i - 1; j >= 1 && r[j] > x; j--) r[j + 1] = r[j]; r[j + 1] = x }
+				# Three at least: with one or two, an outlier would set the
+				# pace and pass itself.
+				pace = 1
+				if (m >= 3) pace = (m % 2) ? r[(m + 1) / 2] : (r[m / 2] + r[m / 2 + 1]) / 2
+				# And within what a runner can be, half to twice as fast: a
+				# stale majority would read as on time (0.126 for three
+				# weights eight times too heavy).
+				if (pace < 0.5) pace = 0.5
+				if (pace > 2) pace = 2
+				for (i = 1; i <= NR; i++) {
+					n = name[i]; t = took[i]
+					if (!(n in weight)) { if (t >= 30) printf "%s took %.0f s and has no weight\n", n, t; continue }
+					e = weight[n] * pace
+					big = (t > e) ? t : e; gap = t - e; if (gap < 0) gap = -gap
+					# Twice, or three times for a parallel test.
+					f = (n in parallel) ? 3 : 2
+					if (big >= 30 && gap >= 30 && (t >= f * e || t <= e / f)) printf "%s took %.0f s, weighted %s (%.0f s at this shard'\''s pace of %.2f%s)\n", n, t, weight[n], e, pace, (n in parallel) ? ", a parallel test, off by three times or more" : ""
+				}
+			}')
+	if grep -qE '^ok  	' "$log"; then
+		tests="This shard's tests passed."
+	else
+		tests="This shard's tests did not all pass: see the step before."
+	fi
+	if [ -n "$out" ]; then
+		printf '%s\n' "$out" | while IFS= read -r line; do
+			echo "::warning title=the driver's shard weights drift::$line. A warning: the shards are dealt on figures no longer true; the refresh is driver_weights in scripts/test.sh."
+		done
+		echo
+		echo "the driver's shard weights (scripts/test.sh, driver_weights) drift, a warning:"
+		printf '%s\n' "$out" | sed 's/^/  /'
+		echo "When the same test drifts on two main runs in a row, ci-main-report.py keeps the issue"
+		echo "\"the driver's shard weights need a refresh\". The refresh: set driver_weights to each"
+		echo "cmd/deox test's median over main's last three green runs, every test of 10 s or more,"
+		echo "heaviest first, by test_times (a parent of parallel subtests counts their share or its longest, a browser's cold start the shard's)."
+	fi
+	# The harm: the shard's go test time, its package line's, against
+	# three quarters of TIMEOUT.
+	took=$(sed -nE 's/^(ok  |FAIL)	[^	]+	([0-9.]+)s.*$/\2/p' "$log" | head -n 1)
+	limit=$(awk -v t="$timeout" 'BEGIN { n = t + 0; u = substr(t, length(n "") + 1); if (u == "h") n *= 3600; else if (u == "m") n *= 60; else if (u != "s" && u != "") n = 0; print n * 3 / 4 }')
+	# A TIMEOUT it cannot read (1h30m, a typo) is refused, never a shard
+	# left unchecked; none given (ci-quick-test.sh's drift rows) checks
+	# the drift alone.
+	[ -n "$timeout" ] || return 0
+	if [ "${limit%.*}" -le 0 ]; then
+		echo "::error title=the driver's shard nears its timeout::stale_weights cannot read the timeout '$timeout' (N followed by s, m or h): the shard's time is not checked. Fix: driver_timeout in scripts/test.sh."
+		return 1
+	fi
+	[ -n "$took" ] && awk -v t="$took" -v l="$limit" 'BEGIN { exit !(t >= l) }' || return 0
+	local level=error status=1 why=""
+	if [ "${GITHUB_EVENT_NAME:-push}" != push ] && ! weights_own "$out"; then
+		level=warning status=0 why=" A warning here, not a failure: the drift is main's, not this change's."
+	fi
+	heavy=$(test_times "$log" | sort -k2,2nr | head -n 5 |
+		awk -v w="$weights" 'BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
+			{ printf "%s%s %.0f s (weighted %s)", (NR > 1 ? ", " : ""), $1, $2, ($1 in weight) ? weight[$1] : "3, none" }')
+	echo "::$level title=the driver's shard nears its timeout::this shard's go test took ${took%.*} s of its $timeout timeout, three quarters or more: one slow runner more and it times out (#2319). Its heaviest: $heavy. $tests$why Fix: driver_weights in scripts/test.sh, or a shard more."
+	echo
+	echo "this shard's go test took ${took%.*} s of its $timeout timeout, three quarters or more. Its heaviest tests:"
+	echo "  $heavy"
+	echo "$tests$why"
+	echo "A main red from this step holds no merge (PROTOCOL.md)."
+	return "$status"
+}
+
+# weights_diff: the change's diff from WEIGHTS_BASE (the merge group's or
+# pull request's base) of scripts/test.sh and cmd/deox's test files,
+# fetching the base when the checkout lacks it; nothing without one.
+weights_diff() {
+	[ -n "${WEIGHTS_BASE:-}" ] || return 0
+	git cat-file -e "$WEIGHTS_BASE^{commit}" 2> /dev/null || git fetch -q --depth=1 origin "$WEIGHTS_BASE" 2> /dev/null || return 0
+	git diff "$WEIGHTS_BASE" HEAD -- scripts/test.sh 'cmd/deox/*_test.go' 2> /dev/null
+}
+
+# weights_own LINES: whether the change itself makes stale_weights'
+# LINES true: it changed driver_weights, or added a func of a test the
+# lines name.
+weights_own() {
+	local diff name
+	diff=$(weights_diff)
+	[ -n "$diff" ] || return 1
+	grep -qE '^[-+]driver_weights=' <<< "$diff" && return 0
+	while read -r name _; do
+		grep -qE "^\+func $name\(" <<< "$diff" && return 0
+	done <<< "$1"
+	return 1
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
@@ -567,6 +774,7 @@ job_android_emulator() {
 		"$driver" test $v -target android/amd64 "$dir" || status=1
 	done
 	SELFTEST_RUN=scripts/adb-run.sh scripts/selftests.sh "$driver" -target android/amd64 2>&1 | tee selftests-android.log || status=1
+	run_tests android-library '' ./cmd/deox -timeout 15m -run "$driver_android_device" || status=1
 	return $status
 }
 
@@ -699,7 +907,7 @@ secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|T
 # ct-3 (TestCtBodies, std's timing tests at -O2 under both, #1896, a
 # third of its packages each: ct_part). With none, all of it, one after
 # another, TestCtBodies whole.
-secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap TestLLVMFrameReuse TestKernelSecretArgumentRefused TestKernelNoSecretAsserts'
+secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap TestMLDSAHeap TestLLVMFrameReuse TestKernelSecretArgumentRefused TestKernelNoSecretAsserts'
 job_secret_scan() {
 	local part=${SECRET_PART:-all} status=0 out n
 	case "$part" in
@@ -1053,6 +1261,7 @@ pr 10 TestWasmTraceFolded light
 pr 3 TestWasmSelectWide light
 pr 3 TestWasmOptWithoutFold light
 pr 4 TestWasmSystem light: WASI, not the web; cheap enough to keep
+pr 3 TestWasmReadsLetWritersRun light: WASI, a blocking read lets the writer task run (#2374)
 pr 4 TestStdJSWebTests light: the std/js tests as wasm, the only place they run there
 pr 6 TestWebDriverShared light: the shared WebDriver session, on a fake
 pr 2 TestTodoExample light: examples/todo tests without a page
@@ -1234,7 +1443,7 @@ secret_c_min=10
 # #1752: AES-GCM's frames and heap under clang, c/fast; TestCryptoFrames,
 # the other crypto packages', asserting since #1773). internal/cgen's
 # go in scrub_c_tests, internal/testrun's in frames_c_tests.
-scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap'
+scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap TestMLDSAHeap'
 frames_c_tests='TestAesGcmFrames TestCryptoFrames TestConnectionTaskFrames TestConnectionLifetimeFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 # secret_c_clang [FRAMES [frames]]: FRAMES, internal/testrun's frame
@@ -1752,6 +1961,11 @@ pkg)
 	;;
 check-htdocs)
 	check_htdocs
+	;;
+driver-weights)
+	# The driver job's log, after its tests (ci.yml): stale_weights.
+	[ "$#" -eq 2 ] || usage
+	stale_weights "$2" "$driver_weights" "$driver_timeout"
 	;;
 dry-run)
 	dry_run

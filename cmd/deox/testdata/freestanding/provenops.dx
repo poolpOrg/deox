@@ -1,0 +1,26 @@
+// The operations the checker proves cannot trap, each in a @nopanic
+// function: no panic entry is reachable from their bodies in the
+// object, at -O0 included (#2473, TestProvenOpsNoPanicReach).
+@nopanic fn shr_var(x: u32, i: u32) -> u32 => x >> (i & 31)
+@nopanic fn shl_var(x: u64, i: u64) -> u64 => x << (i & 63)
+@nopanic fn shr_const(x: u32) -> u32 => x >> 3
+@nopanic fn div_const(x: u32) -> u32 => x / 10
+@nopanic fn rem_const(x: u64) -> u64 => x % 7
+@nopanic fn sdiv_const(x: i32) -> i32 => x / 10
+@nopanic fn div_tested(x: u32, d: u32) -> u32 {
+    if d == 0 {
+        return 0
+    }
+    return x / d
+}
+@nopanic fn shr_assign(x: u32, i: u32) -> u32 {
+    let mut y = x
+    y >>= i & 31
+    return y
+}
+@nopanic fn conv_nonneg(xs: []u8) -> u64 => xs.len() as u64
+
+fn main() {
+    let s = [3]u8{}
+    println(f"{shr_var(9, 2)} {shl_var(9, 2)} {shr_const(9)} {div_const(9)} {rem_const(9)} {sdiv_const(9)} {div_tested(9, 2)} {shr_assign(9, 1)} {conv_nonneg(s[..])}")
+}

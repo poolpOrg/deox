@@ -117,9 +117,13 @@ type snapshot struct {
 	typeDecl map[*types.Named]*checker.DeclInfo
 }
 
-// snapshot returns the check of a view for the current buffers.
+// snapshot returns the check of a view for the current buffers. One
+// kept is taken while the C headers it imported are as they were: a
+// header, or one it includes, edited on disk by a checkout or a
+// generator, and never opened here, makes no didChange or didSave, and
+// is seen by the next request (checker.Info.HeadersCurrent, #2426).
 func (s *Server) snapshot(v view) *snapshot {
-	if sn := s.snaps[v]; sn != nil {
+	if sn := s.snaps[v]; sn != nil && (sn.info == nil || sn.info.HeadersCurrent()) {
 		return sn
 	}
 	sn := s.check(v, nil)

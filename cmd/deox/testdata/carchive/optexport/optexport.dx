@@ -1,0 +1,5 @@
+// An export whose result a library's C header cannot spell, which a
+// program's C may still take (TestCheckBuildmode, #2391).
+import "ffi"
+
+@export("opt_export") fn opt(n: ffi.c_int) -> Option[ffi.c_int] => Some(n)

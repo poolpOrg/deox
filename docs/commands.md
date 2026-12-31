@@ -336,8 +336,9 @@ the cache where it lies. That makes an unchanged script a hash and an
 exec.
 
 The tcc fast path (`internal/target/fast.go`) would cut the cold and
-edited rows, but compiles nothing yet: the runtime and generated code
-use `__int128`, which tcc lacks, so builds fall back to `cc -O0`
+edited rows, but compiles nothing: tcc reports no frames, which a frame
+over half the stack's margin needs to be split (#2358), and the runtime
+and generated code use `__int128`, which tcc lacks; builds use `cc -O0`
 (SPEC §10).
 
 ## Alternatives not taken

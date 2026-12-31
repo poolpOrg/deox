@@ -352,13 +352,67 @@ void dx_sb_push_bytes(dx_sb *sb, const char *data, dx_size len) {
 /* Decimal conversion by hand: snprintf parses its format and goes
  * through the locale for every call, several times the cost of the
  * digits themselves. */
+/* On a 32-bit target, a 64-bit division by the constant 10 is the
+ * compiler's to expand or to call libgcc for (__aeabi_uldivmod on arm,
+ * __udivdi3 and __umoddi3 on riscv32), and which it does turns on the
+ * compiler: CI's clang 18 calls __aeabi_uldivmod at -O2 on Thumb, where
+ * clang 23 expands it (#2483's ready run, TestFreeAsm's fmtwide rows).
+ * A host that links no libgcc could not link a program that prints a
+ * u64 there. The digits are taken from 16-bit limbs instead, in 32-bit
+ * arithmetic, which the cores divide themselves (the M0+, which cannot,
+ * links libgcc in every mode). Not on wasm32, whose 64-bit division is
+ * an instruction. */
+#if UINTPTR_MAX <= 0xFFFFFFFFu && !defined(__wasm__)
+#define DX_DIGITS16 1
+/* The n limbs of l, most significant first, divided by 10 until none is
+ * left: the digits written backward into tmp before i, the first's
+ * index returned. */
+static int dx_digits16(char *tmp, int i, uint16_t *l, int n) {
+	uint32_t any;
+	do {
+		uint32_t r = 0;
+		any = 0;
+		for (int k = 0; k < n; k++) {
+			uint32_t cur = (r << 16) | l[k];
+			l[k] = (uint16_t)(cur / 10);
+			r = cur % 10;
+			any |= l[k];
+		}
+		tmp[--i] = (char)('0' + (int)r);
+	} while (any != 0);
+	return i;
+}
+#endif
+
+/* The digits of u, least significant first, into t (20 bytes at
+ * least), their count returned: a panic's message writes them so. On a
+ * 32-bit target, from dx_digits16, for the reason above (main's review
+ * of #2483: a check's message, which every program with a check links,
+ * divided 64 bits by 10). */
+#if defined(DX_DIGITS16)
+static int dx_u64_rev(char *t, uint64_t u) {
+	char tmp[20];
+	uint16_t l[4] = { (uint16_t)(u >> 48), (uint16_t)(u >> 32), (uint16_t)(u >> 16), (uint16_t)u };
+	int i = dx_digits16(tmp, (int)sizeof tmp, l, 4);
+	int n = (int)sizeof tmp - i;
+	/* tmp[i..20) is most significant first; t wants the least first. */
+	for (int k = 0; k < n; k++) t[k] = tmp[(int)sizeof tmp - 1 - k];
+	return n;
+}
+#endif
+
 void dx_sb_push_uint(dx_sb *sb, dx_uint v) {
 	char tmp[20];
 	int i = sizeof tmp;
+#if defined(DX_DIGITS16)
+	uint16_t l[4] = { (uint16_t)(v >> 48), (uint16_t)(v >> 32), (uint16_t)(v >> 16), (uint16_t)v };
+	i = dx_digits16(tmp, i, l, 4);
+#else
 	do {
 		tmp[--i] = (char)('0' + v % 10);
 		v /= 10;
 	} while (v != 0);
+#endif
 	dx_sb_push_bytes(sb, tmp + i, (dx_size)(sizeof tmp - (dx_size)i));
 }
 
@@ -373,19 +427,32 @@ void dx_sb_push_int(dx_sb *sb, dx_int v) {
 }
 
 /* A digit at a time. A division by the constant 10 is a multiplication
- * with __int128, where a wider divisor would call __udivti3, which a
- * freestanding host may not link; without it, the four 32-bit limbs
- * are divided in turn. */
+ * with __int128 when the compiler optimizes for speed, where a wider
+ * divisor would call __udivti3, which a freestanding host may not link.
+ * Without __int128, in a build that does not optimize (-g's, at -O0,
+ * where gcc and clang for arm64 call __udivti3 and __umodti3 for the
+ * constant too: #2468), and in one that optimizes for size (-Os, -Oz,
+ * which keep the call: __udivmodti4 under gcc, __udivti3 under clang;
+ * gpu's review of #2483), the four 32-bit limbs are divided in turn. A
+ * build optimized for speed has the same code as before. */
 void dx_sb_push_u128(dx_sb *sb, dx_u128 v) {
 	char tmp[40];
 	int i = sizeof tmp;
-#if defined(DX_HAS_INT128)
+#if defined(DX_HAS_INT128) && defined(__OPTIMIZE__) && !defined(__OPTIMIZE_SIZE__)
 	do {
 		tmp[--i] = (char)('0' + (int)(v % 10));
 		v /= 10;
 	} while (v != 0);
+#elif defined(DX_DIGITS16) && !defined(DX_HAS_INT128)
+	uint16_t l[8] = { (uint16_t)(v.hi >> 48), (uint16_t)(v.hi >> 32), (uint16_t)(v.hi >> 16), (uint16_t)v.hi,
+		(uint16_t)(v.lo >> 48), (uint16_t)(v.lo >> 32), (uint16_t)(v.lo >> 16), (uint16_t)v.lo };
+	i = dx_digits16(tmp, i, l, 8);
+#else
+#if defined(DX_HAS_INT128)
+	uint32_t l[4] = { (uint32_t)(v >> 96), (uint32_t)(v >> 64), (uint32_t)(v >> 32), (uint32_t)v };
 #else
 	uint32_t l[4] = { (uint32_t)(v.hi >> 32), (uint32_t)v.hi, (uint32_t)(v.lo >> 32), (uint32_t)v.lo };
+#endif
 	do {
 		uint64_t r = 0;
 		for (int k = 0; k < 4; k++) {
@@ -565,8 +632,27 @@ static inline dx_size dx_list_pad(const char *b, dx_size slack) {
 	return slack == 0 ? 0 : (dx_size)(-(uintptr_t)(b + DX_LIST_HDR) & (DX_LIST_ALIGN - 1));
 }
 
+/* Whether n elements of elem_size bytes, with the header and the slack,
+ * are more than memory can hold: n * elem_size against the room, by a
+ * checked multiplication rather than a division by elem_size, which on a
+ * 32-bit target is libgcc's __aeabi_ldivmod or __divdi3, a call every
+ * program with a list made (#2483's TestFreeRuntimeNoWideDivision). In
+ * 64 unsigned bits, as the division compared: a negative n is too big.
+ * Elsewhere the division, whose code a page's budget holds. */
+static inline bool dx_list_too_big(dx_size n, dx_size elem_size) {
+#if defined(DX_DIGITS16)
+	uint64_t bytes;
+	return __builtin_mul_overflow((uint64_t)n, (uint64_t)elem_size, &bytes) ||
+		bytes > (uint64_t)(SIZE_MAX - DX_LIST_HDR - DX_LIST_SLACK);
+#else
+	/* A zero-sized element (a [0]T, #2492) holds nothing, so any count
+	 * of it fits: no division by its size. */
+	return elem_size != 0 && n > (SIZE_MAX - DX_LIST_HDR - DX_LIST_SLACK) / elem_size;
+#endif
+}
+
 void *dx_list_alloc(dx_size n, dx_size elem_size, bool zero) {
-	if (n > (SIZE_MAX - DX_LIST_HDR - DX_LIST_SLACK) / elem_size) dx_panic_cstr("a list of more elements than memory can hold");
+	if (dx_list_too_big(n, elem_size)) dx_panic_cstr("a list of more elements than memory can hold");
 	dx_size bytes = n * elem_size, slack = dx_list_slack(bytes);
 	char *b = zero ? calloc(1, DX_LIST_HDR + bytes + slack) : malloc(DX_LIST_HDR + bytes + slack);
 	if (b == NULL) dx_panic_cstr("out of memory");
@@ -896,7 +982,7 @@ void dx_drop_abandoned(void) {
  * new block and copies once (below). */
 void dx_list_grow(dx_list_raw *l, dx_size elem_size) {
 	dx_size cap = l->cap ? l->cap * 2 : 8;
-	if (cap > (SIZE_MAX - DX_LIST_HDR - DX_LIST_SLACK) / elem_size) dx_panic_cstr("a list of more elements than memory can hold");
+	if (dx_list_too_big(cap, elem_size)) dx_panic_cstr("a list of more elements than memory can hold");
 	dx_size bytes = cap * elem_size, slack = dx_list_slack(bytes);
 	if (l->items == NULL) {
 		l->items = dx_list_alloc(cap, elem_size, false);
@@ -945,7 +1031,10 @@ void dx_list_grow_wipe(dx_list_raw *l, dx_size elem_size) {
 
 void dx_sort(void *items, dx_size n, dx_size elem_size,
 	bool (*less)(void *ctx, const void *a, const void *b), void *ctx) {
-	if (n < 2) return;
+	/* Zero-sized elements (a [0]T, #2492) are all one value, and have no
+	 * bytes to move: nothing to do, and no malloc(0), which may return
+	 * NULL and read as out of memory. */
+	if (n < 2 || elem_size == 0) return;
 	char *a = items;
 	char *tmp = malloc(n * elem_size);
 	if (tmp == NULL) dx_panic_cstr("out of memory");
@@ -1070,15 +1159,32 @@ void dx_pad_push_text(dx_sb *sb, const char *text, dx_size len, const dx_spec *s
 	dx_sb_push_bytes(sb, text, len);
 }
 
+/* v's digits in base 2, 8, 10 or 16, the only bases its callers give.
+ * On a 32-bit target (DX_DIGITS16), the powers of two by shifts and ten
+ * through dx_u64_rev, with no 64-bit division by base, which is
+ * libgcc's call there (#2483's TestFreeRuntimeNoWideDivision). */
 static dx_size dx_fmt_base(char *out, dx_uint v, unsigned base, bool upper) {
 	char tmp[80];
 	int n = 0;
 	const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+#if defined(DX_DIGITS16)
+	if (base == 10) {
+		n = dx_u64_rev(tmp, v);
+	} else {
+		unsigned shift = base == 16 ? 4 : base == 8 ? 3 : 1;
+		if (v == 0) tmp[n++] = '0';
+		while (v > 0) {
+			tmp[n++] = digits[v & (base - 1)];
+			v >>= shift;
+		}
+	}
+#else
 	if (v == 0) tmp[n++] = '0';
 	while (v > 0) {
 		tmp[n++] = digits[v % base];
 		v /= base;
 	}
+#endif
 	for (int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
 	return (dx_size)n;
 }
@@ -1647,6 +1753,15 @@ void dx_collect_unwound(dx_pad *pads) {
 	for (dx_pad *p = pads; p != NULL; p = p->prev) {
 		if (p->fn == dx_collect_pad) return;
 	}
+	dx_collect_over();
+}
+
+/* The collection under way, if any, over, with no pad to look for: an
+ * interrupt's panic, which runs none (deox_free.c). Not through
+ * dx_collect_unwound, whose test of each pad takes dx_collect_pad's
+ * address, which a measure of the interrupt stack from the object's
+ * relocations counts as a call of it (#2447). */
+void dx_collect_over(void) {
 	dx_roots *t = dx_current_roots();
 	if (t != NULL) t->collecting = false;
 }
@@ -1832,8 +1947,16 @@ bool dx_rt_parse_int_base(dx_string s, dx_int base, dx_int *out) {
 		else if ((ch | 0x20) >= 'a' && (ch | 0x20) <= 'z') dig = (ch | 0x20) - 'a' + 10;
 		else return false;
 		if (dig >= base) return false;
+		/* v * base + dig, refused when it wraps: checked arithmetic, not
+		 * a division by base, which on a 32-bit target is libgcc's
+		 * (#2483's TestFreeRuntimeNoWideDivision). */
+#if defined(DX_DIGITS16)
+		dx_uint nv;
+		if (__builtin_mul_overflow(v, (dx_uint)base, &nv) || __builtin_add_overflow(nv, (dx_uint)dig, &nv)) return false;
+#else
 		dx_uint nv = v * (dx_uint)base + (dx_uint)dig;
 		if (nv / (dx_uint)base != v) return false;
+#endif
 		v = nv;
 		any = true;
 	}
@@ -1871,9 +1994,18 @@ bool dx_rt_parse_int(dx_string s, dx_int *out) {
 	dx_uint v = 0;
 	for (; i < s.len; i++) {
 		if (d[i] < '0' || d[i] > '9') return false;
+		/* Whether v * 10 + digit overflows, against constants the
+		 * compiler folds: no division at run time, which on a 32-bit
+		 * target is libgcc's call (main's review of #2483). */
+#if defined(DX_DIGITS16)
+		dx_uint digit = (dx_uint)(d[i] - '0');
+		if (v > UINT64_MAX / 10 || (v == UINT64_MAX / 10 && digit > UINT64_MAX % 10)) return false;
+		v = v * 10 + digit;
+#else
 		dx_uint nv = v * 10 + (dx_uint)(d[i] - '0');
 		if (nv / 10 != v) return false;
 		v = nv;
+#endif
 	}
 	if (neg) {
 		if (v > (dx_uint)INT64_MAX + 1) return false;
@@ -2147,10 +2279,14 @@ static char *dx_check_num(char *p, char *end, long long v) {
 	char t[24];
 	int k = 0;
 	unsigned long long u = v < 0 ? 0ull - (unsigned long long)v : (unsigned long long)v;
+#if defined(DX_DIGITS16)
+	k = dx_u64_rev(t, u);
+#else
 	do {
 		t[k++] = (char)('0' + u % 10);
 		u /= 10;
 	} while (u != 0 && k < (int)sizeof t);
+#endif
 	if (v < 0 && p < end) *p++ = '-';
 	while (k > 0 && p < end) *p++ = t[--k];
 	return p;
@@ -2280,11 +2416,15 @@ __attribute__((noreturn, cold)) void dx_panic_conv_u(const char *to, unsigned lo
 	p = dx_check_put(p, end, to);
 	p = dx_check_put(p, end, ": value out of range: ");
 	char t[24];
+#if defined(DX_DIGITS16)
+	int k = dx_u64_rev(t, v);
+#else
 	int k = 0;
 	do {
 		t[k++] = (char)('0' + v % 10);
 		v /= 10;
 	} while (v != 0 && k < (int)sizeof t);
+#endif
 	while (k > 0 && p < end) *p++ = t[--k];
 	p = dx_check_site(p, end, s);
 	*p = 0;
@@ -2329,11 +2469,15 @@ __attribute__((noreturn, cold)) void dx_panic_key_uint(unsigned long long k) {
 	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
 	p = dx_check_put(p, end, "key not found: ");
 	char t[24];
+#if defined(DX_DIGITS16)
+	int n = dx_u64_rev(t, k);
+#else
 	int n = 0;
 	do {
 		t[n++] = (char)('0' + k % 10);
 		k /= 10;
 	} while (k != 0 && n < (int)sizeof t);
+#endif
 	while (n > 0 && p < end) *p++ = t[--n];
 	*p = 0;
 	dx_panic_cstr(dx_check_msg);

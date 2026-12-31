@@ -51,6 +51,7 @@ import "strings"
 // A MAC, from a function that holds no secret.
 @noinline
 fn call(wide: bool, key: string, msg: string) -> string {
+    frames.calls()
     if wide {
         let mut m = new(h512.new(), key)
         m.update(msg)

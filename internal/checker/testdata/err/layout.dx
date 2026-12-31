@@ -40,6 +40,7 @@ import "ffi"
 @export("strs") fn n(s: string) { }                 // ERROR "@export: parameter s of n is string, which C cannot hold"
 @export("muts") fn o(x: mut ffi.c_int) { }          // ERROR "@export: parameter x of o is mut, and C passes by value"
 @export("res") fn q() -> string { return "" }       // ERROR "@export: q returns string, which C cannot hold"
+@export("resr") fn qr() -> Result[ffi.c_int, string] { return Ok(0 as ffi.c_int) } // ERROR "@export: qr returns Result[ffi.c_int, string], which C cannot hold"
 
 struct T { n: int }
 @export("meth") fn (t: T) get() -> int { return t.n } // ERROR "@export names a top-level function for C, and get is a method"

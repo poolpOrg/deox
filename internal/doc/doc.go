@@ -164,6 +164,28 @@ type Member struct {
 // is documented for: a freestanding one, whose std packages it is.
 var freestandingDocs = platform.Target{OS: "none", Arch: "riscv32"}
 
+// noPackage says why a directory has no file deox doc documents: it
+// holds no .dx file, only tests, or none built for the target.
+func noPackage(path string, entries []os.DirEntry) error {
+	var dx, tests []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".dx") {
+			continue
+		}
+		dx = append(dx, e.Name())
+		if strings.HasSuffix(e.Name(), "_test.dx") {
+			tests = append(tests, e.Name())
+		}
+	}
+	switch {
+	case len(dx) == 0:
+		return fmt.Errorf("doc: no package at %s: it holds no .dx file", path)
+	case len(tests) == len(dx):
+		return fmt.Errorf("doc: no package at %s: it holds only test files (%d, %s), which deox doc does not document", path, len(tests), strings.Join(tests, ", "))
+	}
+	return fmt.Errorf("doc: no package at %s: none of its .dx files is built for the target", path)
+}
+
 // Build documents the package at path: a directory, read as the compiler
 // reads it (the files selected for this platform, without its tests), or
 // a single file, a package of its own.
@@ -200,7 +222,7 @@ func Build(path string, opts Options) (*Package, error) {
 			selected()
 		}
 		if len(names) == 0 {
-			return nil, fmt.Errorf("doc: no package at %s: no .dx file is selected there", path)
+			return nil, noPackage(path, entries)
 		}
 		// The file named after the package leads, so its overview and its
 		// declarations come first, or, where there is none, one named

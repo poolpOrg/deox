@@ -95,12 +95,12 @@ func fixCommand(args []string, stdout, stderr io.Writer) int {
 		if st.IsDir() {
 			units = append(units, dirUnits(a)...)
 		} else {
-			units = append(units, fixUnit{dir: filepath.Dir(a), file: a})
+			units = append(units, fixUnit{dir: filepath.Dir(a), file: a, named: true})
 		}
 	}
-	status, changed := 0, false
+	status, changed, noFix := 0, false, false
 	for _, u := range units {
-		fix := func() (map[string]*fixedFile, []string, error) { return u.fixFor(targets, only, stderr) }
+		fix := func() (map[string]*fixedFile, []string, error) { return u.fixFor(targets, only, stderr, &noFix) }
 		if effects {
 			fix = func() (map[string]*fixedFile, []string, error) { return fixEffects(u) }
 		}
@@ -136,6 +136,12 @@ func fixCommand(args []string, stdout, stderr io.Writer) int {
 	if (list || diff) && changed && status == 0 {
 		return 1
 	}
+	if noFix && status == 0 {
+		// An error left that no fix spells: the package still does not
+		// check, which a script or an editor reads from the status
+		// (#2331).
+		return 1
+	}
 	return status
 }
 
@@ -143,6 +149,11 @@ func fixCommand(args []string, stdout, stderr io.Writer) int {
 // checked alone as `deox check FILE` does.
 type fixUnit struct {
 	dir, file string
+	// named is a file given on the command line, not found in a
+	// directory of programs: one the target does not build is fixed
+	// all the same, so that the checker's refusal is said, as deox
+	// check FILE says it (#2366).
+	named bool
 }
 
 // dirUnits is what fixing dir covers: its package, or, for a directory
@@ -193,10 +204,22 @@ func (u fixUnit) packageBuiltFor(t target.Target) bool {
 // text every target that builds it agrees on: a fix right for some of
 // them only is not made, and is said on stderr, with the -target that
 // makes it (#1511). One target is the common case, and its rounds are
-// all there is.
-func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) (map[string]*fixedFile, []string, error) {
+// all there is. noFix is set when an error is left that no fix spells.
+func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer, noFix *bool) (map[string]*fixedFile, []string, error) {
 	if len(targets) == 1 {
-		return u.fix(targets[0], only)
+		// A program of a directory of programs that its own condition
+		// keeps off this target is not fixed for it, as -target all
+		// counts it only where it is built (#2366); a file named on the
+		// command line is, and its refusal said.
+		if u.file != "" && !u.named && !u.packageBuiltFor(targets[0]) {
+			return nil, nil, nil
+		}
+		var left []noFixLine
+		files, notes, err := u.fix(targets[0], only, &left)
+		if sayNoFix(stderr, left) {
+			*noFix = true
+		}
+		return files, notes, err
 	}
 	type outcome struct {
 		files map[string]*fixedFile
@@ -206,6 +229,7 @@ func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) 
 	// deox check DIR/... checks packages.
 	outs := make([]outcome, len(targets))
 	errs := make([]error, len(targets))
+	lefts := make([][]noFixLine, len(targets))
 	next := make(chan int)
 	var wg sync.WaitGroup
 	for w := 0; w < min(runtime.GOMAXPROCS(0), len(targets)); w++ {
@@ -213,7 +237,7 @@ func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) 
 		go func() {
 			defer wg.Done()
 			for i := range next {
-				files, notes, err := u.fix(targets[i], only)
+				files, notes, err := u.fix(targets[i], only, &lefts[i])
 				outs[i], errs[i] = outcome{files, notes}, err
 			}
 		}()
@@ -239,6 +263,9 @@ func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) 
 	pkgBuilt := make([]bool, len(targets))
 	for i, t := range targets {
 		pkgBuilt[i] = u.packageBuiltFor(t)
+	}
+	if sayNoFix(stderr, agreedLeft(targets, pkgBuilt, lefts)) {
+		*noFix = true
 	}
 	files := map[string]*fixedFile{}
 	var notes []string
@@ -328,9 +355,80 @@ func before(off int, edits []token.Edit) int {
 	return off - delta
 }
 
+// noFixLine is an error the last round left that spells no edit: the
+// file it is in, and its line for stderr, FILE:LINE:COL: no fix for:
+// what it says.
+type noFixLine struct {
+	file, text string
+}
+
+// agreedLeft keeps, of the errors the targets' rounds left, those every
+// target that checked the file left, as a fix is made only where every
+// target that builds the file agrees: an error of some targets only is
+// the cross-target check's (scripts/ci-cross-targets.sh), most often an
+// import of a package the target has no files for (#2331). A target
+// checked a file when it builds the file and its package.
+func agreedLeft(targets []target.Target, pkgBuilt []bool, lefts [][]noFixLine) []noFixLine {
+	has := make([]map[noFixLine]bool, len(targets))
+	var all []noFixLine
+	for i := range targets {
+		has[i] = map[noFixLine]bool{}
+		for _, l := range lefts[i] {
+			if !has[i][l] {
+				has[i][l] = true
+				all = append(all, l)
+			}
+		}
+	}
+	var out []noFixLine
+	srcs := map[string][]byte{}
+	for _, l := range all {
+		src, ok := srcs[l.file]
+		if !ok {
+			src, _ = os.ReadFile(l.file)
+			srcs[l.file] = src
+		}
+		checked, every := 0, true
+		for i, t := range targets {
+			if !pkgBuilt[i] || !checker.FileBuiltFor(t, l.file, src) {
+				continue
+			}
+			checked++
+			if !has[i][l] {
+				every = false
+				break
+			}
+		}
+		if checked > 0 && every {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// sayNoFix writes, once each, the errors the last round left that spell
+// no edit: deox fix says it has none for them, where it said nothing
+// (#2331). The check gives them in full. It reports whether it wrote
+// one.
+func sayNoFix(stderr io.Writer, left []noFixLine) bool {
+	var lines []string
+	for _, l := range left {
+		lines = append(lines, l.text)
+	}
+	sort.Strings(lines)
+	for i, l := range lines {
+		if i == 0 || l != lines[i-1] {
+			fmt.Fprintf(stderr, "deox fix: %s\n", l)
+		}
+	}
+	return len(lines) > 0
+}
+
 // fix runs the rounds and returns the files whose text changed, and a
-// line for each fix made: FILE:LINE: what it did.
-func (u fixUnit) fix(tgt target.Target, only string) (map[string]*fixedFile, []string, error) {
+// line for each fix made: FILE:LINE: what it did. left gets a line for
+// each error of the last round in the package's files that has no fix:
+// FILE:LINE:COL: no fix for: what it says.
+func (u fixUnit) fix(tgt target.Target, only string, left *[]noFixLine) (map[string]*fixedFile, []string, error) {
 	dir, err := filepath.Abs(u.dir)
 	if err != nil {
 		return nil, nil, err
@@ -396,11 +494,17 @@ func (u fixUnit) fix(tgt target.Target, only string) (map[string]*fixedFile, []s
 			}
 		}
 		byFile := map[string][]*checker.Error{}
+		var unfixed []noFixLine
 		for _, e := range errs {
 			if mine(e.File) {
 				byFile[e.File] = append(byFile[e.File], e)
+				if e.Fix == nil {
+					unfixed = append(unfixed, noFixLine{e.File, fmt.Sprintf("%s:%s: no fix for: %s", relPath(e.File), e.Pos, e.Msg)})
+				}
 			}
 		}
+		// The last round's: what no fix of this command reaches.
+		*left = unfixed
 		// A file with no error may still import what it does not use.
 		if single != "" {
 			byFile[single] = append(byFile[single], nil)
