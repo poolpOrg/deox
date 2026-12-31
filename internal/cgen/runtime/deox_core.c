@@ -1647,6 +1647,15 @@ void dx_collect_unwound(dx_pad *pads) {
 	for (dx_pad *p = pads; p != NULL; p = p->prev) {
 		if (p->fn == dx_collect_pad) return;
 	}
+	dx_collect_over();
+}
+
+/* The collection under way, if any, over, with no pad to look for: an
+ * interrupt's panic, which runs none (deox_free.c). Not through
+ * dx_collect_unwound, whose test of each pad takes dx_collect_pad's
+ * address, which a measure of the interrupt stack from the object's
+ * relocations counts as a call of it (#2447). */
+void dx_collect_over(void) {
 	dx_roots *t = dx_current_roots();
 	if (t != NULL) t->collecting = false;
 }

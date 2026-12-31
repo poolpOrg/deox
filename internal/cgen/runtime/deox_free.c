@@ -473,7 +473,7 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	dx_scrub_low = 0;
 	dx_drop_abandoned();
 	dx_cells_abandoned();
-	dx_collect_unwound(NULL);
+	dx_collect_over();
 	dx_pads = NULL;
 	dx_panic_unwinding_len = 0;
 	dx_host_panic(msg, (size_t)len);
