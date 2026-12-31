@@ -12,10 +12,12 @@ import "volatile"
 /// The timer's entry, which mtvec points at. Every register but the
 /// stack pointer and the two no function changes goes on the stack of
 /// what was interrupted, with where it was (mepc), in a frame of 128
-/// bytes that keeps the stack 16-aligned as the calls ask; pick chooses
-/// the next context; for another one, dx_context_switch is called with
+/// bytes that keeps the stack 16-aligned as the calls ask: the
+/// context's state. Then the calls run on the interrupt stack
+/// (switch_none.dx, #2447): pick, unchecked, chooses the next context; for another one, dx_context_switch is called with
 /// the two contexts' runtime.Context and the other's stack pointer
-/// taken; the timer is set again, period plus the interrupts' count
+/// taken; the interrupt stack's canary is checked, and the chosen
+/// context's stack pointer taken back; the timer is set again, period plus the interrupts' count
 /// masked by dither from now, which takes the interrupt back; and mret
 /// goes on in the context whose frame is on the stack.
 extern "interrupt" fn timer_entry() asm {
@@ -52,6 +54,9 @@ extern "interrupt" fn timer_entry() asm {
         "csrr a1, mepc"
         "sw a1, 112(sp)"
         "mv a0, sp"
+        "mv s4, sp"
+        "la t0, {irq_top}"
+        "lw sp, 0(t0)"
         "call {pick}"
         "la s0, {prev}"
         "lw s1, 0(s0)"
@@ -67,8 +72,23 @@ extern "interrupt" fn timer_entry() asm {
         "la t0, {sps}"
         "slli t3, s2, 2"
         "add t3, t0, t3"
-        "lw sp, 0(t3)"
+        "lw s4, 0(t3)"
         "2:"
+        "la t0, {irq_low}"
+        "lw t0, 0(t0)"
+        "lw t0, 0(t0)"
+        "la t1, {irq_canary}"
+        "lw t1, 0(t1)"
+        "beq t0, t1, 3f"
+        "la t0, {irq_top}"
+        "lw sp, 0(t0)"
+        "la t0, dx_stack_limit"
+        "sw zero, 0(t0)"
+        "call {overrun}"
+        "4:"
+        "j 4b"
+        "3:"
+        "mv sp, s4"
         "la t0, {count}"
         "lw t1, 0(t0)"
         "la t0, {dither}"
@@ -120,8 +140,12 @@ extern "interrupt" fn timer_entry() asm {
         "lw t6, 108(sp)"
         "addi sp, sp, 128"
         "mret"
-        pick = sym(pick)
+        pick = sym(pick.unchecked)
         switch = sym(runtime.dx_context_switch)
+        overrun = sym(overrun)
+        irq_low = sym(irq_low)
+        irq_top = sym(irq_top)
+        irq_canary = sym(irq_canary)
         prev = sym(prev)
         contexts = sym(contexts)
         sps = sym(sps)
@@ -194,4 +218,11 @@ extern "c" fn address(f: extern "c" fn()) -> u32 asm {
     riscv32 {
         "ret"
     }
+}
+
+/// Nothing to split on riscv32: the entry moves to the interrupt stack
+/// itself, once the interrupted context's registers are saved on its
+/// own (the trap leaves interrupts masked, so nothing nests there).
+fn stacks_split(top: u32) {
+    discard top
 }

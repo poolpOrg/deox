@@ -1494,7 +1494,8 @@ func TestCortexMBlink(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					cut := regexp.MustCompile(`(?m)^\s*"tst lr, #0x10"\n\s*"it eq"\n\s*"vp(ush|op)eq \{\{s16-s31\}\}"\n`)
+					// On the process stack since #2447, through r0: vstmdb and vldmia.
+					cut := regexp.MustCompile(`(?m)^\s*"tst lr, #0x10"\n\s*"it eq"\n\s*"v(push|pop|stmdb|ldmia)eq (r0!, )?\{\{s16-s31\}\}"\n`)
 					if n := len(cut.FindAllIndex(text, -1)); n != 2 {
 						t.Fatalf("std/runtime/switch's entry has %d of the saving's two places, want 2", n)
 					}

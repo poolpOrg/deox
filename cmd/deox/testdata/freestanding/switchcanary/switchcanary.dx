@@ -1,0 +1,33 @@
+// An interrupt that overruns the interrupt stack is a panic that says
+// so (#2447): the program gives the switch an interrupt stack of its
+// own, lets the timer's interrupts run on it, then overwrites its
+// lowest word, the canary, as a host's handler that ran past the
+// stack's end would. The next switch finds it gone and panics,
+// naming the interrupt stack. On the Cortex-M33 and riscv32's virt
+// (TestSwitchCanary). The board's vector table has no interrupt of a
+// host's own to overrun it with: the program's write stands for one.
+
+import "ffi"
+import "runtime/switch"
+import "volatile"
+
+@align(16) let mut stack1: [4096]u32 = [4096]u32{}
+@align(16) let mut irq: [512]u32 = [512]u32{}
+
+@export("spinner") fn spinner() {
+    loop { }
+}
+
+fn main() {
+    unsafe {
+        switch.interrupt_stack(ffi.address(&irq[0]), 2048)
+        discard switch.start(ffi.address(&stack1[0]), 4096 * 4, spinner)
+    }
+    switch.run(period, 0)
+    while switch.interrupts() < 20 { }
+    println(f"before: {switch.interrupts() >= 20}, the interrupt stack used {switch.interrupt_stack_used() > 0}")
+    unsafe { volatile.write(&irq[0], 0 as u32) }
+    let start = switch.interrupts()
+    while switch.interrupts() - start < 20 { }
+    println("after: the canary is gone and nothing said so")
+}
