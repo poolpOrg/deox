@@ -207,19 +207,47 @@ shard_pattern() {
 # its 23 subtests held shard 2 for 185 s, 717 s of work on 4 CPUs
 # (run 52783184926). Its seconds are then its leaf subtests' sum over
 # the number go test runs at once (-parallel, GOMAXPROCS by default:
-# the CPUs), when that is more: 179 s there. A test with serial
-# subtests keeps its own time, which their sum does not pass.
+# the CPUs), when that is more: 179 s there, and no less than its
+# longest leaf, which held the shard that long whatever ran beside it
+# (TestCryptoStackDepth's gcc and clang, 23 and 25 s beside each other,
+# read 12 s as 48 over 4 on a42b82ca1). A test with serial subtests
+# keeps its own time, which their sum does not pass.
 # WEIGHTS_PARALLEL sets the number (ci-quick-test.sh).
+#
+# A browser starts cold in the shard's first test that runs it (its
+# WebDriver process is the run's, driverProc), so a subtest named for a
+# browser (browsers, below) that took more than twice that browser's
+# median over the shard's later subtests counts there as that median,
+# its test the less by as much: the start-up is the shard's, not the
+# test's (#2437: TestUIDropBrowser, first in its shard, took 75 s, its
+# chromium 9.8 s and firefox 23 s against 0.8 and 3.7 s one test on;
+# webkitgtk, 8 to 29 s in every test, is under twice its median).
 test_times() {
 	local par=${WEIGHTS_PARALLEL:-${GOMAXPROCS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 1)}}
+	local browsers='chromium|chromium-asyncify|firefox|webkitgtk|safari'
 	sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/T \2 \3/p; s/^[[:space:]]+--- (PASS|FAIL): (Test[A-Za-z0-9_]+\/[^ ]+) \(([0-9.]+)s\)$/S \2 \3/p' "$1" |
-		awk -v par="$par" '
+		awk -v par="$par" -v browsers="^($browsers)$" '
 			$1 == "T" { name[++n] = $2; own[$2] = $3; next }
-			{ subs[$2] = $3; p = $2; sub(/\/[^\/]*$/, "", p); parent[p] = 1 }
+			{ subs[$2] = $3; order[++ns] = $2; p = $2; sub(/\/[^\/]*$/, "", p); parent[p] = 1 }
 			END {
-				for (s in subs) if (!(s in parent)) { top = s; sub(/\/.*/, "", top); leaves[top] += subs[s] }
+				# Each browser'\''s first leaf subtest, in the log'\''s order, and
+				# its later ones'\'' times.
+				for (i = 1; i <= ns; i++) {
+					s = order[i]; if (s in parent) continue
+					b = s; sub(/.*\//, "", b); if (b !~ browsers) continue
+					if (!(b in first)) first[b] = s; else later[b, ++cnt[b]] = subs[s]
+				}
+				for (b in first) {
+					m = cnt[b]; if (m < 1) continue
+					for (i = 1; i <= m; i++) r[i] = later[b, i]
+					for (i = 2; i <= m; i++) { x = r[i]; for (j = i - 1; j >= 1 && r[j] > x; j--) r[j + 1] = r[j]; r[j + 1] = x }
+					med = (m % 2) ? r[(m + 1) / 2] : (r[m / 2] + r[m / 2 + 1]) / 2
+					s = first[b]; if (subs[s] <= 2 * med) continue; ex = subs[s] - med
+					subs[s] -= ex; top = s; sub(/\/.*/, "", top); own[top] -= ex
+				}
+				for (s in subs) if (!(s in parent)) { top = s; sub(/\/.*/, "", top); leaves[top] += subs[s]; if (subs[s] > longest[top]) longest[top] = subs[s] }
 				if (par < 1) par = 1
-				for (i = 1; i <= n; i++) { t = own[name[i]]; l = leaves[name[i]] / par; print name[i], (l > t ? l : t) }
+				for (i = 1; i <= n; i++) { t = own[name[i]]; l = leaves[name[i]] / par; if (longest[name[i]] > l) l = longest[name[i]]; print name[i], (l > t ? l : t) }
 			}'
 }
 
@@ -595,7 +623,7 @@ stale_weights() {
 		echo "When the same test drifts on two main runs in a row, ci-main-report.py keeps the issue"
 		echo "\"the driver's shard weights need a refresh\". The refresh: set driver_weights to each"
 		echo "cmd/deox test's median over main's last three green runs, every test of 10 s or more,"
-		echo "heaviest first, by test_times (a parent of parallel subtests counts their share)."
+		echo "heaviest first, by test_times (a parent of parallel subtests counts their share or its longest, a browser's cold start the shard's)."
 	fi
 	# The harm: the shard's go test time, its package line's, against
 	# three quarters of TIMEOUT.

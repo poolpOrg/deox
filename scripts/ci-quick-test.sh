@@ -724,8 +724,9 @@ grep -qE 'TestOK|TestNear' <<< "$got" && { echo "FAIL: stale_weights flags TestO
 # ci-quick.sh's weights_note: an edited driver test of 30 s or more
 # with no weight is a warning, a summary line and a QUICK_WEIGHTS line
 # naming the entry to add, once; a weighted or short one is none; a
-# parallel test counts its subtests over the CPUs (test_times).
-printf -- '--- PASS: TestNewSlow (41.40s)\n--- PASS: TestWebJSPI (300.00s)\n--- PASS: TestShort (29.00s)\n--- PASS: TestPar (0.01s)\n    --- PASS: TestPar/a (70.00s)\n    --- PASS: TestPar/b (70.00s)\nok  \tx\t1s\n' > "$tmp/wn.log"
+# parallel test counts its subtests over the CPUs, 160 s over 4
+# (test_times).
+printf -- '--- PASS: TestNewSlow (41.40s)\n--- PASS: TestWebJSPI (300.00s)\n--- PASS: TestShort (29.00s)\n--- PASS: TestPar (0.01s)\n    --- PASS: TestPar/a (20.00s)\n    --- PASS: TestPar/b (20.00s)\n    --- PASS: TestPar/c (20.00s)\n    --- PASS: TestPar/d (20.00s)\n    --- PASS: TestPar/e (20.00s)\n    --- PASS: TestPar/f (20.00s)\n    --- PASS: TestPar/g (20.00s)\n    --- PASS: TestPar/h (20.00s)\nok  \tx\t1s\n' > "$tmp/wn.log"
 rm -f "$tmp/wn.txt" "$tmp/wn.sum"
 # shellcheck disable=SC2034 # driver_weights is read by the eval'd weights_note
 got=$( (eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
@@ -735,10 +736,10 @@ got=$( (eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
 		WEIGHTS_PARALLEL=4 QUICK_WEIGHTS=$tmp/wn.txt GITHUB_STEP_SUMMARY=$tmp/wn.sum QUICK_SHARD=3/8 weights_note "$tmp/wn.log"
 	done) 2>&1)
 for want in "::warning title=driver weights::TestNewSlow took 41 s in this pull request's edited run (quick unit 3/8) and has no driver weight: add about TestNewSlow=41 (this runner's figure" \
-	"::warning title=driver weights::TestPar took 35 s"; do
+	"::warning title=driver weights::TestPar took 40 s"; do
 	grep -qF -- "$want" <<< "$got" || { echo "FAIL: weights_note lacks '$want': $got" >&2; status=1; }
 done
-if [ "$(grep -c . "$tmp/wn.txt" 2> /dev/null)" != 2 ] || ! grep -q '^TestNewSlow took 41 s' "$tmp/wn.txt" || ! grep -q '^TestPar took 35 s' "$tmp/wn.txt"; then
+if [ "$(grep -c . "$tmp/wn.txt" 2> /dev/null)" != 2 ] || ! grep -q '^TestNewSlow took 41 s' "$tmp/wn.txt" || ! grep -q '^TestPar took 40 s' "$tmp/wn.txt"; then
 	echo "FAIL: weights_note's QUICK_WEIGHTS is not one line each for TestNewSlow and TestPar: $(cat "$tmp/wn.txt" 2> /dev/null)" >&2
 	status=1
 fi
@@ -894,6 +895,28 @@ grep -q 'TestHost took 25 s, weighted 80 (80 s at this shard.s pace of 1.00, a p
 printf -- '--- PASS: TestHost (35.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 got=$(sw push '' 'TestHost=80 TestQ1=40 TestQ2=40 TestQ3=40')
 grep -q 'TestHost took 35 s, weighted 80 (80 s at this shard.s pace of 1.00)$' <<< "$got" || { echo "FAIL: stale_weights passes a serial test at 2.3 times off: $got" >&2; status=1; }
+# A shard's first browser test pays the browsers' cold start (#2437):
+# its chromium (9.8 s) and firefox (23 s), more than twice their median
+# over the shard's later browser subtests (1.1 and 3.75), count as that
+# median, so TestFirst reads 75 - 8.7 - 19.25 = 47.05 s and its weight
+# of 29 passes; its webkitgtk (29 s, under twice 19) and its c subtest
+# (no browser) count in full, as does a browser run once (TestOnce's
+# safari). Without the rule TestFirst drifts as 75 s.
+printf -- '--- PASS: TestFirst (75.00s)\n    --- PASS: TestFirst/chromium (9.80s)\n    --- PASS: TestFirst/webkitgtk (29.00s)\n    --- PASS: TestFirst/firefox (23.00s)\n    --- PASS: TestFirst/c (5.00s)\n--- PASS: TestNext (41.00s)\n    --- PASS: TestNext/chromium (0.80s)\n    --- PASS: TestNext/webkitgtk (26.00s)\n    --- PASS: TestNext/firefox (3.70s)\n--- PASS: TestLast (35.00s)\n    --- PASS: TestLast/chromium (1.40s)\n    --- PASS: TestLast/webkitgtk (12.00s)\n    --- PASS: TestLast/firefox (3.80s)\n--- PASS: TestOnce (20.00s)\n    --- PASS: TestOnce/safari (18.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$( (eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
+	WEIGHTS_PARALLEL=1 test_times "$tmp/weights.log") 2>&1)
+for want in 'TestFirst 47.05' 'TestNext 41.00' 'TestLast 35.00' 'TestOnce 20.00'; do
+	grep -qx -- "$want" <<< "$got" || { echo "FAIL: test_times with a shard's first browser test lacks '$want': $got" >&2; status=1; }
+done
+got=$(WEIGHTS_PARALLEL=1 sw push '' 'TestFirst=29 TestNext=37 TestLast=36 TestQ1=40 TestQ2=40 TestQ3=40')
+grep -q 'TestFirst took' <<< "$got" && { echo "FAIL: stale_weights flags a shard's first browser test for its browsers' cold start: $got" >&2; status=1; }
+# A test of two parallel subtests holds its shard as long as the longer
+# of them, not their sum over the CPUs (TestCryptoStackDepth, gcc and
+# clang, 23 and 25 s side by side, read 12 s as 48 over 4 on a42b82ca1).
+printf -- '--- PASS: TestPair (0.01s)\n    --- PASS: TestPair/gcc (23.46s)\n    --- PASS: TestPair/clang (24.54s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$( (eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
+	WEIGHTS_PARALLEL=4 test_times "$tmp/weights.log") 2>&1)
+grep -qx 'TestPair 24.54' <<< "$got" || { echo "FAIL: test_times reads a test of two parallel subtests below its longer one (24.54 s): $got" >&2; status=1; }
 
 # scripts/ci-stale-base.sh: a run whose merge is on main's tip passes; one
 # behind it passes with a warning when no file is in common, and fails
