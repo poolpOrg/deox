@@ -22,7 +22,9 @@ import (
 // unsigned type, is a length, a local that is never negative, a sum, a
 // product or a quotient of such values (an overflow traps rather than
 // wraps), a remainder or a right shift of one, a & with one, or a
-// conversion of one. A local's values are its initial value, what a
+// conversion of one that keeps its sign: the plain one, which traps
+// unless the value fits, or saturate. Not truncate, which wraps
+// (i8.truncate(200) is -56), nor bits, from_bits or any other (#2489). A local's values are its initial value, what a
 // `for v in lo..hi` gives it from lo up, and each assignment: v = e,
 // v += e, v *= e, v /= e, v |= e and v ^= e with e at least zero,
 // v %= e, v >>= e and v &= e with anything, and v -= k, or v = v - k,
@@ -224,7 +226,10 @@ func (p *boundsPass) nonNegExpr(e ast.Expr, f facts, set map[*types.Var]bool) bo
 		if ci == nil {
 			return false
 		}
-		if ci.Kind == CallConversion && len(ci.Args) == 1 && types.IsInteger(ci.ConvType) {
+		if ci.Kind == CallConversion && len(ci.Args) == 1 && types.IsInteger(ci.ConvType) && (ci.Conv == "" || ci.Conv == "saturate") {
+			// The plain conversion traps unless the value fits, and
+			// saturate clamps to the type's range: either keeps the
+			// sign. A wrapping one does not (#2489).
 			return p.nonNegExpr(ci.Args[0], f, set)
 		}
 		if ci.Recv != nil && len(ci.Args) == 0 {

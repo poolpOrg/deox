@@ -231,3 +231,17 @@ fn resets_bound[F: Filter](f: mut F) {
 fn resets_shared[F: Filter](f: shared F) {
     f.reset()                                       // ERROR "resets_shared is @nopanic, but it calls reset through an interface or a bound, which does not declare it"
 }
+
+// A length truncated to a signed width wraps, i8.truncate(200) being
+// -56: it is not at least zero, so its conversion to u64 may trap, and
+// a @nopanic function holding it is refused (#2489); the saturated one
+// keeps the sign and is not.
+@nopanic
+fn trunc_conv(xs: []u8) -> u64 {
+    return i8.truncate(xs.len()) as u64             // ERROR "trunc_conv is @nopanic, but it converts the operand to u64, which traps when it does not fit"
+}
+
+@nopanic
+fn sat_conv(xs: []u8) -> u64 {
+    return i8.saturate(xs.len()) as u64
+}
