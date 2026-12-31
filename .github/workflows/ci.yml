@@ -196,7 +196,9 @@ jobs:
       # A pull request's change to what every build goes through (the
       # runtime's C, internal/framesplit, internal/target, cmd/deox's own
       # code): asan,
-      # windows-cross and the driver's five shards, as on main (#2396).
+      # windows-cross and the driver's five shards, as on main (#2396), on
+      # a pull request's run only: a quick dispatch stays quick, and the
+      # full one runs them anyway.
       build_path: ${{ steps.jobs.outputs.build_path }}
       # A pull request's main-only jobs by path (scripts/ci-changes.sh):
       # testrun_device runs the Android job and quick-arm64's batch
@@ -961,7 +963,7 @@ jobs:
   driver:
     name: test ./cmd/deox (${{ matrix.shard }}/5)
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && (needs.changes.outputs.full == 'true' || needs.changes.outputs.build_path == 'true') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && (needs.changes.outputs.full == 'true' || github.event_name == 'pull_request' && needs.changes.outputs.build_path == 'true') }}
     # On GitHub's runners, for pull requests as for main, whatever
     # LOCAL_RUNNER_ALL says: the driver's tests assemble asm blocks
     # with the runner's C compiler, clang there and gcc on the local
@@ -1848,7 +1850,7 @@ jobs:
     # (4 CPUs) it took 13 to 26 minutes. All 145 packages passed on
     # 6 December; a failure here is a real one.
     needs: changes
-    if: ${{ needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.tier != 'quick' || needs.changes.outputs.ready == 'true' && needs.changes.outputs.build_path == 'true') }}
+    if: ${{ needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.tier != 'quick' || github.event_name == 'pull_request' && needs.changes.outputs.ready == 'true' && needs.changes.outputs.build_path == 'true') }}
     runs-on: ${{ vars.LOCAL_RUNNER == '1' && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
@@ -2147,7 +2149,7 @@ jobs:
 
   windows-cross:
     name: Windows, cross-built on Linux
-    if: ${{ needs.changes.outputs.ready == 'true' && (needs.changes.outputs.windows_cross != 'false' && needs.changes.outputs.full == 'true' || needs.changes.outputs.build_path == 'true') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (needs.changes.outputs.windows_cross != 'false' && needs.changes.outputs.full == 'true' || github.event_name == 'pull_request' && needs.changes.outputs.build_path == 'true') }}
     needs: changes
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
