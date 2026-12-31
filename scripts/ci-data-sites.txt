@@ -76,6 +76,7 @@ library cmd/deox/layout32_test.go TestLayout386
 library cmd/deox/libinit_test.go TestLibInitCallsBack
 library cmd/deox/libraryboundary_test.go libraryHost
 library cmd/deox/librarysignals_test.go sigHost
+library cmd/deox/linkarchive_test.go TestStaticArchiveRebuilds
 library cmd/deox/llvmsan_test.go TestLLVMBackendIsSanitized
 library cmd/deox/main_test.go buildProgram
 library cmd/deox/main_test.go TestStdPackageInPlace

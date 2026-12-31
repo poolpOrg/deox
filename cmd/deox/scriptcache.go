@@ -79,7 +79,13 @@ func scriptLookup(key string) string {
 		// Under flags that name files, the record holds what the build
 		// read, which must read the same now (#2426): a record without
 		// it, or files that changed, are a build again.
-		digest, files, ok := strings.Cut(strings.TrimSuffix(deps, "\n"), "\t")
+		depsLine := ""
+		for _, line := range strings.Split(deps, "\n") {
+			if strings.HasPrefix(line, "deps ") {
+				depsLine = line
+			}
+		}
+		digest, files, ok := strings.Cut(depsLine, "\t")
 		if !strings.HasPrefix(digest, "deps ") || !ok {
 			return ""
 		}
@@ -87,11 +93,45 @@ func scriptLookup(key string) string {
 			return ""
 		}
 	}
+	// The libraries the program was linked from, found again as they
+	// are now: an archive replaced, or one put ahead of it, is a build
+	// again (#2475). A record without the line is one from before.
+	links := ""
+	for _, line := range strings.Split(deps, "\n") {
+		if rest, ok := strings.CutPrefix(line, "links "); ok {
+			links = rest
+		}
+	}
+	if links == "" {
+		return ""
+	}
+	parts := strings.Split(links, "\t")
+	if len(parts) != 4 {
+		return ""
+	}
+	split := func(s string) []string {
+		if s == "" {
+			return nil
+		}
+		return strings.Split(s, "\x1f")
+	}
+	if target.LinkInputs(split(parts[1]), split(parts[2]), parts[0]) != unhex(parts[3]) {
+		return ""
+	}
 	bin := filepath.Join(cache, "bin", filepath.Base(strings.TrimSpace(name)))
 	if st, err := os.Stat(bin); err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
 	return bin
+}
+
+// unhex is s decoded from hex, "" when it is not hex.
+func unhex(s string) string {
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // scriptRecord records bin, a file in the cache's bin/, under key when
@@ -128,6 +168,13 @@ func scriptRecord(key, bin string, info *checker.Info) {
 		}
 		rec += "deps " + digest + "\t" + strings.Join(files, "\t") + "\n"
 	}
+	// What the link read, to be found again (#2475).
+	for _, f := range append(append([]string{lastLink.goos}, lastLink.args...), lastLink.sys...) {
+		if strings.ContainsAny(f, "\t\n\x1f") {
+			return
+		}
+	}
+	rec += "links " + lastLink.goos + "\t" + strings.Join(lastLink.args, "\x1f") + "\t" + strings.Join(lastLink.sys, "\x1f") + "\t" + hex.EncodeToString([]byte(lastLink.inputs)) + "\n"
 	writeAtomic(filepath.Join(cache, "script", key), []byte(rec))
 }
 

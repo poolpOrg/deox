@@ -5510,7 +5510,14 @@ come from and a name. `pkg-config:` asks pkg-config (`$PKG_CONFIG`, else
 `pkg-config` on `PATH`): its `--cflags` go to clang when a header is
 imported (§9) by a package that links it, and to the C compiler of each
 unit; its `--libs` go to the link. What it says is part of the build
-cache's key, so an upgraded library rebuilds. A package it does not find
+cache's key, so an upgraded library rebuilds. So are the libraries the
+link reads, as its linker finds them: each `-l` along the `-L`
+directories, `$LIBRARY_PATH`'s and the compiler's own
+(`-print-search-dirs`), a shared library by its path and a static
+archive by its path, size and times, so that an archive replaced in
+place, or one put ahead of it along the directories, links again, and
+`deox run`'s record finds them again before it runs a program
+(TestStaticArchiveRebuilds, #2475). A package it does not find
 is an error at the line, with its message and the command that installs
 the package. `framework:` is a macOS framework: on another system it is
 an error, and the line belongs in a `_darwin.dx` file (§8.5). Another

@@ -1,0 +1,133 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+)
+
+// archiveProgram calls a C function of a static archive that a
+// pkg-config package names, `-L lib0 -L lib1 -ldeoxown`, and prints it.
+const archiveProgram = `import "ffi"
+
+link "pkg-config:deoxown"
+
+extern "c" fn deox_own_value() -> ffi.c_int
+
+fn main() {
+    let mut v: ffi.c_int = 0
+    unsafe { v = deox_own_value() }
+    println(f"{v as int}")
+}
+`
+
+// TestStaticArchiveRebuilds: a static archive a link line names is in
+// the key of the executable linked from it (#2475): the build after it
+// is replaced in place, its size and time kept (edited), or after
+// another is put ahead of it along the -L directories (shadowing),
+// links again, under deox build and under deox run, whose record of the
+// program finds the libraries again before it runs it. Before, the key
+// held the flags alone, the same, and the program linked from the
+// archive before came back from the cache.
+func TestStaticArchiveRebuilds(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the pkg-config stand-in is a shell script")
+	}
+	for _, tool := range []string{"cc", "ar"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []string{"edited", "shadowing"} {
+		for _, cmdName := range []string{"build", "run"} {
+			t.Run(row+"/"+cmdName, func(t *testing.T) {
+				t.Parallel()
+				root := t.TempDir()
+				lib0, lib1 := filepath.Join(root, "lib0"), filepath.Join(root, "lib1")
+				for _, d := range []string{lib0, lib1} {
+					if err := os.MkdirAll(d, 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				pc := filepath.Join(root, "pkg-config")
+				script := "#!/bin/sh\ncase \" $* \" in *--libs*) printf '%s\\n' '-L" + lib0 + " -L" + lib1 + " -ldeoxown' ;; *--cflags*) printf '\\n' ;; *) ;; esac\nexit 0\n"
+				if err := os.WriteFile(pc, []byte(script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				prog := filepath.Join(root, "main.dx")
+				if err := os.WriteFile(prog, []byte(archiveProgram), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				// The archive in dir at v, of the same size for every v,
+				// its time kept as it was where it was there before.
+				var keep time.Time
+				archive := func(dir string, v int) {
+					src, obj, a := filepath.Join(dir, "own.c"), filepath.Join(dir, "own.o"), filepath.Join(dir, "libdeoxown.a")
+					if err := os.WriteFile(src, []byte(fmt.Sprintf("int deox_own_value(void) { return %d; }\n", v)), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					if out, err := exec.Command("cc", "-c", "-o", obj, src).CombinedOutput(); err != nil {
+						t.Fatalf("cc: %v\n%s", err, out)
+					}
+					os.Remove(a)
+					if out, err := exec.Command("ar", "rcsD", a, obj).CombinedOutput(); err != nil {
+						t.Fatalf("ar: %v\n%s", err, out)
+					}
+					if !keep.IsZero() {
+						if err := os.Chtimes(a, keep, keep); err != nil {
+							t.Fatal(err)
+						}
+					} else if st, err := os.Stat(a); err == nil {
+						keep = st.ModTime()
+					}
+				}
+				env := append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS=", "PKG_CONFIG="+pc)
+				bin := filepath.Join(root, "prog.bin")
+				run := func() string {
+					t.Helper()
+					args := []string{"build", "-o", bin, prog}
+					if cmdName == "run" {
+						args = []string{"run", prog}
+					}
+					cmd := exec.Command(driver(t), args...)
+					cmd.Dir = root
+					cmd.Env = env
+					out, err := cmd.CombinedOutput()
+					if err != nil {
+						t.Fatalf("deox %s: %v\n%s", cmdName, err, out)
+					}
+					if cmdName == "run" {
+						return string(out)
+					}
+					got, err := exec.Command(bin).CombinedOutput()
+					if err != nil {
+						t.Fatalf("the program: %v\n%s", err, got)
+					}
+					return string(got)
+				}
+				archive(lib1, 1)
+				if got := run(); got != "1\n" {
+					t.Fatalf("the first %s printed %q, want \"1\\n\"", cmdName, got)
+				}
+				if row == "edited" {
+					archive(lib1, 2)
+				} else {
+					archive(lib0, 2)
+				}
+				if got := run(); got != "2\n" {
+					what := map[string]string{"edited": "replaced in place, its size and time kept", "shadowing": "put ahead of it along -L"}[row]
+					t.Errorf("after an archive was %s, deox %s printed %q, want \"2\\n\": the cache gave the program linked from the archive before", what, cmdName, got)
+				}
+			})
+		}
+	}
+}
