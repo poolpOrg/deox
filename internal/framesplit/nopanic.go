@@ -35,13 +35,11 @@ import (
 // the checks back along the calls, and a path is made only for a
 // function the check refuses.
 func CheckedReach(texts ...string) error {
-	defs := map[string]def{}
-	for _, text := range texts {
-		for name, d := range definitions(text) {
-			if _, dup := defs[name]; !dup {
-				defs[name] = d
-			}
-		}
+	// Read as MeasuredNeeds reads them, failing closed on a body it
+	// cannot read.
+	defs, err := readDefs(texts)
+	if err != nil {
+		return err
 	}
 	var roots []string
 	for name, d := range defs {
@@ -243,13 +241,22 @@ func defName(line string, ir bool) string {
 		}
 		return rest[:end]
 	}
-	// Leave out attributes, whose parentheses come before the name's.
+	// Leave out attributes, whose parentheses come before the name's,
+	// and cgen's one macro call before a name, a @cpu function's
+	// DX_CPU_TARGET("…"), which is one: read as the name, every such
+	// function of a unit was one definition of that name, and the
+	// checks here passed them by (#2451, syntax's review).
 	for {
-		a := strings.Index(line, "__attribute__((")
+		a, at := -1, ""
+		for _, open := range []string{"__attribute__((", "DX_CPU_TARGET("} {
+			if i := strings.Index(line, open); i >= 0 && (a < 0 || i < a) {
+				a, at = i, open
+			}
+		}
 		if a < 0 {
 			break
 		}
-		depth, j := 0, a+len("__attribute__")
+		depth, j := 0, a+strings.IndexByte(at, '(')
 		for ; j < len(line); j++ {
 			if line[j] == '(' {
 				depth++
@@ -287,10 +294,13 @@ var needMarkRe = regexp.MustCompile(NeedMark + ` need=(\d+) depth=(\d+)`)
 // below the entry checks again (#2418). A tree takes depth of the body's
 // measured frames and the most any callee defined in texts takes, by
 // the same rule, a callee's own depth its mark's, one without a mark
-// (C's NAME_ni, a leaf) one frame. A function's frame is the sum of the
-// report's frames of its name and its clones (.constprop, .isra,
-// .part); one with none was inlined whole into its callers, whose frames
-// hold it, and a C body's entry is one: its frame stands for the body's. A call is read by name, as CheckedReach reads it, and a
+// (C's NAME_ni, a leaf) one frame. A function's frame is the largest of
+// its copies in the report (its name, a .constprop, an .isra), with the
+// pieces split out of it (.part, .cold) added; one with none was inlined
+// whole into its callers, whose frames hold it, and a C body's entry is
+// one: its frame stands for the body's. A mark in a text that no
+// definition here holds is an internal error too: the check fails
+// closed on a header it cannot read. A call is read by name, as CheckedReach reads it, and a
 // callee defined in no text (a builtin, the runtime's) runs in the
 // margin below the need, as it does below a checked function.
 //
@@ -298,17 +308,55 @@ var needMarkRe = regexp.MustCompile(NeedMark + ` need=(\d+) depth=(\d+)`)
 // compiled apart count nothing here; a body of the set calls another's
 // directly only within its own unit (cgen's noPanicDirect).
 func MeasuredNeeds(frames []Frame, texts ...string) error {
-	size := map[string]int64{}
-	for _, f := range frames {
-		size[Source(f.Func)] += f.Bytes
+	trees, err := measuredTrees(frames, texts)
+	if err != nil {
+		return err
 	}
-	defs := map[string]def{}
-	for _, text := range texts {
-		for name, d := range definitions(text) {
-			if _, dup := defs[name]; !dup {
-				defs[name] = d
-			}
+	names := make([]string, 0, len(trees))
+	for name := range trees {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var why []string
+	for _, name := range names {
+		if tr := trees[name]; tr.took > tr.need {
+			why = append(why, fmt.Sprintf("%s's tree takes %d bytes of stack as compiled, over the %d its entry checks from the source", name, tr.took, tr.need))
 		}
+	}
+	if len(why) > 0 {
+		return fmt.Errorf("internal: frame estimate: %s", strings.Join(why, "; "))
+	}
+	return nil
+}
+
+// A tree is what MeasuredNeeds holds a marked body to: the stack its
+// tree takes as compiled, and the need its entry checks.
+type tree struct{ took, need int64 }
+
+// measuredTrees is each marked body's tree, by name.
+func measuredTrees(frames []Frame, texts []string) (map[string]tree, error) {
+	// A copy of a function (the original, a .constprop, an .isra) stands
+	// for it where it is called: the largest. A piece split out of it
+	// (.part, .cold) runs under its frame: added (syntax's review).
+	copies, parts := map[string]int64{}, map[string]int64{}
+	for _, f := range frames {
+		name := Source(f.Func)
+		if rest := f.Func[len(name):]; strings.Contains(rest, ".part") || strings.Contains(rest, ".cold") {
+			parts[name] += f.Bytes
+		} else {
+			copies[name] = max(copies[name], f.Bytes)
+		}
+	}
+	size := map[string]int64{}
+	for name, n := range copies {
+		size[name] = n
+	}
+	for name, n := range parts {
+		size[name] += n
+	}
+	defs, err := readDefs(texts)
+	if err != nil {
+		return nil, err
 	}
 	mark := func(name string) (need, depth int64, ok bool) {
 		m := needMarkRe.FindStringSubmatch(defs[name].text)
@@ -320,8 +368,8 @@ func MeasuredNeeds(frames []Frame, texts ...string) error {
 		return need, depth, true
 	}
 	took := map[string]int64{}
-	var tree func(name string) int64
-	tree = func(name string) int64 {
+	var walk func(name string) int64
+	walk = func(name string) int64 {
 		if v, ok := took[name]; ok {
 			return v
 		}
@@ -331,7 +379,7 @@ func MeasuredNeeds(frames []Frame, texts ...string) error {
 		_, depth, marked := mark(name)
 		deepest := int64(0)
 		for _, c := range callees(defs, name) {
-			deepest = max(deepest, tree(c))
+			deepest = max(deepest, walk(c))
 		}
 		own := size[name]
 		if entry, ok := strings.CutSuffix(name, "_np"); ok && marked && own == 0 {
@@ -342,23 +390,42 @@ func MeasuredNeeds(frames []Frame, texts ...string) error {
 		took[name] = v
 		return v
 	}
-	names := make([]string, 0, len(defs))
+	out := map[string]tree{}
 	for name := range defs {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var why []string
-	for _, name := range names {
-		need, _, ok := mark(name)
-		if !ok {
-			continue
-		}
-		if got := tree(name); got > need {
-			why = append(why, fmt.Sprintf("%s's tree takes %d bytes of stack as compiled, over the %d its entry checks from the source", name, got, need))
+		if need, _, ok := mark(name); ok {
+			out[name] = tree{took: walk(name), need: need}
 		}
 	}
-	if len(why) > 0 {
-		return fmt.Errorf("internal: frame estimate: %s", strings.Join(why, "; "))
+	return out, nil
+}
+
+// readDefs indexes the definitions of texts by name, the first of a
+// name kept, as CheckedReach and MeasuredNeeds read them, and fails
+// closed on a @nopanic body it cannot read: a mark (NeedMark) in a
+// text that no definition read here holds, or one read in a definition
+// that is not named as a body is (C's _np, IR's ll_), a macro's name
+// before the body's, as a @cpu body's DX_CPU_TARGET header once was,
+// which both checks passed by (#2451, syntax's review).
+func readDefs(texts []string) (map[string]def, error) {
+	defs := map[string]def{}
+	for i, text := range texts {
+		found := definitions(text)
+		marked := 0
+		for name, d := range found {
+			n := len(needMarkRe.FindAllStringIndex(d.text, -1))
+			if n > 0 && !(d.ir && strings.HasPrefix(name, "ll_")) && !(!d.ir && strings.HasSuffix(name, "_np")) {
+				return nil, fmt.Errorf("internal: frame estimate: a @nopanic body's mark was read in a definition named %s, not a body's: a header the split cannot read", name)
+			}
+			marked += n
+		}
+		if n := len(needMarkRe.FindAllStringIndex(text, -1)); n != marked {
+			return nil, fmt.Errorf("internal: frame estimate: unit %d of %d has %d @nopanic bodies marked, of which %d were read as definitions: a header the split cannot read", i+1, len(texts), n, marked)
+		}
+		for name, d := range found {
+			if _, dup := defs[name]; !dup {
+				defs[name] = d
+			}
+		}
 	}
-	return nil
+	return defs, nil
 }

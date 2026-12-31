@@ -3033,9 +3033,10 @@ Written before a function, it promises at most `n` calls of the
 function under one another, so that it may call itself, and its
 stack's bound counts `n` frames; two functions that call each other
 are still refused.
-Its calls of the other functions of its tree are never inlined into
-it, so that each callee's frame is paid once, as the bound counts it
-(above, in this section).
+Its calls of the other `@nopanic` functions of its tree are never
+inlined into it, so that each one's frame is paid once, as the bound
+counts it; a builtin it calls runs in the margin (above, in this
+section).
 `@bound` is the only attribute a statement takes.
 Like a builtin's declared effects, the promise is trusted: the checker
 does not prove it, and `deox test -effects` aborts when a loop runs a

@@ -150,9 +150,9 @@ a number of steps fixed by its inputs.
 - Recursion was already refused under `@nopanic`, which `@realtime`
   implies, since the stack check it needs can panic. `@bound(n)`
   before a function lets it call itself at most `n` deep, and its
-  stack bound counts `n` frames, its calls of other functions never
-  inlined into it (docs/effects.md, "Stacks"); two functions calling
-  each other stay refused.
+  stack bound counts `n` frames, its calls of other `@nopanic`
+  functions never inlined into it (docs/effects.md, "Stacks"); two
+  functions calling each other stay refused.
 - A `@bound` is trusted as a builtin's effects are, and checked where
   the tests run: `deox test -effects` counts a loop's rounds and a
   function's depth and aborts past the bound, naming the function and
@@ -400,9 +400,9 @@ thread is no task of the plug-in's.
    its line or the lines above and before its label, it promises at
    most `n` rounds; before a function, at most `n` calls of itself
    under one another, which `@nopanic` then allows, and the stack
-   bound counts `n` frames, its calls of other functions never inlined
-   into it (docs/effects.md, "Stacks"). Mutual recursion stays
-   refused. The parser, the formatter, the front end in deox and the
+   bound counts `n` frames, its calls of other `@nopanic` functions
+   never inlined into it (docs/effects.md, "Stacks"). Mutual recursion
+   stays refused. The parser, the formatter, the front end in deox and the
    tree-sitter grammar read and write it. `deox test -effects` counts
    rounds and frames and aborts past the bound, in both backends
    (`dx_fx_bound`, `dx_fx_depth`). It is tested by

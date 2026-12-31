@@ -207,10 +207,10 @@ in two ways (#2418):
   paid at each of the n levels: a `@bound(100)` function calling an
   `@inline` one with a 16 KB local took 1.6 MB under a bound of 225,728
   bytes, and on a 512 KiB stack that passed the check ended in SIGSEGV.
-  Such a body calls the other functions of its tree out of line: in C
-  through an entry without a check, `NAME_ni`, that is `noinline`, in
-  IR by a `noinline` call. `@inline` on the callee is not followed
-  there.
+  Such a body calls the other `@nopanic` functions of its tree out of
+  line, builtins aside, which run in the margin: in C through an entry
+  without a check, `NAME_ni`, that is `noinline`, in IR by a
+  `noinline` call. `@inline` on the callee is not followed there.
 - Every build compares, for each `@nopanic` body, the frames the
   compiler reports for its tree (`-fstack-usage`) with the bound its
   entry checks, and refuses one under them as an internal error
@@ -1170,9 +1170,9 @@ Before a function, it promises at most `n` calls of itself under one
 another. The function may then call itself, under `@realtime` and
 under `@nopanic`, and the bound of its stack ("Stacks" above) counts
 `n` of its own frames and the deepest chain under the innermost one.
-Its calls of the other functions of its tree are never inlined into
-it, so each callee's frame is paid once, as the bound counts it
-("Stacks" above).
+Its calls of the other `@nopanic` functions of its tree are never
+inlined into it, so each one's frame is paid once, as the bound counts
+it; a builtin it calls runs in the margin ("Stacks" above).
 Two functions that call each other are still refused: one function
 under `@bound` is the form to write them in. `@bound` is the only
 attribute a statement takes (SYNTAX §16), and `deox fmt` writes it on

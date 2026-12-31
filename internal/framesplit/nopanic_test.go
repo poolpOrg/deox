@@ -117,6 +117,24 @@ start:
 	ret void
 }
 `, ""},
+		// A @cpu body, its header naming DX_CPU_TARGET before itself:
+		// read under that name, it was no root and its reach unread
+		// (#2451, syntax's review).
+		{"C cpu body calls checked", `static dx_int dxe_m_f_c(dx_int p_k) {
+	DX_STACK_CHECK();
+	return p_k;
+}
+
+static DX_INLINE DX_CPU_TARGET("avx2") dx_int dxe_m_f_k_avx2_np(dx_int p_k) {
+	/* ` + NeedMark + ` need=64 depth=1 */
+	return dxe_m_f_c(p_k);
+}
+`, "dxe_m_f_k_avx2_np goes without a stack check, inside a bound its caller checked, but reaches dxe_m_f_c"},
+		{"C marked body unread", `static DX_NEW_MACRO("z") dx_int dxe_m_f_h_np(dx_int p_k) {
+	/* ` + NeedMark + ` need=64 depth=1 */
+	return p_k;
+}
+`, "a header the split cannot read"},
 	} {
 		err := CheckedReach(tc.text)
 		switch {
@@ -147,14 +165,21 @@ func TestMeasuredNeeds(t *testing.T) {
 		"static int e_np(int x) {\n" + mark(500, 1) + "\treturn x;\n}\n\n" +
 		"static __attribute__((noinline, unused)) int e_ni(int x) {\n\treturn e_np(x);\n}\n\n" +
 		"static int d_np(int x) {\n" + mark(500, 1) + "\treturn e_ni(x);\n}\n\n" +
-		"static int f_np(int x) {\n" + mark(100, 1) + "\treturn x;\n}\n"
+		"static int f_np(int x) {\n" + mark(100, 1) + "\treturn x;\n}\n\n" +
+		"static int g_np(int x) {\n" + mark(100, 1) + "\treturn x;\n}\n\n" +
+		// A @cpu body: its header names DX_CPU_TARGET before itself.
+		"static DX_INLINE DX_CPU_TARGET(\"avx2\" DX_T_SHA512) int v_avx2_np(int x) {\n" + mark(100, 1) + "\treturn x;\n}\n"
 	ir := "define internal i64 @ll_g(i64 %x) {\nentry:\n\t; " + strings.TrimSpace(mark(50, 1)) + "\n\tret i64 %x\n}\n"
 	frames := []Frame{
 		{Func: "a_np", Bytes: 200}, {Func: "b_np", Bytes: 300},
 		{Func: "r_np", Bytes: 120},
 		{Func: "c", Bytes: 900},
 		{Func: "d_np", Bytes: 50}, {Func: "e_ni", Bytes: 16}, {Func: "e_np", Bytes: 400},
-		{Func: "f_np", Bytes: 60}, {Func: "f_np.constprop.0", Bytes: 60},
+		// A piece split out runs under the frame: added. A copy stands
+		// for the function: the largest.
+		{Func: "f_np", Bytes: 60}, {Func: "f_np.part.0", Bytes: 60},
+		{Func: "g_np", Bytes: 60}, {Func: "g_np.constprop.0", Bytes: 90},
+		{Func: "v_avx2_np", Bytes: 160},
 		{Func: "ll_g", Bytes: 100},
 	}
 	err := MeasuredNeeds(frames, c, ir)
@@ -165,14 +190,25 @@ func TestMeasuredNeeds(t *testing.T) {
 		"c_np's tree takes 900 bytes of stack as compiled, over the 800",
 		"f_np's tree takes 120 bytes", "ll_g's tree takes 100 bytes",
 		"r_np's tree takes 1200 bytes",
+		"v_avx2_np's tree takes 160 bytes",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%v: want %q", err, want)
 		}
 	}
-	for _, within := range []string{"a_np's", "b_np's", "d_np's", "e_np's"} {
+	for _, within := range []string{"a_np's", "b_np's", "d_np's", "e_np's", "g_np's"} {
 		if strings.Contains(err.Error(), within) {
 			t.Errorf("%v: %s tree is within its need", err, within)
+		}
+	}
+	// A mark the check cannot read fails it, not passes: in no
+	// definition, or in one read under a macro's name.
+	for _, unit := range []string{
+		"static int lost_np(int x) {\n" + mark(100, 1) + "\treturn x;\n}\n\nstatic int x = 1; " + mark(100, 1) + "\n",
+		"static DX_NEW_MACRO(\"z\") int h_np(int x) {\n" + mark(100, 1) + "\treturn x;\n}\n",
+	} {
+		if err := MeasuredNeeds(nil, unit); err == nil || !strings.Contains(err.Error(), "a header the split cannot read") {
+			t.Errorf("%q: %v, want the unreadable header refused", unit, err)
 		}
 	}
 	if err := MeasuredNeeds(frames[:2], "static int b_np(int x) {\n"+mark(400, 1)+"\treturn x;\n}\n\n"+"static int a_np(int x) {\n"+mark(1000, 1)+"\treturn b_np(x);\n}\n"); err != nil {
