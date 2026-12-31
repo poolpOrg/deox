@@ -5975,7 +5975,15 @@ docs/mobile.md's later steps.
   NAME` one value. `$DEOX_CFLAGS` holds more flags for the C compiler,
   put first in every compile and link of `build`, `run` and `test`
   alike: `DEOX_CFLAGS="-fsanitize=address,undefined" deox test DIR`
-  runs a package's tests under the sanitizers. The runtime knows when
+  runs a package's tests under the sanitizers. A relative path a flag
+  names (`-I`, `-isystem`, `-iquote`, `-idirafter`, `-isysroot`, `-B`,
+  `--sysroot`, `-fprofile-use=` and its kin, `-fsanitize-ignorelist=`)
+  is read from the directory `deox` is run from, whichever directory a
+  compile runs in; a file of `-include`, `-imacros`, `-include-pch`,
+  `-specs=` or `-fplugin=` is resolved there where it is there, and else
+  found as the compiler would, along the `-I` directories for an
+  include (#2420). The cache's keys, of objects and of `deox run`'s
+  programs, hold the flags so resolved. The runtime knows when
   it is built that way: it tells AddressSanitizer of every move from
   one task's stack to another, names the stacks to its leak check so
   that what a task parked at the end still holds is not a leak, gives
