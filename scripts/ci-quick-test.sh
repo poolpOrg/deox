@@ -596,7 +596,7 @@ spread=$(grep -v '^few' <<< "$got")
 # shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
 got=$( (eval "$(sed -n '/^edited_budget=/p; /^edited_spread()/,/^}/p; /^plan()/,/^}/p; /^edited_plan()/,/^}/p' scripts/ci-quick.sh)"
 	many=$(awk '$1 == "cmd/deox" { print $2 }' scripts/ci-slow-tests.txt | head -40)
-	changed=cmd/deox/x_test.go readers= arm64=0
+	changed=cmd/deox/x_test.go readers='' arm64=0
 	unit_pkgs() { printf '%s\n' ./internal/a ./cmd/deox ./internal/b; }
 	edited_only_pkgs() { :; }; guard_pkgs() { :; }; data_plan() { :; }
 	arm64_takes() { :; }; device_edited() { :; }; left_edited() { :; }; skips() { :; }
