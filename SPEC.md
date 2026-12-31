@@ -2688,7 +2688,10 @@ copying, which is what a tracing collector would be needed for.
   inlined. The wrapper checks that the body's whole frame fits above
   the margin of the stack it runs on before the body exists, so a frame
   larger than a stride, or than the stack, is refused before anything
-  is written (#2358). A compiler that reports no frames compiles
+  is written (#2358). A `@nopanic` function is never split: it runs
+  without a check of its own, its entry checking the stack its whole
+  tree of calls needs before entering it, and a wrapper's check could
+  panic where it promises none. A compiler that reports no frames compiles
   nothing: a `-fast` build that finds tcc compiles with cc at `-O0`
   instead (§10). A stack of
   the default size is aligned to its size, and the check is exact. A
@@ -6735,8 +6738,9 @@ docs/mobile.md's later steps.
   ends that wait and lets the late answer be dropped, which a call
   made on the task's own thread could not offer. Stacks are as designed: slabs without guard pages, overflow caught
   by the prologue check every generated function starts with, 64 KiB
-  below the limit kept for the runtime's own frames, for frames under
-  the margin and some above it (see #2358). The check reads no
+  below the limit kept for the runtime's own frames, for a frame of any
+  size: one over half the margin is split and checked whole before it
+  exists (§6.1, #2358). The check reads no
   thread-local: stacks are a power of two in size and aligned to the
   default size, so the base of a default stack is the stack pointer
   masked, which stays right after a task

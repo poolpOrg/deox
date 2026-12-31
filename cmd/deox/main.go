@@ -823,6 +823,12 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				mflags := append(append([]string{}, irFlags...), "-fstack-usage")
 				src := filepath.Join(dir, "u.ll")
 				ip := fmt.Sprintf("i%d", tc.target.PointerBits())
+				// The C unit linked in as bitcode, where a @nopanic
+				// body the module's report names may be defined.
+				var linkedC []string
+				if wholeBC != "" {
+					linkedC = []string{units[0].C}
+				}
 				irObj, irOut, irErr = framesplit.Measure(func(c string) string {
 					return filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), mflags...), "", c)+".o")
 				}, src, text, framesplit.HostedMargin, func(tmp string) (string, error) {
@@ -869,7 +875,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					}
 					maps.Copy(made, bodies)
 					return c, made, nil
-				})
+				}, linkedC...)
 				if irErr == nil && wholeBC != "" {
 					// The C unit's copies the module inlined are
 					// definitions of their own there: none may still be

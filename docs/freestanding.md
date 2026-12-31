@@ -602,8 +602,12 @@ What stands in the way, hardest first:
 
 One thing gets better: linear memory has no guard pages, so an overflow
 silently writes over whatever lies below the stack. The prologue check
-turns that into a panic, provided the shadow stack is laid out as the
-check expects, which the runtime controls.
+turns that into a panic on a task's stack, which is linear memory
+beside the heap, a frame over half the margin split and checked whole
+before it exists (#2358). The main stack is the first thing in linear
+memory, with no limit to check: a frame past its bottom wraps below
+address 0, and the engine traps on the access before anything else is
+written.
 
 As a target, `wasm32-wasi` is a host of the hooks above: allocation on
 the module's own heap, `dx_host_write` on `fd_write`, `dx_host_panic` on

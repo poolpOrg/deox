@@ -88,8 +88,9 @@ Three things stand out.
   of the checking is of the imports.
 - **An edit is bound by cc.** The one unit compiled is 70 to 100 ms,
   the link 13 to 31. The tcc fast path (internal/target/fast.go) is
-  there for this and compiles nothing, since the runtime and the
-  generated code use `__int128`, which tcc lacks.
+  there for this and compiles nothing: tcc reports no frames, which a
+  frame over half the stack's margin needs to be split (#2358), and the
+  runtime and the generated code use `__int128`, which tcc lacks.
 
 ## What other languages do
 

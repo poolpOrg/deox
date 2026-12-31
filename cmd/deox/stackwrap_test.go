@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"debug/elf"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -209,5 +211,127 @@ func TestStackWide(t *testing.T) {
 				t.Errorf("%s %s: %v, want 2017:\n%s", backend, mode, err, out)
 			}
 		}
+	}
+}
+
+// TestStackNoPanic: a @nopanic function is never split (#2396). Its body
+// goes without a check of its own, its entry checking the whole tree it
+// reaches (DX_STACK_NEED), and a wrapper's check could call
+// dx_stack_overflow, a panic where @nopanic promises none, in code that
+// may run in an interrupt. testdata/stackwrap/nopanic.dx's quiet has a
+// 40 KB local, over half the margin hosted and on none: each build
+// passes the split's own check of the units it compiles, that nothing
+// without a check reaches one (framesplit.CheckedReach, which refused
+// all four builds while the body was split); no split body of it is in
+// the program or the none/arm64 object, on both backends; and the
+// program runs.
+func TestStackNoPanic(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program per backend and target")
+	}
+	std, _ := filepath.Abs("../../std")
+	src, _ := filepath.Abs("testdata/stackwrap/nopanic.dx")
+	split := func(path string) []string {
+		f, err := elf.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		syms, _ := f.Symbols()
+		var bodies []string
+		for _, s := range syms {
+			if strings.Contains(s.Name, "quiet") && strings.Contains(s.Name, "__dxbody") {
+				bodies = append(bodies, s.Name)
+			}
+		}
+		return bodies
+	}
+	for _, c := range []struct{ backend, target string }{{"c", ""}, {"llvm", ""}, {"c", "none/arm64"}, {"llvm", "none/arm64"}} {
+		name := c.backend + "/" + c.target
+		if c.backend == "llvm" || c.target != "" {
+			if _, err := exec.LookPath("clang"); err != nil {
+				t.Logf("%s: no clang", name)
+				continue
+			}
+		}
+		out := filepath.Join(t.TempDir(), "nopanic")
+		args := []string{"build", "-backend=" + c.backend, "-o", out, src}
+		if c.target != "" {
+			args = []string{"build", "-backend=" + c.backend, "-target", c.target, "-o", out + ".o", src}
+			out += ".o"
+		}
+		cmd := exec.Command(driver(t), args...)
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+		if o, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s: build: %v\n%s", name, err, o)
+			continue
+		}
+		if runtime.GOOS == "linux" {
+			if b := split(out); len(b) > 0 {
+				t.Errorf("%s: the @nopanic function is split: %v", name, b)
+			}
+		}
+		if c.target == "" {
+			if o, err := exec.Command(out).CombinedOutput(); err != nil || string(o) != "1\n" {
+				t.Errorf("%s: %v, want 1:\n%s", name, err, o)
+			}
+		}
+	}
+}
+
+// TestStackTrace checks that a split function is one line of a panic's
+// trace, on both backends: the wrapper keeps the function's name and its
+// body is X__dxbody (ll_X__dxbody under LLVM, with ll_X and X above it),
+// and the trace once named the body as a second frame,
+// main.loud[__dxbody] (#2396). Under LLVM the split once dropped the
+// module's debug information, its DISubprogram attached to the wrapper
+// and the body both, and the trace had no line.
+func TestStackTrace(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program per backend")
+	}
+	std, _ := filepath.Abs("../../std")
+	src, _ := filepath.Abs("testdata/stackwrap/trace.dx")
+	traces := map[string]string{}
+	for _, backend := range []string{"c", "llvm"} {
+		if backend == "llvm" {
+			if _, err := llvmClang(); err != nil {
+				t.Logf("no clang for the LLVM backend")
+				continue
+			}
+		}
+		out := filepath.Join(t.TempDir(), "trace")
+		cmd := exec.Command(driver(t), "build", "-g", "-backend="+backend, "-o", out, src)
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+		if o, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: build: %v\n%s", backend, err, o)
+		}
+		if runtime.GOOS == "linux" {
+			f, err := elf.Open(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			syms, _ := f.Symbols()
+			f.Close()
+			split := false
+			for _, s := range syms {
+				split = split || strings.Contains(s.Name, "loud") && strings.HasSuffix(s.Name, "__dxbody")
+			}
+			if !split {
+				t.Errorf("%s: loud is not split, so the trace tests nothing", backend)
+			}
+		}
+		o, err := exec.Command(out).CombinedOutput()
+		if err == nil || !strings.Contains(string(o), "panic: loud") {
+			t.Fatalf("%s: want a panic, got %v:\n%s", backend, err, o)
+		}
+		tr := strings.Join(traceLines(string(o)), "\n")
+		if strings.Contains(tr, "dxbody") || strings.Count(tr, "at main.loud (") != 1 || !strings.Contains(tr, "trace.dx:21)") {
+			t.Errorf("%s: want main.loud once, with its line, and no body in the trace:\n%s", backend, tr)
+		}
+		traces[backend] = tr
+	}
+	if c, ll := traces["c"], traces["llvm"]; ll != "" && c != ll {
+		t.Errorf("the LLVM backend's trace is not the C one's:\nC:\n%s\nLLVM:\n%s", c, ll)
 	}
 }

@@ -509,3 +509,54 @@ func TestCopiesCalled(t *testing.T) {
 		}
 	}
 }
+
+// irDebugModule is a module built with -g: big's DISubprogram is
+// attached to its definition, and its instructions have locations in it.
+const irDebugModule = `define i64 @big(i64 %n) !dbg !5 {
+entry:
+	%a = alloca [40000 x i8], align 16, !dbg !8
+	call void @sink(ptr %a), !dbg !8
+	ret i64 %n, !dbg !8
+}
+
+declare void @sink(ptr)
+
+!llvm.dbg.cu = !{!0}
+!llvm.module.flags = !{!3, !4}
+!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: "deox", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug)
+!1 = !DIFile(filename: "m.dx", directory: "/")
+!3 = !{i32 2, !"Debug Info Version", i32 3}
+!4 = !{i32 7, !"Dwarf Version", i32 5}
+!5 = distinct !DISubprogram(name: "main.big", linkageName: "big", scope: !1, file: !1, line: 1, type: !6, scopeLine: 1, spFlags: DISPFlagDefinition, unit: !0)
+!6 = !DISubroutineType(types: !7)
+!7 = !{}
+!8 = !DILocation(line: 2, column: 5, scope: !5)
+`
+
+// TestSplitIRDebug splits a function of a module built with -g: its
+// DISubprogram stays with the body, which holds its code, after the
+// noinline the split adds, and the wrapper has none. Attached to both, as first written, it made the
+// module's debug information invalid, and clang dropped all of it,
+// every line of an LLVM -g trace (TestStackTrace, #2396).
+func TestSplitIRDebug(t *testing.T) {
+	out, _, err := SplitIR(irDebugModule, map[string]int64{"big": 40016}, "i64", 64*1024, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "define internal i64 @big__dxbody(i64 %n) noinline !dbg !5 {") || !strings.Contains(out, "define i64 @big(i64 %n) {") {
+		t.Errorf("the DISubprogram is not the body's alone:\n%s", out)
+	}
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("no clang")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "m.ll")
+	if err := os.WriteFile(src, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := exec.Command(clang, "-O0", "-c", "-Wno-override-module", "-o", filepath.Join(dir, "m.o"), src).CombinedOutput()
+	if err != nil || strings.Contains(string(msg), "debug info") {
+		t.Errorf("clang on the split module: %v\n%s\n%s", err, msg, out)
+	}
+}

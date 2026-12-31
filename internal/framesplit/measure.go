@@ -44,8 +44,10 @@ func SU(obj string) string {
 // compile runs the compiler on it into tmp, and split splits the
 // functions it is given (SplitC for C, SplitIR for IR): always in the
 // unit as generated, every function split so far with its body's need,
-// and it returns every body it made.
-func Measure(cacheObj func(c string) string, src, c string, margin int64, compile func(tmp string) (string, error), split func(c string, fns map[string]int64) (string, map[string]int64, error)) (obj, out string, err error) {
+// and it returns every body it made. also are other units the compile
+// links in (the whole-bitcode path's C), where a @nopanic body may be
+// defined: none is split (noPanicBody).
+func Measure(cacheObj func(c string) string, src, c string, margin int64, compile func(tmp string) (string, error), split func(c string, fns map[string]int64) (string, map[string]int64, error), also ...string) (obj, out string, err error) {
 	defer func() {
 		// The driver prints a unit's output, not its error: a frame
 		// error is said there too.
@@ -101,7 +103,28 @@ func Measure(cacheObj func(c string) string, src, c string, margin int64, compil
 			return obj, out, nil
 		}
 		over := Check(frames, threshold, margin, bodies)
+		var kept []Over
+		for _, o := range over {
+			fn := Source(o.Func)
+			if o.Body || strings.HasSuffix(fn, BodySuffix) || bodies[fn+BodySuffix] != 0 {
+				kept = append(kept, o)
+				continue
+			}
+			if noPanicBody(fn, append([]string{orig}, also...)) {
+				// Its frame is in the tree its entry checked whole before
+				// entering it (DX_STACK_NEED), and a wrapper's check could
+				// panic in @nopanic code: never split.
+				continue
+			}
+			kept = append(kept, o)
+		}
+		over = kept
 		if len(over) == 0 {
+			// The unit as compiled: nothing without a check of its own
+			// reaches one, the split's wrappers among them.
+			if err := CheckedReach(append([]string{c}, also...)...); err != nil {
+				return "", out, err
+			}
 			return obj, out, nil
 		}
 		var why []string
@@ -178,4 +201,28 @@ func FreeMargin(flags []string) int64 {
 		}
 	}
 	return margin
+}
+
+// noPanicBody says whether name, in one of the unit texts (C or IR), is
+// a function that goes without a prologue check inside a bound cgen
+// checks for it at its entry, and so is never split: a wrapper's check
+// would add a panic where cgen promised none, in @nopanic code that may
+// run in an interrupt (#2396). In C, a @nopanic function's body, which
+// cgen names _np, its entry checking the whole tree it reaches
+// (DX_STACK_NEED, nopanic.go); C's other unchecked functions (a bridge,
+// a closure's thunk) are split as any. In IR, a function's definition
+// (ll_) without the check: a @nopanic body, its C entry checking its
+// tree, or a leaf, whose chain cgen holds to its leaf budget (leaf.go).
+// The IR has no bridges; its llu_ handlers, which run a frame's cleanups
+// as a panic unwinds it, are split as any.
+func noPanicBody(name string, texts []string) bool {
+	for _, text := range texts {
+		if start, end, _, err := findDefinition(text, name); err == nil {
+			return strings.HasSuffix(name, "_np") && !strings.Contains(text[start:end], "DX_STACK_CHECK()")
+		}
+		if start, end, _, err := findIRDefinition(text, name); err == nil {
+			return strings.HasPrefix(name, "ll_") && !strings.Contains(text[start:end], "stack.over:")
+		}
+	}
+	return false
 }

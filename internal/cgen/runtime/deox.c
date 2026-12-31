@@ -4411,6 +4411,15 @@ static bool dx_bt_demangle(const char *sym, dx_bt_buf *b) {
 		whole[inplace - sym] = '\0';
 		sym = whole;
 	}
+	/* The body of a function whose frame was split, below the wrapper
+	 * that checks the stack for it (internal/framesplit, #2358): it is
+	 * the function. */
+	const char *body = strstr(sym, "__dxbody");
+	if (body != NULL && body[8] == '\0' && (size_t)(body - sym) < sizeof whole) {
+		memmove(whole, sym, (size_t)(body - sym));
+		whole[body - sym] = '\0';
+		sym = whole;
+	}
 	dx_bt_prefix(&sym, "ll_"); /* the LLVM backend's definitions */
 	if (strcmp(sym, "dxf_panic") == 0) return false; /* says nothing the message has not */
 	if (dx_bt_prefix(&sym, "dxc_fn")) {
@@ -4944,6 +4953,10 @@ static void dx_bt_lines(const dx_bt_image *im, dx_bt_frame *fr, int n, bool sort
 static bool dx_bt_entry_of(const char *prev, const char *sym) {
 	if (sym == NULL || prev == NULL) return false;
 	if (strncmp(prev, "ll_", 3) == 0 && strcmp(prev + 3, sym) == 0) return true;
+	/* A split function's wrapper above its body, X above X__dxbody
+	 * (#2358): one frame, the body's, whose line is the call's. */
+	size_t sl = strlen(sym);
+	if (strncmp(prev, sym, sl) == 0 && strncmp(prev + sl, "__dxbody", 8) == 0 && (prev[sl + 8] == '\0' || prev[sl + 8] == '.')) return true;
 	if (strncmp(prev, "dxc_fnll", 8) != 0 || strncmp(sym, "dxc_c", 5) != 0) return false;
 	const char *a = prev + 8, *b = sym + 5;
 	while (*a >= '0' && *a <= '9' && *a == *b) a++, b++;

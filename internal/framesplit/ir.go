@@ -63,11 +63,22 @@ func SplitIRWith(src string, fns map[string]int64, ip string, margin int64, free
 			bodyAttrs = strings.TrimSpace(attrs + " noinline")
 		}
 		bodyAttrs = strings.ReplaceAll(" "+bodyAttrs+" ", " alwaysinline ", " ")
+		// The attachments (!dbg !N) come after the attributes: an
+		// attribute written after one, noinline added above, does not
+		// parse.
+		if md := irDbgAttach.FindAllString(bodyAttrs, -1); len(md) > 0 {
+			bodyAttrs = strings.Join(strings.Fields(irDbgAttach.ReplaceAllString(bodyAttrs, "")+strings.Join(md, "")), " ")
+		}
 		def := src[start:end]
 		bodyDef := "define internal " + ret + " @" + body + "(" + params + ") " + strings.TrimSpace(bodyAttrs) + " {" + def[len(header)+2:]
-		wrapper := irWrapper(header, name, body, ret, params, need, ip, margin)
+		// The function's debug information stays with its body, which
+		// holds its code: a DISubprogram attached to two functions is
+		// invalid, and clang drops a module's whole debug information
+		// for it, every line of a -g trace with it (TestStackTrace).
+		wrapHeader := irDbgAttach.ReplaceAllString(header, "")
+		wrapper := irWrapper(wrapHeader, name, body, ret, params, need, ip, margin)
 		if free {
-			wrapper = irWrapperFree(header, name, body, ret, params, need, ip)
+			wrapper = irWrapperFree(wrapHeader, name, body, ret, params, need, ip)
 		}
 		inl := ""
 		if irInlinable(src, header, attrs, def) {
@@ -185,6 +196,9 @@ func irInlinable(src, header, attrs, def string) bool {
 // irDynamicAlloca matches an alloca whose count is a value, not a
 // constant.
 var irDynamicAlloca = regexp.MustCompile(`= alloca [^,\n]+, i\d+ %`)
+
+// irDbgAttach is a definition's attachment of its DISubprogram.
+var irDbgAttach = regexp.MustCompile(` !dbg ![0-9]+`)
 
 // DefinesIR says whether the module src defines @name.
 func DefinesIR(src, name string) bool {
