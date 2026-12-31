@@ -1,7 +1,8 @@
 // A zero-sized element, [0]u8, through every container and operation
-// that takes an element's size (TestZeroSizedElements, #2492): both
-// backends give [0]T a size of 0, as C does, and the runtime divides by
-// no element size, nor allocates 0 bytes where malloc(0) may be NULL.
+// that takes an element's size, a set among them (TestZeroSizedElements,
+// #2492): both backends give [0]T a size of 0, as C does, and the
+// runtime divides by no element size, nor allocates 0 bytes where
+// malloc(0) may be NULL.
 struct Only {
     a: [0]u8
 }
@@ -49,6 +50,14 @@ fn main() {
     let mut zc = Map.with_capacity[[0]u8, [0]u8](8)
     zc[[0]u8{}] = [0]u8{}
     println(f"map zero entry {zz.len()} {zc.len()}")
+    let mut st: Set[[0]u8] = [[0]u8]{}
+    for i in 0..5 { discard st.insert([0]u8{}) }
+    let had = st.contains([0]u8{})
+    let mut sc = Set.with_capacity[[0]u8](4)
+    discard sc.insert([0]u8{})
+    println(f"set {st.len()} {had} {sc.len()} {sc.items().len()}")
+    discard st.remove([0]u8{})
+    println(f"set remove {st.len()} {st.contains([0]u8{})}")
     let o: Option[[0]u8] = Some([0]u8{})
     println(f"option {o.is_some()}")
     let mut d = Deque[[0]u8]()
