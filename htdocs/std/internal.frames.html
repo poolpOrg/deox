@@ -73,7 +73,21 @@ frame, where the frames of the calls the caller makes lie.</p>
 <h3 id="clear"><a href="#clear">fn clear</a></h3>
 <pre>pub fn clear()</pre>
 <p>Zeroes the 64 KiB of stack below the caller&#39;s frame, so that what a
-read finds there is what came after.</p>
+read finds there is what came after. One array of 64 KiB was over
+half the stack&#39;s margin, and every frames test program had a split
+function and compiled twice for it (#2436). Frames of smaller arrays
+one under another leave what lay in their other slots, which nothing
+writes, and those may hold what a test&#39;s setup left (LLVM&#39;s left a
+piece of it, as clear&#39;s own locals did): so clear has none, the
+stack from 8 KiB down to 68 KiB under it is written a word at a time
+(clear_deep), and then a 12 KiB array right under its frame zeroed
+(clear_top), over where clear_deep&#39;s frame and its calls lay. The
+frame of the wipe clear_top calls is left under its array: a pointer
+and a length. Nothing checks those words are the stack&#39;s, and a
+task&#39;s stack has no guard between it and the next of its slab
+(asm&#39;s and rename&#39;s reviews): so first a checked frame proves them
+(room), and a stack without the room panics &#34;stack overflow&#34;, as
+the one frame&#39;s check did, before any word is written.</p>
 <h3 id="calls"><a href="#calls">fn calls</a></h3>
 <pre>pub fn calls()</pre>
 <p>Records, called first in a frame test&#39;s helper, where the frames of
