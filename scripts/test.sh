@@ -503,31 +503,22 @@ job_frontend() {
 }
 
 # The driver's tests of ten seconds or more, in seconds on a GitHub
-# runner (each the median of three green runs of main, 30 December:
-# 52679555288, 52694894356, 52695471626), which spread its shards
-# evenly (shard_pattern); the others count three (they average two).
-# The ones of 13 December had gone stale (TestWebJSPI weighed 23 and
-# took 263) and left one shard of three at 1599 to 1670 of its 1800 s,
-# until it timed out on 439686914 (#2319). TestCheckTrees, whose 23
-# subtests run in parallel, is its RUN-to-PASS span in main's run
-# 52783184926 (185 s; its own line reads 0.04 s, test_times), and
-# four more whose subtests run in parallel read there by test_times
-# (TestCrossObjects 32, TestLibInitCallsBack 22, TestReproducibleBuilds
-# 14, TestSimStdNet 10), until then dealt at 3. These weights, unweighted
-# tests at three, deal main's tree at 6ad3f7622 into five shards of 882,
-# 882, 879, 879 and 881 s (ci.yml's driver job says why five).
-# TestCryptoStackDepth (#2405), added since, took 36 and 39 s on main's
-# runs 52881754628 and 52882458771 (#2427); its 38 joins without a new
-# deal, as does TestDebugObjectsOneContent's 47 (#2419: 57 and 37 s on
-# 52882458771 and 52898377699, #2432), and TestBoardAllocFail's 63 (#2374:
-# 63 s on #2434's quick dispatch 52905499702, a quick runner's figure).
-# TestFreestandingQemuUser (#2431) took 91 s on main's run 52918493622
-# and joins at 91. TestSimStdNet's 10 was test_times reading 52 s of
-# parallel subtests as 13; it is 42, the median of 39, 52 and 42 s on
-# 52918493622, 52915366028 and 52904443219 (#2437). stale_weights warns
-# when one is off by twice or more again, and fails when a shard nears
-# driver_timeout.
-driver_weights='TestWebJSPI=263 TestFreestanding=198 TestCheckTrees=185 TestThreadSanitizerSeesTasks=180 TestBackendsAgreeOnExamples=153 TestCycleDropPhases=109 TestCrossBuildRuns=105 TestFreestandingQemuUser=91 TestHostTargetIsIdentical=80 TestCortexMBlink=79 TestClosureSharesUnderSanitizers=73 TestWebJSPIBrowser=67 TestUIRouteBrowser=66 TestWasmExamples=64 TestBoardAllocFail=63 TestWeb=55 TestUIBrowser=54 TestWebBrowser=50 TestDeadlock=48 TestDropPanicOnce=48 TestParallelUnits=48 TestDebugObjectsOneContent=47 TestUITodoServedBrowser=46 TestUIInputsBrowser=45 TestTodoBrowser=44 TestUIOpsBrowser=43 TestSimStdNet=42 TestMutexPoison=40 TestUILinkBrowser=40 TestUIOrderBrowser=39 TestCryptoStackDepth=38 TestUIEventsBrowser=38 TestUIHydrateBrowser=38 TestWebSocketBrowser=38 TestUIDefaultsBrowser=37 TestUIFocusBrowser=37 TestUISVGBrowser=37 TestUIFloodBrowser=36 TestUILiveBrowser=36 TestUIBurstBrowser=35 TestCWords=32 TestCrossObjects=32 TestUIDropBrowser=29 TestWebSocket=29 TestWasmTests=27 TestWasmTasks=26 TestWasmPageNoPrintf=25 TestOptionOrder=24 TestWebPageLoadsItsJS=24 TestJupyter=23 TestUIHydrateBench=23 TestAllocFailure=22 TestBoot=22 TestLibInitCallsBack=22 TestAllocSites=21 TestUINestedBrowser=21 TestAllocSiteRows=20 TestHandoffStress=20 TestRV32VirtBlink=20 TestBackendsAgree=19 TestFreeAsm=19 TestSimQuic=19 TestUnusedTablesAreDropped=19 TestWasmSim=19 TestCacheIsPerTarget=18 TestPanicKeepsHolds=18 TestUIBench=18 TestWasmEndCollect=18 TestWebPageBudget=18 TestBuildCover=17 TestStreamNamedFields=16 TestCoverLLVMBuild=15 TestGlobalsAtomic=15 TestHTTPSender=15 TestLandingPads=15 TestSimdWasm=15 TestWasmTraceNames=14 TestReproducibleBuilds=14 TestFastCache=13 TestSchedStatsThreadSanitizer=13 TestTypedJSON=13 TestWebJSComments=13 TestAllocSiteRowsSim=12 TestCArchiveMainThread=12 TestConstHeap=12 TestVersion=12 TestBuildValues=11 TestCPUProfileTasks=11 TestDebugCache=11 TestDeepCollectWasi=11 TestParkDropNative=11 TestWebTests=11 TestAudit=10 TestCPUProfileHotFunction=10'
+# runner: each the median, by test_times, of main's last three green
+# runs of 31 December (53027710559, 53026579393, 53020944126), which
+# spread its shards evenly (shard_pattern); the others count three
+# (they average two). TestFreeRuntimeNoWideDivision, in one of those,
+# is the median of its 34, 33 and 31 s there and on main's runs
+# 53033413018 and 53034211287. Four tests added since then
+# (TestDefaultLinkIsKept, TestStaticArchiveRebuilds,
+# TestSwitchLeafInterrupt, TestSwitchHostHandlerOverrun) took 9, 8, 5
+# and 4 s on 53034211287 and count three. These weights deal main's
+# 417 driver tests at 4e7901cff into five shards of 1070 to 1073 s
+# (ci.yml's driver job says why five). The last refresh, of 30
+# December, weighed 94 tests, TestWebJSPI at 263 (now 169) and
+# TestCheckTrees at 185 (now 260, its longest subtest the floor since
+# #2443). stale_weights warns when one is off by twice or more again,
+# and fails when a shard nears driver_timeout.
+driver_weights='TestCheckTrees=260 TestFreestanding=245 TestThreadSanitizerSeesTasks=172 TestWebJSPI=169 TestBackendsAgreeOnExamples=156 TestCycleDropPhases=118 TestCrossBuildRuns=106 TestBootIrqSum=101 TestCortexMBlink=95 TestDebugObjectsOneContent=89 TestFreestandingQemuUser=83 TestWasmExamples=79 TestHostTargetIsIdentical=77 TestWebJSPIBrowser=73 TestClosureSharesUnderSanitizers=69 TestWeb=59 TestDropPanicOnce=51 TestUIBrowser=50 TestUITodoServedBrowser=50 TestTodoBrowser=48 TestUIOpsBrowser=48 TestDeadlock=47 TestParallelUnits=45 TestUIDropBrowser=45 TestBoardAllocFail=44 TestUIInputsBrowser=43 TestUIDefaultsBrowser=42 TestUIFocusBrowser=42 TestEditedHeaderRebuilds=41 TestUIHydrateBrowser=41 TestUILinkBrowser=40 TestUIRouteBrowser=40 TestUISVGBrowser=40 TestWebBrowser=40 TestBoot=39 TestCWords=39 TestUINestedBrowser=39 TestCrossObjects=38 TestMutexPoison=38 TestUIEventsBrowser=38 TestUIFloodBrowser=38 TestUIBurstBrowser=36 TestUILiveBrowser=36 TestWebSocketBrowser=36 TestFreeRuntimeNoWideDivision=33 TestSimStdNet=33 TestUIOrderBrowser=33 TestWasmPageNoPrintf=32 TestLibInitCallsBack=30 TestWasmTests=30 TestWebSocket=30 TestFreeAsm=29 TestCryptoStackDepth=27 TestOptionOrder=27 TestAllocSiteRows=26 TestPanicKeepsHolds=26 TestRV32VirtBlink=26 TestWasmTasks=25 TestWasmSim=24 TestCacheIsPerTarget=23 TestHandoffStress=23 TestWebPageLoadsItsJS=22 TestAllocFailure=21 TestUIBench=21 TestUnusedTablesAreDropped=21 TestAllocSites=20 TestOwnHeaderRebuilds=20 TestSchedStatsThreadSanitizer=20 TestSDKRootRebuilds=20 TestStreamNamedFields=19 TestWasmEndCollect=19 TestBuildCover=18 TestUIHydrateBench=18 TestJupyter=17 TestReproducibleBuilds=17 TestSimQuic=17 TestTypedJSON=17 TestWebPageBudget=17 TestAllocSiteRowsSim=16 TestBackendsAgree=16 TestDebugBuildKeepsRelativePaths=16 TestHeaderEnvRebuilds=16 TestHTTPSender=16 TestStackUse=16 TestCArchiveMainThread=15 TestHeaderEditedDuringCompile=15 TestSimdWasm=15 TestSpareWorkerRefused=15 TestWasmTraceNames=15 TestAudit=14 TestBuildValues=14 TestDeepCollectWasi=14 TestFastCache=14 TestAuditWeb=13 TestCoverLLVMBuild=13 TestCPUProfileBlocked=13 TestParkDropNative=13 TestShadowingHeaderRebuilds=13 TestVersion=13 TestWebJSComments=13 TestCacheEntryStaysUnderAnArchiver=12 TestConstHeap=12 TestCPUProfileForeign=12 TestCSharedUnload=12 TestDebugFlagsKeepRelativePaths=12 TestLandingPads=12 TestScrubMarkFollowsTask=12 TestStackWrap=12 TestCPUProfileDebugLines=11 TestCPUProfileHotFunction=11 TestCStrdupExport=11 TestFreeIRNoRedZone=11 TestGlobalsAtomic=11 TestSwitchIrqSum=11 TestBranchEnv=10 TestCArchive=10 TestDebugCache=10 TestSanitizerKnowsTheTaskStacks=10 TestSpareWorkerRefusedTwice=10 TestWasmMutexPoison=10'
 # The driver's go test -timeout, which stale_weights measures each
 # shard's time against.
 driver_timeout=30m
