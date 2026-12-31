@@ -101,6 +101,12 @@ library cmd/deox/sim_test.go TestSimSqlite
 library cmd/deox/sim_test.go TestSimStdNet
 library cmd/deox/sim_test.go TestSimStdTime
 library cmd/deox/stack_test.go buildStack
+library cmd/deox/stackwrap_test.go TestStackDebugCache
+library cmd/deox/stackwrap_test.go TestStackNoPanic
+library cmd/deox/stackwrap_test.go TestStackTrace
+library cmd/deox/stackwrap_test.go TestStackUse
+library cmd/deox/stackwrap_test.go TestStackWide
+library cmd/deox/stackwrap_test.go TestStackWrap
 library cmd/deox/staticbox_test.go TestStaticBox
 library cmd/deox/strdup_test.go TestCStrdupExport
 library cmd/deox/target_test.go crossBuildRuns
@@ -192,6 +198,7 @@ library internal/cgen/evalorder_test.go orderBuilds
 library internal/cgen/files_test.go filesTools
 library internal/cgen/floatstructs_test.go TestFloatStructs
 library internal/cgen/fpcontract_test.go TestNoFPContract
+library internal/cgen/framescrub_test.go TestFrameDynamicIsScrubPad
 library internal/cgen/fstrbound_test.go TestFStringBound
 library internal/cgen/gtk_test.go TestGTKSample
 library internal/cgen/halfffi_test.go TestHalfFFI

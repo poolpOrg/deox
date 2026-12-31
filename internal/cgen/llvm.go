@@ -666,6 +666,10 @@ func (l *llGen) stackCheck(start string, emit func(string, ...any), block func(s
 			cc = "preserve_mostcc "
 		}
 		l.declare("dx_stack_strip", "declare "+cc+"i32 @dx_stack_strip() cold nounwind readonly")
+		// The stack pointer after the frame, masked to its place in its
+		// stack, as deox.h's DX_STACK_CHECK: sound because no frame is
+		// larger than half the margin, a larger one being split, its
+		// body's frame checked by its wrapper before it exists (#2358).
 		m, a := l.tmp(), l.tmp()
 		emit("%s = load %s, ptr @dx_stack_mask", m, ip)
 		emit("%s = and %s %s, %s", a, ip, p, m)

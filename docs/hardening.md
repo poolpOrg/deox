@@ -235,8 +235,9 @@ What a release build adds, by target:
   the runtime's C does not need, its sizes being known.
 - A debug build gets them too, but `_FORTIFY_SOURCE`, which glibc
   refuses without optimisation; so does a `-fast` one, which is never
-  a release. What tcc compiles there gets none, tcc knowing none of
-  them, and is linked without `-pie`, its objects not being
+  a release. A fast build leaves tcc out while its frames cannot be
+  measured (#2358); what tcc compiled got none of them, tcc knowing
+  none, and was linked without `-pie`, its objects not being
   position-independent.
 - Windows has no stack protector by default because mingw-w64's needs
   libssp on some distributions, which deox would then have to find.
