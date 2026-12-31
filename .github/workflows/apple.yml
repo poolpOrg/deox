@@ -334,8 +334,11 @@ jobs:
           ALLOW_SKIPS: '.'
         run: |
           read -r pkg re extra <<< "$TESTS"
-          if ! [[ $pkg =~ ^\./[A-Za-z0-9_./-]*$ ]] || [ -z "$re" ] || [ -n "$extra" ]; then
-            echo "::error title=tests::tests is \"PKG REGEX\", a package under ./ and go test's -run, not '$TESTS'"
+          if ! [[ $pkg =~ ^\./[A-Za-z0-9_./-]*$ ]] || [ -z "$re" ] || [ -n "$extra" ] || [[ $TESTS == *[$'\n\r']* ]]; then
+            # The input on one line: a newline in it would start a line
+            # the runner reads as a command of its own (syntax's review).
+            shown=${TESTS//[$'\n\r']/ }
+            echo "::error title=tests::tests is \"PKG REGEX\" on one line, a package under ./ and go test's -run, not '$shown'"
             exit 1
           fi
           PATH="$(brew --prefix openssl@3)/bin:$PATH" scripts/ci-test.sh "$pkg" -timeout 40m -run "$re"
