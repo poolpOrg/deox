@@ -8,7 +8,6 @@ import (
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
-	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -122,6 +121,11 @@ func (g *Gen) noPanicNeed(fn *types.Func, binds map[*types.TypeParam]types.Type)
 		}
 		deepest = max(deepest, n)
 	}
+	// A function or a closure the body names as a value, other than
+	// one a call above counts: framesplit.MeasuredNeeds counts its tree
+	// on top of the deepest callee's, its checked thunk's (dxfr_) or its
+	// face's alike, and so does the bound.
+	deepest += g.valuesNeed(fn.Decl.Body, binds, g.passedArgs(passing))
 	need := depth*(g.noPanicFrame(fn, binds)+level) + deepest
 	g.npNeeds[key] = need
 	return need
@@ -254,14 +258,6 @@ func (g *Gen) noPanicDepth(fn *types.Func) int {
 		return int(min(n, 1<<20))
 	}
 	return 1
-}
-
-// noPanicMark is what a body of the set says of its bound in its text,
-// for framesplit.MeasuredNeeds: the need its entry checks, and how many
-// of its own frames that counts. C writes it as a comment, IR after a
-// ";", the text after the marker the same.
-func noPanicMark(need, depth int) string {
-	return fmt.Sprintf("/* %s need=%d depth=%d */", framesplit.NeedMark, need, depth)
 }
 
 // noPanicApart reports whether a recursive body of the set other than
@@ -470,6 +466,7 @@ func (g *Gen) closureNeed(lit *ast.FuncLit, binds map[*types.TypeParam]types.Typ
 		}
 	}
 	deepest := 0
+	var passing []*checker.CallInfo
 	walkNodes(lit, func(n any) {
 		switch x := n.(type) {
 		case *ast.BindPat:
@@ -488,6 +485,7 @@ func (g *Gen) closureNeed(lit *ast.FuncLit, binds map[*types.TypeParam]types.Typ
 				}
 				args, _ := g.argsNeed(ci, binds, nil)
 				deepest = max(deepest, g.noPanicNeed(ci.Fn, sub)+args)
+				passing = append(passing, ci)
 			}
 		}
 		if e, isExpr := n.(ast.Expr); isExpr {
@@ -500,7 +498,9 @@ func (g *Gen) closureNeed(lit *ast.FuncLit, binds map[*types.TypeParam]types.Typ
 			}
 		}
 	})
-	return own + deepest
+	// What it names as a value, as noPanicNeed counts it: framesplit
+	// holds a face closure's code to this need (its mark).
+	return own + deepest + g.valuesNeed(lit, binds, g.passedArgs(passing))
 }
 
 // faceKey is a callee's parameter, by index.
@@ -692,6 +692,59 @@ func (g *Gen) faceKept(fn *types.Func, i int) bool {
 		g.faceOK[k] = ok
 	}
 	return ok
+}
+
+// passedArgs are the arguments argsNeed counts at the calls passing.
+func (g *Gen) passedArgs(passing []*checker.CallInfo) map[ast.Expr]bool {
+	out := map[ast.Expr]bool{}
+	for _, ci := range passing {
+		for _, a := range ci.Args {
+			if a != nil {
+				out[unparen(a)] = true
+			}
+		}
+	}
+	return out
+}
+
+// valuesNeed is the most a function or a closure that n names as a
+// value, and not passed where argsNeed counts it (skip), may take when
+// it is called: a function's bound and its thunk's frames, a closure's
+// own (closureNeed).
+func (g *Gen) valuesNeed(n any, binds map[*types.TypeParam]types.Type, skip map[ast.Expr]bool) int {
+	called := map[ast.Expr]bool{}
+	walkNodes(n, func(m any) {
+		if x, ok := m.(*ast.CallExpr); ok {
+			called[unparen(x.Fun)] = true
+		}
+	})
+	most := 0
+	walkNodes(n, func(m any) {
+		switch x := m.(type) {
+		case *ast.Ident:
+			if called[x] || skip[x] {
+				return
+			}
+			f, ok := g.info.Uses[x].(*types.Func)
+			if !ok || f.Builtin || f.Extern != "" || f.Decl == nil || f.Decl.Body == nil || len(f.Sig.TypeParams) > 0 {
+				return
+			}
+			n := 0
+			if g.noPanicFn(f) {
+				n = g.noPanicNeed(f, nil)
+			} else if need, ok := g.leafNeed(f); ok {
+				n = need
+			} else {
+				n = g.leafLimit()
+			}
+			most = max(most, n+2*leafBase)
+		case *ast.FuncLit:
+			if x != n && !skip[x] {
+				most = max(most, g.closureNeed(x, binds)+leafBase)
+			}
+		}
+	})
+	return most
 }
 
 // argsNeed is what the function values passed at a call to call need,

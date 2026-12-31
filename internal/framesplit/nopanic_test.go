@@ -253,6 +253,38 @@ func TestMeasuredNeeds(t *testing.T) {
 	if err := CheckedReach(face); err != nil {
 		t.Errorf("a face to an unchecked body: %v", err)
 	}
+	// A closure passed as a face is marked as a body is (cgen,
+	// #2485): its code is a root of CheckedReach, so a call from it into
+	// a checked function is the reach it refuses, in C and in IR
+	// (rename's question on #2451). An ordinary closure, unmarked, is a
+	// checked value, and nothing follows it.
+	cclo := "static int noisy(int x) {\n\tDX_STACK_CHECK();\n\treturn x;\n}\n\n" +
+		"static int dxc_fn1(void *p, int x) {\n" + mark(200, 1) + "\treturn noisy(x);\n}\n"
+	if err := CheckedReach(cclo); err == nil || !strings.Contains(err.Error(), "dxc_fn1 goes without a stack check") || !strings.Contains(err.Error(), "reaches noisy") {
+		t.Errorf("a face closure calling a checked function: %v, want the reach refused", err)
+	}
+	irclo := "define void @ll_noisy() {\nentry:\n\tbr label %stack.over\nstack.over:\n\tret void\n}\n\n" +
+		"define void @dxc_fnll2(ptr %env) {\nentry:\n\t; /* " + NeedMark + " need=200 depth=1 */\n\tcall void @ll_noisy()\n\tret void\n}\n"
+	if err := CheckedReach(irclo); err == nil || !strings.Contains(err.Error(), "dxc_fnll2 goes without a stack check") {
+		t.Errorf("an IR face closure calling a checked function: %v, want the reach refused", err)
+	}
+	plain := strings.Replace(cclo, mark(200, 1), "\tDX_STACK_CHECK();\n", 1)
+	if err := CheckedReach(plain); err != nil {
+		t.Errorf("an ordinary closure, which checks: %v", err)
+	}
+	// A function passed as the ordinary value, its checked thunk dxfr_
+	// (wrap(triple) in #2485), is counted on top as cgen's bound counts
+	// it (syntax's question): hof2_np's tree is 32 + 40 + the thunk's 16
+	// + triple's entry 8 + triple_np's 4,000, over its need of 1,000.
+	thunks := []Frame{{Func: "hof2_np", Bytes: 32}, {Func: "takes_np", Bytes: 40}, {Func: "dxfr_triple", Bytes: 16}, {Func: "triple", Bytes: 8}, {Func: "triple_np", Bytes: 4000}}
+	thunk := "static int triple_np(int x) {\n" + mark(5000, 1) + "\treturn x;\n}\n\n" +
+		"static int triple(int x) {\n\tDX_STACK_NEED(5000);\n\treturn triple_np(x);\n}\n\n" +
+		"static int dxfr_triple(void *env, int a0) { (void)env; return triple(a0); }\n\n" +
+		"static int takes_np(fnv f) {\n" + mark(200, 1) + "\treturn f.fn(f.env, 1);\n}\n\n" +
+		"static int hof2_np(void) {\n" + mark(1000, 1) + "\treturn takes_np((fnv){ NULL, dxfr_triple, NULL });\n}\n"
+	if err := MeasuredNeeds(thunks, thunk); err == nil || !strings.Contains(err.Error(), "hof2_np's tree takes 4096 bytes") {
+		t.Errorf("a checked thunk's frames: %v, want hof2_np's tree to hold takes_np's and the thunk's", err)
+	}
 }
 
 // TestMeasureRefusesNeedUnderFrames: Measure, after a compile, holds a

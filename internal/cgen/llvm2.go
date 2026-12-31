@@ -14,6 +14,7 @@ import (
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
 )
@@ -1723,6 +1724,9 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	// counts it (nopanic.go).
 	if lit != nil && !task && !l.closureScrub && l.g.faceLit(lit) {
 		fn.noPanic = true
+		// Marked as a @nopanic body is (framesplit).
+		fn.body.WriteString(framesplit.NeedLineIR(l.g.closureNeed(lit, l.g.currentBinds()), 1) + "\n")
+		l.npMarked++
 		l.emit("br label %%start")
 	} else {
 		l.stackCheck("start", l.emit, l.block)

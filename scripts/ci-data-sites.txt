@@ -257,6 +257,7 @@ library internal/cgen/no128_test.go TestWideOpsWithoutInt128
 library internal/cgen/noinline_test.go TestNoinline
 library internal/cgen/noinline_units_test.go TestNoinlineInUnits
 library internal/cgen/nopanicface_test.go TestNopanicFace
+library internal/cgen/nopanicmarks_test.go TestNopanicMarksRead
 library internal/cgen/onexitleaf_test.go TestOnexitLeaf
 library internal/cgen/operands_test.go TestOperandsEvaluated
 library internal/cgen/optniche_test.go TestOptionNicheHandles

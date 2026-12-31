@@ -141,10 +141,26 @@ type def struct {
 // cleanups as a panic unwinds it, call what the cleanups call: neither
 // is.
 func (d def) unchecked(name string) bool {
+	if isClosureCode(name, d.ir) && countMarks(d.text) > 0 {
+		// A closure passed as a face, whose code cgen marks as it marks
+		// a @nopanic body (#2485): it runs without a check.
+		return !d.checks()
+	}
 	if d.ir {
 		return strings.HasPrefix(name, "ll_") && !d.checks()
 	}
 	return strings.HasSuffix(name, "_np") && !strings.Contains(d.text, "DX_STACK_CHECK()")
+}
+
+// isClosureCode says whether name is a closure's code as cgen names it:
+// dxc_fn<n> in C, dxc_fnll<n> in IR.
+func isClosureCode(name string, ir bool) bool {
+	prefix := "dxc_fn"
+	if ir {
+		prefix = "dxc_fnll"
+	}
+	n, ok := strings.CutPrefix(name, prefix)
+	return ok && n != "" && strings.Trim(n, "0123456789") == ""
 }
 
 // checks says whether the definition checks the stack where it can
@@ -185,10 +201,14 @@ func callees(defs map[string]def, name string) []string {
 // faceRefs are the functions defined in defs that name's body names as a
 // value, not called there: the faces cgen passes for a function value
 // in a @nopanic body (dxfn_np_NAME, which calls NAME's unchecked body,
-// #2485), and, with closures, a closure's code (dxc_), whose body a face
-// closure is. A C name is a word not followed by "(", an IR one an
-// "@NAME" not followed by "(".
-func faceRefs(defs map[string]def, name string, closures bool) []string {
+// #2485), and, with all, a closure's code (dxc_) and the checked thunk
+// of a function passed as the ordinary value (dxfr_NAME), whose frames
+// MeasuredNeeds counts as cgen's bound does, though their entries check.
+// CheckedReach follows faces alone: a checked thunk ends a path at its
+// check, rightly, and a closure passed as a face carries a mark of its
+// own, which makes its code a root (unchecked). A C name is a word not
+// followed by "(", an IR one an "@NAME" not followed by "(".
+func faceRefs(defs map[string]def, name string, all bool) []string {
 	d := defs[name]
 	body := d.text
 	if i := strings.IndexByte(body, '\n'); i >= 0 && i < len(body)-1 {
@@ -214,7 +234,7 @@ func faceRefs(defs map[string]def, name string, closures bool) []string {
 			k++
 		}
 		named := !d.ir || (i > 0 && body[i-1] == '@')
-		face := strings.HasPrefix(w, "dxfn_np_") || closures && strings.HasPrefix(w, "dxc_")
+		face := strings.HasPrefix(w, "dxfn_np_") || all && (strings.HasPrefix(w, "dxc_") || strings.HasPrefix(w, "dxfr_"))
 		if named && face && (k >= len(body) || body[k] != '(') && !seen[w] {
 			if _, ok := defs[w]; ok {
 				seen[w] = true
@@ -452,9 +472,59 @@ const NeedMark = "dx-np"
 // matches over a unit cost as much as the check it guards.
 const (
 	markPrefix = NeedMark + " need="
-	markC      = "\n\t/* " + markPrefix
-	markIR     = "\n\t; /* " + markPrefix
+	markLeadC  = "\t/* "
+	markLeadIR = "\t; /* "
+	markC      = "\n" + markLeadC + markPrefix
+	markIR     = "\n" + markLeadIR + markPrefix
+	bodiesC    = "/* " + NeedMark + " bodies="
+	bodiesIR   = "; " + NeedMark + " bodies="
 )
+
+// NeedLineC and NeedLineIR are the lines cgen writes at the top of a
+// @nopanic body's text, C's and IR's, without their newline: the one
+// source of the line the split reads, so that the two cannot drift
+// apart (asm's review: a mark written one tab off was read as none, and
+// every body went unchecked with every test passing).
+func NeedLineC(need, depth int) string {
+	return fmt.Sprintf("%s%s%d depth=%d */", markLeadC, markPrefix, need, depth)
+}
+
+func NeedLineIR(need, depth int) string {
+	return fmt.Sprintf("%s%s%d depth=%d */", markLeadIR, markPrefix, need, depth)
+}
+
+// BodiesLineC and BodiesLineIR are a unit's first line where it holds
+// @nopanic bodies: how many cgen marked, counted where it marks them.
+// The split reads exactly that many marks in the unit, or fails: a body
+// whose mark it cannot read is not taken as a unit without any.
+func BodiesLineC(n int) string { return fmt.Sprintf("%s%d */", bodiesC, n) }
+
+func BodiesLineIR(n int) string { return fmt.Sprintf("%s%d", bodiesIR, n) }
+
+// CountMarks is how many marks text holds where the split reads them.
+func CountMarks(text string) int { return countMarks(text) }
+
+// declaredBodies is the count a unit's bodies line gives, ok false for a
+// unit without one: a hand-written unit, or one with no @nopanic body.
+func declaredBodies(text string) (n int, ok bool, err error) {
+	for _, lead := range []string{bodiesC, bodiesIR} {
+		at := strings.Index(text, lead)
+		if at < 0 || (at > 0 && text[at-1] != '\n') {
+			continue
+		}
+		rest := text[at+len(lead):]
+		digits := rest
+		if i := strings.IndexAny(rest, " \n"); i >= 0 {
+			digits = rest[:i]
+		}
+		v, perr := strconv.Atoi(digits)
+		if perr != nil || v < 0 || strings.Trim(digits, "0123456789") != "" {
+			return 0, false, fmt.Errorf("internal: frame estimate: a unit's bodies line %q is not %sN", strings.SplitN(text[at:], "\n", 2)[0], lead)
+		}
+		return v, true, nil
+	}
+	return 0, false, nil
+}
 
 // countMarks is how many marks text holds, at their line.
 func countMarks(text string) int {
@@ -503,7 +573,8 @@ func parseMark(name, text string) (need, depth int64, ok bool, err error) {
 	}
 	need, err1 := strconv.ParseInt(ns, 10, 64)
 	depth, err2 := strconv.ParseInt(ds, 10, 64)
-	if err1 != nil || err2 != nil {
+	if err1 != nil || err2 != nil || depth < 1 {
+		// A body counts its own frame once at least (asm's nit).
 		return 0, 0, false, bad
 	}
 	return need, depth, true, nil
@@ -652,10 +723,15 @@ func readDefs(texts []string) (map[string]def, error) {
 		marked := 0
 		for name, d := range found {
 			n := countMarks(d.text)
-			if n > 0 && !(d.ir && strings.HasPrefix(name, "ll_")) && !(!d.ir && strings.HasSuffix(name, "_np")) {
+			if n > 0 && !(d.ir && strings.HasPrefix(name, "ll_")) && !(!d.ir && strings.HasSuffix(name, "_np")) && !isClosureCode(name, d.ir) {
 				return nil, fmt.Errorf("internal: frame estimate: a @nopanic body's mark was read in a definition named %s, not a body's: a header the split cannot read", name)
 			}
 			marked += n
+		}
+		if want, ok, err := declaredBodies(text); err != nil {
+			return nil, err
+		} else if ok && want != countMarks(text) {
+			return nil, fmt.Errorf("internal: frame estimate: unit %d of %d has %d @nopanic bodies, and the split reads %d marks in it: a mark it cannot read", i+1, len(texts), want, countMarks(text))
 		}
 		if n := countMarks(text); n != marked {
 			return nil, fmt.Errorf("internal: frame estimate: unit %d of %d has %d @nopanic bodies marked, of which %d were read as definitions: a header the split cannot read", i+1, len(texts), n, marked)

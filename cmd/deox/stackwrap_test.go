@@ -429,10 +429,12 @@ func TestStackNoPanicInline(t *testing.T) {
 }
 
 // TestNopanicMarkData: a program whose data holds the text of the mark
-// cgen writes in a @nopanic body, and passes a face, builds and runs on
-// both backends, -O and -fast (#2451, rename's review): the mark counts
-// only on its own line, where no string can put it, and the build's
-// measure counts the face's frames on top of the call it is passed to.
+// cgen writes in a @nopanic body, and passes a face, a checked thunk and
+// a closure as a face, builds and runs on both backends, -O, -fast and
+// -g (#2451, rename's, asm's and syntax's reviews): the mark counts only
+// on its own line, where no string can put it, -g's IR location after
+// it included; and the build's measure counts each of the three on top
+// of the call it is passed to, as cgen's bound does.
 func TestNopanicMarkData(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a program per backend and mode")
@@ -440,7 +442,7 @@ func TestNopanicMarkData(t *testing.T) {
 	std, _ := filepath.Abs("../../std")
 	src, _ := filepath.Abs("testdata/stackwrap/markdata.dx")
 	for _, backend := range []string{"c", "llvm"} {
-		for _, mode := range []string{"-O", "-fast"} {
+		for _, mode := range []string{"-O", "-fast", "-g"} {
 			t.Run(backend+mode, func(t *testing.T) {
 				if backend == "llvm" {
 					if _, err := llvmClang(); err != nil {
@@ -453,7 +455,7 @@ func TestNopanicMarkData(t *testing.T) {
 				if out, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
-				const want = "dx-np need=1 depth=1\n2000\n"
+				const want = "dx-np need=1 depth=1\n2000 2000 2004\n"
 				if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != want {
 					t.Errorf("%v, want %q:\n%s", err, want, out)
 				}

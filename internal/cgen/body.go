@@ -14,6 +14,7 @@ import (
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
@@ -6659,6 +6660,12 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	fs.scrub, fs.closureMark = scrub, scrub
 	// A face's body, the call's bound counting it (nopanic.go).
 	fs.noPanic = !scrub && g.faceLit(lit)
+	if fs.noPanic {
+		// Marked as a @nopanic body is, for framesplit: its code is a
+		// root of CheckedReach and held to its need by MeasuredNeeds.
+		fs.prologue = framesplit.NeedLineC(g.closureNeed(lit, g.currentBinds()), 1) + "\n" + fs.prologue
+		g.npMarked++
+	}
 	// What a closure reaches is not inferred: it may park.
 	fs.parks = true
 	g.begin(fs, outer.file, lit.Pos())
