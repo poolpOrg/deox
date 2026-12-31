@@ -174,11 +174,23 @@ func (e *effectsPass) dynamicCall(ef *effectFunc, x *ast.CallExpr, ci *CallInfo)
 	if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
 		name = sel.Sel
 	}
-	if ci.Recv == nil {
-		e.indirectTrap(ef, x, name+" through an interface")
-	} else if _, onParam := e.c.info.Types[ci.Recv].(*types.TypeParam); !onParam {
-		// On a type parameter the call is made per instance, of the
-		// type's own method: not through a pointer.
+	// On a type parameter, or a handle to one (shared F), the call is
+	// made per instance, of the type's own method: not through a
+	// pointer (rename's review). A dynamic call always has a receiver,
+	// the value or the bound's; without one it is refused as through
+	// an interface, the case that is left.
+	recv := types.Type(nil)
+	if ci.Recv != nil {
+		recv = e.c.info.Types[ci.Recv]
+	}
+	for {
+		if r, ok := recv.(*types.Ref); ok {
+			recv = r.Elem
+			continue
+		}
+		break
+	}
+	if _, onParam := recv.(*types.TypeParam); !onParam {
 		e.indirectTrap(ef, x, name+" through an interface")
 	}
 	var kept Effect

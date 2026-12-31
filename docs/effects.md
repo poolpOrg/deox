@@ -192,22 +192,23 @@ the method's own prologue check, which can panic, and its stack is not
 in the caller's bound. A method the interface declares the effect on
 is called through a bound, `[F: Filter](f: mut F)`, which is the
 type's own method, per instance (#2418).
+Its calls form a tree whose frames have a bound, computed as `leaf.go`
+bounds an unchecked function's: twice every parameter and local, four
+times every aggregate an expression makes, 32 bytes an expression.
 
 A gap, as of 31 December 2026 (#2418): two calls are not yet in the
 tree's bound. A function value, a borrowed `fn` parameter or a value of
 a type parameter bounded by a `fn` type, reaches its function's entry,
 whose stack check can panic, and its stack is not counted. A method
-called through a bound is the type's own method: a method that is not
-a leaf reaches its own prologue check, and the build stops with an
-internal error ("frame estimate: … reaches …, which checks the
-stack"). Until that is fixed, a method that is not a leaf has no path
-in a `@nopanic` or `@realtime` function: through an interface value
-the checker refuses it, and through a bound the build stops (#2418).
-Both are to join the tree at the call that names the function or the
-type.
-Its calls form a tree whose frames have a bound, computed as `leaf.go`
-bounds an unchecked function's: twice every parameter and local, four
-times every aggregate an expression makes, 32 bytes an expression.
+called through a bound is the type's own method, entered at its own
+prologue check: a program the checker accepts, calling so a method that
+is not a leaf, stops at build with an internal error ("frame estimate: …
+reaches …, which checks the stack"), where the checker should refuse it
+or the bound count the method's tree. Until that is fixed, a method that
+is not a leaf has no path in a `@nopanic` or `@realtime` function:
+through an interface value the checker refuses it, and through a bound
+the build stops (#2418). Both are to join the tree at the call that
+names the function or the type.
 
 The check moves to the caller. A function without the effect checks,
 before it calls a `@nopanic` one, that the bound fits below the stack
