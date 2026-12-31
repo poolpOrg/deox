@@ -593,7 +593,7 @@ spread=$(grep -v '^few' <<< "$got")
 # same share: the retry (unit, from plan's names when the edited part's
 # state is stale, from the edited part's when not) runs where the first
 # run did, and with plan's tests left out of the -short run there.
-# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
+# shellcheck disable=SC2030,SC2034,SC2317 # QUICK_SHARD is the subshell's own; read by the functions eval'd from ci-quick.sh; the stubs are called by them
 got=$( (eval "$(sed -n '/^edited_budget=/p; /^edited_spread()/,/^}/p; /^plan()/,/^}/p; /^edited_plan()/,/^}/p' scripts/ci-quick.sh)"
 	many=$(awk '$1 == "cmd/deox" { print $2 }' scripts/ci-slow-tests.txt | head -40)
 	changed=cmd/deox/x_test.go readers='' arm64=0
@@ -616,7 +616,7 @@ done <<< "$got"
 # A timed-out edited run says, in its one line, which test it was in and
 # which expected tests never started: a subtest of the running test is
 # not one of those.
-# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
+# shellcheck disable=SC2030,SC2034,SC2317 # go_test_expect is the subshell's own; read by the functions eval'd from ci-quick.sh; the stubs are called by them
 got=$( (eval "$(sed -n '/^ere_quote()/,/^}/p; /^test_failure()/,/^}/p; /^go_test()/,/^}/p' scripts/ci-quick.sh)"
 	cat > "$tmp/cut-test" <<'EOF'
 #!/usr/bin/env bash
@@ -637,7 +637,7 @@ grep -q "FAIL_RUN: .*the edited tests' retry, with their job's tools, ran out of
 # whole, and cgen's TestGenerateConcurrently by name, expected to pass
 # (go_test_expect: a renamed test fails the step); a testdata change,
 # another package's, or the arm64 job runs none.
-# shellcheck disable=SC2034,SC2317 # read by the function eval'd from ci-quick.sh; the stubs are called by it
+# shellcheck disable=SC2031,SC2034,SC2317 # QUICK_SHARD and go_test_expect are this subshell's, not another row's; read by the function eval'd from ci-quick.sh; the stubs are called by it
 got=$( (eval "$(sed -n '/^race_tests=/p; /^race_paths=/p; /^race_runs()/,/^}/p' scripts/ci-quick.sh)"
 	go_test() { echo "ran $QUICK_SHARD allow=$2 ${*:3} expect=${go_test_expect:-}"; }
 	for c in internal/types/instance.go internal/checker/check.go internal/types/testdata/x.dx internal/lists/lists.go; do
