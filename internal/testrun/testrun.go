@@ -422,7 +422,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		if clang == "" {
 			clang = "clang"
 		}
-		src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog.o")
+		src := filepath.Join(tmp, "prog.ll")
 		// The attributes and module flags clang writes on C compiled
 		// with the test's flags, $DEOX_CFLAGS's, on the IR's functions
 		// too, as deox build does (internal/irharden): a sanitizer's
@@ -438,9 +438,8 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		irFlags := append(append([]string{optLevel(opts)}, irharden.IRFlags(opts.CFlags)...), "-fstack-usage")
 		ip := fmt.Sprintf("i%d", target.Host().PointerBits())
 		measured, irOut, err := framesplit.Measure(func(text string) string {
-			sum := sha256.Sum256([]byte(strings.Join(irFlags, "\x00") + "\x00" + text))
-			return strings.TrimSuffix(obj, ".o") + fmt.Sprintf("-%x.o", sum[:8])
-		}, framesplit.WriteTo(src), cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags), framesplit.HostedMargin, func(out, _ string) (string, error) {
+			return framesplit.ObjectName(tmp, "prog", clang, irFlags, text)
+		}, framesplit.WriteTo(src), cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags), framesplit.HostedMargin, framesplit.Compiler{CC: clang, Args: irFlags}, func(out, _ string) (string, error) {
 			o, err := exec.Command(clang, append(append([]string{}, irFlags...), "-c", "-Wno-override-module", "-o", out, src)...).CombinedOutput()
 			return string(o), err
 		}, func(text string, fns map[string]int64) (string, map[string]int64, error) {
@@ -497,9 +496,8 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			// internal/framesplit), with the flags it is linked with.
 			mflags := append(append(append([]string{}, args...), cgen.AsmFlags(host, c)...), "-fstack-usage")
 			prog, ccOut, err := framesplit.Measure(func(text string) string {
-				sum := sha256.Sum256([]byte(strings.Join(mflags, "\x00") + "\x00" + text))
-				return filepath.Join(tmp, fmt.Sprintf("%s-prog-%x.o", name, sum[:8]))
-			}, framesplit.WriteTo(filepath.Join(tmp, name+"-prog.c")), c, framesplit.HostedMargin, func(obj, _ string) (string, error) {
+				return framesplit.ObjectName(tmp, name+"-prog", cc, mflags, text)
+			}, framesplit.WriteTo(filepath.Join(tmp, name+"-prog.c")), c, framesplit.HostedMargin, framesplit.Compiler{CC: cc, Args: mflags}, func(obj, _ string) (string, error) {
 				cargs := append(append([]string{}, mflags...), "-c", "-I", tmp, "-o", obj, filepath.Join(tmp, name+"-prog.c"))
 				o, err := exec.Command(cc, cargs...).CombinedOutput()
 				return string(o), err
@@ -1246,9 +1244,8 @@ func fuzz(opts Options, dir string, info *checker.Info, out io.Writer) (*Result,
 			// Measured, as in Run (#2358, internal/framesplit).
 			flags := append(append(append(append([]string{}, base...), sanitize...), u.flags...), "-fstack-usage")
 			measured, ccOut, err := framesplit.Measure(func(text string) string {
-				sum := sha256.Sum256([]byte(strings.Join(flags, "\x00") + "\x00" + text))
-				return filepath.Join(tmp, fmt.Sprintf("prog-%x.o", sum[:8]))
-			}, framesplit.WriteTo(filepath.Join(tmp, u.src)), c, framesplit.HostedMargin, func(o, _ string) (string, error) {
+				return framesplit.ObjectName(tmp, "prog", cc, flags, text)
+			}, framesplit.WriteTo(filepath.Join(tmp, u.src)), c, framesplit.HostedMargin, framesplit.Compiler{CC: cc, Args: flags}, func(o, _ string) (string, error) {
 				b, err := exec.Command(cc, append(append([]string{}, flags...), "-c", "-o", o, filepath.Join(tmp, u.src))...).CombinedOutput()
 				return string(b), err
 			}, framesplit.SplitC)

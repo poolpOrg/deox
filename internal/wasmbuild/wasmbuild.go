@@ -6,7 +6,6 @@
 package wasmbuild
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
@@ -181,9 +180,8 @@ func build(o Options) error {
 	margin := framesplit.FreeMargin(base)
 	base = append(base, "-fstack-usage")
 	measured, out, err := framesplit.Measure(func(text string) string {
-		sum := sha256.Sum256([]byte(text))
-		return filepath.Join(tmp, fmt.Sprintf("prog-%x.o", sum[:8]))
-	}, framesplit.WriteTo(filepath.Join(tmp, "prog.c")), o.C, margin, func(obj, _ string) (string, error) {
+		return framesplit.ObjectName(tmp, "prog", clang, base, text)
+	}, framesplit.WriteTo(filepath.Join(tmp, "prog.c")), o.C, margin, framesplit.Compiler{CC: clang, Args: base, Target: t.String()}, func(obj, _ string) (string, error) {
 		args := append(append([]string{}, base...), "-ffreestanding", "-fno-builtin", "-c", filepath.Join(tmp, "prog.c"), "-o", obj)
 		b, err := exec.Command(clang, args...).CombinedOutput()
 		return string(b), err
@@ -206,9 +204,8 @@ func build(o Options) error {
 		}
 		src := filepath.Join(tmp, "prog.ll")
 		irObj, out, err := framesplit.Measure(func(text string) string {
-			sum := sha256.Sum256([]byte(text))
-			return filepath.Join(tmp, fmt.Sprintf("prog_ll-%x.o", sum[:8]))
-		}, framesplit.WriteTo(src), o.LL, margin, func(obj, _ string) (string, error) {
+			return framesplit.ObjectName(tmp, "prog_ll", clang, args, text)
+		}, framesplit.WriteTo(src), o.LL, margin, framesplit.Compiler{CC: clang, Args: args, Target: t.String()}, func(obj, _ string) (string, error) {
 			b, err := exec.Command(clang, append(append([]string{}, args...), "-c", src, "-o", obj)...).CombinedOutput()
 			return string(b), err
 		}, func(text string, fns map[string]int64) (string, map[string]int64, error) {

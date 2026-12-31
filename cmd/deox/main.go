@@ -776,7 +776,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				}
 				unitObjs[i], unitOuts[i], unitErrs[i] = framesplit.Measure(func(c string) string {
 					return filepath.Join(cache, "obj", objectKey(tc.target, cc, mflags, h, c)+".o")
-				}, write, u.C, framesplit.HostedMargin, func(tmp, src string) (string, error) {
+				}, write, u.C, framesplit.HostedMargin, framesplit.Compiler{CC: cc, Args: mflags, Target: tc.target.String()}, func(tmp, src string) (string, error) {
 					incDir, cmdDir, unitMap := dir, "", []string(nil)
 					if debug {
 						// Named as its #line directives name it, relative
@@ -915,7 +915,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				}
 				irObj, irOut, irErr = framesplit.Measure(func(c string) string {
 					return filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), mflags...), "", c)+".o")
-				}, irWrite, text, framesplit.HostedMargin, func(tmp, src string) (string, error) {
+				}, irWrite, text, framesplit.HostedMargin, framesplit.Compiler{CC: tc.ir[0], Args: append(append([]string{}, tc.ir[1:]...), mflags...), Target: tc.target.String()}, func(tmp, src string) (string, error) {
 					args := append(append(append([]string{}, tc.ir...), mflags...), "-c", "-Wno-override-module", "-o", tmp, src)
 					return tc.runBuffered("compile", "", args)
 				}, func(c string, fns map[string]int64) (string, map[string]int64, error) {

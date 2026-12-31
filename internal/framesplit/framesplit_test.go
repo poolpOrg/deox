@@ -317,7 +317,7 @@ func measureUnit(t *testing.T, c, opt string, margin int64) (string, map[string]
 		// By the text, as the driver's cache is: a split again with a
 		// larger need is the same length.
 		return filepath.Join(dir, fmt.Sprintf("u%x.o", sha256.Sum256([]byte(text))))
-	}, WriteTo(src), measurePrelude+c, margin, func(tmp, src string) (string, error) {
+	}, WriteTo(src), measurePrelude+c, margin, Compiler{CC: "gcc", Args: []string{opt, "-c", "-fstack-usage"}}, func(tmp, src string) (string, error) {
 		o, e := exec.Command("gcc", opt, "-c", "-fstack-usage", "-o", tmp, src).CombinedOutput()
 		return string(o), e
 	}, SplitC)
@@ -593,7 +593,7 @@ func TestMeasureRemembersSplit(t *testing.T) {
 		compiles := 0
 		obj, out, err := Measure(func(text string) string {
 			return filepath.Join(dir, fmt.Sprintf("remembered-%x.o", sha256.Sum256([]byte(text))))
-		}, WriteTo(src), unit, HostedMargin, func(tmp, src string) (string, error) {
+		}, WriteTo(src), unit, HostedMargin, Compiler{CC: "gcc", Args: []string{"-O2", "-c", "-fstack-usage"}}, func(tmp, src string) (string, error) {
 			compiles++
 			o, e := exec.Command("gcc", "-O2", "-c", "-fstack-usage", "-o", tmp, src).CombinedOutput()
 			return string(o), e
@@ -613,4 +613,76 @@ func TestMeasureRemembersSplit(t *testing.T) {
 			t.Errorf("measured again, it compiled %d times, want 1, and split Remembered:\n%s", again, su)
 		}
 	}
+}
+
+// TestMeasureMemoByCompile: a memo changes how many compiles a build
+// takes, never what it makes (splitsMade). One text, whose frame is
+// over half the margin under gcc with -DN=40000 and nowhere else (clang
+// sees a small array, and -DN=100 is small), measured in one process
+// by gcc and clang in both orders and with both flag sets: each
+// measure compiles the text, its wrappers and their reserves, that a
+// fresh measure of the same compile makes, the memo emptied. Keyed by
+// the object's name, which three callers made of the flags and text
+// alone and two of the text alone, a clang measure after gcc's started
+// from gcc's split (asm's review of #2396).
+func TestMeasureMemoByCompile(t *testing.T) {
+	for _, cc := range []string{"gcc", "clang"} {
+		if _, err := exec.LookPath(cc); err != nil {
+			t.Skipf("no %s", cc)
+		}
+	}
+	unit := measurePrelude + `#ifdef __clang__
+#undef N
+#define N 100
+#endif
+void Sized(int x) {
+	char a[N];
+	use(a); a[x] = 1; use(a);
+}
+`
+	// measure is the text cc compiled last, with -DN=n.
+	measure := func(cc, n string) string {
+		dir := t.TempDir()
+		src := filepath.Join(dir, "u.c")
+		args := []string{"-O2", "-DN=" + n, "-c", "-fstack-usage"}
+		var compiled string
+		_, out, err := Measure(func(text string) string {
+			// The same name for every compile of a text, as a caller
+			// whose name leaves the compiler and flags out gives.
+			return filepath.Join(dir, fmt.Sprintf("u-%x.o", sha256.Sum256([]byte(text))))
+		}, WriteTo(src), unit, HostedMargin, Compiler{CC: cc, Args: args}, func(tmp, src string) (string, error) {
+			data, _ := os.ReadFile(src)
+			compiled = string(data)
+			o, e := exec.Command(cc, append(append([]string{}, args...), "-o", tmp, src)...).CombinedOutput()
+			return string(o), e
+		}, SplitC)
+		if err != nil {
+			t.Fatalf("%s -DN=%s: %v\n%s", cc, n, err, out)
+		}
+		return compiled
+	}
+	forget := func() { splitsMade.Range(func(k, _ any) bool { splitsMade.Delete(k); return true }) }
+	type build struct{ cc, n string }
+	all := []build{{"gcc", "40000"}, {"clang", "40000"}, {"gcc", "100"}, {"clang", "100"}}
+	fresh := map[build]string{}
+	for _, b := range all {
+		forget()
+		fresh[b] = measure(b.cc, b.n)
+	}
+	if !strings.Contains(fresh[build{"gcc", "40000"}], "Sized"+BodySuffix) || strings.Contains(fresh[build{"clang", "40000"}], "Sized"+BodySuffix) {
+		t.Fatalf("want Sized split under gcc with N=40000 alone: the test reads nothing")
+	}
+	for _, order := range [][]build{
+		{{"gcc", "40000"}, {"clang", "40000"}, {"gcc", "100"}, {"clang", "100"}, {"gcc", "40000"}},
+		{{"clang", "40000"}, {"gcc", "40000"}, {"clang", "100"}, {"gcc", "100"}, {"clang", "40000"}},
+		{{"gcc", "40000"}, {"gcc", "100"}, {"clang", "40000"}, {"gcc", "40000"}},
+	} {
+		forget()
+		for i, b := range order {
+			if got := measure(b.cc, b.n); got != fresh[b] {
+				t.Errorf("%v, build %d (%s -DN=%s): compiled a text a fresh measure does not:\n%s\nwant\n%s", order, i, b.cc, b.n, got, fresh[b])
+			}
+		}
+	}
+	forget()
 }

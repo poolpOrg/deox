@@ -1,6 +1,7 @@
 package framesplit
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
@@ -51,14 +52,16 @@ func SU(obj string) string {
 // a text written over another's in place made that file hold the other
 // text, or a build at once compile the other text under this one's key
 // (#2396, syntax's review). WriteTo is one path for every text, for a
-// build's own directory. compile runs the compiler on src into tmp,
-// and split splits the
+// build's own directory. tool is what the compile depends on besides
+// the text, which keys the memo of the splits made (splitsMade): it
+// must name the compiler that runs and every flag compile passes.
+// compile runs the compiler on src into tmp, and split splits the
 // functions it is given (SplitC for C, SplitIR for IR): always in the
 // unit as generated, every function split so far with its body's need,
 // and it returns every body it made. also are other units the compile
 // links in (the whole-bitcode path's C), where a @nopanic body may be
 // defined: none is split (noPanicBody).
-func Measure(cacheObj func(c string) string, write func(c string) (string, error), c string, margin int64, compile func(tmp, src string) (string, error), split func(c string, fns map[string]int64) (string, map[string]int64, error), also ...string) (obj, out string, err error) {
+func Measure(cacheObj func(c string) string, write func(c string) (string, error), c string, margin int64, tool Compiler, compile func(tmp, src string) (string, error), split func(c string, fns map[string]int64) (string, map[string]int64, error), also ...string) (obj, out string, err error) {
 	defer func() {
 		// The driver prints a unit's output, not its error: a frame
 		// error is said there too.
@@ -71,13 +74,13 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 	// What each split function's body needs, by the function's name.
 	needs := map[string]int64{}
 	orig := c
-	// A split this process made of the same unit, compiled with the same
-	// flags (the name cacheObj gives it says both) and margin: start from
-	// it, and the unit as generated is not compiled first. A frames test
+	// A split this process made of the same unit, by the same compiler,
+	// flags and target, with the same margin (tool.key): start from it,
+	// and the unit as generated is not compiled first. A frames test
 	// builds one program for each CPU mask in turn, the same text each
 	// time, and each was compiled twice (the measure, then the split),
 	// in a directory of its own (#2396, the macOS frames job).
-	memo := filepath.Base(cacheObj(orig)) + fmt.Sprintf("\x00%d", margin)
+	memo := tool.key(orig, margin)
 	if known, ok := splitsMade.Load(memo); ok && !testUnsplit {
 		if made, b, e := split(orig, maps.Clone(known.(map[string]int64))); e == nil {
 			c, bodies = made, b
@@ -198,9 +201,46 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 	}
 }
 
-// splitsMade holds, for the process, each split Measure finished, by
-// the unit's object name and the margin: the needs it split with.
+// splitsMade holds, for the process, each split Measure finished: the
+// needs it split with, by all its measure depends on (Compiler.key).
+// A memo changes how many compiles a build takes, never what it makes:
+// a split it starts from is the one a fresh measure of the same text,
+// compiler, flags, target and margin makes, and what it compiles is
+// measured and checked as on a miss. Keyed by the object's name, as
+// first written, three callers' names left out the compiler and two
+// the flags too, and a measure started from another compiler's or
+// other flags' split, which its own would not make (asm's review of
+// #2396).
 var splitsMade sync.Map
+
+// Compiler is what a measure's compile depends on besides the text: the
+// compiler (its identity, target.CCIdentity, not its name), every flag
+// it is given, and the target, where the flags do not name it.
+type Compiler struct {
+	CC     string
+	Args   []string
+	Target string
+}
+
+// key is the memo's key for text measured with margin.
+func (c Compiler) key(text string, margin int64) string {
+	sum := sha256.New()
+	fmt.Fprintf(sum, "%s\x00%s\x00%d\x00", target.CCIdentity(c.CC), c.Target, margin)
+	for _, a := range c.Args {
+		fmt.Fprintf(sum, "%d\x00%s", len(a), a)
+	}
+	fmt.Fprintf(sum, "\x00%d\x00%s", len(text), text)
+	return string(sum.Sum(nil))
+}
+
+// ObjectName is the object Measure's cacheObj names for text, compiled
+// by cc with args, in dir: by the compiler's identity
+// (target.CCIdentity), the flags and the text, all three of what an
+// object and a split depend on.
+func ObjectName(dir, prefix, cc string, args []string, text string) string {
+	sum := sha256.Sum256([]byte(target.CCIdentity(cc) + "\x00" + strings.Join(args, "\x00") + "\x00" + text))
+	return filepath.Join(dir, fmt.Sprintf("%s-%x.o", prefix, sum[:8]))
+}
 
 // WriteTo is Measure's write for one path, which every text is written
 // to in turn: a build's own directory, which nothing else reads.

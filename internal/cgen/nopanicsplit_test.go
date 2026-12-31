@@ -48,6 +48,10 @@ func asBuilt(t *testing.T, text string, ir bool) string {
 		out, err := exec.Command(cc, args...).CombinedOutput()
 		return string(out), err
 	}
+	tool := framesplit.Compiler{CC: target.HostCCEnv(target.OnPath), Args: []string{"-O1", "-std=gnu11", "-fstack-usage"}}
+	if ir {
+		tool = framesplit.Compiler{CC: clangPath(), Args: []string{"-O2", "-fstack-usage"}}
+	}
 	split := framesplit.SplitC
 	if ir {
 		ip := fmt.Sprintf("i%d", target.Host().PointerBits())
@@ -58,7 +62,7 @@ func asBuilt(t *testing.T, text string, ir bool) string {
 	_, out, err := framesplit.Measure(func(c string) string {
 		sum := sha256.Sum256([]byte(c))
 		return filepath.Join(dir, hex.EncodeToString(sum[:8])+".o")
-	}, framesplit.WriteTo(src), text, framesplit.HostedMargin, compile, split)
+	}, framesplit.WriteTo(src), text, framesplit.HostedMargin, tool, compile, split)
 	if err != nil {
 		t.Fatalf("the split: %v\n%s", err, out)
 	}

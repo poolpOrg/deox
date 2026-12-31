@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
@@ -111,9 +110,8 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 			args = append(args, cgen.AsmFlags(tgt, c)...)
 			src := filepath.Join(tmp, "prog.c")
 			measured, o, err := framesplit.Measure(func(text string) string {
-				sum := sha256.Sum256([]byte(text))
-				return filepath.Join(tmp, fmt.Sprintf("prog-%x.o", sum[:8]))
-			}, framesplit.WriteTo(src), c, margin, func(out, _ string) (string, error) {
+				return framesplit.ObjectName(tmp, "prog", cc[0], args, text)
+			}, framesplit.WriteTo(src), c, margin, framesplit.Compiler{CC: cc[0], Args: args, Target: tgt.String()}, func(out, _ string) (string, error) {
 				b, err := exec.Command(cc[0], append(append([]string{}, args...), "-c", src, "-o", out)...).CombinedOutput()
 				return string(b), err
 			}, framesplit.SplitC)
@@ -266,7 +264,7 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 	if firmware {
 		args = append(args, "-ffunction-sections", "-fdata-sections")
 	}
-	src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog_ll.o")
+	src := filepath.Join(tmp, "prog.ll")
 	// nounwind, as the C units' functions are without exceptions: a
 	// panic unwinds by the pad stack, never by tables, and arm's EHABI
 	// would otherwise name a personality routine no host links.
@@ -275,9 +273,8 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 	args = append(args, "-fstack-usage")
 	ip := fmt.Sprintf("i%d", tgt.PointerBits())
 	measured, o, err := framesplit.Measure(func(t string) string {
-		sum := sha256.Sum256([]byte(t))
-		return strings.TrimSuffix(obj, ".o") + fmt.Sprintf("-%x.o", sum[:8])
-	}, framesplit.WriteTo(src), text, margin, func(out, _ string) (string, error) {
+		return framesplit.ObjectName(tmp, "prog_ll", clang, args, t)
+	}, framesplit.WriteTo(src), text, margin, framesplit.Compiler{CC: clang, Args: args, Target: tgt.String()}, func(out, _ string) (string, error) {
 		b, err := exec.Command(clang, append(append([]string{}, args...), "-c", src, "-o", out)...).CombinedOutput()
 		return string(b), err
 	}, func(t string, fns map[string]int64) (string, map[string]int64, error) {
