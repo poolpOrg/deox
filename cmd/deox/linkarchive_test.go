@@ -92,8 +92,15 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 					t.Fatal(err)
 				}
 				// The archive in dir at v, of the same size for every v,
-				// its time kept as it was where it was there before.
+				// its time kept as it was where it was there before. ar
+				// rcs, which Apple's ar takes too: its D, which zeroes
+				// the members' times, is GNU's alone (run 53027717310),
+				// and they are fixed-width fields, so the size is the
+				// object's, the same for 1 and 2. That is held below: a
+				// size that differed would make the edited row a test of
+				// the size, not of the change time.
 				var keep time.Time
+				var size int64
 				archive := func(dir string, v int) {
 					src, obj, a := filepath.Join(dir, "own.c"), filepath.Join(dir, "own.o"), filepath.Join(dir, "libdeoxown.a")
 					if err := os.WriteFile(src, []byte(fmt.Sprintf("int deox_own_value(void) { return %d; }\n", v)), 0o644); err != nil {
@@ -103,8 +110,15 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 						t.Fatalf("cc: %v\n%s", err, out)
 					}
 					os.Remove(a)
-					if out, err := exec.Command("ar", "rcsD", a, obj).CombinedOutput(); err != nil {
+					if out, err := exec.Command("ar", "rcs", a, obj).CombinedOutput(); err != nil {
 						t.Fatalf("ar: %v\n%s", err, out)
+					}
+					if st, err := os.Stat(a); err != nil {
+						t.Fatal(err)
+					} else if size == 0 {
+						size = st.Size()
+					} else if st.Size() != size {
+						t.Fatalf("the archive returning %d is %d bytes, the first %d: the rows need one size", v, st.Size(), size)
 					}
 					if !keep.IsZero() {
 						if err := os.Chtimes(a, keep, keep); err != nil {
