@@ -571,14 +571,15 @@ func (g *Gen) faceKept(fn *types.Func, i int) bool {
 		}
 		g.faceLean = outer
 	}()
-	name := fn.Decl.Params[i].Name
+	// The parameter by its variable: a closure's of the same name, or a
+	// local that shadows it, is another (syntax's review).
+	param := g.info.Defs[fn.Decl.Params[i]]
+	if param == nil {
+		return false
+	}
 	isParam := func(n any) bool {
 		id, ok := n.(*ast.Ident)
-		if !ok {
-			return false
-		}
-		v, ok := g.info.Uses[id].(*types.Var)
-		return ok && v.IsParam && v.Name() == name
+		return ok && g.info.Uses[id] == types.Object(param)
 	}
 	kept := map[*ast.Ident]bool{}
 	ok := true
