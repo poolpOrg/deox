@@ -879,9 +879,23 @@ func TestStdBatchState(t *testing.T) {
 		}
 		return nil
 	})
-	sort.Strings(all)
-	if strings.Join(all, " ") != want {
-		t.Errorf("std's package-level let muts, every target's files: %q, want %q", strings.Join(all, " "), want)
+	// A package built for none alone is never in a batch: a
+	// freestanding test binary runs one test to a process
+	// (TestBatchEntryHostedOnly), so its state needs no setting back.
+	noneOnly := map[string]string{
+		// switch.run's mark that the stacks are split, which
+		// interrupt_stack refuses after (#2457).
+		"runtime/switch.started": "runtime/switch builds for none alone",
+	}
+	var hosted []string
+	for _, b := range all {
+		if noneOnly[b] == "" {
+			hosted = append(hosted, b)
+		}
+	}
+	sort.Strings(hosted)
+	if strings.Join(hosted, " ") != want {
+		t.Errorf("std's package-level let muts, every target's files: %q, want %q", strings.Join(hosted, " "), want)
 	}
 }
 
