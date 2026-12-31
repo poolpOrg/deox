@@ -251,7 +251,11 @@ go test ./...</pre>
 compiler it will run, <code>deox env</code> what it resolved from the environment
 (the cache, the standard library, the target), <code>deox run FILE ARGS</code>
 builds into the cache and runs (and <code>deox FILE.dx ARGS</code> is the same, so
-a file whose first line is <code>#!/usr/bin/env deox</code> is a script), and <code>deox clean</code> empties the cache.
+a file whose first line is <code>#!/usr/bin/env deox</code> is a script), <code>deox
+cache ls</code> lists what the cache holds and <code>deox cache why PATH</code> says, of
+each key a build of PATH looks up, whether it is there and why not,
+reading the cache and writing nothing (#2506), and <code>deox clean</code> empties
+the cache.
 <code>deox fmt -l</code> (or <code>-check</code>) lists the files that are not formatted and
 <code>-d</code> prints the diff, both with status 1 when there are any; <code>deox fmt
 -</code> formats standard input, for an editor. <code>deox fix PATH</code> makes the
