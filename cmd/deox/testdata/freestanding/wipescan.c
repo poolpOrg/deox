@@ -21,6 +21,9 @@
 #ifndef WIPE_MODE
 #define WIPE_MODE 0
 #endif
+#ifndef WIPE_FP
+#define WIPE_FP 0
+#endif
 
 /* The words the programs plant (switchwipe, switchreuse). */
 #define WIPE_MARKER 0x5ec2e7a1u
@@ -96,6 +99,12 @@ void wipescan_tell(uint32_t when) {
 }
 
 __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
+#if WIPE_FP && defined(__ARM_FP)
+	/* A host's FP instruction after the wipe (switchfpwipe.dx): on the
+	 * M33 the first one in handler mode fills a lazy FP frame reserved
+	 * on the interrupted context's stack, unless the panic cancelled it. */
+	__asm__ volatile("vmov.f32 s0, s0" ::: "memory");
+#endif
 	dx_host_write(1, "panic: ", 7);
 	dx_host_write(1, msg, len);
 	dx_host_write(1, "\n", 1);

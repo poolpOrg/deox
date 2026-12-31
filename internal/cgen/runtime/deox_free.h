@@ -94,7 +94,12 @@ extern uintptr_t dx_panic_limit;
  * dx_host_stack_wipeable is the host's, for the program's own stack,
  * which nothing registers: answering true, with that stack's bounds,
  * says that dx_host_panic never returns into the program's frames, so
- * the panic may zero them. The runtime's own, weak, answers false. */
+ * the panic may zero them. The runtime's own, weak, answers false.
+ * dx_host_panic, called after the zeroing, may use floating point: on a
+ * Cortex-M with an FPU the panic first cancels the lazy FP save an
+ * interrupt from a context with live FP state leaves pending, which the
+ * first FP instruction would otherwise write into that context's stack
+ * just zeroed, and zeroes the FP registers (the reviews of #2502). */
 #define DX_WIPE_STACKS 16
 int dx_stack_register(uint64_t low, uint64_t top);
 void dx_stack_unregister(uint64_t low);

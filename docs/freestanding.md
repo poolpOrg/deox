@@ -1334,8 +1334,11 @@ interrupt was taken there with no `switch.run`; and a heap-held
 secret. A context `release` gave back is never run again, nor one
 whose entry returned: `pick` skips them, and `ready` ignores them. The
 zeroing is stores in a loop, with no call, inside the chain the build
-measures (above), and uses no floating point, which on the M33 would
-fill a lazy FP frame in a zeroed stack. `TestSwitchPanicWipe` holds it,
+measures (above). On the M33, before it, the panic cancels the lazy
+FP save an interrupt from a context with live FP state leaves pending
+(FPCCR.LSPACT cleared), which the host's first FP instruction would
+otherwise write into that context's stack after the zeroing, and
+zeroes s0 to s31 and FPSCR, which still hold that context's values. `TestSwitchPanicWipe` holds it,
 on the M33 and riscv32's virt, both backends: two contexts and main
 plant a marker, which a host that scans the stacks finds in each, and
 after the panic finds in none; with the hook answering false, main's

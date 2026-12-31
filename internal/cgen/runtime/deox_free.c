@@ -616,14 +616,35 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	uint32_t n = len < DX_IRQ_MSG ? len : DX_IRQ_MSG;
 	for (uint32_t i = 0; i < n; i++) dx_irq_panic_msg[i] = msg[i];
 	if (len > DX_IRQ_MSG) n = dx_irq_msg_add(n, " [cut at 256 bytes]");
-	/* From here to dx_host_panic, no floating point: on the M33 an
-	 * interrupt from a context with live FP state reserves a lazy FP
-	 * frame on that context's stack (FPCCR.LSPEN), which the first FP
-	 * instruction in handler mode fills, and after the wipe it would
-	 * put the interrupted s0 to s15 back in the zeroed stack (asm's
-	 * review of #2502). The stack this runs on keeps its frames above
-	 * sp: this function's, the handler's under it, and what the
+	/* On a Cortex-M with an FPU, an interrupt from a context with live
+	 * FP state reserves a lazy FP frame on that context's stack
+	 * (FPCCR.LSPEN), which the first FP instruction in handler mode
+	 * fills with the interrupted s0 to s15 and FPSCR: after the wipe,
+	 * into a stack just zeroed, by the host's dx_host_panic (asm's,
+	 * rename's and the leader's reviews of #2502). The pending save is
+	 * cancelled, LSPACT cleared, so no FP instruction after this writes
+	 * it; and the registers, which still hold the interrupted
+	 * context's values, are zeroed, s0 to s31 and FPSCR, so that what
+	 * the host's FP code finds there is 0, not the context's. The
+	 * interrupted context's FP state is not saved anywhere: it never
+	 * runs again. The stack this runs on keeps its frames above sp:
+	 * this function's, the handler's under it, and what the
 	 * interrupt's entry saved there. */
+#if defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'M' && defined(__ARM_FP)
+	*(volatile uint32_t *)0xE000EF34u &= ~(uint32_t)1;
+	__asm__ volatile("dsb\n\tisb\n\t"
+			 "movs r0, #0\n\t"
+			 "vmsr fpscr, r0\n\t"
+			 "vmov s0, r0\n\tvmov s1, r0\n\tvmov s2, r0\n\tvmov s3, r0\n\t"
+			 "vmov s4, r0\n\tvmov s5, r0\n\tvmov s6, r0\n\tvmov s7, r0\n\t"
+			 "vmov s8, r0\n\tvmov s9, r0\n\tvmov s10, r0\n\tvmov s11, r0\n\t"
+			 "vmov s12, r0\n\tvmov s13, r0\n\tvmov s14, r0\n\tvmov s15, r0\n\t"
+			 "vmov s16, r0\n\tvmov s17, r0\n\tvmov s18, r0\n\tvmov s19, r0\n\t"
+			 "vmov s20, r0\n\tvmov s21, r0\n\tvmov s22, r0\n\tvmov s23, r0\n\t"
+			 "vmov s24, r0\n\tvmov s25, r0\n\tvmov s26, r0\n\tvmov s27, r0\n\t"
+			 "vmov s28, r0\n\tvmov s29, r0\n\tvmov s30, r0\n\tvmov s31, r0"
+			 ::: "r0", "memory");
+#endif
 	uintptr_t sp = DX_SP();
 	uint32_t odd = 0;
 	for (int i = 0; i < DX_WIPE_STACKS; i++) {

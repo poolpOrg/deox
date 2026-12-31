@@ -1,6 +1,7 @@
 package main
 
 import (
+	"debug/elf"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,7 +20,7 @@ import (
 // counts the words the program planted in each stack, before the
 // panic and after it, and whose hook answers wipeMain; mode is the
 // shape wipeodd.dx plants (wipescan.c's WIPE_MODE).
-func (r *boardRig) wipeHost(wipeMain bool, mode int) string {
+func (r *boardRig) wipeHost(wipeMain bool, mode int, defines ...string) string {
 	r.t.Helper()
 	extra, err := os.ReadFile("testdata/freestanding/wipescan.c")
 	if err != nil {
@@ -29,13 +30,46 @@ func (r *boardRig) wipeHost(wipeMain bool, mode int) string {
 	if wipeMain {
 		n = 1
 	}
-	text := "#define dx_host_panic board_host_panic\n#define dx_host_stack_wipeable board_stack_wipeable\n#define dx_start board_program\n" + r.chip.Host() + "\n" + string(extra)
-	stem := fmt.Sprintf("host-wipescan-%d-%d", n, mode)
+	host := r.chip.Host()
+	irq0 := ""
+	for _, d := range defines {
+		if f, ok := strings.CutPrefix(d, "irq0="); ok {
+			irq0 = f
+		}
+	}
+	if irq0 != "" {
+		// The board's vector table with IRQ0 in it, and the handler's
+		// file after the host (buildWithIRQ0's edits).
+		for _, edit := range [][2]string{
+			{"void *const board_vectors[16] = {", "void *const board_vectors[17] = {"},
+			{"\tPendSV_Handler, SysTick_Handler,\n};", "\tPendSV_Handler, SysTick_Handler,\n\tIRQ0_Handler,\n};"},
+		} {
+			if strings.Count(host, edit[0]) != 1 {
+				r.t.Fatalf("the board's host has not one %q to extend its vector table at", edit[0])
+			}
+			host = strings.Replace(host, edit[0], edit[1], 1)
+		}
+		h, err := os.ReadFile(irq0)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		extra = append(append(extra, '\n'), h...)
+		host = "void IRQ0_Handler(void);\n" + host
+		var rest []string
+		for _, d := range defines {
+			if !strings.HasPrefix(d, "irq0=") {
+				rest = append(rest, d)
+			}
+		}
+		defines = append(rest, "-DWIPE_IRQ0=1")
+	}
+	text := "#define dx_host_panic board_host_panic\n#define dx_host_stack_wipeable board_stack_wipeable\n#define dx_start board_program\n" + host + "\n" + string(extra)
+	stem := fmt.Sprintf("host-wipescan-%d-%d%s", n, mode, strings.ReplaceAll(strings.Join(defines, ""), "=", ""))
 	src, obj := filepath.Join(r.dir, stem+".c"), filepath.Join(r.dir, stem+".o")
 	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
 		r.t.Fatal(err)
 	}
-	args := append(append([]string{"--target=" + r.tg.Triple(), "-std=gnu11", "-O2", "-ffunction-sections", "-fdata-sections", fmt.Sprintf("-DWIPE_MAIN=%d", n), fmt.Sprintf("-DWIPE_MODE=%d", mode)}, target.FreestandingFlags(r.tg)...), "-c", src, "-o", obj)
+	args := append(append(append([]string{"--target=" + r.tg.Triple(), "-std=gnu11", "-O2", "-ffunction-sections", "-fdata-sections", fmt.Sprintf("-DWIPE_MAIN=%d", n), fmt.Sprintf("-DWIPE_MODE=%d", mode)}, defines...), target.FreestandingFlags(r.tg)...), "-c", src, "-o", obj)
 	if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
 		// A host that does not build is this test's failure, not a
 		// clang's want: the board's own host built (r.host).
@@ -111,6 +145,22 @@ func TestSwitchPanicWipe(t *testing.T) {
 				r.t.Errorf("wipeodd, shape %d, on %s: exit %d\n%s\nwant exit 0, the panic %q, and the buffer's 64 markers whole after it", mode, r.chip.Machine, code, out, panic)
 			}
 		}
+		// switchfpwipe, on the M33: the context's s0 to s15 hold the
+		// marker when IRQ0 is taken from it, its host handler panics with
+		// no FP instruction run (fpirq.c), and the host's dx_host_panic
+		// runs one after the wipe. The lazy FP frame reserved on the
+		// context's stack is not filled into the zeroed stack (the
+		// leader's review of #2502). The switch's own entry saves s16 to
+		// s31 first, an FP instruction, which fills it before any panic.
+		if r.name == "cortexm33" {
+			out, code := r.boot(r.buildWith("testdata/freestanding/switchfpwipe", "switchfpwipe", "", r.wipeHost(true, 0, "-DWIPE_FP=1", "irq0=testdata/freestanding/fpirq.c")), "-icount", "shift=0")
+			// The body's own check finds the 2 KiB interrupt stack under
+			// the margin: a stack-overflow panic, an interrupt-time one.
+			want := regexp.MustCompile(`^panic: stack overflow\nafter: context 1 0/0 main [0-9]+/[0-9]+\n$`)
+			if !want.MatchString(out) || code != 0 {
+				r.t.Errorf("switchfpwipe on %s: exit %d\n%s\nwant exit 0, the panic, and no marker in the context's stack after it, the host's FP instruction run after the wipe", r.chip.Machine, code, out)
+			}
+		}
 	})
 }
 
@@ -123,50 +173,122 @@ func TestSwitchPanicWipe(t *testing.T) {
 // register, before top, from its third's, and nothing else of the
 // table's; dx_stack_unregister empties a slot by top alone, so no store
 // of its writes two words at once. A compiler that put the two stores
-// the other way, or merged them into one, fails this. On the Cortex-M33
-// and riscv32's virt, both backends.
+// the other way, or merged them into one, fails this. The object's
+// sections are read with debug/elf and their stores decoded here
+// (storesOf), so that no disassembler need be installed: CI's driver
+// tools have none. On the Cortex-M33 and riscv32's virt, both backends.
 func TestWipeSlotStoreOrder(t *testing.T) {
-	if _, err := exec.LookPath("llvm-objdump"); err != nil {
-		t.Skipf("no %s", "llvm-objdump")
-	}
-	// A store and its source register: str r1, [...]; sw a1, 0x88(a0).
-	store := regexp.MustCompile(`\t(str[a-z.]*|strd[a-z.]*|stm[a-z.]*|sw|sd|sh|sb)\t([a-z0-9]+),`)
-	paired := regexp.MustCompile(`^(strd|stm|sd)`)
-	stores := func(r *boardRig, obj, fn string) [][]string {
-		r.t.Helper()
-		out, err := exec.Command("llvm-objdump", "-d", "--no-show-raw-insn", "-j", ".text."+fn, obj).CombinedOutput()
-		if err != nil {
-			r.t.Fatalf("llvm-objdump %s: %v\n%s", obj, err, out)
-		}
-		var got [][]string
-		for _, line := range strings.Split(string(out), "\n") {
-			if strings.Contains(line, "sp)") || strings.Contains(line, "[sp") {
-				continue
-			}
-			if m := store.FindStringSubmatch(line); m != nil {
-				got = append(got, []string{m[1], m[2], strings.TrimSpace(line)})
-			}
-		}
-		if !strings.Contains(string(out), "<"+fn+">:") {
-			r.t.Fatalf("%s: no function %s in the object\n%s", obj, fn, out)
-		}
-		return got
-	}
 	boardRigs(t, []string{"cortexm33", "virt"}, func(r *boardRig) {
 		r.buildWith("testdata/freestanding/switchwipe", "slotorder", "", r.wipeHost(true, 0))
 		obj := filepath.Join(r.dir, "slotorder.o")
-		low, top := "r1", "r2"
-		if r.name == "virt" {
-			low, top = "a1", "a2"
+		f, err := elf.Open(obj)
+		if err != nil {
+			r.t.Fatal(err)
 		}
-		fill := stores(r, obj, "dx_wipe_slot_fill")
-		if len(fill) != 2 || fill[0][1] != low || fill[1][1] != top || paired.MatchString(fill[0][0]) || paired.MatchString(fill[1][0]) {
-			r.t.Errorf("dx_wipe_slot_fill on %s: the table's stores %q, want two, low's (%s) then top's (%s)", r.chip.Machine, fill, low, top)
+		defer f.Close()
+		code := func(fn string) []byte {
+			r.t.Helper()
+			sec := f.Section(".text." + fn)
+			if sec == nil {
+				r.t.Fatalf("%s: no section .text.%s", obj, fn)
+			}
+			b, err := sec.Data()
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			return b
 		}
-		for _, s := range stores(r, obj, "dx_stack_unregister") {
-			if paired.MatchString(s[0]) {
-				r.t.Errorf("dx_stack_unregister on %s: %q stores two words at once, want top's 0 alone", r.chip.Machine, s[2])
+		arm := r.name != "virt"
+		// Low's and top's registers: r1 and r2, a1 (x11) and a2 (x12).
+		low, top := 1, 2
+		if !arm {
+			low, top = 11, 12
+		}
+		fill := storesOf(code("dx_wipe_slot_fill"), arm)
+		if len(fill) != 2 || fill[0].src != low || fill[1].src != top || fill[0].paired || fill[1].paired {
+			r.t.Errorf("dx_wipe_slot_fill on %s: the table's stores %+v, want two, low's (register %d) then top's (register %d)", r.chip.Machine, fill, low, top)
+		}
+		for _, st := range storesOf(code("dx_stack_unregister"), arm) {
+			if st.paired {
+				r.t.Errorf("dx_stack_unregister on %s: a store of two words at once at offset %#x, want top's 0 alone", r.chip.Machine, st.at)
 			}
 		}
 	})
+}
+
+// A store storesOf found: its offset in the function, its source
+// register's number (the first of a pair or a list), and whether it
+// writes more than one word.
+type storeInsn struct {
+	at, src int
+	paired  bool
+}
+
+// storesOf decodes the stores in code, Thumb-2 when arm, else RV32
+// with the compressed extension, leaving out those whose base is the
+// stack pointer: the encodings the runtime's C compiles a store to at
+// -O2 on the two boards (STR, STRB, STRH, by immediate or register, 16
+// or 32 bits; STRD and STM, which write two words or more; sw, sh, sb
+// and c.sw).
+func storesOf(code []byte, arm bool) []storeInsn {
+	var out []storeInsn
+	for i := 0; i+2 <= len(code); {
+		h := int(code[i]) | int(code[i+1])<<8
+		if arm {
+			if h>>11 < 0b11101 {
+				// 16 bits: STR/STRH/STRB (immediate), STR/STRH/STRB
+				// (register); STR (SP) is the stack's.
+				switch {
+				case h>>11 == 0b01100, h>>11 == 0b01110, h>>11 == 0b10000:
+					out = append(out, storeInsn{at: i, src: h & 7})
+				case h>>9 == 0b0101000, h>>9 == 0b0101001, h>>9 == 0b0101010:
+					out = append(out, storeInsn{at: i, src: h & 7})
+				}
+				i += 2
+				continue
+			}
+			if i+4 > len(code) {
+				break
+			}
+			h2 := int(code[i+2]) | int(code[i+3])<<8
+			rn := h & 15
+			switch {
+			case h&0xFF00 == 0xF800 && h&0x0010 == 0 && h&0x00E0 != 0x00E0:
+				// STR, STRH, STRB: F8C0, F840, F8A0, F820, F880, F800.
+				if rn != 13 {
+					out = append(out, storeInsn{at: i, src: h2 >> 12})
+				}
+			case h&0xFE50 == 0xE840:
+				// STRD (immediate).
+				if rn != 13 {
+					out = append(out, storeInsn{at: i, src: h2 >> 12, paired: true})
+				}
+			case h&0xFFD0 == 0xE880, h&0xFFD0 == 0xE900:
+				// STM, STMDB: PUSH is STMDB of SP.
+				if rn != 13 {
+					out = append(out, storeInsn{at: i, src: -1, paired: true})
+				}
+			}
+			i += 4
+			continue
+		}
+		if h&3 != 3 {
+			// 16 bits: c.sw, funct3 110 in quadrant 0; c.swsp is the
+			// stack's.
+			if h&3 == 0 && h>>13 == 0b110 {
+				out = append(out, storeInsn{at: i, src: 8 + (h>>2)&7})
+			}
+			i += 2
+			continue
+		}
+		if i+4 > len(code) {
+			break
+		}
+		w := h | (int(code[i+2])|int(code[i+3])<<8)<<16
+		if w&0x7F == 0b0100011 && (w>>12)&7 <= 2 && (w>>15)&31 != 2 {
+			out = append(out, storeInsn{at: i, src: (w >> 20) & 31})
+		}
+		i += 4
+	}
+	return out
 }
