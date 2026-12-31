@@ -524,6 +524,78 @@ fi
 got=$(printf 'internal/checker/testdata/ok/x.dx\n' | (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' ' ')
 grep -q 'internal/format TestTreeIsFormatted' <<< "$got" || { echo "FAIL: a checker fixture change does not run TestTreeIsFormatted: $got" >&2; status=1; }
 
+# A std .dx edit runs the tests that read std's declarations as data
+# (#2449): internal/checker's TestLentAgrees -short among its row, and
+# internal/testrun's TestStdBatchState whole (a ! row: it skips under
+# -short), in data_plan's fifth field, even when the change also edits
+# internal/testrun's code and unit_pkgs runs that package -short.
+dp() { (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' '#'; }
+for c in 'std/internal/frames/frames.dx' $'std/internal/frames/frames.dx\ninternal/testrun/batch.go'; do
+	got=$(printf '%s\n' "$c" | dp)
+	grep -qE '^\./internal/testrun#[^#]*###TestStdBatchState$' <<< "$got" || { echo "FAIL: a std .dx edit ($c) does not run TestStdBatchState whole: $got" >&2; status=1; }
+	grep -qE '^\./internal/checker#[^#]*TestLentAgrees' <<< "$got" || { echo "FAIL: a std .dx edit ($c) does not run TestLentAgrees: $got" >&2; status=1; }
+done
+got=$(printf 'internal/testrun/batch.go\n' | dp)
+grep -q 'TestStdBatchState' <<< "$got" && { echo "FAIL: a change with no std .dx runs TestStdBatchState as data: $got" >&2; status=1; }
+# unit runs the fifth field whole, not -short.
+# shellcheck disable=SC2034,SC2317 # read by and called from the eval'd unit
+got=$( (eval "$(sed -n '/^unit() {/,/^}/p' scripts/ci-quick.sh)"
+	plan() { printf '%s\037%s\037%s\037%s\037%s\n' ./internal/testrun '' '' '' TestStdBatchState; }
+	go_test() { echo "RAN $*"; }
+	state_key() { echo k; }; testdata_runs() { :; }; std_share() { :; }; job_wrap() { :; }; edited_skips() { :; }; budget_left() { echo 1m; }
+	arm64=0 edited_state=$tmp/sd-state QUICK_SHARD='' unit 2>&1) )
+grep -qx 'RAN reads std as data, whole \. \./internal/testrun -timeout 10m -run ^(TestStdBatchState)\$' <<< "$got" || { echo "FAIL: unit does not run a ! row's tests whole: $got" >&2; status=1; }
+
+# std_layout, on a repository of its own: a std .dx added, removed or
+# renamed, or an @build line changed, runs internal/lsp's
+# TestRepositorySources in the heavy part (#2294); an edit of a std
+# .dx's body does not, nor a change outside std, and no known range
+# does.
+sl=$tmp/std-layout
+mkdir -p "$sl/std/a"
+printf '@build(os != "none")\npub fn f() -> int { return 1 }\n' > "$sl/std/a/a.dx"
+printf 'pub fn g() -> int { return 2 }\n' > "$sl/std/a/b.dx"
+git -C "$sl" init -q && git -C "$sl" add -A && git -C "$sl" -c user.name=t -c user.email=t@t commit -qm base
+# shellcheck disable=SC2034 # diff_base and diff_head are read by the eval'd std_layout
+slc() { # NAME CHANGED: commit the work tree, std_layout on base..HEAD, reset
+	git -C "$sl" add -A && git -C "$sl" -c user.name=t -c user.email=t@t commit -qm "$1" --allow-empty
+	if (cd "$sl" && eval "$(sed -n '/^std_layout() {/,/^}/p' "$OLDPWD/scripts/ci-quick.sh")"
+		changed=$2 diff_base=$(git rev-parse HEAD^) diff_head=HEAD std_layout); then echo "$1 yes"; else echo "$1 no"; fi
+	git -C "$sl" reset -q --hard HEAD^
+}
+got=$(
+	sed -i 's/return 1/return 3/' "$sl/std/a/a.dx"; slc body std/a/a.dx
+	printf 'pub fn h() -> int { return 4 }\n' > "$sl/std/a/c.dx"; slc add std/a/c.dx
+	rm "$sl/std/a/b.dx"; slc delete std/a/b.dx
+	git -C "$sl" mv std/a/b.dx std/a/d.dx; slc rename $'std/a/b.dx\nstd/a/d.dx'
+	sed -i 's/os != "none"/os != "wasi"/' "$sl/std/a/a.dx"; slc build std/a/a.dx
+	slc outside internal/x/x.go)
+want='body no
+add yes
+delete yes
+rename yes
+build yes
+outside no'
+[ "$got" = "$want" ] || { echo "FAIL: std_layout: $(paste -sd' ' <<< "$got"), not $(paste -sd' ' <<< "$want")" >&2; status=1; }
+# shellcheck disable=SC2034 # read by the eval'd std_layout
+got=$( (eval "$(sed -n '/^std_layout() {/,/^}/p' scripts/ci-quick.sh)"; changed=std/a/a.dx diff_base='' diff_head=''; std_layout && echo yes) )
+[ "$got" = yes ] || { echo "FAIL: std_layout with no range known does not run the test" >&2; status=1; }
+# The heavy part: TestRepositorySources at its slow-list work when
+# std_layout says so, and heavy_any's run=true; neither otherwise.
+# shellcheck disable=SC2034,SC2317 # read by and called from the eval'd heavy_part and heavy_any
+hp() { (eval "$(sed -n '/^std_layout_tests=/p; /^heavy_any() {/,/^}/p; /^heavy_part() {/,/^}/p' scripts/ci-quick.sh)"
+	go_pkgs() { :; }; edited() { :; }
+	go_test() { echo "RAN $*"; }
+	changed=std/a/a.dx
+	if [ "$1" = yes ]; then std_layout() { return 0; }; else std_layout() { return 1; }; fi
+	QUICK_SHARD='' heavy_any 2> /dev/null; QUICK_SHARD='' heavy_part 2>&1); }
+got=$(hp yes)
+{ grep -qx 'run=true' <<< "$got" && grep -qx 'RAN heavy, -short \. \./internal/lsp -short -timeout 15m -run ^(TestRepositorySources)\$' <<< "$got"; } ||
+	{ echo "FAIL: a std layout change does not run TestRepositorySources in the heavy part: $got" >&2; status=1; }
+got=$(hp no)
+{ grep -qx 'run=false' <<< "$got" && ! grep -q 'TestRepositorySources' <<< "$got"; } ||
+	{ echo "FAIL: a std .dx body edit runs TestRepositorySources: $got" >&2; status=1; }
+
 # ere_quote: a name with an extended regular expression's characters
 # matches itself only.
 eval "$(sed -n '/^ere_quote() {/,/^}/p' scripts/ci-quick.sh)"
@@ -631,6 +703,38 @@ EOF
 	go_test "edited by this change, with its job's tools" '^$' ./cmd/deox -run x 2> /dev/null) )
 grep -q "FAIL_RUN: .*the edited tests' retry, with their job's tools, ran out of time (13m0s): TestB did not finish, and 2 did not start: TestC TestD\." <<< "$got" || { echo "FAIL: the timed-out retry's line does not name TestB and the two that did not start: $got" >&2; status=1; }
 [ "$(grep -c '^FAIL_RUN' <<< "$got")" -eq 1 ] || { echo "FAIL: a timed-out retry failed with more than one line: $got" >&2; status=1; }
+
+# An edited test that fails before any install for a tool it cannot
+# find (exec.LookPath's "executable file not found in $PATH") is named
+# with the tool, once, in place of the bare failure (#2388, #2396,
+# #2446); the rest of the failure keeps its own line (TestSkips, a skip
+# this job does not allow, and another test's failure), a test that
+# skipped is not in the tool's line, and the pass with the job's tools
+# says nothing of the kind.
+# shellcheck disable=SC2016,SC2034,SC2317 # the stub's $CI_TEST_LOG is its own; read by the functions eval'd from ci-quick.sh; the stubs are called by them
+mt() { (eval "$(sed -n '/^ere_quote()/,/^}/p; /^missing_tools()/,/^}/p; /^test_failure()/,/^}/p; /^go_test()/,/^}/p' scripts/ci-quick.sh)"
+	printf '#!/usr/bin/env bash\ncat "%s" | tee "$CI_TEST_LOG"\nexit 1\n' "$tmp/mt.log" > "$tmp/mt-test"
+	chmod +x "$tmp/mt-test"
+	ci_test=$tmp/mt-test edited_state=$tmp/mt-state
+	mkdir -p "$edited_state"
+	fail_run() { echo "FAIL_RUN: $*"; }
+	go_test_expect=''
+	go_test "$1" '^$' ./internal/x -run x 2> /dev/null > "$tmp/mt.out"
+	cat "$tmp/mt.out"); }
+# shellcheck disable=SC2016 # $PATH is go test's text
+printf '=== RUN   TestLLD\n    lld_test.go:20: exec: "ld.lld": executable file not found in $PATH\n--- FAIL: TestLLD (0.01s)\n=== RUN   TestBoth\n=== RUN   TestBoth/x\n    b_test.go:9: exec: "clang": executable file not found in $PATH\n    b_test.go:9: exec: "riscv64-linux-gnu-gcc": executable file not found in $PATH\n    --- FAIL: TestBoth/x (0.00s)\n--- FAIL: TestBoth (0.00s)\n=== RUN   TestSkips\n    s_test.go:3: exec: "zig": executable file not found in $PATH\n--- SKIP: TestSkips (0.00s)\nFAIL\n' > "$tmp/mt.log"
+got=$(mt "edited by this change, before any install")
+grep -qF 'FAIL_RUN: edited by this change, before any install: go test ./internal/x: TestBoth failed with a tool not found (clang, riscv64-linux-gnu-gcc); TestLLD failed with a tool not found (ld.lld): a test that needs a tool skips without it, t.Skipf("no %s", tool) when exec.LookPath finds none, and the pass with its job'"'"'s tools will run it; if the tool is not why it failed, its log says what is' <<< "$got" ||
+	{ echo "FAIL: a first-pass failure for missing tools does not name them: $got" >&2; status=1; }
+{ [ "$(grep -c '^FAIL_RUN' <<< "$got")" -eq 2 ] && grep -qx 'FAIL_RUN: edited by this change, before any install: go test ./internal/x: skips not allowed here: TestSkips' <<< "$got"; } ||
+	{ echo "FAIL: a first-pass failure for missing tools drops the rest of its failure, or repeats the tests: $got" >&2; status=1; }
+grep -qE 'tool not found.*(TestSkips|zig)' <<< "$got" && { echo "FAIL: a test that skipped is named as failing for a missing tool: $got" >&2; status=1; }
+printf '=== RUN   TestOther\n    o_test.go:3: wrong\n--- FAIL: TestOther (0.00s)\n' >> "$tmp/mt.log"
+got=$(mt "edited by this change, before any install")
+{ [ "$(grep -c '^FAIL_RUN' <<< "$got")" -eq 2 ] && grep -qx 'FAIL_RUN: edited by this change, before any install: go test ./internal/x: failed: TestBoth TestLLD TestOther; skips not allowed here: TestSkips' <<< "$got"; } ||
+	{ echo "FAIL: another failure beside the missing tools loses its own line: $got" >&2; status=1; }
+got=$(mt "edited by this change, with its job's tools")
+grep -q 'tool not found' <<< "$got" && { echo "FAIL: the pass with the job's tools says a tool is missing: $got" >&2; status=1; }
 
 # The tests test.sh hands to a job of their own (#2306's red): an
 # edited TestWindows… of cmd/deox, or TestCrossObjects's windows_

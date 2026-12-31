@@ -1,0 +1,59 @@
+// clear on a task's stack, which has no guard between it and the next
+// of its slab: the room it writes is proven first, by room's checked
+// frame, and with too little a call panics "stack overflow" before any
+// word is written (#2449, asm's and rename's reviews). The tests that
+// ask how much stack is left need runtime, which these targets have.
+@build(os != "none" && os != "wasi")
+
+import "ffi"
+import "os"
+import "runtime"
+import "strings"
+import "task"
+
+@test fn clear_on_a_task() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let out = chan int(1)
+    with g = task.scope() {
+        g.start(fn() {
+            let at = here()
+            clear()
+            take(at)
+            out <- strings.count(taken(), strings.repeat("\x00", 16))
+            return Ok
+        })
+        g.wait() or panic("the task")
+    }
+    let zeros = (<-out) or panic("its result")
+    assert(zeros >= 3584, f"clear zeroes a task's stack: {zeros} of 4096 pieces")
+}
+
+// With DEOX_FRAMES_ROOM=1, which cmd/deox's TestFramesClearProvesRoom
+// sets: a task goes down until less than 4 KiB is left above the
+// margin, where clear_deep's 68 KiB would end under the stack's limit,
+// and calls clear, which must panic "stack overflow" in room. Without
+// it the test has nothing to do: it fails by design.
+@test fn clear_without_the_room() {
+    if os.env("DEOX_FRAMES_ROOM") != Some("1") { return }
+    with g = task.scope() {
+        g.start(fn() {
+            discard down(4096)
+            return Ok
+        })
+        g.wait() or panic("the task")
+    }
+}
+
+// The address of down's last frame, kept where any call may read it, so
+// that each level has its frame: down is not made a loop.
+let mut down_at: int = 0
+
+@noinline
+fn down(until: int) -> int {
+    let mut pad = [128]u8{}
+    pad[0] = 1
+    unsafe { down_at = ffi.address[u8](&pad[0]) }
+    if runtime.stack_remaining() > until { return down(until) + pad[1] as int }
+    clear()
+    return pad[1] as int
+}

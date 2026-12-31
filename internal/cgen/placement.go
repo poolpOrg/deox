@@ -121,7 +121,18 @@ func (g *Gen) seedExports() {
 			if name, ok := g.info.JSExports[d.Func]; ok {
 				g.jsExport(g.instance(d.Func, nil), name)
 			} else if name := exportName(fd.Attrs); name != "" {
-				g.exportFunc(g.instance(d.Func, nil), name, fd.Attrs, g.info.Effects[d.Func]&checker.NoBlock != 0)
+				inst := g.instance(d.Func, nil)
+				noblock := g.info.Effects[d.Func]&checker.NoBlock != 0
+				g.exportFunc(inst, name, fd.Attrs, noblock, g.entryV(inst))
+				if g.info.AsmUnchecked[d.Func] {
+					// sym(f.unchecked): a second face, over the entry
+					// that does not check the bound (gen.go, #2447).
+					if g.anyByPtr(inst) {
+						g.errorf("%s: sym(%s.unchecked) names an entry that takes its parameters as C does, and %s takes one by address: pass it scalars", d.File, d.Func.Name(), d.Func.Name())
+						continue
+					}
+					g.exportFunc(inst, name+"_unchecked", fd.Attrs, noblock, inst.name+"_unchecked")
+				}
 			}
 		}
 	}
@@ -135,7 +146,10 @@ func (g *Gen) seedExports() {
 // which has the one stack its host gave it. In a library a call from a
 // thread of the host's becomes a task, unless nothing the function
 // reaches parks (noblock), when it runs on that thread.
-func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr, noblock bool) {
+//
+// callee is the generated function it calls: its entry, or the one
+// that does not check its bound for sym(f.unchecked).
+func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr, noblock bool, callee string) {
 	sig := inst.sig
 	var fields, params, args, inits []string
 	for i, p := range sig.Params {
@@ -173,7 +187,7 @@ func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr, noblock b
 	}
 	fmt.Fprintf(&g.protos, "%s%s %s(%s);\n", sec, rt, name, strings.Join(params, ", "))
 	fmt.Fprintf(&g.funcs, "struct %s_args { %s};\n", tag, strings.Join(fields, ""))
-	g.callbackThunk(tag, tag+"_args", assign+g.entryV(inst)+"("+strings.Join(args, ", ")+")", sig)
+	g.callbackThunk(tag, tag+"_args", assign+callee+"("+strings.Join(args, ", ")+")", sig)
 	named := map[string]types.Type{}
 	carried := []types.Type{sig.Result}
 	for i, p := range sig.Params {

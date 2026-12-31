@@ -2332,10 +2332,12 @@ static int dx_os_backtrace(void **pcs, int max) {
  * executable (a stripped program has none and its trace names
  * nothing), and for a program built with -g the files and lines from
  * its DWARF line table. Windows loads neither: they are read from the
- * file, once, when the first trace is printed, and no more of it than
- * those tables (deox_os_wintext.h). */
+ * file, once, when a trace, a profile or a task dump first asks
+ * (dx_w_exe_ready), and no more of it than those tables
+ * (deox_os_wintext.h). */
 static struct {
-	bool tried, loaded;
+	dx_wt_once once; /* dx_w_exe_ready */
+	bool loaded;
 	dx_wt_pe pe;
 	uint64_t base; /* where the program is loaded */
 	dx_bt_image lines;
@@ -2361,18 +2363,16 @@ static const uint8_t *dx_w_section(HANDLE h, dx_wt_pe_section sec) {
 	return p;
 }
 
+/* Run once, by dx_w_exe_ready. */
 static void dx_w_exe_load(void) {
-	if (dx_w_exe.tried) return;
-	dx_w_exe.tried = true;
 	/* Static: 32768 wide characters on the stack were a frame of 64
 	 * KiB, over the runtime's 32 KiB, on the stack of the task whose
 	 * panic or fault is traced (#2439); and the heap may be what failed,
 	 * out of memory or a fault inside malloc with its lock held, where a
-	 * malloc here would lose the trace its names or wait forever. Both
-	 * callers hold the lock of the trace being printed, and tried makes
-	 * this run once, so one buffer serves. The sections read below are
-	 * malloc'd, as before: without them the trace has no files and
-	 * lines. */
+	 * malloc here would lose the trace its names or wait forever. This
+	 * runs once, in one call (dx_w_exe_ready), so one buffer serves. The
+	 * sections read below are malloc'd, as before: without them the
+	 * trace has no files and lines. */
 	static wchar_t path[32768];
 	DWORD plen = GetModuleFileNameW(NULL, path, 32768);
 	if (plen == 0 || plen >= 32768) return;
@@ -2391,27 +2391,41 @@ static void dx_w_exe_load(void) {
 	CloseHandle(h);
 }
 
+/* Whether the tables are loaded, loading them if no call has yet. A
+ * panic's trace asks under the trace's lock, a profile written at exit
+ * and a task dump under none, from whatever thread they run on (#2444):
+ * the first call loads; one that comes while the load is under way, on
+ * another thread or in it (a fault taken there, traced), goes on
+ * without the tables rather than wait (dx_wt_once_begin). */
+static bool dx_w_exe_ready(void) {
+	bool done;
+	if (dx_wt_once_begin(&dx_w_exe.once, &done)) {
+		dx_w_exe_load();
+		dx_wt_once_end(&dx_w_exe.once);
+		return dx_w_exe.loaded;
+	}
+	return done && dx_w_exe.loaded;
+}
+
 /* The line table of the program, and what to take from an address in
  * the running program to have the address the table speaks of: the
  * table was written for the base the program was linked for, and
- * Windows loads it where it likes. Called under the lock of the trace
- * being printed. */
+ * Windows loads it where it likes. Asked by a panic's trace, a profile
+ * and a task dump, from any thread (dx_w_exe_ready). */
 static bool dx_os_bt_image(dx_bt_image *im, uintptr_t *bias) {
-	dx_w_exe_load();
-	if (!dx_w_exe.loaded) return false;
+	if (!dx_w_exe_ready()) return false;
 	*im = dx_w_exe.lines;
 	*bias = (uintptr_t)(dx_w_exe.base - dx_w_exe.pe.image_base);
 	return true;
 }
 
 /* The function whose code holds addr. An address in a system library
- * has no name here. Called under the lock of the trace being printed. */
+ * has no name here. Asked from any thread, as dx_os_bt_image is. */
 static int dx_w_dladdr(const void *addr, dx_w_dl_info *info) {
 	info->dli_sname = NULL;
 	info->dli_saddr = NULL;
-	dx_w_exe_load();
 	uint64_t a = (uint64_t)(uintptr_t)addr;
-	if (!dx_w_exe.loaded || a < dx_w_exe.base) return 0;
+	if (!dx_w_exe_ready() || a < dx_w_exe.base) return 0;
 	uint32_t start = 0;
 	const char *name = dx_wt_pe_symbol(&dx_w_exe.pe, a - dx_w_exe.base, &start);
 	if (name == NULL) return 0;

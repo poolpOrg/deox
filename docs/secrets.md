@@ -238,6 +238,16 @@ freestanding (none/amd64), found at the abort the heap secret of a
 value whose own drop body panicked wiped, that of a field after a
 panicking one still in memory, and the inline copies in the frame
 still in memory in both cases.
+A gap, as of 31 December 2026 (#2447): an interrupt-time panic, the
+interrupt stack's overrun or a `runtime.Context` of another layout
+switched to in `runtime/switch`'s interrupt, ends the program without
+unwinding the context the interrupt stopped (docs/freestanding.md, "The
+interrupt's stack"). None of that context's drops run, so a heap-held
+secret a drop would have wiped is not; its frames, with the secret
+locals no panic wipes and the registers the entry saved, stay as they
+were; and the panic's scrub, which the board hosts do not call, would
+run over the interrupt stack, not that context's. Zeroing every
+context's stack before the host is told is #2447's to do.
 
 **A panic on a page.** A recursion too deep ends a page as
 `panic: stack overflow` and status 134 on both backends. On the LLVM
