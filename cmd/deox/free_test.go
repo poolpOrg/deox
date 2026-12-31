@@ -139,6 +139,7 @@ func TestFreestanding(t *testing.T) {
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	stackAgain, _ := filepath.Abs("testdata/freestanding/stackagain.dx")
 	interruptNest, _ := filepath.Abs("testdata/freestanding/interruptnest.dx")
+	irqOverflow, _ := filepath.Abs("testdata/freestanding/irqoverflow.dx")
 	collectAgain, _ := filepath.Abs("testdata/freestanding/collectagain.dx")
 	holdPanic, _ := filepath.Abs("testdata/freestanding/holdpanic.dx")
 	irqPanicPads, _ := filepath.Abs("testdata/freestanding/irqpanicpads.dx")
@@ -480,6 +481,16 @@ func TestFreestanding(t *testing.T) {
 						t.Logf("interruptnest.dx: %s", strings.TrimSpace(out))
 					} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 || !strings.HasPrefix(out, want) || !strings.Contains(out, "after the panic\nafter_panic's cleanup ran\nhost: panic: after the handler\n") || strings.Contains(out, "main's") {
 						t.Errorf("interruptnest.dx ended with %v and printed:\n%s\nwant exit 3, %q first, main's cleanup not run, and after_panic's panic unwinding its own", err, out, want)
+					}
+					// An overflow in the handler, then one after it on the
+					// host that goes on (#2470's review): the first does not
+					// unwind main; the second is out of every interrupt and
+					// unwinds after_panic.
+					out, err = build(irqOverflow, c.name+"-irqoverflow", hooks)
+					if strings.Contains(out, "host: this compiler cannot go on after a panic") {
+						t.Logf("irqoverflow.dx: %s", strings.TrimSpace(out))
+					} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 || !strings.HasPrefix(out, "in the handler\nhost: panic: stack overflow\n") || !strings.Contains(out, "after the panic\nafter_panic's cleanup ran\nhost: panic: stack overflow\n") || strings.Contains(out, "main's") || strings.Contains(out, "while panicking") {
+						t.Errorf("irqoverflow.dx ended with %v and printed:\n%s\nwant exit 3, the handler's overflow told at once with main's cleanup not run, and after_panic's overflow unwinding its own", err, out)
 					}
 				}
 				if c.name == "no-cleanup" {

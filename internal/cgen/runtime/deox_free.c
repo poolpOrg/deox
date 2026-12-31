@@ -549,8 +549,17 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
  * after dx_host_panic to do it (docs/freestanding.md, "Stacks";
  * TestFreestanding's stackagain.dx). */
 __attribute__((noreturn)) void dx_stack_overflow(void) {
+	/* Both straight paths to the host below leave every interrupt, as
+	 * DX_INTERRUPT_ROUTE does (#2470's review). A host that goes on is
+	 * then out of them, and its next panic unwinds. No path reaches
+	 * either with the count set today: the first overflow's panic, in a
+	 * handler, sets the count back before the host's hook can overflow
+	 * again; an ordinary panic masks interrupts (DX_PANIC_MASK); and no
+	 * handler's stack lies within half the margin of 0. The reset keeps
+	 * that from resting on the order. */
 	if (dx_overflow_low != 0 && dx_stack_limit == dx_overflow_low) {
 		dx_stack_limit = 0;
+		dx_interrupt_depth = 0;
 		static const char again[] = "stack overflow while panicking for a stack overflow";
 		dx_host_panic(again, sizeof again - 1);
 	}
@@ -562,6 +571,7 @@ __attribute__((noreturn)) void dx_stack_overflow(void) {
 		 * nothing, and the boards' RAM is far above it), so no test
 		 * reaches it; it ends as the straight path above does. */
 		dx_stack_limit = 0;
+		dx_interrupt_depth = 0;
 		static const char low[] = "stack overflow";
 		dx_host_panic(low, sizeof low - 1);
 	}

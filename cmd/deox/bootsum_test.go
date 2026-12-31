@@ -33,7 +33,7 @@ import (
 // helpers, is summed too.
 func TestBootIrqSum(t *testing.T) {
 	tools := map[string]string{}
-	for _, tool := range []string{"clang", "llvm-readobj", "llvm-objdump"} {
+	for _, tool := range []string{"clang", "llvm-readobj", "llvm-readelf"} {
 		p := tool
 		if tool != "clang" {
 			p = llvmTool(tool)
@@ -105,23 +105,15 @@ func TestBootIrqSum(t *testing.T) {
 					if out, err := cmd.CombinedOutput(); err != nil {
 						t.Fatalf("deox build %s: %v\n%s", strings.Join(args[1:], " "), err, out)
 					}
-					g := readFrames(t, obj, tools["llvm-readobj"], tools["llvm-objdump"])
+					g := readRelocFrames(t, obj, tools["llvm-readobj"], tools["llvm-readelf"])
 					chain, path := 0, ""
 					for _, f := range []string{"on_timer", "dx_interrupt_enter", "dx_interrupt_leave"} {
-						if _, ok := g.calls[f]; !ok {
+						if _, ok := g.size[f]; !ok {
 							t.Fatalf("%s, %s: the object has no %s", backend, mode, f)
 						}
 						if d, p := g.depth(f); d > chain {
 							chain, path = d, p
 						}
-					}
-					// on_timer is the export's face. Where it reaches the
-					// handler's body through a function pointer (a build at
-					// -O0: dx_callback_call and its thunk), no relocation names
-					// the body, and its chain is added to the face's.
-					if body := handlerBody(g); body != "" && !strings.Contains(path, body+":") {
-						d, p := g.depth(body)
-						chain, path = chain+d, path+" + (by pointer) "+p
 					}
 					irq := e.saves + chain + margin
 					t.Logf("%s, %s, %s: the interrupt stack: the entry's saves %d, constants (%s), + its deepest chain %d, measured: %s, + the margin %d = %d, of irq_stack's %d: room %d", arch, backend, mode, e.saves, e.what, chain, path, margin, irq, irqSize, irqSize-irq)
@@ -160,17 +152,64 @@ func TestBootIrqSum(t *testing.T) {
 	}
 }
 
-// handlerBody is the compiled body of the kernel's on_timer: a function
-// named for it apart from the export itself, "" where it was folded
-// into the face.
-func handlerBody(g *frameGraph) string {
-	best := ""
-	for f := range g.size {
-		if f != "on_timer" && strings.HasSuffix(f, "_f_on_timer") && (best == "" || g.size[f] > g.size[best]) {
-			best = f
+// readRelocFrames reads obj's frames (llvm-readobj --stack-sizes) and
+// its graph from its relocations (llvm-readelf -rW), not from a
+// disassembly: built with -ffunction-sections, each function is a
+// section .text.NAME, and every relocation in .rela.text.NAME whose
+// target is a function, by its symbol or its section's, is an edge, an
+// address taken included (a callback's thunk, the -O0 body on_timer
+// reaches through a pointer). llvm-objdump -dr's call relocations, which
+// TestSwitchIrqSum reads, missed calls where the disassembly stopped:
+// this reader found the panic's way through dx_unwind and the float
+// formatting's dx_fmt_f, which it had not (#2470's review).
+func readRelocFrames(t *testing.T, obj, readobj, readelf string) *frameGraph {
+	t.Helper()
+	g := &frameGraph{size: map[string]int{}, calls: map[string]map[string]bool{}, memo: map[string]int{}, path: map[string]string{}}
+	ss, err := exec.Command(readobj, "--stack-sizes", obj).CombinedOutput()
+	if err != nil {
+		t.Fatalf("llvm-readobj: %v\n%s", err, ss)
+	}
+	re := regexp.MustCompile(`Functions: \[([^\]]*)\]\s*\n\s*Size: (0x[0-9A-Fa-f]+|[0-9]+)`)
+	for _, m := range re.FindAllStringSubmatch(string(ss), -1) {
+		n, _ := strconv.ParseInt(m[2], 0, 64)
+		for _, f := range strings.Split(m[1], ",") {
+			g.size[strings.TrimSpace(f)] = int(n)
 		}
 	}
-	return best
+	if len(g.size) == 0 {
+		t.Fatalf("%s has no stack sizes: was it compiled with -fstack-size-section?\n%s", obj, ss)
+	}
+	rel, err := exec.Command(readelf, "-rW", obj).CombinedOutput()
+	if err != nil {
+		t.Fatalf("llvm-readelf: %v\n%s", err, rel)
+	}
+	section := regexp.MustCompile(`^Relocation section '\.rela?\.text\.([^']+)'`)
+	cur, edges := "", 0
+	for _, line := range strings.Split(string(rel), "\n") {
+		if strings.HasPrefix(line, "Relocation section") {
+			cur = ""
+			if m := section.FindStringSubmatch(line); m != nil {
+				cur = m[1]
+				if g.calls[cur] == nil {
+					g.calls[cur] = map[string]bool{}
+				}
+			}
+			continue
+		}
+		f := strings.Fields(line)
+		if cur == "" || len(f) < 5 || !strings.HasPrefix(f[2], "R_") {
+			continue
+		}
+		to := strings.TrimPrefix(f[4], ".text.")
+		if _, ok := g.size[to]; ok && to != cur {
+			g.calls[cur][to] = true
+			edges++
+		}
+	}
+	if edges == 0 {
+		t.Fatalf("%s: no relocation names a function: was it compiled with -ffunction-sections?\n%s", obj, rel)
+	}
+	return g
 }
 
 // runtimeC says whether f is the runtime's C or the C library's, as
