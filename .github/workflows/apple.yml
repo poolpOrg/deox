@@ -250,8 +250,9 @@ jobs:
       # was dispatched to a Mac and not run there (#2452, #2456, #2458,
       # #2476, #2480). And the -trimpath builds' reproducibility, which
       # docs/macos.md promises on a Mac: TestReproducibleBuilds and
-      # TestReproducibleCacheInside (green there once, the leader's run
-      # 53045405910 at #2507's head).
+      # TestReproducibleCacheInside, both green on a Mac on the leader's
+      # dispatch 53055986217 (TestReproducibleBuilds's first run there;
+      # TestReproducibleCacheInside had run on 53045405910 too).
       - name: go test ./internal/target
         if: ${{ !cancelled() }}
         env:
