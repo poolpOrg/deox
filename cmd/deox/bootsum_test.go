@@ -108,10 +108,10 @@ func TestBootIrqSum(t *testing.T) {
 					g := readRelocFrames(t, obj, tools["llvm-readobj"], tools["llvm-readelf"])
 					chain, path := 0, ""
 					for _, f := range []string{"on_timer", "dx_interrupt_enter", "dx_interrupt_leave"} {
-						if _, ok := g.size[f]; !ok {
+						if _, ok := g.Frames[f]; !ok {
 							t.Fatalf("%s, %s: the object has no %s", backend, mode, f)
 						}
-						if d, p := g.depth(f); d > chain {
+						if d, p := graphDepth(t, g, f); d > chain {
 							chain, path = d, p
 						}
 					}
@@ -124,20 +124,20 @@ func TestBootIrqSum(t *testing.T) {
 					// library, not into compiled deox code, whose frames check
 					// their own room (dx_start, the entry, reaches main's).
 					deepC, cPath := 0, ""
-					c := &frameGraph{size: g.size, calls: map[string]map[string]bool{}, memo: map[string]int{}, path: map[string]string{}}
-					for f, to := range g.calls {
+					c := &framesplit.Graph{Frames: g.Frames, Calls: map[string]map[string]bool{}}
+					for f, to := range g.Calls {
 						if !runtimeC(f) || f == "dx_start" {
 							continue
 						}
-						c.calls[f] = map[string]bool{}
+						c.Calls[f] = map[string]bool{}
 						for callee := range to {
 							if runtimeC(callee) && callee != "dx_start" {
-								c.calls[f][callee] = true
+								c.Calls[f][callee] = true
 							}
 						}
 					}
-					for f := range c.calls {
-						if d, p := c.depth(f); d > deepC {
+					for f := range c.Calls {
+						if d, p := graphDepth(t, c, f); d > deepC {
 							deepC, cPath = d, p
 						}
 					}
@@ -162,9 +162,9 @@ func TestBootIrqSum(t *testing.T) {
 // TestSwitchIrqSum reads, missed calls where the disassembly stopped:
 // this reader found the panic's way through dx_unwind and the float
 // formatting's dx_fmt_f, which it had not (#2470's review).
-func readRelocFrames(t *testing.T, obj, readobj, readelf string) *frameGraph {
+func readRelocFrames(t *testing.T, obj, readobj, readelf string) *framesplit.Graph {
 	t.Helper()
-	g := &frameGraph{size: map[string]int{}, calls: map[string]map[string]bool{}, memo: map[string]int{}, path: map[string]string{}}
+	g := &framesplit.Graph{Frames: map[string]int64{}, Calls: map[string]map[string]bool{}}
 	ss, err := exec.Command(readobj, "--stack-sizes", obj).CombinedOutput()
 	if err != nil {
 		t.Fatalf("llvm-readobj: %v\n%s", err, ss)
@@ -173,10 +173,10 @@ func readRelocFrames(t *testing.T, obj, readobj, readelf string) *frameGraph {
 	for _, m := range re.FindAllStringSubmatch(string(ss), -1) {
 		n, _ := strconv.ParseInt(m[2], 0, 64)
 		for _, f := range strings.Split(m[1], ",") {
-			g.size[strings.TrimSpace(f)] = int(n)
+			g.Frames[strings.TrimSpace(f)] = n
 		}
 	}
-	if len(g.size) == 0 {
+	if len(g.Frames) == 0 {
 		t.Fatalf("%s has no stack sizes: was it compiled with -fstack-size-section?\n%s", obj, ss)
 	}
 	rel, err := exec.Command(readelf, "-rW", obj).CombinedOutput()
@@ -190,8 +190,8 @@ func readRelocFrames(t *testing.T, obj, readobj, readelf string) *frameGraph {
 			cur = ""
 			if m := section.FindStringSubmatch(line); m != nil {
 				cur = m[1]
-				if g.calls[cur] == nil {
-					g.calls[cur] = map[string]bool{}
+				if g.Calls[cur] == nil {
+					g.Calls[cur] = map[string]bool{}
 				}
 			}
 			continue
@@ -201,8 +201,8 @@ func readRelocFrames(t *testing.T, obj, readobj, readelf string) *frameGraph {
 			continue
 		}
 		to := strings.TrimPrefix(f[4], ".text.")
-		if _, ok := g.size[to]; ok && to != cur {
-			g.calls[cur][to] = true
+		if _, ok := g.Frames[to]; ok && to != cur {
+			g.Calls[cur][to] = true
 			edges++
 		}
 	}
@@ -210,6 +210,17 @@ func readRelocFrames(t *testing.T, obj, readobj, readelf string) *frameGraph {
 		t.Fatalf("%s: no relocation names a function: was it compiled with -ffunction-sections?\n%s", obj, rel)
 	}
 	return g
+}
+
+// graphDepth is g's deepest chain from f and its path, as
+// framesplit.Graph.Deepest gives it (#2478 moved the sums onto it).
+func graphDepth(t *testing.T, g *framesplit.Graph, f string) (int, string) {
+	t.Helper()
+	d, p, err := g.Deepest(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return int(d), strings.Join(p, " > ")
 }
 
 // runtimeC says whether f is the runtime's C or the C library's, as

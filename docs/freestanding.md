@@ -1274,7 +1274,7 @@ no reference count's update and no block of the allocator half done,
 and an interrupt can. A host that goes on after an interrupt's panic
 starts its program afresh rather than going on in the interrupted
 context. `pick`'s bound, which the build prints, is
-6,384 bytes (`TestSwitchPickBound`): an estimate from the source, which
+7,024 bytes (`TestSwitchPickBound`): an estimate from the source, which
 no longer has to fit any margin.
 
 The package's interrupt stack is 2 KiB (`switch.interrupt_stack_bytes`):
@@ -1291,12 +1291,27 @@ interrupt stack (`TestSwitchCanary`). It catches an overrun that writes
 that word; a frame that steps past it, a large local below the stack's
 end, writes under it unseen. The stack is given once, before the first
 `run`: after it `switch.interrupt_stack` panics, since the M33's main
-stack is moved to it when `run` first splits the stacks. A gap, as of 31 December 2026
-(#2447): what holds the room today is a test over the package's own
-entries and chains (`TestSwitchIrqSum`, on the M33 and riscv32 with
-both backends); a build of a program whose own code on that stack
-outgrows it, a host's handler or a longer chain, is not refused when it
-is built, and the canary reports it at the next switch. On riscv32 the trap leaves MIE
+stack is moved to it when `run` first splits the stacks. The build holds
+the package's share (#2447). Every none build compiles each function
+into a section of its own, so that every call, a static function's
+too, has a relocation. A build whose objects define `pick`'s unchecked
+entry reads how deep the interrupt runs on its stack, from the frames
+its compiler reported (`-fstack-usage`, and on clang the object's own
+`.stack_sizes`, `-fstack-size-section`, for a function the report
+leaves out) along the calls its objects make: `pick`'s unchecked entry, `runtime.dx_context_switch_irq` and
+`runtime.dx_panic_interrupt`. It says so (`deox: runtime/switch's
+interrupt runs at most N bytes deep on its interrupt stack, of the 1024
+it keeps for itself, room R`), and refuses a build over that 1 KiB,
+naming the chain and each frame on it (`TestSwitchIrqRefused`). Every
+mode a none build is made in, release, `-g` and `-fast`, is within it
+(`TestSwitchIrqSum`). A cycle among the runtime's own functions counts
+once; a recursion of the program's on that chain is refused, its depth
+not being in the object. A call through a function pointer held in a
+variable is not seen, its relocation naming the variable: the one on
+the chain is the panic's walk of held mutexes, which nothing sets on a
+none target, and a test holds that nothing does. A host's handlers are not in the program's
+objects, and are the host's to budget; the canary reports their overrun
+at the next switch. On riscv32 the trap leaves MIE
 off and the entry never sets it, so nothing nests on the interrupt
 stack, and `mtvec` points at the package's entry while it runs: a
 program that wants traps of its own writes its own entry. A fault taken
@@ -1321,9 +1336,9 @@ the stack needs the margin and the handler's use (the boot kernels'
 timer, #2447). `runtime/switch` instead runs `pick` unchecked with the
 limit left the context's: the runtime's switch loads the next context's
 limit in the middle of the handler, and `pick`'s checked entry would
-want its bound, 6,384 bytes, above the margin on the interrupt stack, a
-15 KiB stack for some 500 bytes of use. Its room is the measured
-sum's. A host writing a handler in deox takes the first; assembly over
+want its bound, 7,024 bytes, above the margin on the interrupt stack, a
+15 KiB stack for some 200 bytes of use. Its room is what the build
+measures, below. A host writing a handler in deox takes the first; assembly over
 `@nopanic` code whose measured chain it holds takes the second.
 
 The first is the boot kernels' (TestBoot's kernel, #2447). Each
@@ -1347,8 +1362,10 @@ unwritten under them. TestBootIrqSum holds the sums from each kernel's
 object, every mode, `-g` included, with the graph read from the
 object's relocations (llvm-readelf), an address taken counted as a
 call: the entry's saves, the handler's deepest chain and the margin
-within the 16 KiB (10,272 to 10,528 bytes in release and `-fast`,
-11,856 to 12,336 at `-g`), and the leaf budget with what the entry
+within the 16 KiB (10,384 to 10,544 bytes in release and `-fast`,
+12,032 to 12,336 at `-g`, read from clang 23's frames, its
+`-fstack-size-section`; another clang or version reads other figures,
+which the test prints), and the leaf budget with what the entry
 leaves on the interrupted stack within that stack's margin (7,952 to
 7,992 of 8,192). The deepest chains are a static bound: they run
 through a panic's unwinding (`dx_panic_cstr` to `dx_unwind`), which a
