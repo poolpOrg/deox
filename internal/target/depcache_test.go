@@ -367,3 +367,49 @@ func TestDepCacheShadowingBesideIncluder(t *testing.T) {
 		t.Errorf("with c/y.h put beside c/z.h, which includes \"y.h\", the build found %s", got)
 	}
 }
+
+// TestDepCacheIncludeEnv: a set recorded under one value of the
+// compiler's include variables (IncludeEnv) is a miss under another, the
+// files found the same; with none set, the digest is as it was (#2426).
+func TestDepCacheIncludeEnv(t *testing.T) {
+	cache, hdrs, objs := depCacheEnv(t)
+	x := filepath.Join(hdrs, "x.h")
+	edit(t, x, "int v = 1;\n")
+	place := func(text string) string {
+		t.Helper()
+		d := NewDepCache(cache, "")
+		begun := d.Begin()
+		tmp, dep := compiled(t, objs, text, x)
+		obj, err := d.Place(objs, "key", ".o", tmp, dep, "", begun)
+		if err != nil || obj == tmp {
+			t.Fatalf("Place = %s, %v", obj, err)
+		}
+		return obj
+	}
+	for _, v := range IncludeEnv {
+		t.Setenv(v, "")
+	}
+	plain := place("plain")
+	t.Setenv("CPATH", "/a")
+	if got := NewDepCache(cache, "").Object(objs, "key", ".o"); got != "" {
+		t.Errorf("with CPATH set, the build found the object of a build without it: %s", got)
+	}
+	withA := place("with a")
+	t.Setenv("CPATH", "/b")
+	if got := NewDepCache(cache, "").Object(objs, "key", ".o"); got != "" {
+		t.Errorf("with CPATH=/b, the build found the object of CPATH=/a: %s", got)
+	}
+	t.Setenv("CPATH", "/a")
+	if got := NewDepCache(cache, "").Object(objs, "key", ".o"); got != withA {
+		t.Errorf("with CPATH=/a again, the build found %q, want %s", got, withA)
+	}
+	t.Setenv("CPATH", "")
+	t.Setenv("C_INCLUDE_PATH", "/a")
+	if got := NewDepCache(cache, "").Object(objs, "key", ".o"); got != "" {
+		t.Errorf("C_INCLUDE_PATH=/a found the object of CPATH=/a: %s", got)
+	}
+	t.Setenv("C_INCLUDE_PATH", "")
+	if got := NewDepCache(cache, "").Object(objs, "key", ".o"); got != plain {
+		t.Errorf("with no variable set again, the build found %q, want %s", got, plain)
+	}
+}
