@@ -571,3 +571,46 @@ func TestSplitIRDebug(t *testing.T) {
 		t.Errorf("clang on the split module: %v\n%s\n%s", err, msg, out)
 	}
 }
+
+// TestMeasureRemembersSplit: a unit measured again in the same process,
+// with the same flags, its object in a directory of its own as each of
+// a frames test's rows has, starts from the split it made the first
+// time, and the unit as generated is not compiled again: the first
+// measure compiles twice, every later one once (#2396, the macOS frames
+// job, where each row's program compiled twice).
+func TestMeasureRemembersSplit(t *testing.T) {
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skip("no gcc")
+	}
+	unit := measurePrelude + `void Remembered(int x) {
+	char buf[50000];
+	use(buf); buf[x] = 1; use(buf);
+}
+`
+	measure := func() (int, string) {
+		dir := t.TempDir()
+		src := filepath.Join(dir, "u.c")
+		compiles := 0
+		obj, out, err := Measure(func(text string) string {
+			return filepath.Join(dir, fmt.Sprintf("remembered-%x.o", sha256.Sum256([]byte(text))))
+		}, WriteTo(src), unit, HostedMargin, func(tmp, src string) (string, error) {
+			compiles++
+			o, e := exec.Command("gcc", "-O2", "-c", "-fstack-usage", "-o", tmp, src).CombinedOutput()
+			return string(o), e
+		}, SplitC)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		data, _ := os.ReadFile(SU(obj))
+		return compiles, string(data)
+	}
+	first, su := measure()
+	if first != 2 || !strings.Contains(su, "Remembered"+BodySuffix) {
+		t.Fatalf("the first measure compiled %d times, want 2, and split Remembered:\n%s", first, su)
+	}
+	for range 2 {
+		if again, su := measure(); again != 1 || !strings.Contains(su, "Remembered"+BodySuffix) {
+			t.Errorf("measured again, it compiled %d times, want 1, and split Remembered:\n%s", again, su)
+		}
+	}
+}

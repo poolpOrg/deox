@@ -3,10 +3,12 @@ package framesplit
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/poolpOrg/deox/internal/target"
 )
@@ -69,6 +71,19 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 	// What each split function's body needs, by the function's name.
 	needs := map[string]int64{}
 	orig := c
+	// A split this process made of the same unit, compiled with the same
+	// flags (the name cacheObj gives it says both) and margin: start from
+	// it, and the unit as generated is not compiled first. A frames test
+	// builds one program for each CPU mask in turn, the same text each
+	// time, and each was compiled twice (the measure, then the split),
+	// in a directory of its own (#2396, the macOS frames job).
+	memo := filepath.Base(cacheObj(orig)) + fmt.Sprintf("\x00%d", margin)
+	if known, ok := splitsMade.Load(memo); ok && !testUnsplit {
+		if made, b, e := split(orig, maps.Clone(known.(map[string]int64))); e == nil {
+			c, bodies = made, b
+			maps.Copy(needs, known.(map[string]int64))
+		}
+	}
 	var frames []Frame
 	for round := 0; ; round++ {
 		obj = cacheObj(c)
@@ -145,6 +160,9 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 			if err := CheckedReach(append([]string{c}, also...)...); err != nil {
 				return "", out, err
 			}
+			if len(needs) > 0 {
+				splitsMade.Store(memo, maps.Clone(needs))
+			}
 			return obj, out, nil
 		}
 		var why []string
@@ -179,6 +197,10 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 		}
 	}
 }
+
+// splitsMade holds, for the process, each split Measure finished, by
+// the unit's object name and the margin: the needs it split with.
+var splitsMade sync.Map
 
 // WriteTo is Measure's write for one path, which every text is written
 // to in turn: a build's own directory, which nothing else reads.
