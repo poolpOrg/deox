@@ -209,6 +209,18 @@ unchecked. A <code>@nopanic</code> caller adds the callee's bound to its own.
 When C calls one directly, as an interrupt does, the stack is the
 host's to give (docs/freestanding.md), and <code>deox build</code> reports each
 exported function's bound.</p>
+<p>A gap, as of 31 December 2026 (#2418): a <code>@nopanic</code> function's entry
+checks a bound that cgen estimates from the source. A callee that the C
+compiler or LLVM inlines into a recursive <code>@bound(n)</code> body is counted in
+it once but paid at every level. A <code>@bound(100)</code> function calling an
+<code>@inline</code> callee with a 16 KB local overran a 512 KiB task stack that
+passed the check, ending in SIGSEGV with no panic message: built with
+the C backend in release, and with LLVM in fast and release; the C
+backend's fast build did not inline it. On a none target, which has no
+guard page, such an overrun would write below the stack (not run).
+Whether a non-recursive tree's estimate covers its measured frames is
+not checked yet. A frame over half the margin outside a <code>@nopanic</code> tree
+has been split and checked whole since #2396.</p>
 <p>Nothing below a <code>@nopanic</code> function can unwind, so one that owns
 values registers no handler on the pad stack (§7.6): a push and a pop
 saved on every call, in both backends.</p>
@@ -738,7 +750,14 @@ the bounds pass cannot prove and adds with <code>+</code>, which is the first
 open question below. An exported <code>@nopanic</code> function's stack bound
 is <code>cgen.StackBounds</code>, which a freestanding <code>deox build</code> prints on
 standard error: <code>deox: on_tick is @nopanic and checks no stack: it
-and its calls use at most N bytes below its caller</code>. Tested by
+and its calls use at most N bytes below its caller</code>.
+A gap, as of 31 December 2026 (#2418): that bound is estimated from
+the source, and a callee the C compiler or LLVM inlines into a
+recursive <code>@bound(n)</code> body is counted in it once but paid at every
+level, so such a tree can overrun the stack the report asks for; a
+non-recursive tree's estimate is not yet checked against its measured
+frames ("Stacks" above).
+Tested by
 <code>TestFreestanding</code>: <code>prog.dx</code> exports <code>on_tick</code>, <code>@nopanic
 @noblock</code>, which calls sha256's <code>@realtime</code> <code>new</code> and <code>block_size</code>;
 the host calls it through a weak symbol before <code>dx_start</code>, as an
@@ -1085,6 +1104,9 @@ fn settle(state: mut Filter) -&gt; f32 {
 another. The function may then call itself, under <code>@realtime</code> and
 under <code>@nopanic</code>, and the bound of its stack ("Stacks" above) counts
 <code>n</code> of its own frames and the deepest chain under the innermost one.
+A gap, as of 31 December 2026 (#2418): a callee the C compiler or LLVM
+inlines into such a body is counted once but paid at every level
+("Stacks" above).
 Two functions that call each other are still refused: one function
 under <code>@bound</code> is the form to write them in. <code>@bound</code> is the only
 attribute a statement takes (SYNTAX §16), and <code>deox fmt</code> writes it on
