@@ -89,14 +89,14 @@ ran in parallel, for what a regression would look like:</p>
 </thead>
 <tbody>
 <tr><td><code>go test . ./internal/doc ./internal/format</code></td><td>4 s</td><td></td><td>gofmt over the tree; the doc guards over <code>std/</code>; the formatter's round trip over every <code>.dx</code> file</td></tr>
-<tr><td><code>go test ./internal/checker</code></td><td>40 s</td><td></td><td>the checker's accept and reject cases</td></tr>
+<tr><td><code>go test -timeout 25m ./internal/checker</code></td><td>15.5 to 16.5 min, the whole package on one machine (933 s in CI's fast shard, 993 s on a desk at load 15 to 18, 31 December), against the 40 s this table gave when it was made: past go test's default <code>-timeout</code> of 10 minutes, which panics</td><td></td><td>the checker's accept and reject cases</td></tr>
 <tr><td><code>go test ./internal/lsp</code></td><td>25 s</td><td></td><td>the language server over the repository</td></tr>
 <tr><td><code>go test ./internal/tutorial</code></td><td>7 s, 30 s with a cold cache</td><td></td><td>every block of <code>docs/</code></td></tr>
 <tr><td><code>go test ./internal/testrun</code></td><td>1.5 to 2 min</td><td></td><td>every std package's <code>@test</code> functions</td></tr>
 <tr><td><code>go test ./internal/cgen</code></td><td>3.5 to 4.5 min</td><td>21 min</td><td>every example and test program under both backends, and the interop tests</td></tr>
 <tr><td><code>go test ./internal/cgen -run 'TestPrograms$'</code></td><td>35 s</td><td>5.6 min</td><td>the C backend's table</td></tr>
 <tr><td><code>go test ./internal/cgen -run TestLLVMBackend</code></td><td>45 s after TestPrograms, which builds the C side of nearly every program; 1.5 min alone</td><td>10.7 min</td><td>the LLVM backend's, each program against the C backend's build</td></tr>
-<tr><td><code>go test ./cmd/deox</code></td><td>5 to 7 min</td><td>9.6 min</td><td>the driver end to end: gdb, valgrind, profiles, coverage, cross builds</td></tr>
+<tr><td><code>go test -timeout 2h ./cmd/deox</code></td><td>75 to 82 min, the sum of the go test times of CI's five driver shards, each the package's share on a 4-CPU runner (31 December), against the 5 to 7 min the whole package took on a desk when this table was made; one test or file at a time with <code>-run</code></td><td></td><td>the driver end to end: gdb, valgrind, profiles, coverage, cross builds</td></tr>
 <tr><td><code>go test -short ./...</code></td><td>5 min; 7 min with <code>-p 1 -parallel 2</code> on two processors</td><td></td><td></td></tr>
 <tr><td><code>scripts/test.sh full</code></td><td>17 min on two processors of an idle machine: driver 3.6, windows-cross 3.1, cgen-c 3.2, cgen-llvm 3.8, fast 3.2</td><td></td><td></td></tr>
 </tbody>
