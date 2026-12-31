@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -587,8 +588,17 @@ type Named struct {
 	Wire *WireLayout
 	// Mmio is the register map of an @mmio struct, nil for any other
 	// type (mmio.go).
-	Mmio      *MmioLayout
+	Mmio *MmioLayout
+	// The memos of a generic type, filled as it is read, as code is
+	// generated too, and from several goroutines at once where the
+	// parallel subtests of a test generate from the Info they share
+	// (#2421): an origin's instances, which mu guards, and an
+	// instance's underlying type, substituted once (Underlying). A
+	// declared type's underlying type, set while the program is
+	// checked, is underlying.
+	mu        sync.Mutex
 	instances map[string]*Named
+	lazy      atomic.Pointer[lazyType]
 	assoc     map[string]Type
 	assocFns  map[string]*Func // functions declared on the type: T.name(...)
 }
@@ -612,20 +622,31 @@ func (n *Named) Origin() *Named {
 // SetUnderlying sets the declared underlying type.
 func (n *Named) SetUnderlying(t Type) { n.underlying = t }
 
+// lazyType is an instance's underlying type, once substituted.
+type lazyType struct{ t Type }
+
 // Underlying returns the underlying type, substituting type arguments for
-// an instance.
+// an instance. An instance's is substituted once, and published whole:
+// two goroutines that both find it missing both substitute, and the
+// first one's is the one every reader gets (#2421).
 func (n *Named) Underlying() Type {
 	if n.orig == nil {
 		return n.underlying
 	}
-	if n.underlying == nil {
-		u := n.orig.underlying
-		if u == nil {
-			return nil
-		}
-		n.underlying = Subst(u, n.substMap())
+	if l := n.lazy.Load(); l != nil {
+		return l.t
 	}
-	return n.underlying
+	u := n.orig.underlying
+	if u == nil {
+		return nil
+	}
+	l := &lazyType{t: Subst(u, n.substMap())}
+	if !n.lazy.CompareAndSwap(nil, l) {
+		if cur := n.lazy.Load(); cur != nil {
+			return cur.t
+		}
+	}
+	return l.t
 }
 
 func (n *Named) substMap() map[*TypeParam]Type {
@@ -664,7 +685,10 @@ func (n *Named) Methods() map[string]*Func { return n.Origin().methods }
 
 // Instantiate returns the instance of n with the given type arguments,
 // creating and caching it. Instances are shared so that pointer identity
-// works for identical instantiations.
+// works for identical instantiations, whichever goroutine asks first: the
+// origin's map of them is read and written under its mu (#2421: the
+// parallel subtests that generate from one Info wrote it at once,
+// "fatal error: concurrent map writes").
 func (n *Named) Instantiate(args []Type) *Named {
 	o := n.Origin()
 	if len(args) == 0 {
@@ -676,6 +700,8 @@ func (n *Named) Instantiate(args []Type) *Named {
 	// of one that may cross, whose F a join, a copy, an assignment and
 	// a bound read (#2249, #2222).
 	key := keyList(args, true) + fnMarkKey(args)
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	if o.instances == nil {
 		o.instances = map[string]*Named{}
 	}
@@ -692,8 +718,11 @@ func (n *Named) Instantiate(args []Type) *Named {
 // changes a field of a generic type it refuses (#1986), and an instance
 // made before must not keep the field as it was.
 func (n *Named) ForgetInstances() {
-	for _, inst := range n.Origin().instances {
-		inst.underlying = nil
+	o := n.Origin()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, inst := range o.instances {
+		inst.lazy.Store(nil)
 	}
 }
 
