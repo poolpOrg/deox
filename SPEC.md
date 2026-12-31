@@ -5802,7 +5802,19 @@ the importing package's directory is on the include path. A path with
 a directory part, `import "SDL3/SDL.h"`, binds the headers of that
 directory with it, since an umbrella header declares little itself. A call into
 it is a foreign call, in `unsafe`, and the library is linked with
-`link "z"` as for declarations written by hand. A binding is kept for as
+`link "z"` as for declarations written by hand. The generated C does
+not include the header: what it declares reaches each unit as the
+binding, its macros as constants and its structs with their layout, so
+an edit of the header, or of one it includes, that changes them changes
+the unit's text and so its key, and one that does not changes no object
+(TestOwnHeaderRebuilds, #2426). That holds from one `deox build`, `run`
+or `test` to the next, each of which binds a header once. A gap, as of
+31 December 2026 (#2426): a `deox repl` session and the language server
+keep a header's binding by the header's own path, size and time, below:
+the REPL builds each input with it, and the language server's
+diagnostics, hovers and completions come from it, so an edit of a
+header it includes, or one that keeps the header's size and time, is
+not seen until the session or the server starts again. A binding is kept for as
 long as the process runs, by the header's path, size and time, so a
 language server reads each header once. Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
