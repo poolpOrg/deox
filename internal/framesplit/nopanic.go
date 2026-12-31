@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -268,4 +269,96 @@ func defName(line string, ir bool) string {
 		return ""
 	}
 	return m[1]
+}
+
+// NeedMark opens what cgen writes in the text of a @nopanic body (C's
+// _np, IR's ll_ of the set): the need its entry checks, the stack the
+// body and every call under it may take, and how many of the body's own
+// frames that counts, n under @bound(n). cgen estimates the need from
+// the source; MeasuredNeeds holds the compiled tree to it.
+const NeedMark = "dx-np"
+
+var needMarkRe = regexp.MustCompile(NeedMark + ` need=(\d+) depth=(\d+)`)
+
+// MeasuredNeeds compares, for each body of texts that carries cgen's
+// mark (NeedMark), the stack its tree takes as compiled with the need
+// its entry checks, and is an internal error for a body whose tree takes
+// more: the source estimate is under what the machine pays, and nothing
+// below the entry checks again (#2418). A tree takes depth of the body's
+// measured frames and the most any callee defined in texts takes, by
+// the same rule, a callee's own depth its mark's, one without a mark
+// (C's NAME_ni, a leaf) one frame. A function's frame is the sum of the
+// report's frames of its name and its clones (.constprop, .isra,
+// .part); one with none was inlined whole into its callers, whose frames
+// hold it, and a C body's entry is one: its frame stands for the body's. A call is read by name, as CheckedReach reads it, and a
+// callee defined in no text (a builtin, the runtime's) runs in the
+// margin below the need, as it does below a checked function.
+//
+// It reads the frames of one compile, so a body's callees in a unit
+// compiled apart count nothing here; a body of the set calls another's
+// directly only within its own unit (cgen's noPanicDirect).
+func MeasuredNeeds(frames []Frame, texts ...string) error {
+	size := map[string]int64{}
+	for _, f := range frames {
+		size[Source(f.Func)] += f.Bytes
+	}
+	defs := map[string]def{}
+	for _, text := range texts {
+		for name, d := range definitions(text) {
+			if _, dup := defs[name]; !dup {
+				defs[name] = d
+			}
+		}
+	}
+	mark := func(name string) (need, depth int64, ok bool) {
+		m := needMarkRe.FindStringSubmatch(defs[name].text)
+		if m == nil {
+			return 0, 1, false
+		}
+		need, _ = strconv.ParseInt(m[1], 10, 64)
+		depth, _ = strconv.ParseInt(m[2], 10, 64)
+		return need, depth, true
+	}
+	took := map[string]int64{}
+	var tree func(name string) int64
+	tree = func(name string) int64 {
+		if v, ok := took[name]; ok {
+			return v
+		}
+		// A cycle but a body's call of itself, which its depth counts:
+		// the checker refuses one in the set, and a leaf has none.
+		took[name] = 0
+		_, depth, marked := mark(name)
+		deepest := int64(0)
+		for _, c := range callees(defs, name) {
+			deepest = max(deepest, tree(c))
+		}
+		own := size[name]
+		if entry, ok := strings.CutSuffix(name, "_np"); ok && marked && own == 0 {
+			// A C body inlined whole into its entry, its frame there.
+			own = size[entry]
+		}
+		v := depth*own + deepest
+		took[name] = v
+		return v
+	}
+	names := make([]string, 0, len(defs))
+	for name := range defs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var why []string
+	for _, name := range names {
+		need, _, ok := mark(name)
+		if !ok {
+			continue
+		}
+		if got := tree(name); got > need {
+			why = append(why, fmt.Sprintf("%s's tree takes %d bytes of stack as compiled, over the %d its entry checks from the source", name, got, need))
+		}
+	}
+	if len(why) > 0 {
+		return fmt.Errorf("internal: frame estimate: %s", strings.Join(why, "; "))
+	}
+	return nil
 }

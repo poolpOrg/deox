@@ -163,6 +163,11 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 			if err := CheckedReach(append([]string{c}, also...)...); err != nil {
 				return "", out, err
 			}
+			// And what a check stands for: each @nopanic tree within the
+			// need its entry checks.
+			if err := MeasuredNeeds(frames, append([]string{c}, also...)...); err != nil {
+				return "", out, err
+			}
 			if len(needs) > 0 {
 				splitsMade.Store(memo, maps.Clone(needs))
 			}

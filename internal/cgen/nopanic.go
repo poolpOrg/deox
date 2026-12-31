@@ -1,11 +1,13 @@
 package cgen
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -215,6 +217,26 @@ func (g *Gen) noPanicRecursive(fn *types.Func) bool {
 // of the set are never inlined: in C they call NAME_ni, an entry
 // without a check that is noinline, around the body; in IR the call is
 // noinline. Builtins, the set's other callees, are not held so.
+
+// noPanicDepth is how many of fn's own frames its bound counts: n
+// under @bound(n) when it calls itself, else one.
+func (g *Gen) noPanicDepth(fn *types.Func) int {
+	if !g.noPanicRecursive(fn) {
+		return 1
+	}
+	if n, ok := checker.Bound(g.info, fn.Decl.Attrs); ok {
+		return int(min(n, 1<<20))
+	}
+	return 1
+}
+
+// noPanicMark is what a body of the set says of its bound in its text,
+// for framesplit.MeasuredNeeds: the need its entry checks, and how many
+// of its own frames that counts. C writes it as a comment, IR after a
+// ";", the text after the marker the same.
+func noPanicMark(need, depth int) string {
+	return fmt.Sprintf("/* %s need=%d depth=%d */", framesplit.NeedMark, need, depth)
+}
 
 // noPanicApart reports whether a recursive body of the set other than
 // fn calls fn: fn's body has an NAME_ni beside it in C.

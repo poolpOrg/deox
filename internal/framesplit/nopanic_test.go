@@ -1,6 +1,8 @@
 package framesplit
 
 import (
+	"fmt"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -122,6 +124,84 @@ start:
 			t.Errorf("%s: %v", tc.name, err)
 		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
 			t.Errorf("%s: %v, want an error with %q", tc.name, err, tc.want)
+		}
+	}
+}
+
+// TestMeasuredNeeds: each body cgen marks (NeedMark) is held to the
+// need its entry checks, its tree measured as compiled (#2418): its
+// depth of its own frames and the deepest callee's tree, through an
+// out-of-line NAME_ni too; a body inlined whole into its entry counts
+// the entry's frame; a function's clones count together; an IR body as
+// a C one. Within the need passes, over it is an internal error naming
+// the body.
+func TestMeasuredNeeds(t *testing.T) {
+	mark := func(need, depth int) string {
+		return fmt.Sprintf("\t/* %s need=%d depth=%d */\n", NeedMark, need, depth)
+	}
+	c := "static int b_np(int x) {\n" + mark(400, 1) + "\treturn x;\n}\n\n" +
+		"static int a_np(int x) {\n" + mark(1000, 1) + "\treturn b_np(x);\n}\n\n" +
+		"static int r_np(int x) {\n" + mark(1000, 10) + "\treturn x ? r_np(x - 1) : 0;\n}\n\n" +
+		"static int c_np(int x) {\n" + mark(800, 1) + "\treturn x;\n}\n\n" +
+		"static int c(int x) {\n\tDX_STACK_NEED(800);\n\treturn c_np(x);\n}\n\n" +
+		"static int e_np(int x) {\n" + mark(500, 1) + "\treturn x;\n}\n\n" +
+		"static __attribute__((noinline, unused)) int e_ni(int x) {\n\treturn e_np(x);\n}\n\n" +
+		"static int d_np(int x) {\n" + mark(500, 1) + "\treturn e_ni(x);\n}\n\n" +
+		"static int f_np(int x) {\n" + mark(100, 1) + "\treturn x;\n}\n"
+	ir := "define internal i64 @ll_g(i64 %x) {\nentry:\n\t; " + strings.TrimSpace(mark(50, 1)) + "\n\tret i64 %x\n}\n"
+	frames := []Frame{
+		{Func: "a_np", Bytes: 200}, {Func: "b_np", Bytes: 300},
+		{Func: "r_np", Bytes: 120},
+		{Func: "c", Bytes: 900},
+		{Func: "d_np", Bytes: 50}, {Func: "e_ni", Bytes: 16}, {Func: "e_np", Bytes: 400},
+		{Func: "f_np", Bytes: 60}, {Func: "f_np.constprop.0", Bytes: 60},
+		{Func: "ll_g", Bytes: 100},
+	}
+	err := MeasuredNeeds(frames, c, ir)
+	if err == nil {
+		t.Fatal("no error, want r_np, c_np, f_np and ll_g over their needs")
+	}
+	for _, want := range []string{
+		"c_np's tree takes 900 bytes of stack as compiled, over the 800",
+		"f_np's tree takes 120 bytes", "ll_g's tree takes 100 bytes",
+		"r_np's tree takes 1200 bytes",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%v: want %q", err, want)
+		}
+	}
+	for _, within := range []string{"a_np's", "b_np's", "d_np's", "e_np's"} {
+		if strings.Contains(err.Error(), within) {
+			t.Errorf("%v: %s tree is within its need", err, within)
+		}
+	}
+	if err := MeasuredNeeds(frames[:2], "static int b_np(int x) {\n"+mark(400, 1)+"\treturn x;\n}\n\n"+"static int a_np(int x) {\n"+mark(1000, 1)+"\treturn b_np(x);\n}\n"); err != nil {
+		t.Errorf("a tree within its need: %v", err)
+	}
+}
+
+// TestMeasureRefusesNeedUnderFrames: Measure, after a compile, holds a
+// marked @nopanic body to the need its entry checks (MeasuredNeeds), so
+// that a source estimate under what the compiler made is a build's
+// internal error, the one thing that would find it on a target nothing
+// runs on (#2418). quiet's mark says 1000 bytes; gcc gives its 4096-byte
+// local a frame over them at -O0 and -O2. With the need above the frame
+// the unit compiles.
+func TestMeasureRefusesNeedUnderFrames(t *testing.T) {
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skip("no gcc")
+	}
+	unit := func(need int) string {
+		return fmt.Sprintf("static void quiet_np(int k) {\n\t/* %s need=%d depth=1 */\n\tchar a[4096];\n\ta[k & 4095] = 1;\n\tuse(a);\n}\n\n"+
+			"void quiet(int k) {\n\tquiet_np(k);\n}\n", NeedMark, need)
+	}
+	for _, opt := range []string{"-O0", "-O2"} {
+		_, _, err := measureUnit(t, unit(1000), opt, HostedMargin)
+		if err == nil || !strings.Contains(err.Error(), "quiet_np's tree takes") || !strings.Contains(err.Error(), "over the 1000 its entry checks") {
+			t.Errorf("%s: %v, want quiet_np's tree over its 1000 bytes", opt, err)
+		}
+		if _, _, err := measureUnit(t, unit(8192), opt, HostedMargin); err != nil {
+			t.Errorf("%s, a need over the frame: %v", opt, err)
 		}
 	}
 }

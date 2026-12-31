@@ -1359,9 +1359,11 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	// that runs in its caller's margin: the C backend's decision, by
 	// the same predicate (leaf.go).
 	if l.g.noPanicFn(inst.fn) {
-		// Its callers check its bound; nothing below it unwinds.
+		// Its callers check its bound; nothing below it unwinds. The
+		// bound, for framesplit to hold the measured tree to.
 		fn.noPanic = true
 		fn.inlineExits = true
+		l.emit("; %s", noPanicMark(l.g.noPanicNeed(inst.fn, inst.binds), l.g.noPanicDepth(inst.fn)))
 		l.emit("br label %%start")
 	} else if l.g.uncheckedLeaf(inst) {
 		// Decided again once the frame is known (assemble).

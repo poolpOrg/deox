@@ -3283,6 +3283,8 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		switch {
 		case fs.noPanic:
 			suffix, need = "_np", g.noPanicNeed(inst.fn, inst.binds)
+			// What framesplit holds the measured tree to (nopanic.go).
+			fs.prologue = "\t" + noPanicMark(need, g.noPanicDepth(inst.fn)) + "\n" + fs.prologue
 		case mask == 0 && !g.fxBounded(inst.fn):
 			suffix = "_sb"
 		}
