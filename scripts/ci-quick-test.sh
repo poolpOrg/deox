@@ -652,6 +652,10 @@ cgen='ran 1/3 allow=^$ ./internal/cgen -race -count=1 -timeout 5m -run ^(TestGen
 want=$(printf '%s arm64=0 %s\n' internal/types/instance.go "$types" internal/types/instance.go "$cgen" internal/checker/check.go "$types" internal/checker/check.go "$cgen")
 [ "$got" = "$want" ] || { echo "FAIL: race_runs:" >&2; echo "  got:  $got" >&2; echo "  want: $want" >&2; status=1; }
 
+# And unit calls it (asm's mutation on #2424: the row above holds the
+# function, not its call).
+sed -n '/^unit() {/,/^}/p' scripts/ci-quick.sh | grep -qx $'\trace_runs' || { echo "FAIL: ci-quick.sh's unit does not call race_runs" >&2; status=1; }
+
 # The tests test.sh hands to a job of their own (#2306's red): an
 # edited TestWindows… of cmd/deox, or TestCrossObjects's windows_
 # subtest, asks for windows-cross's list, not the driver's; TestCrossObjects
