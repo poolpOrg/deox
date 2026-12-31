@@ -210,3 +210,76 @@ func TestScriptCacheResolvesRelativeFlags(t *testing.T) {
 		t.Errorf("deox run from b, its rel.h an #error, ran the program cached from a: %v\n%s", err, out)
 	}
 }
+
+// TestTrimpathMapsFileMacros: under -trimpath, a header named by a path
+// that #2420 made absolute keeps the user's directory out of __FILE__
+// as well as out of the debug information (asm's review). A header
+// whose constructor prints __FILE__, given by -include rel.h or found
+// through -I inc, built -trimpath with -g and without on both backends:
+// the program prints the header's name without the directory it was
+// built from, and holds no copy of that directory. -fdebug-prefix-map
+// maps the debug information only; on main the name was relative,
+// "./rel.h", and the absolute -include made it the directory's.
+func TestTrimpathMapsFileMacros(t *testing.T) {
+	t.Parallel()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := filepath.Abs("testdata/debug.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No system header: one before the runtime's own feature macros
+	// would take them away from deox.c. puts as C declares it.
+	const header = "int puts(const char *);\n__attribute__((constructor)) static void dx_test_file(void) { puts(\"HEADER \" __FILE__); }\n"
+	rows := []struct{ name, cflags, file string }{
+		{"include", "-include rel.h", "rel.h"},
+		{"I", "-I inc -include inc.h", "inc/inc.h"},
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		for _, r := range rows {
+			for _, g := range []bool{false, true} {
+				name := backend + "/" + r.name + "/plain"
+				if g {
+					name = backend + "/" + r.name + "/g"
+				}
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					if backend == "llvm" {
+						if _, err := llvmClang(); err != nil {
+							t.Skipf("no clang for the LLVM backend: %v", err)
+						}
+					}
+					root := t.TempDir()
+					if err := os.MkdirAll(filepath.Join(root, "inc"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(r.file)), []byte(header), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					args := []string{"build", "-trimpath", "-backend=" + backend, "-o", filepath.Join(root, "prog"), prog}
+					if g {
+						args = append([]string{"build", "-g"}, args[1:]...)
+					}
+					cmd := exec.Command(driver(t), args...)
+					cmd.Dir = root
+					cmd.Env = append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS="+r.cflags)
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Fatalf("deox %v with DEOX_CFLAGS=%q: %v\n%s", args[:len(args)-3], r.cflags, err, out)
+					}
+					out, _ := exec.Command(filepath.Join(root, "prog")).CombinedOutput()
+					if !strings.Contains(string(out), "HEADER ") {
+						t.Fatalf("the header's constructor did not run:\n%s", out)
+					}
+					if strings.Contains(string(out), root) {
+						t.Errorf("__FILE__ names the directory the build was run from:\n%s", out)
+					}
+					if data, err := os.ReadFile(filepath.Join(root, "prog")); err == nil && bytes.Contains(data, []byte(root)) {
+						t.Errorf("the -trimpath program holds the directory the build was run from, %s", root)
+					}
+				})
+			}
+		}
+	}
+}

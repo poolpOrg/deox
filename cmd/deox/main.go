@@ -544,6 +544,16 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if flags := userCFlags(); len(flags) > 0 {
 		cflags = append(flags, cflags...)
 	}
+	if trimPath {
+		// A header those flags name, now by an absolute path, is named
+		// so by __FILE__ too, which -fdebug-prefix-map does not touch:
+		// the directory the user stands in is mapped to "." in macros as
+		// well, in every build -trimpath, as it was relative before
+		// (#2420, asm's review). tcc is handed no such flag (TCCFlags).
+		if wd, err := os.Getwd(); err == nil {
+			cflags = append(cflags, "-fmacro-prefix-map="+wd+"=.")
+		}
+	}
 	var hardLD []string
 	if hardening {
 		// First, so that $DEOX_CFLAGS can take any of them back
@@ -1144,18 +1154,20 @@ func coverCommand(args []string) int {
 // can see, and an object of one target must never be linked into a
 // program for another.
 //
-// A path map (-fdebug-prefix-map=FROM=TO, which -trimpath adds) enters
-// as its TO alone: FROM is the cache's place or the directory the
-// build ran in, and the map is there so that the object does not
-// depend on them. Its name must not either, since on macOS a debug
-// program keeps its objects' names (machlink.go).
+// A path map (-fdebug-prefix-map=FROM=TO, or -fmacro-prefix-map=FROM=TO,
+// which -trimpath adds) enters as its TO alone: FROM is the cache's
+// place or the directory the build ran in, and the map is there so that
+// the object does not depend on them. Its name must not either, since on
+// macOS a debug program keeps its objects' names (machlink.go).
 func objectKey(t target.Target, cc string, cflags []string, h, text string) string {
 	flags := make([]string, len(cflags))
 	for i, f := range cflags {
 		flags[i] = f
-		if rest, ok := strings.CutPrefix(f, "-fdebug-prefix-map="); ok {
-			if eq := strings.LastIndex(rest, "="); eq >= 0 {
-				flags[i] = "-fdebug-prefix-map=" + rest[eq+1:]
+		for _, m := range []string{"-fdebug-prefix-map=", "-fmacro-prefix-map="} {
+			if rest, ok := strings.CutPrefix(f, m); ok {
+				if eq := strings.LastIndex(rest, "="); eq >= 0 {
+					flags[i] = m + rest[eq+1:]
+				}
 			}
 		}
 	}
