@@ -345,7 +345,9 @@ Each step is one pull request, with its own test.
    the key before it parses: the hash of the `deox` executable, the
    target, the mode, the backend, `$CC`, `$DEOX_CFLAGS`, `$DEOX_CLANG`,
    `$DEOX_SYSROOT`, `$DEOX_TCC`, `$DEOX_OPENSSL_DIR`, `$PATH` (which
-   decides the cc, tcc and clang found), `$DEOX_STD` and the hash of
+   decides the cc, tcc and clang found), macOS's `$SDKROOT`,
+   `$DEVELOPER_DIR` and `$TOOLCHAINS` (which decide the SDK and the
+   Xcode's clang), `$DEOX_STD` and the hash of
    its tree, the file's absolute path (a panic names it) and its
    bytes. `script/KEY` in the cache names the executable in `bin/`;
    when both are there the run execs it, and otherwise builds as

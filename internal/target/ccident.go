@@ -107,7 +107,7 @@ func CCIdentity(cc string) string {
 	}
 	if xcrun != "" || appleHost {
 		for _, sdk := range xcodeSDKs() {
-			id += "\x00SDK " + sdkIdentity(sdk)
+			id += "\x00SDK " + realSDKIdentity(sdk)
 		}
 	}
 	return id
@@ -130,6 +130,12 @@ func sdkIdentity(dir string) string {
 	if real, err := filepath.EvalSymlinks(dir); err == nil {
 		id = real
 	}
+	return realSDKIdentity(id)
+}
+
+// realSDKIdentity is sdkIdentity of an SDK whose path has no links
+// left: xcodeSDKs gives them so.
+func realSDKIdentity(id string) string {
 	settings := filepath.Join(id, "SDKSettings.json")
 	st, err := os.Stat(settings)
 	if err != nil {
@@ -139,14 +145,40 @@ func sdkIdentity(dir string) string {
 	if err != nil {
 		return id + " (no settings)"
 	}
-	version := "?"
-	if b, err := os.ReadFile(settings); err == nil {
-		if m := sdkVersion.FindSubmatch(b); m != nil {
-			version = string(m[1]) + string(m[2])
-		}
+	// The version is read again only when the settings' size, time or
+	// change time (which a write sets, and no one sets back) moved since
+	// the process last read them: a stat a call, where a read of a macOS
+	// SDK's settings, tens of KB, for each of an Xcode's ten or so SDKs,
+	// came to every key (syntax's review of #2458).
+	stamp := fmt.Sprintf("%d %d", st.Size(), st.ModTime().UnixNano())
+	if c, ok := changeTime(st); ok {
+		stamp += fmt.Sprintf(" %d", c.UnixNano())
 	}
-	return fmt.Sprintf("%s %s %d", id, version, st.ModTime().UnixNano())
+	sdkMu.Lock()
+	seen, ok := sdkSeen[settings]
+	sdkMu.Unlock()
+	if !ok || seen.stamp != stamp {
+		seen = sdkRead{stamp: stamp, version: "?"}
+		if b, err := os.ReadFile(settings); err == nil {
+			if m := sdkVersion.FindSubmatch(b); m != nil {
+				seen.version = string(m[1]) + string(m[2])
+			}
+		}
+		sdkMu.Lock()
+		sdkSeen[settings] = seen
+		sdkMu.Unlock()
+	}
+	return fmt.Sprintf("%s %s %d", id, seen.version, st.ModTime().UnixNano())
 }
+
+// sdkSeen is what sdkIdentity read of each SDK's settings, by the file,
+// with the size and time it read them at.
+var (
+	sdkMu   sync.Mutex
+	sdkSeen = map[string]sdkRead{}
+)
+
+type sdkRead struct{ stamp, version string }
 
 // sdkVersion finds the SDK's version in SDKSettings.json, or in the
 // plist where there is no JSON.
@@ -193,19 +225,39 @@ func xcodeSDKs() []string {
 	if appleHost && commandLineTools != "" {
 		devs = append(devs, commandLineTools)
 	}
-	var dirs []string
+	if len(devs) == 0 {
+		return nil
+	}
+	key := strings.Join(devs, "\x00")
+	// The list as this process found it last, while none of the
+	// directories it was read from has another time: an SDK or a
+	// platform installed, removed, or its link moved, changes its
+	// directory's. A stat each, where the globs and links resolved came
+	// to some 200 µs a key with an Xcode's ten SDKs (syntax's review of
+	// #2458); an SDK updated in place is seen by its settings
+	// (realSDKIdentity).
+	sdkMu.Lock()
+	list, ok := sdkLists[key]
+	sdkMu.Unlock()
+	if ok && dirsStamp(list.dirs) == list.stamp {
+		return list.sdks
+	}
+	var dirs, found []string
 	for _, dev := range devs {
-		for _, pattern := range []string{
-			filepath.Join(dev, "Platforms", "*.platform", "Developer", "SDKs", "*.sdk"),
-			filepath.Join(dev, "SDKs", "*.sdk"),
-		} {
-			m, _ := filepath.Glob(pattern)
-			dirs = append(dirs, m...)
+		dirs = append(dirs, filepath.Join(dev, "Platforms"), filepath.Join(dev, "SDKs"))
+		platforms, _ := filepath.Glob(filepath.Join(dev, "Platforms", "*.platform"))
+		for _, p := range platforms {
+			sdks := filepath.Join(p, "Developer", "SDKs")
+			dirs = append(dirs, sdks)
+			m, _ := filepath.Glob(filepath.Join(sdks, "*.sdk"))
+			found = append(found, m...)
 		}
+		m, _ := filepath.Glob(filepath.Join(dev, "SDKs", "*.sdk"))
+		found = append(found, m...)
 	}
 	seen := map[string]bool{}
 	var out []string
-	for _, d := range dirs {
+	for _, d := range found {
 		real := d
 		if r, err := filepath.EvalSymlinks(d); err == nil {
 			real = r
@@ -216,7 +268,33 @@ func xcodeSDKs() []string {
 		}
 	}
 	sort.Strings(out)
+	sdkMu.Lock()
+	sdkLists[key] = sdkList{dirs: dirs, stamp: dirsStamp(dirs), sdks: out}
+	sdkMu.Unlock()
 	return out
+}
+
+// sdkLists is what xcodeSDKs found, by the developer directories it
+// looked in: the directories it read and their times then, and the SDKs.
+var sdkLists = map[string]sdkList{}
+
+type sdkList struct {
+	dirs  []string
+	stamp string
+	sdks  []string
+}
+
+// dirsStamp is the time of each of dirs, "-" for one that is not there.
+func dirsStamp(dirs []string) string {
+	var b strings.Builder
+	for _, d := range dirs {
+		if st, err := os.Stat(d); err == nil {
+			fmt.Fprintf(&b, "%d ", st.ModTime().UnixNano())
+		} else {
+			b.WriteString("- ")
+		}
+	}
+	return b.String()
 }
 
 // fileIdentity is the file at path, its links followed, with its size
@@ -372,6 +450,10 @@ func ForgetCCIdentities() {
 	shimMu.Lock()
 	clear(shimFound)
 	shimMu.Unlock()
+	sdkMu.Lock()
+	clear(sdkSeen)
+	clear(sdkLists)
+	sdkMu.Unlock()
 }
 
 // RuntimeObjectKey is the key of the runtime compiled by cc with flags

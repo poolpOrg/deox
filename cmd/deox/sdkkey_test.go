@@ -17,7 +17,9 @@ import (
 // The compiler is a stand-in that reads a header of the SDK $SDKROOT
 // names, as clang reads its system headers there, and runs cc: two SDKs,
 // their headers returning 1 and 2, give programs printing 1 and 2, and
-// a build again with an SDK already built takes the cache's objects.
+// a build again with an SDK already built takes the cache's objects;
+// deox run, whose script cache keys the variables a build reads, runs
+// the program of the SDK it is given.
 func TestSDKRootRebuilds(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -74,11 +76,14 @@ func TestSDKRootRebuilds(t *testing.T) {
 	}
 	settle()
 	bin := filepath.Join(root, "prog.bin")
+	env := func(sdkroot string) []string {
+		return append(os.Environ(), "CC="+cc, "SDKROOT="+sdkroot, "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS=")
+	}
 	build := func(sdkroot string, want string) {
 		t.Helper()
 		cmd := exec.Command(driver(t), "build", "-backend=c", "-o", bin, pkg)
 		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "CC="+cc, "SDKROOT="+sdkroot, "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS=")
+		cmd.Env = env(sdkroot)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build with SDKROOT=%s: %v\n%s", sdkroot, err, out)
 		}
@@ -99,4 +104,16 @@ func TestSDKRootRebuilds(t *testing.T) {
 		t.Errorf("a build again with the same SDK compiled %d times, want 0: the SDK in the key is not the same from one build to the next", again-afterB)
 	}
 	build(a, "1")
+	// deox run: its script cache, keyed by the variables a build reads,
+	// $SDKROOT among them, runs the program of the SDK named, not the
+	// one it recorded first (syntax's review of #2458).
+	for _, c := range []struct{ sdk, want string }{{a, "1"}, {b, "2"}, {a, "1"}, {b, "2"}} {
+		cmd := exec.Command(driver(t), "run", "-backend=c", filepath.Join(pkg, "main.dx"))
+		cmd.Dir = root
+		cmd.Env = env(c.sdk)
+		out, err := cmd.CombinedOutput()
+		if err != nil || string(out) != c.want+"\n" {
+			t.Errorf("deox run with SDKROOT=%s printed %q (%v), want %q: the script cache ran the program of another SDK", filepath.Base(c.sdk), out, err, c.want)
+		}
+	}
 }
