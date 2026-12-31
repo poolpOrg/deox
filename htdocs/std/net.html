@@ -72,6 +72,7 @@ first part). The classification of addresses builds on these.</p>
 <li><a href="#dial_until"><code>pub fn dial_until(addr: string, stop: chan ()) -&gt; Result[Conn, io.Error]</code></a></li>
 <li><a href="#dial_ctx"><code>pub fn dial_ctx(addr: string, ctx: context.Context) -&gt; Result[Conn, io.Error]</code></a></li>
 <li><a href="#bind_udp"><code>pub fn bind_udp(addr: string) -&gt; Result[Udp, io.Error]</code></a></li>
+<li><a href="#addr_in_use"><code>pub fn addr_in_use(e: io.Error) -&gt; bool</code></a></li>
 <li><a href="#ipv4"><code>pub fn ipv4(a: u8, b: u8, c: u8, d: u8) -&gt; Ip</code></a></li>
 <li><a href="#ip_from_bytes"><code>pub fn ip_from_bytes(b: string) -&gt; Ip?</code></a></li>
 <li><a href="#parse_ip"><code>pub fn parse_ip(s: string) -&gt; Ip?</code></a></li>
@@ -197,6 +198,11 @@ closes; the connection keeps watching stop (set_stop).</p>
 <pre>pub fn bind_udp(addr: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Udp">Udp</a>, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Binds a UDP socket to &#34;host:port&#34; or &#34;[v6]:port&#34;; port 0 picks a
 free one.</p>
+<h3 id="addr_in_use"><a href="#addr_in_use">fn addr_in_use</a></h3>
+<pre>pub fn addr_in_use(e: <a href="io.html#Error">io.Error</a>) -&gt; bool</pre>
+<p>Whether e says another socket holds the address: a bind or a listen
+that may succeed on another port, where an error of any other kind
+would fail there too.</p>
 <h3 id="ipv4"><a href="#ipv4">fn ipv4</a></h3>
 <pre>pub fn ipv4(a: u8, b: u8, c: u8, d: u8) -&gt; <a href="#Ip">Ip</a></pre>
 <p>The IPv4 address a.b.c.d.</p>

@@ -638,7 +638,8 @@ frame being read (0 when it is not a frame), and what was wrong.</p>
     StatelessReset
     /// The stop channel received or closed.
     Cancelled
-    /// The socket failed.
+    /// The socket failed. A bind&#39;s operation names whose socket it
+    /// was: &#34;listen: bind&#34;, &#34;dial: bind&#34; or &#34;migrate: bind&#34;.
     Io(err: <a href="io.html#Error">io.Error</a>)
     /// What was asked cannot be done on this connection, and why.
     Refused(what: string)
