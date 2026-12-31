@@ -84,16 +84,24 @@ What a host links beside the object, by mode:
   optimizes for speed: at `-O0` gcc, and clang for arm64, call
   `__udivti3` and `__umodti3` even for the constant (#2468), and at
   `-Os` both keep the division a call (`__udivmodti4`, `__udivti3`).
-- **arm and riscv32:** libgcc's 64-bit divisions and soft-float calls
-  (`__udivdi3`, `__aeabi_dadd`, ...), as below (docs/targets.md,
-  step 7), for what uses them. Printing an integer does not: the core
-  takes a 64-bit or 128-bit number's digits from 16-bit limbs in
-  32-bit arithmetic, which whether a compiler expands a 64-bit division
-  by 10 or calls `__aeabi_uldivmod` for it does not change (CI's clang
-  18 calls it at `-O2` on Thumb, clang 23 does not). TestFreeAsm's
-  `fmtwide` rows link such a program with no library, release and `-g`,
-  on every 32-bit core that divides in hardware; the M0+, which does
-  not, links libgcc in every mode.
+- **arm and riscv32:** the runtime divides 64 bits through libgcc
+  (`__aeabi_uldivmod`, `__udivdi3`, ...) only in a float's digits,
+  where the soft-float arithmetic beside them (`__aeabi_dadd`, ...) is
+  libgcc's already, as below (docs/targets.md, step 7). Printing an
+  integer, in any base and with any spec, a check's panic message,
+  `strings.parse_int` and its base form, and a list's growth call none.
+  A 64-bit division by a constant is done in 32-bit arithmetic there
+  (16-bit limbs, `DX_DIGITS16`), and an overflow test is a checked
+  multiplication, so the answer does not turn on the compiler. Whether
+  a compiler expands a 64-bit division by 10 itself does turn on it:
+  CI's clang 18 calls `__aeabi_uldivmod` at `-O2` on Thumb, clang 23
+  does not. TestFreeRuntimeNoWideDivision reads every runtime function
+  of a build for each 32-bit core and chip, both backends, release and
+  `-g`, and fails on any that calls a 64-bit division helper but the
+  float's. TestFreeAsm's `fmtwide` rows link a program that prints the
+  widest integers, indexes and parses with no library, on every 32-bit
+  core that divides in hardware. The M0+, which does not, links libgcc
+  in every mode for its 32-bit divisions.
 - **A program's own code** may call the helpers on any target. A
   `u128` or `i128` division or remainder by a value the compiler cannot
   see is `__udivmodti4` optimized, and `__udivti3` and `__umodti3` at

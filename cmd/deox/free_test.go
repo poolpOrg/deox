@@ -1005,8 +1005,9 @@ func TestFreeAsm(t *testing.T) {
 }
 
 // fmtWideWant is what fmtwide.dx prints: u64's most, u128's most,
-// i64's least and i128's least.
-const fmtWideWant = "18446744073709551615 340282366920938463463374607431768211455 -9223372036854775808 -170141183460469231731687303715884105728\n"
+// i64's least and i128's least; then an indexed element, i64's most
+// parsed, and one past u64's most refused.
+const fmtWideWant = "18446744073709551615 340282366920938463463374607431768211455 -9223372036854775808 -170141183460469231731687303715884105728\n4 true true\n"
 
 // blinkWant is what blink.dx prints before its panic, the mask it set
 // in inline assembly among it (docs/asm.md, step 10), and the panic's

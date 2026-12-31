@@ -7,6 +7,11 @@
 // -O2 on Thumb, where clang 23 expands it (#2483's ready run). A
 // division of the program's own by a value it cannot see, or the
 // runtime's by a base (dx_fmt_base), is libgcc's call in every mode.
+// A check's panic message (dx_check_num, linked wherever a check can
+// fail, here the index) and strings.parse_int's overflow test take no
+// 64-bit division either (main's review of #2483).
+
+import "strings"
 
 /// Its argument read where the compiler cannot fold it.
 @export("fmt_wide")
@@ -17,6 +22,13 @@ fn fmt_wide(a: u64) {
     let c = (0 - (a >> 1) as i64) - 1
     let d = (0 - (b >> 1) as i128) - 1
     println(f"{a} {b} {c} {d}")
+    // An index the compiler cannot bound: its check, and the panic's
+    // message with it, is linked.
+    let xs = [4]u64{ 1, 2, 3, 4 }
+    let i = (a & 3) as int
+    let top = strings.parse_int("9223372036854775807")
+    let over = strings.parse_int("18446744073709551616")
+    println(f"{xs[i]} {top.is_some()} {over.is_none()}")
 }
 
 fn main() => fmt_wide(18446744073709551615)
