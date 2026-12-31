@@ -910,6 +910,25 @@ ere_quote() {
 # top-level names), go test's timeout and the tests it was running, a
 # package that did not build, and the skips ALLOW does not take, as
 # ci-test.sh refuses them; RC alone when the log shows none of these.
+# missing_tools LOG: each failed top-level test of LOG whose output
+# says a program was not found ("exec: \"ld.lld\": executable file not
+# found in $PATH"), a line "TestX tool…" each: a test that wants a host
+# tool and fails without it, where it should skip (t.Skipf("no %s")),
+# so that the tools pass runs it (#2388, #2396, #2446). go test -v
+# prints a test's output under its === RUN, NAME or CONT line.
+missing_tools() {
+	awk '
+		/^=== (RUN|NAME|CONT) / { cur = $3; sub(/\/.*/, "", cur); next }
+		/executable file not found in \$PATH/ {
+			tool = $0
+			if (match(tool, /"[^"]+": executable file not found/)) { tool = substr(tool, RSTART + 1); sub(/".*/, "", tool) } else tool = "?"
+			if (!((cur, tool) in seen)) { seen[cur, tool] = 1; tools[cur] = ((cur in tools) ? tools[cur] ", " : "") tool }
+			next
+		}
+		/^--- FAIL: / { failed[$3] = 1 }
+		END { for (t in tools) if (t in failed) print t, tools[t] }
+	' "$1" | sort
+}
 test_failure() {
 	local rc=$1 allow=$2 log=$3 skipped=$4 why=() names
 	names=$(awk '/^--- FAIL: / { print $3 }' "$log" | sort -u | paste -sd' ')
@@ -1008,7 +1027,27 @@ go_test() {
 		done
 		fail_run "$kind: go test $1: $which ran out of time ($(grep -m1 -o 'timed out after [0-9a-z.]*' "$log" | sed 's/timed out after //')): ${late:-one of them} did not finish${after:+, and $(wc -w <<< "$after") did not start: $after}. A pull request's quick tier runs an edited test whole: one test this long is main's to run (scripts/ci-slow-tests.txt), so leave its file's change to main's run or split the change; many that add up to it are the CI lane's to share out (edited_spread)"
 	elif [ "$rc" -ne 0 ]; then
-		fail_run "$kind: go test $1: $(test_failure "$rc" "$allow" "$log" "$skipped")"
+		# Before any install, a test that fails for a tool it cannot find
+		# is told so, once: the tools pass would have run it, had it
+		# skipped.
+		local missing=''
+		[ "$kind" = "edited by this change, before any install" ] && missing=$(missing_tools "$log")
+		if [ -n "$missing" ]; then
+			fail_run "$kind: go test $1: $(awk '{ t = $1; $1 = ""; sub(/^ /, ""); printf "%s%s failed for a missing tool (%s)", (NR > 1 ? "; " : ""), t, $0 }' <<< "$missing") instead of skipping: t.Skipf(\"no %s\", tool) when exec.LookPath finds none, and the pass with its job's tools will run it"
+			# The rest of test_failure's line stays: another test's
+			# failure, a build failure, a timeout, a skip not allowed.
+			local part rest='' generic
+			generic=$(test_failure "$rc" "$allow" "$log" "$skipped")
+			while IFS= read -r part; do
+				if [[ $part == "failed: "* ]] && ! tr ' ' '\n' <<< "${part#failed: }" | grep -qvxF -f <(cut -d' ' -f1 <<< "$missing"); then
+					continue
+				fi
+				rest+=${rest:+; }$part
+			done <<< "${generic//; /$'\n'}"
+			[ -z "$rest" ] || fail_run "$kind: go test $1: $rest"
+		else
+			fail_run "$kind: go test $1: $(test_failure "$rc" "$allow" "$log" "$skipped")"
+		fi
 	fi
 	# Each of go_test_expect must have run, and passed or skipped for a
 	# reason ALLOW takes (TestListsAreCurrent on a pull request): a -run

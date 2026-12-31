@@ -61,14 +61,14 @@ ran in parallel, for what a regression would look like:
 | Command | Time | Before | What it runs |
 | --- | --- | --- | --- |
 | `go test . ./internal/doc ./internal/format` | 4 s | | gofmt over the tree; the doc guards over `std/`; the formatter's round trip over every `.dx` file |
-| `go test ./internal/checker` | 40 s | | the checker's accept and reject cases |
+| `go test -timeout 25m ./internal/checker` | 15.5 to 16.5 min (933 s in CI's fast shard, 993 s on a desk at load 15 to 18, 31 December): past go test's default `-timeout` of 10 minutes, which panics | | the checker's accept and reject cases |
 | `go test ./internal/lsp` | 25 s | | the language server over the repository |
 | `go test ./internal/tutorial` | 7 s, 30 s with a cold cache | | every block of `docs/` |
 | `go test ./internal/testrun` | 1.5 to 2 min | | every std package's `@test` functions |
 | `go test ./internal/cgen` | 3.5 to 4.5 min | 21 min | every example and test program under both backends, and the interop tests |
 | `go test ./internal/cgen -run 'TestPrograms$'` | 35 s | 5.6 min | the C backend's table |
 | `go test ./internal/cgen -run TestLLVMBackend` | 45 s after TestPrograms, which builds the C side of nearly every program; 1.5 min alone | 10.7 min | the LLVM backend's, each program against the C backend's build |
-| `go test ./cmd/deox` | 5 to 7 min | 9.6 min | the driver end to end: gdb, valgrind, profiles, coverage, cross builds |
+| `go test -timeout 2h ./cmd/deox` | 75 to 82 min, the sum of CI's five driver shards (31 December); one test or file at a time with `-run` | 9.6 min | the driver end to end: gdb, valgrind, profiles, coverage, cross builds |
 | `go test -short ./...` | 5 min; 7 min with `-p 1 -parallel 2` on two processors | | |
 | `scripts/test.sh full` | 17 min on two processors of an idle machine: driver 3.6, windows-cross 3.1, cgen-c 3.2, cgen-llvm 3.8, fast 3.2 | | |
 
