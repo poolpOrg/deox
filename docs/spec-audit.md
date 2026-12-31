@@ -99,7 +99,7 @@ code.
    is a segfault, not the stack-overflow panic §6.1 promises. Fixed by
    #2396 (#2358): a function whose frame is over half the margin is
    split, its wrapper checking the whole frame before it exists
-   (`TestStackWrap`'s 9 MiB main and task cases).
+   (`TestStackWrap`'s 9 MiB main case and its 256 to 512 KiB task cases).
 5. **Recursive types by value.** `struct N { v: int, next: Option[N] }`
    passes the checker and fails in the C compiler; `isTrivial` calls
    such a type trivially copyable. (SPEC §11.7)
