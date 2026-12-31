@@ -67,7 +67,7 @@ func TestSwitchPickBound(t *testing.T) {
 					t.Errorf("%s: pick's bound is %d bytes; docs/freestanding.md and pickBound say %d: say the new figure in both", backend, n, pickBound)
 				}
 				if int64(n) >= margin {
-					t.Errorf("%s: pick's bound, %d bytes, is not below the margin, %d: the interrupt would run past the stack's limit", backend, n, margin)
+					t.Errorf("%s: pick's bound alone, %d bytes, is not below the margin, %d", backend, n, margin)
 				}
 			}
 		})

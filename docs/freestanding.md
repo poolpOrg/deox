@@ -1226,11 +1226,12 @@ it. The interrupt runs on the interrupted context's stack, inside the
 runtime's margin under it: `pick`'s bound, which the build prints, is
 6,384 bytes, below the 8 KiB margin, on the M33 and riscv32 and with
 both backends (`TestSwitchPickBound`, #2374). A gap, as of 31
-December 2026 (#2447): the 8 KiB margin is also the budget of the
-unchecked code under a checked frame (internal/cgen's leaf budget),
-so an interrupt taken while such code is deep in it has less room
-than the margin; that `pick` and the entry's saves fit then is not
-shown.
+December 2026 (#2447): on a none target the 8 KiB margin is the whole
+budget of the unchecked code under a checked frame (internal/cgen's
+leaf budget), so it leaves an interrupt no room of its own; and the
+entries call `pick` through its checked entry, which wants its bound
+free above the margin, so a tick that comes while the context has
+less than 14,576 bytes above its limit panics in the handler.
 
 **What it does not do.**
 - **A policy of the program's own.** Priorities, or a task that sleeps
