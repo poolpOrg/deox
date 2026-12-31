@@ -162,8 +162,9 @@ and `memcmp` are not hooks: the compiler may emit calls to them even
 under `-ffreestanding`, so the core defines them, weakly, for a host
 that has none.
 
-Out of memory is a panic, as in a hosted build (held on the M33 alone,
-by `TestCortexMBlink`'s allocfail; the other boards are #2374).
+Out of memory is a panic, as in a hosted build (held on the M33 by
+`TestCortexMBlink`'s allocfail, and on the micro:bit and riscv32's virt
+by `TestBoardAllocFail`).
 
 ## What the checker refuses
 
@@ -241,7 +242,8 @@ the host's architecture (amd64 in CI; #2374).
 
 On `none/arm` and `none/riscv32` the panic masked interrupts and does
 not unmask them (see "Masked: a cycle collection and a panic" below):
-such a host comes back with them masked (not tested, #2374). The mask
+such a host comes back with them masked (`TestBoardPanicReturn`, on the
+M33 and riscv32's virt). The mask
 they had before the panic is not kept, so a host that goes on unmasks
 them itself, once it
 is back on a sound state: PRIMASK on a Cortex-M, mstatus.MIE on a
@@ -976,7 +978,8 @@ of its way:
   interrupt. A panic masks them from its
   start and never unmasks them: the program ends in the host's
   `dx_host_panic`, and the other context does not run, nor panic,
-  meanwhile (held on the M33 alone, by panicmask; #2374). Its message
+  meanwhile (held by panicmask on the M33, in `TestCortexMBlink`, and
+  on riscv32's virt, in `TestRV32VirtPanicMask`). Its message
   is written into a buffer of the runtime's before the mask (a failed
   check's, an assertion's): one interrupted
   there may be garbled by the other context's, which is a message and
@@ -1193,7 +1196,8 @@ fn main() {
 | `stop()` | stops the timer and the interrupts | any context |
 
 Context 0 is the program's own. A context whose entry returns is ready
-no more and never runs again (not tested, #2374). The package defines
+no more and never runs again (`TestSwitchReturnAndEmptyMask`, on the
+M33 and riscv32's virt). The package defines
 the entries itself: `PendSV_Handler` and `SysTick_Handler` on the M33,
 which the board's
 vector table names, and the machine timer's trap on riscv32, which
@@ -1204,8 +1208,8 @@ on its stack, the M33's s16 to s31 for code that used the FPU, and calls
 `pick`, a deox function of the package that is `@nopanic` and
 `@noalloc` and reads only the package's own words. It picks the next
 ready context after the running one, in order. An empty mask, or one
-with only the running context, keeps the running one (not
-tested, #2374): there is no
+with only the running context, keeps the running one
+(`TestSwitchReturnAndEmptyMask`): there is no
 number out of range to handle, since the package chooses. For another
 context, the entry calls `runtime.dx_context_switch` (the stack's
 limit, the cleanups, the cell and drop lists, the secret scrub's mark
