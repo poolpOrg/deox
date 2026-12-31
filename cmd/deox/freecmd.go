@@ -253,7 +253,7 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 		clang = "clang"
 	}
 	args := append([]string{"--target=" + tgt.Triple(), level, "-Wno-override-module"}, tgt.ArchFlags()...)
-	for _, f := range strings.Fields(os.Getenv("DEOX_CFLAGS")) {
+	for _, f := range userCFlags() {
 		if strings.HasPrefix(f, "-m") {
 			args = append(args, f)
 		}
@@ -268,7 +268,16 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 	// nounwind, as the C units' functions are without exceptions: a
 	// panic unwinds by the pad stack, never by tables, and arm's EHABI
 	// would otherwise name a personality routine no host links.
-	text := cgen.FunctionAttrs(cgen.FramePointers(ll), []string{"nounwind"})
+	attrs := []string{"nounwind"}
+	if tgt.Resolve().Arch == "amd64" {
+		// And no red zone, as -mno-red-zone gives the C units: an
+		// interrupt's frame is pushed below the stack pointer, where a
+		// leaf function would keep its locals. A flag of clang's does not
+		// reach IR, whose functions carry it as an attribute (#2479,
+		// TestFreeIRNoRedZone).
+		attrs = append(attrs, "noredzone")
+	}
+	text := cgen.FunctionAttrs(cgen.FramePointers(ll), attrs)
 	// Measured and split as the C is (#2358).
 	args = append(args, "-fstack-usage")
 	ip := fmt.Sprintf("i%d", tgt.PointerBits())

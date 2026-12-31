@@ -112,8 +112,9 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string, deps bool
 	if measured {
 		// Every frame of the runtime within the prologue check's half of
 		// the margin (#2358): it is never split. The report is kept
-		// beside the object, placed before it, as the object is
-		// (target.PlaceCached): a build that finds the object reads it.
+		// beside the object, placed as the object is (target.PlaceCached):
+		// before it, or under DepKeyed after it, once the object's name,
+		// which holds the digest, is known (rename's review of #2430).
 		if err := framesplit.CheckObject(tmp, framesplit.HostedMargin/2); err != nil {
 			os.Remove(tmp)
 			os.Remove(tmp + ".d")
