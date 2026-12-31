@@ -1018,7 +1018,19 @@ go_test() {
 	# said "did not pass here" of each test after the cut, one line
 	# each, and the cause was in none of them).
 	local t q cut=
-	if [[ $kind == edited* ]] && grep -q '^panic: test timed out after' "$log"; then
+	if [ -n "${go_test_cap:-}" ] && grep -q '^panic: test timed out after' "$log"; then
+		# A draft's look ahead (draft_first) under its cap: what did not
+		# finish is not checked here, never a failure; the ready run's
+		# first pass runs it whole. A test that failed before the cap
+		# still fails.
+		local late
+		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
+		echo "::notice title=not checked here::${late:-an edited test} did not finish in this draft check's $go_test_cap: not checked here; the ready run's first pass runs it whole"
+		grep -q '^--- FAIL: ' "$log" || rc=0
+	fi
+	if [ -n "${go_test_cap:-}" ] && [ "$rc" -eq 0 ]; then
+		:
+	elif [ -z "${go_test_cap:-}" ] && [[ $kind == edited* ]] && grep -q '^panic: test timed out after' "$log"; then
 		local late after='' which="the edited tests"
 		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
 		[[ $kind == *"with its job's tools"* ]] && which="the edited tests' retry, with their job's tools,"
@@ -1068,8 +1080,9 @@ go_test() {
 		grep -qE -- "^ *--- SKIP: $q " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$q: " <<< "$skipped")" && continue
 		fail_run "$kind: $t did not pass here: it failed, skipped, or did not run"
 	done
-	# A weightless driver test this long (weights_note).
-	if [[ $kind == edited* ]] && [ "$1" = ./cmd/deox ]; then
+	# A weightless driver test this long (weights_note); not from a
+	# draft's capped look ahead, whose ready run says it.
+	if [[ $kind == edited* ]] && [ "$1" = ./cmd/deox ] && [ -z "${go_test_cap:-}" ]; then
 		weights_note "$log"
 	fi
 	# The log, for arm64_fixtures to read each subtest's line in.
@@ -2001,6 +2014,28 @@ editors_part() {
 	rm -f -- "$list"
 }
 
+# draft_first: on a draft (ci.yml's quick-lint, before its ready run),
+# the edited tests of cmd/deox as the ready run's first pass runs them:
+# on the runner image's PATH, before any install, so that a test that
+# fails there (a missing tool it should skip for: missing_tools) shows
+# on the draft, not on the ready run (#2388, #2396, #2446, #2454). Under
+# a cap of draft_cap: a test past it is not checked here, a notice, and
+# never a failure. Only when the change edits a cmd/deox test file.
+draft_cap=3m
+draft_first() {
+	local names
+	if ! grep -qE '^cmd/deox/[^/]+_test\.go$' <<< "$changed"; then
+		echo "no cmd/deox test file changed: no draft look at its edited tests" >&2
+		return
+	fi
+	names=$(edited ./cmd/deox | paste -sd'|')
+	if [ -z "$names" ]; then
+		echo "no cmd/deox test is edited: no draft look at its edited tests" >&2
+		return
+	fi
+	go_test_cap=$draft_cap go_test_expect='' go_test "edited by this change, before any install" . ./cmd/deox -timeout "$draft_cap" -run "^($names)\$"
+}
+
 fixtures() {
 	if frontend_changed; then
 		run go test -timeout 5m ./internal/checker -run "^$1\$"
@@ -2012,7 +2047,7 @@ fixtures() {
 # The testdata readers, once (testdata_readers: git grep and go run):
 # for the parts that run tests.
 readers=
-case "$part" in unit | edited | heavy | all) readers=$(testdata_readers) ;; esac
+case "$part" in unit | edited | draft-first | heavy | all) readers=$(testdata_readers) ;; esac
 
 case "$part" in
 lint) lint ;;
@@ -2022,11 +2057,12 @@ heavy-any) heavy_any ;;
 editors-any) editors_any ;;
 editors) editors_part ;;
 edited) edited_first; cp -- "$reasons" "$edited_state/reasons" 2> /dev/null ;;
+draft-first) draft_first ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
 all) lint; unit; fixtures TestOK; fixtures TestErrors; editors_part ;;
 *)
-	echo "the part is lint, edited, unit, heavy, heavy-any, editors, editors-any, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, edited, draft-first, unit, heavy, heavy-any, editors, editors-any, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac

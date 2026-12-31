@@ -664,6 +664,34 @@ got=$(mt "edited by this change, before any install")
 got=$(mt "edited by this change, with its job's tools")
 grep -q 'tool not found' <<< "$got" && { echo "FAIL: the pass with the job's tools says a tool is missing: $got" >&2; status=1; }
 
+# A draft's look ahead (draft_first, go_test_cap): a run cut by its cap
+# is a notice and no failure; a test that failed before the cap still
+# fails; a missing tool reads as the first pass's line. ci.yml runs it
+# on a draft only, and it runs nothing when no cmd/deox test file
+# changed.
+printf '=== RUN   TestA\n--- PASS: TestA (1.00s)\n=== RUN   TestB\npanic: test timed out after 3m0s\n\trunning tests:\n\t\tTestB (3m0s)\n\n' > "$tmp/mt.log"
+got=$(go_test_cap=3m mt "edited by this change, before any install")
+{ ! grep -q '^FAIL_RUN' <<< "$got" && grep -qF '::notice title=not checked here::TestB did not finish in this draft check'"'"'s 3m: not checked here' <<< "$got"; } ||
+	{ echo "FAIL: a draft check cut by its cap fails, or says nothing: $got" >&2; status=1; }
+printf '=== RUN   TestF\n    f_test.go:1: wrong\n--- FAIL: TestF (0.10s)\n=== RUN   TestB\npanic: test timed out after 3m0s\n\trunning tests:\n\t\tTestB (3m0s)\n\n' > "$tmp/mt.log"
+got=$(go_test_cap=3m mt "edited by this change, before any install")
+grep -q '^FAIL_RUN: .*failed: TestF' <<< "$got" || { echo "FAIL: a draft check cut by its cap hides a test that failed before it: $got" >&2; status=1; }
+# shellcheck disable=SC2016 # $PATH is go test's text
+printf '=== RUN   TestLLD\n    lld_test.go:20: exec: "ld.lld": executable file not found in $PATH\n--- FAIL: TestLLD (0.01s)\nFAIL\n' > "$tmp/mt.log"
+got=$(go_test_cap=3m mt "edited by this change, before any install")
+grep -qF 'TestLLD failed with a tool not found (ld.lld): a test that needs a tool skips' <<< "$got" || { echo "FAIL: a draft check's missing tool does not read as the first pass's line: $got" >&2; status=1; }
+# shellcheck disable=SC2034,SC2317 # read by and called from the eval'd draft_first
+got=$( (eval "$(sed -n '/^draft_first()/,/^}/p' scripts/ci-quick.sh)"
+	changed=$'cmd/deox/main.go\ninternal/checker/x_test.go'
+	go_test() { echo "RAN $*"; }
+	edited() { echo TestX; }
+	draft_first 2>&1) )
+grep -q 'RAN' <<< "$got" && { echo "FAIL: draft_first runs with no cmd/deox test file changed: $got" >&2; status=1; }
+step=$(sed -n '/^  quick-lint:$/,/^  [a-z0-9-]*:$/p' .github/workflows/ci.yml | grep -A1 -F "name: The edited driver tests, as the ready run's first pass runs them")
+# shellcheck disable=SC2016 # the text grepped for is the workflow's
+grep -qF "if: \${{ !cancelled() && needs.changes.outputs.ready != 'true' }}" <<< "$step" ||
+	{ echo "FAIL: ci.yml's quick-lint does not run draft-first on a draft only" >&2; status=1; }
+
 # The tests test.sh hands to a job of their own (#2306's red): an
 # edited TestWindows… of cmd/deox, or TestCrossObjects's windows_
 # subtest, asks for windows-cross's list, not the driver's; TestCrossObjects
