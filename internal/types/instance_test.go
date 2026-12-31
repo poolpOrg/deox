@@ -15,8 +15,11 @@ import (
 // instance whoever asked first, and each instance's underlying type is
 // the origin's with that argument. A generation makes few instances, so
 // a test of it shows the race once in some runs; this one makes
-// thousands, which the race detector, and often the runtime's check of
-// a map's writes, catches every run.
+// thousands. The map's half is caught without the race detector too,
+// by the runtime's check of a map's writes ("concurrent map writes",
+// every run on main); the underlying type's half, a plain field, only
+// under -race (asm's review: Underlying's compare and swap put back to
+// a plain write passes without it). Run it with -race.
 func TestInstancesConcurrently(t *testing.T) {
 	tp := &TypeParam{Name: "T"}
 	box := NewNamed(NewTypeName("Box", token.Pos{}, nil), []*TypeParam{tp})
