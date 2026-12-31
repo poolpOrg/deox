@@ -1261,7 +1261,12 @@ outgrows it, a host's handler or a longer chain, is not refused when it
 is built, and the canary reports it at the next switch. On riscv32 the trap leaves MIE
 off and the entry never sets it, so nothing nests on the interrupt
 stack, and `mtvec` points at the package's entry while it runs: a
-program that wants traps of its own writes its own entry.
+program that wants traps of its own writes its own entry. A fault taken
+inside the handler, in `pick` or the runtime's switch, comes into the
+same entry with the stack pointer already on the interrupt stack; it
+saves the registers there and moves to the stack's top, over the frame
+of the handler it interrupted: fatal, as a fault in the handler was
+before.
 
 So a tick that lands deep in a context takes none of that context's
 room (`TestSwitchDeepContext`, a context under 4 KiB above the margin).
