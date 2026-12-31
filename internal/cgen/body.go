@@ -1184,7 +1184,7 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			if s.Op != token.ASSIGN {
 				r := g.tmp("r")
 				g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, g.genExpr(s.RHS, false))
-				g.w("DX_GSTORE(%s, %s, %s);", ct, target, g.arith(opOf(s.Op), cv.typ, "DX_GLOAD("+ct+", "+target+")", r))
+				g.w("DX_GSTORE(%s, %s, %s);", ct, target, g.arithAt(s, opOf(s.Op), cv.typ, g.typeOf(s.RHS), "DX_GLOAD("+ct+", "+target+")", r))
 				return
 			}
 			g.w("DX_GSTORE(%s, %s, %s);", ct, target, g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), cv.typ))
@@ -1199,7 +1199,7 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			// first.
 			r := g.tmp("r")
 			g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, g.genExpr(s.RHS, false))
-			g.w("%s = %s;", target, g.arith(opOf(s.Op), cv.typ, target, r))
+			g.w("%s = %s;", target, g.arithAt(s, opOf(s.Op), cv.typ, g.typeOf(s.RHS), target, r))
 			return
 		}
 		rhs := g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), cv.typ)
@@ -1266,7 +1266,7 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		if s.Op != token.ASSIGN {
 			g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, g.genExpr(s.RHS, false))
 			g.w("%s *%s = &%s;", ct, p, g.genPlace(s.LHS))
-			g.w("DX_GSTORE(%s, *%s, %s);", ct, p, g.arith(opOf(s.Op), t, "DX_GLOAD("+ct+", *"+p+")", r))
+			g.w("DX_GSTORE(%s, *%s, %s);", ct, p, g.arithAt(s, opOf(s.Op), t, g.typeOf(s.RHS), "DX_GLOAD("+ct+", *"+p+")", r))
 			return
 		}
 		g.w("%s %s = %s;", ct, r, g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), t))
@@ -1284,7 +1284,7 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		rhs := g.genExpr(s.RHS, false)
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, rhs)
 		g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
-		g.w("*%s = %s;", p, g.arith(opOf(s.Op), t, "(*"+p+")", r))
+		g.w("*%s = %s;", p, g.arithAt(s, opOf(s.Op), t, g.typeOf(s.RHS), "(*"+p+")", r))
 		return
 	}
 	rhs := g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), t)
@@ -3395,6 +3395,10 @@ func (g *Gen) genExprHint(e ast.Expr, hint types.Type, consume bool) string {
 		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.SHL, token.SHR, token.AND, token.OR, token.XOR:
 			a := g.genExprHint(x.X, hint, false)
 			b := g.genExprHint(x.Y, hint, false)
+			if types.Identical(g.typeOf(x), hint) {
+				// The type the checker proved the operation in.
+				return g.arithAt(x, x.Op, hint, g.typeOf(x.Y), a, b)
+			}
 			return g.arith(x.Op, hint, a, b)
 		}
 	}
@@ -3914,9 +3918,11 @@ var shiftKinds = map[string]struct {
 
 // constCount matches a count the generator wrote as a constant, 14 or
 // ((dx_u64)14LL): the text it writes for an expression the checker
-// folded to a constant (genLitTyped), and for nothing else; a count is
-// never taken to be small from what analysis knows of a variable. A
-// negative one (-1) does not match and keeps the check.
+// folded to a constant (genLitTyped), and for nothing else. A count the
+// checker proved below the width from what it knows of a variable, n &
+// 63 or a tested one, is the checker's to say (Info.SafeOps,
+// provenArith), not this text's. A negative one (-1) does not match and
+// keeps the check.
 var constCount = regexp.MustCompile(`^(?:\(\(dx_[a-z0-9]+\))?([0-9]+)(?:U?LL|U)?\)?$`)
 
 // constShift reports whether b, the count of a shift of the integer kind
@@ -3943,6 +3949,128 @@ func constShift(kind, b string) (string, bool) {
 		return "", false
 	}
 	return k.u, true
+}
+
+// provenArith is the operation op of a and b, of type t, at n, written
+// without the check of its helper when the checker proved it cannot
+// trap (Info.SafeOps, bounds.go's safeOp): a shift whose count is
+// below the width, a division or remainder by a divisor that is not
+// zero, and for a signed / not -1. The helper's panic, which can never
+// run, is then not in the object either: a static reader of the
+// object, the switch's measure of its interrupt stack among them,
+// would otherwise follow it into the unwinder, as -O0 keeps it
+// (#2473). A signed % keeps its helper, which defines T.min % -1 as 0
+// where C leaves it undefined, and the proof allows a -1 there; the
+// 128-bit kinds keep theirs, which are the arithmetic where the
+// compiler has no __int128. "" when the operation keeps its helper.
+func (g *Gen) provenArith(n ast.Node, op token.Kind, t types.Type, count types.Type, a, b string) string {
+	if n == nil || !g.info.SafeOps[n] {
+		return ""
+	}
+	bt, ok := types.Underlying(t).(*types.Basic)
+	if !ok || !bt.IsInteger() || wideKind(t) != "" {
+		return ""
+	}
+	k, ok := shiftKinds[bt.Name]
+	if !ok {
+		return ""
+	}
+	ct := g.cType(t)
+	if ProvenGuard() {
+		return g.provenGuarded(op, bt, k.bits, k.u, ct, count, a, b)
+	}
+	switch op {
+	case token.SHL, token.SHR:
+		if count == nil || wideKind(count) != "" {
+			return ""
+		}
+		if op == token.SHL {
+			// dx_shl_'s own expression, without the check: the operand
+			// shifted as unsigned, whose overflow is defined.
+			return fmt.Sprintf("((%s)((%s)(%s)(%s) << (%s)))", ct, k.u, ct, a, b)
+		}
+		return fmt.Sprintf("((%s)((%s)(%s) >> (%s)))", ct, ct, a, b)
+	case token.QUO:
+		return fmt.Sprintf("((%s)((%s)(%s) / (%s)(%s)))", ct, ct, a, ct, b)
+	case token.REM:
+		if !bt.IsUnsigned() {
+			return ""
+		}
+		return fmt.Sprintf("((%s)((%s)(%s) %% (%s)(%s)))", ct, ct, a, ct, b)
+	}
+	return ""
+}
+
+// ProvenGuard says whether a build keeps, as a trap of its own, the
+// check of each operation the checker proved cannot trap ($DEOX_PROVEN_GUARD=1):
+// a diagnostic mode, off by default, that shows a hole in the proofs
+// as the panic "proven-safe op failed its check" where a build without
+// it would compute a wrong value or undefined behaviour (#2473). Each
+// such operation that runs adds one to dx_proven_ran, which a hosted
+// program appends to the file $DEOX_PROVEN_LOG names when it exits.
+// The generated text differs with it, so the objects' keys do.
+func ProvenGuard() bool { return os.Getenv("DEOX_PROVEN_GUARD") == "1" }
+
+// provenGuardMsg is the guard mode's panic.
+const provenGuardMsg = "proven-safe op failed its check"
+
+// provenGuarded is provenArith's operation under ProvenGuard: counted,
+// and its operands checked as the helper would, failing with
+// provenGuardMsg.
+func (g *Gen) provenGuarded(op token.Kind, bt *types.Basic, bits int64, u, ct string, count types.Type, a, b string) string {
+	switch op {
+	case token.SHL, token.SHR:
+		if count == nil || wideKind(count) != "" {
+			return ""
+		}
+		shift := fmt.Sprintf("((%s)((%s)a_ << b_))", ct, u)
+		if op == token.SHR {
+			shift = fmt.Sprintf("((%s)(a_ >> b_))", ct)
+		}
+		return fmt.Sprintf("({ %s a_ = (%s); dx_u64 b_ = (dx_u64)(%s); dx_proven_ran_add(); if (b_ >= %d) dx_proven_failed(); %s; })", ct, a, b, bits, shift)
+	case token.QUO, token.REM:
+		if op == token.REM && !bt.IsUnsigned() {
+			return ""
+		}
+		bad := "b_ == 0"
+		if !bt.IsUnsigned() {
+			bad += fmt.Sprintf(" || (b_ == -1 && a_ == (%s)((%s)1 << %d))", ct, u, bits-1)
+		}
+		sym := map[token.Kind]string{token.QUO: "/", token.REM: "%"}[op]
+		return fmt.Sprintf("({ %s a_ = (%s); %s b_ = (%s); dx_proven_ran_add(); if (%s) dx_proven_failed(); (%s)(a_ %s b_); })", ct, a, ct, b, bad, ct, sym)
+	}
+	return ""
+}
+
+// provenGuardPrologue is what each unit holds in the guard mode: the
+// count of proven operations run, one for the program (weak), the
+// failure, and on a hosted target the report at exit.
+func (g *Gen) provenGuardPrologue() string {
+	s := `__attribute__((weak)) uint64_t dx_proven_ran;
+static inline void dx_proven_ran_add(void) { __atomic_fetch_add(&dx_proven_ran, 1, __ATOMIC_RELAXED); }
+__attribute__((weak, noreturn, noinline, cold)) void dx_proven_failed(void) { dx_panic_cstr("` + provenGuardMsg + `"); }
+`
+	if g.info.Target.IsFreestanding() {
+		return s
+	}
+	return s + `#include <stdio.h>
+#include <stdlib.h>
+__attribute__((weak, destructor)) void dx_proven_report(void) {
+	const char *p = getenv("DEOX_PROVEN_LOG");
+	FILE *f = p ? fopen(p, "a") : NULL;
+	if (f) { fprintf(f, "%llu\n", (unsigned long long)__atomic_load_n(&dx_proven_ran, __ATOMIC_RELAXED)); fclose(f); }
+}
+`
+}
+
+// arithAt is arith for the operation at n, the expression or the
+// compound assignment the checker read: without the helper's check
+// where it proved the operation cannot trap (provenArith).
+func (g *Gen) arithAt(n ast.Node, op token.Kind, t types.Type, count types.Type, a, b string) string {
+	if e := g.provenArith(n, op, t, count, a, b); e != "" {
+		return e
+	}
+	return g.arith(op, t, a, b)
 }
 
 func (g *Gen) arith(op token.Kind, t types.Type, a, b string) string {
@@ -4188,7 +4316,7 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		// overflows (Info.IndexAdds): added as unsigned, which wraps.
 		return fmt.Sprintf("((%s)((uint64_t)(%s) + (uint64_t)(%s)))", g.cType(t), a, b)
 	}
-	expr := g.arith(x.Op, t, a, b)
+	expr := g.arithAt(x, x.Op, t, g.typeOf(x.Y), a, b)
 	if bt, ok := types.Underlying(t).(*types.Basic); ok && (bt.Kind == types.String || bt.Kind == types.Bytes) {
 		return g.ownedTemp(t, expr, consume)
 	}
@@ -4729,6 +4857,16 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			}
 		}
 		v := g.genExpr(ci.Args[0], false)
+		if ci.Conv == "" && g.info.SafeOps[x] && wideKind(t) == "" && wideKind(g.typeOf(ci.Args[0])) == "" {
+			// A signed value the checker proved at least zero, to an
+			// unsigned type as wide or wider (Info.SafeOps, nonneg.go):
+			// it fits, and the cast is the conversion, its check's panic
+			// not in the object (#2473).
+			if ProvenGuard() {
+				return fmt.Sprintf("({ %s v_ = (%s); dx_proven_ran_add(); if (v_ < 0) dx_proven_failed(); (%s)v_; })", g.cType(g.typeOf(ci.Args[0])), v, g.cType(t))
+			}
+			return fmt.Sprintf("((%s)(%s))", g.cType(t), v)
+		}
 		// The conversion's place, for its check's panic in a fast or -g
 		// build (convFail).
 		saved := g.convAt

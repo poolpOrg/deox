@@ -2535,7 +2535,7 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		rhs := l.expr(s.RHS, t)
 		ptr := l.place(target)
 		cur := l.sharedLoad(t, ptr)
-		res := l.binary(compoundOp(s.Op), cur, l.coerce(rhs, t), t, s.At)
+		res := l.binaryAt(s, compoundOp(s.Op), cur, l.coerce(rhs, t), t, s.At)
 		l.sharedStore(t, ptr, res.v)
 		return
 	}
@@ -2612,7 +2612,7 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 	ptr := l.place(target)
 	cur := llVal{t: t, v: l.load(t, ptr)}
 	op := compoundOp(s.Op)
-	res := l.binary(op, cur, l.coerce(rhs, t), t, s.At)
+	res := l.binaryAt(s, op, cur, l.coerce(rhs, t), t, s.At)
 	l.store(t, ptr, res.v)
 }
 
@@ -4339,6 +4339,10 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		l.emit("%s = add %s %s, %s", r, l.scalar(opT), a.v, b.v)
 		return llVal{t: opT, v: r}
 	}
+	if types.Identical(l.g.subst(l.g.typeOf(x.X)), opT) {
+		// The type the checker proved the operation in.
+		return l.binaryAt(x, x.Op, a, b, opT, x.At)
+	}
 	return l.binary(x.Op, a, b, opT, x.At)
 }
 
@@ -4563,6 +4567,31 @@ func (l *llGen) curBlockRef() string {
 
 // binary emits a scalar operation on two values of type t.
 func (l *llGen) binary(op token.Kind, a, b llVal, t types.Type, pos token.Pos) llVal {
+	return l.binaryProven(op, a, b, t, pos, false)
+}
+
+// binaryAt is binary for the operation at n, the expression or the
+// compound assignment the checker read, whose check it leaves out
+// where the checker proved the operation cannot trap (Info.SafeOps,
+// #2473): see the C backend's provenArith.
+func (l *llGen) binaryAt(n ast.Node, op token.Kind, a, b llVal, t types.Type, pos token.Pos) llVal {
+	return l.binaryProven(op, a, b, t, pos, n != nil && l.g.info.SafeOps[n])
+}
+
+// provenRan counts a proven operation that runs, in the guard mode
+// (ProvenGuard): dx_proven_ran is the C unit's.
+func (l *llGen) provenRan() {
+	l.declare("dx_proven_ran", "@dx_proven_ran = external global i64")
+	l.emit("%s = atomicrmw add ptr @dx_proven_ran, i64 1 monotonic", l.tmp())
+}
+
+// binaryProven is binary, without the check of a shift's count or of a
+// division's divisor when proven says the checker proved it: the panic
+// that can never run is then not in the object, which a static reader
+// of it would follow into the unwinder, as -O0 keeps it. A signed %
+// keeps its checks, the proof allowing a divisor of -1, whose T.min %
+// -1 the select below defines.
+func (l *llGen) binaryProven(op token.Kind, a, b llVal, t types.Type, pos token.Pos, proven bool) llVal {
 	bt := basicOf(t)
 	if bt != nil && bt.IsHalf() {
 		return l.halfBinary(op, a, b, bt, t, pos)
@@ -4618,6 +4647,27 @@ func (l *llGen) binary(op token.Kind, a, b llVal, t types.Type, pos token.Pos) l
 		r, ov = l.overflowOp(pre, name, ty, a.v, b.v)
 		l.check(ov, "integer overflow in "+sym)
 	case token.QUO, token.REM:
+		if proven && (!signed || op == token.QUO) && ProvenGuard() {
+			// The guard mode: counted, and the divisor checked as the
+			// helper does, failing with its own message.
+			l.provenRan()
+			bad := l.tmp()
+			l.emit("%s = icmp eq %s %s, 0", bad, ty, b.v)
+			if signed {
+				minV, m1, both, any := l.tmp(), l.tmp(), l.tmp(), l.tmp()
+				l.emit("%s = icmp eq %s %s, %s", minV, ty, a.v, minLit(intBits(bt)))
+				l.emit("%s = icmp eq %s %s, -1", m1, ty, b.v)
+				l.emit("%s = and i1 %s, %s", both, minV, m1)
+				l.emit("%s = or i1 %s, %s", any, bad, both)
+				bad = any
+			}
+			l.check(bad, provenGuardMsg)
+		}
+		if proven && (!signed || op == token.QUO) {
+			ins := map[bool]map[token.Kind]string{false: {token.QUO: "udiv", token.REM: "urem"}, true: {token.QUO: "sdiv"}}[signed][op]
+			l.emit("%s = %s %s %s, %s", r, ins, ty, a.v, b.v)
+			break
+		}
 		zero := l.tmp()
 		l.emit("%s = icmp eq %s %s, 0", zero, ty, b.v)
 		l.check(zero, "division by zero")
@@ -4644,9 +4694,17 @@ func (l *llGen) binary(op token.Kind, a, b llVal, t types.Type, pos token.Pos) l
 		}
 	case token.SHL, token.SHR:
 		n := l.coerce(b, types.Typ[types.Uint]).v
-		big := l.tmp()
-		l.emit("%s = icmp uge i64 %s, %d", big, n, intBits(bt))
-		l.check(big, "shift count out of range"+releaseHint)
+		if proven && ProvenGuard() {
+			l.provenRan()
+			big := l.tmp()
+			l.emit("%s = icmp uge i64 %s, %d", big, n, intBits(bt))
+			l.check(big, provenGuardMsg)
+		}
+		if !proven {
+			big := l.tmp()
+			l.emit("%s = icmp uge i64 %s, %d", big, n, intBits(bt))
+			l.check(big, "shift count out of range"+releaseHint)
+		}
 		cnt := n
 		if ty != "i64" {
 			cnt = l.tmp()
@@ -5064,6 +5122,18 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 			return l.coerce(l.expr(ci.Args[0], t), t)
 		}
 		v := l.expr(ci.Args[0], nil)
+		if ci.Conv == "" && l.g.info.SafeOps[x] {
+			// A signed value the checker proved at least zero, to an
+			// unsigned type as wide or wider (Info.SafeOps): it fits, and
+			// the widening is the conversion, without its check (#2473).
+			if ProvenGuard() {
+				l.provenRan()
+				neg := l.tmp()
+				l.emit("%s = icmp slt %s %s, 0", neg, l.scalar(v.t), v.v)
+				l.check(neg, provenGuardMsg)
+			}
+			return l.coerce(v, t)
+		}
 		return l.convert(v, t, ci.Conv, x.At)
 	case checker.CallIntOp:
 		return l.intOp(x, ci)

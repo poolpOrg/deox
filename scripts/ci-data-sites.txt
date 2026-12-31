@@ -265,6 +265,8 @@ data internal/cgen/ownbuiltins_test.go TestOwnBuiltinsClassified
 library internal/cgen/padasm_test.go TestPadAsmAssembles
 library internal/cgen/padmigrate_test.go TestPadMigration
 library internal/cgen/placement_test.go TestLayoutCode
+library internal/cgen/provenops_test.go TestProvenGuard
+library internal/cgen/provenops_test.go TestProvenOpsUnchecked
 library internal/cgen/pty_test.go TestOpenTakesNoTerminal
 library internal/cgen/pty_test.go TestPtyProgram
 library internal/cgen/pubkey_test.go TestLibcryptoLinkedOnlyWhenImported
