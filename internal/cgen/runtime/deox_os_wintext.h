@@ -448,7 +448,6 @@ static const char *dx_wt_pe_symbol(const dx_wt_pe *pe, uint64_t rva, uint32_t *s
 	return pe->strs + pe->syms[lo - 1].name;
 }
 
-
 /* A load done once, by whichever caller asks first (#2444): the
  * executable's tables, which a panic's trace asks for under its lock,
  * and a profile written at exit or a task dump under none, so that two

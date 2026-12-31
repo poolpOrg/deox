@@ -39,9 +39,10 @@ static pthread_barrier_t go;
 static void load(void) {
 	loads++;
 	/* Every other thread told the load is under way before it writes,
-	 * so that each reads the words after it: 2 s at most, for a once
-	 * that lets more than one load. */
-	for (int i = 0; i < 2000 && busy_seen < THREADS - 1; i++) usleep(1000);
+	 * so that each reads the words after it: 10 s at most, for a once
+	 * that lets more than one load, and long enough for a thread first
+	 * scheduled late on a loaded runner (syntax's review). */
+	for (int i = 0; i < 10000 && busy_seen < THREADS - 1; i++) usleep(1000);
 	a = 1;
 	usleep(2000);
 	b = 2;
