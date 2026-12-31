@@ -543,8 +543,7 @@ got=$( (eval "$(sed -n '/^unit() {/,/^}/p' scripts/ci-quick.sh)"
 	plan() { printf '%s\037%s\037%s\037%s\037%s\n' ./internal/testrun '' '' '' TestStdBatchState; }
 	go_test() { echo "RAN $*"; }
 	state_key() { echo k; }; testdata_runs() { :; }; std_share() { :; }; job_wrap() { :; }; edited_skips() { :; }; budget_left() { echo 1m; }
-	arm64=0 edited_state=$tmp/sd-state QUICK_SHARD=''
-	unit 2>&1) )
+	arm64=0 edited_state=$tmp/sd-state QUICK_SHARD='' unit 2>&1) )
 grep -qx 'RAN reads std as data, whole \. \./internal/testrun -timeout 10m -run ^(TestStdBatchState)\$' <<< "$got" || { echo "FAIL: unit does not run a ! row's tests whole: $got" >&2; status=1; }
 
 # std_layout, on a repository of its own: a std .dx added, removed or
@@ -557,6 +556,7 @@ mkdir -p "$sl/std/a"
 printf '@build(os != "none")\npub fn f() -> int { return 1 }\n' > "$sl/std/a/a.dx"
 printf 'pub fn g() -> int { return 2 }\n' > "$sl/std/a/b.dx"
 git -C "$sl" init -q && git -C "$sl" add -A && git -C "$sl" -c user.name=t -c user.email=t@t commit -qm base
+# shellcheck disable=SC2034 # diff_base and diff_head are read by the eval'd std_layout
 slc() { # NAME CHANGED: commit the work tree, std_layout on base..HEAD, reset
 	git -C "$sl" add -A && git -C "$sl" -c user.name=t -c user.email=t@t commit -qm "$1" --allow-empty
 	if (cd "$sl" && eval "$(sed -n '/^std_layout() {/,/^}/p' "$OLDPWD/scripts/ci-quick.sh")"
@@ -577,17 +577,18 @@ rename yes
 build yes
 outside no'
 [ "$got" = "$want" ] || { echo "FAIL: std_layout: $(paste -sd' ' <<< "$got"), not $(paste -sd' ' <<< "$want")" >&2; status=1; }
+# shellcheck disable=SC2034 # read by the eval'd std_layout
 got=$( (eval "$(sed -n '/^std_layout() {/,/^}/p' scripts/ci-quick.sh)"; changed=std/a/a.dx diff_base='' diff_head=''; std_layout && echo yes) )
 [ "$got" = yes ] || { echo "FAIL: std_layout with no range known does not run the test" >&2; status=1; }
 # The heavy part: TestRepositorySources at its slow-list work when
 # std_layout says so, and heavy_any's run=true; neither otherwise.
 # shellcheck disable=SC2034,SC2317 # read by and called from the eval'd heavy_part and heavy_any
 hp() { (eval "$(sed -n '/^std_layout_tests=/p; /^heavy_any() {/,/^}/p; /^heavy_part() {/,/^}/p' scripts/ci-quick.sh)"
-	go_pkgs() { :; }; edited() { :; }; std_layout() { [ "$1" = yes ]; }
+	go_pkgs() { :; }; edited() { :; }
 	go_test() { echo "RAN $*"; }
-	changed=std/a/a.dx QUICK_SHARD=''
+	changed=std/a/a.dx
 	if [ "$1" = yes ]; then std_layout() { return 0; }; else std_layout() { return 1; }; fi
-	heavy_any 2> /dev/null; heavy_part 2>&1); }
+	QUICK_SHARD='' heavy_any 2> /dev/null; QUICK_SHARD='' heavy_part 2>&1); }
 got=$(hp yes)
 { grep -qx 'run=true' <<< "$got" && grep -qx 'RAN heavy, -short \. \./internal/lsp -short -timeout 15m -run ^(TestRepositorySources)\$' <<< "$got"; } ||
 	{ echo "FAIL: a std layout change does not run TestRepositorySources in the heavy part: $got" >&2; status=1; }

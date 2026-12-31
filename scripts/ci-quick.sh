@@ -1828,7 +1828,7 @@ unit() {
 	while IFS=$'\037' read -r p mine theirs s whole; do
 		if [ "$arm64" = 1 ]; then
 			# The edited tests only, of the packages main's arm64 job runs.
-			mine= whole=
+			mine='' whole=''
 			arm64_takes "$p" || theirs=
 		fi
 		if [ -n "$whole" ]; then
