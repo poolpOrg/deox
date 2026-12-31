@@ -1629,7 +1629,8 @@ func (l *llGen) privatize(c, ll string) (string, string) {
 	counts := wordCounts(c)
 	for _, name := range names {
 		t := l.thunks[name]
-		if counts[name] != wordCounts(t[0] + t[1])[name] {
+		own := wordCounts(t[0] + t[1])
+		if counts[name] != own[name] {
 			continue // called from C
 		}
 		at := strings.Index(ll, " @ll_"+name+"(")
@@ -1641,7 +1642,11 @@ func (l *llGen) privatize(c, ll string) (string, string) {
 			continue
 		}
 		c = strings.Replace(strings.Replace(c, t[0], "", 1), t[1], "", 1)
-		for w, n := range wordCounts(t[0] + t[1]) {
+		// The thunk's words leave the counts with it. That is a fresh
+		// count of the new c because the prototype and the definition
+		// are whole lines (cThunkFor): taking them out joins no word to
+		// another (rename's review).
+		for w, n := range own {
 			counts[w] -= n
 		}
 		ll = ll[:line] + "define internal " + ll[line+len("define "):]
