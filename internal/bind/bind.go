@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/token"
 )
 
@@ -50,6 +51,14 @@ type Options struct {
 	// documentation promises. A C function keeps no effect unless it
 	// is declared with it.
 	Effects bool
+	// Deps, when set, is given the files clang read for the binding,
+	// absolute and sorted: the header and every one it includes, the
+	// system's too (its -MD list). They are the declarations' and the
+	// macros' sources; the layout probes compile a unit that includes
+	// the header under the same flags, so they read no other file the
+	// binding's text comes from. A process that keeps a binding keys
+	// it by them (internal/checker's boundHeader, #2426).
+	Deps *[]string
 }
 
 // node is a JSON object with its keys in the order clang wrote them,
@@ -306,7 +315,19 @@ func Bind(opts Options, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	args := append(append([]string{}, opts.Flags...), "-x", "c", "-fsyntax-only", "-Xclang", "-ast-dump=json", "-")
+	args := append(append([]string{}, opts.Flags...), "-x", "c", "-fsyntax-only", "-Xclang", "-ast-dump=json")
+	depfile := ""
+	if opts.Deps != nil {
+		dir, err := os.MkdirTemp("", "deox-bind-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		depfile = filepath.Join(dir, "bind.d")
+		// Read from standard input, the list holds no entry for it.
+		args = append(args, "-MD", "-MF", depfile, "-MT", "bind")
+	}
+	args = append(args, "-")
 	cmd := exec.Command(clang, args...)
 	cmd.Stdin = including(header)
 	var stderr bytes.Buffer
@@ -314,6 +335,13 @@ func Bind(opts Options, w io.Writer) error {
 	out, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("%s cannot read %s: %v\n%s", clang, opts.Header, err, stderr.String())
+	}
+	if opts.Deps != nil {
+		rule, err := os.ReadFile(depfile)
+		if err != nil {
+			return fmt.Errorf("%s wrote no list of what it read for %s: %v", clang, opts.Header, err)
+		}
+		*opts.Deps = target.RuleFiles(rule, "")
 	}
 	v, err := decodeOrdered(json.NewDecoder(bytes.NewReader(out)))
 	if err != nil {

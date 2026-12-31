@@ -193,6 +193,9 @@ type Info struct {
 	// unsigned type as wide (nonneg.go). The backends keep their
 	// checks; @nopanic reads them (docs/effects.md).
 	SafeOps map[ast.Node]bool
+	// Headers are what each header the check imported was bound from
+	// (boundHeader): HeadersCurrent says whether they are unchanged.
+	Headers []HeaderInputs
 	// IndexAdds marks the a + b, of a 64-bit signed integer, that is
 	// the index of a checked collection index with a or b at least
 	// zero (nonneg.go). It overflows only up, to below zero, which the

@@ -4,8 +4,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // TestHeaderImport imports a C header beside the package as a package
@@ -78,5 +82,131 @@ func TestIncludedHeader(t *testing.T) {
 	}
 	if got := includedHeader(". /SDK/SDKSettings.json\n", "zlib.h"); got != "" {
 		t.Errorf("got %q for a file that is not the header", got)
+	}
+}
+
+// TestBoundHeaderFollowsIncludes: one process, as a REPL session or the
+// language server is, checks a program that imports x.h twice, a header
+// edited between, and the second check has the header's new binding
+// (#2426): x.h's struct s holds a char[Y], y.h's Y 7741, then 7742, the
+// same size, and the bound field's array type says which. Rows:
+//   - own: x.h itself edited;
+//   - included: y.h, which x.h includes, edited;
+//   - kept: y.h edited with its size and time of last write kept, seen
+//     by its change time alone;
+//   - shadowing: y.h found along a pkg-config -I directory, and a y.h
+//     put beside the package, which the compiler searches first.
+//
+// Before, a binding was kept by x.h's own path, size and time: every row
+// but own gave 7741 again. The first check waits out the slack a file's
+// change is not cached within (target.ChangedSince), so that its binding
+// is kept, as it is in a session.
+func TestBoundHeaderFollowsIncludes(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang, which reads C headers")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the pkg-config stand-in is a shell script")
+	}
+	// The shadowing row's pkg-config, which says -I inc: the process's
+	// environment, set once for the rows.
+	inc := t.TempDir()
+	pc := filepath.Join(t.TempDir(), "pkg-config")
+	if err := os.WriteFile(pc, []byte("#!/bin/sh\ncase \" $* \" in *--cflags*) printf '%s\\n' '-I"+inc+"' ;; *) printf '\\n' ;; esac\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PKG_CONFIG", pc)
+	for _, row := range []string{"own", "included", "kept", "shadowing"} {
+		t.Run(row, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			pkg := filepath.Join(dir, "pkg")
+			if err := os.MkdirAll(pkg, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			write := func(path, text string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			yh := filepath.Join(pkg, "y.h")
+			include := `"y.h"`
+			if row == "shadowing" {
+				yh, include = filepath.Join(inc, "y.h"), "<y.h>"
+			}
+			xh := filepath.Join(pkg, "x.h")
+			if row == "own" {
+				write(xh, "#define V 7741\nstruct s { char a[V]; };\n")
+			} else {
+				write(xh, "#include "+include+"\n#define V Y\nstruct s { char a[Y]; };\n")
+				write(yh, "#define Y 7741\n")
+			}
+			src := "import \"x.h\"\n\nfn main() {\n    println(f\"{x.V}\")\n}\n"
+			if row == "shadowing" {
+				src = "import \"x.h\"\n\nlink \"pkg-config:deoxpc\"\n\nfn main() {\n    println(f\"{x.V}\")\n}\n"
+			}
+			path := filepath.Join(pkg, "main.dx")
+			write(path, src)
+			// The length of struct s's field a, as the binding has it.
+			value := func(info *Info) []int64 {
+				for _, p := range info.Packages {
+					if p.Path != "x.h" {
+						continue
+					}
+					tn, _ := p.Scope.LookupLocal("s").(*types.TypeName)
+					if tn == nil {
+						return nil
+					}
+					st, _ := types.Underlying(tn.Type).(*types.Struct)
+					if st == nil || len(st.Fields) == 0 {
+						return nil
+					}
+					if a, ok := st.Fields[0].Type.(*types.Array); ok {
+						return []int64{a.Len}
+					}
+				}
+				return nil
+			}
+			check := func() *Info {
+				t.Helper()
+				info, errs := Check(Config{StdRoot: stdRoot}, path, []byte(src))
+				if len(errs) > 0 {
+					t.Fatalf("check: %v", errs[0])
+				}
+				return info
+			}
+			time.Sleep(2100 * time.Millisecond)
+			first := check()
+			if got := value(first); len(got) == 0 || got[0] != 7741 {
+				t.Fatalf("the first check's s.a: %v, want 7741", got)
+			}
+			if !first.HeadersCurrent() {
+				t.Fatalf("the first check's headers are not current, with nothing edited")
+			}
+			switch row {
+			case "own":
+				write(xh, "#define V 7742\nstruct s { char a[V]; };\n")
+			case "included":
+				write(yh, "#define Y 7742\n")
+			case "kept":
+				st, err := os.Stat(yh)
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(yh, "#define Y 7742\n")
+				if err := os.Chtimes(yh, st.ModTime(), st.ModTime()); err != nil {
+					t.Fatal(err)
+				}
+			case "shadowing":
+				write(filepath.Join(pkg, "y.h"), "#define Y 7742\n")
+			}
+			if first.HeadersCurrent() {
+				t.Errorf("after the edit, the first check's headers are still current: a language server would keep it")
+			}
+			if got := value(check()); len(got) == 0 || got[0] != 7742 {
+				t.Errorf("after the edit, s.a is %v, want 7742: the binding of the header before it was kept", got)
+			}
+		})
 	}
 }

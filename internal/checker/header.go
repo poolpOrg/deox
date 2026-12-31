@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/bind"
@@ -81,10 +82,11 @@ func (c *Checker) loadHeader(path, importer string) (*pkg, error) {
 	if strings.Contains(path, "/") {
 		dir = filepath.Dir(header)
 	}
-	text, err := boundHeader(header, dir, clang, flags)
+	text, in, err := boundHeader(header, dir, clang, flags)
 	if err != nil {
 		return nil, err
 	}
+	c.info.Headers = append(c.info.Headers, in)
 	name := header + " (as deox)"
 	f, err := parser.ParseFile(name, text)
 	if err != nil {
@@ -155,24 +157,78 @@ func pkgConfigCFlags(files []*ast.File) []string {
 }
 
 // bound keeps what a header was bound to, for as long as the process
-// runs: a language server checks on every edit, and clang reads a header
-// in tens of milliseconds. The key holds the header's size and time, so
-// a header that changes is bound again.
+// runs: a language server checks on every edit, and a REPL on every
+// input, and clang reads a header in tens of milliseconds. An entry is
+// kept by the header, the directory bound with it, the compiler, its
+// flags and the compiler's include variables, and holds the files clang
+// read for it, the header and every one it includes (bind's Deps), with
+// what they were (target.InputState): it is taken while they are the
+// same, and bound again when one of them was written, an edit that keeps
+// its size and time included, or a header came to be ahead of one along
+// the flags' directories (#2426). Before, the key held the header's own
+// size and time, and an edit of a header it includes was not seen until
+// the process started again.
 var bound sync.Map
 
-func boundHeader(header, dir, clang string, flags []string) ([]byte, error) {
-	st, err := os.Stat(header)
-	if err != nil {
-		return nil, err
+// boundEntry is a header's binding and what it was bound from.
+type boundEntry struct {
+	text []byte
+	in   HeaderInputs
+}
+
+// HeaderInputs are the files a header's binding was read from, the
+// directories a header among them could be found ahead of it in, and
+// what the files were then (target.InputState).
+type HeaderInputs struct {
+	Files, Dirs []string
+	State       string
+}
+
+// Current says whether the files are still what they were.
+func (h HeaderInputs) Current() bool {
+	return target.InputState(h.Files, h.Dirs) == h.State
+}
+
+// HeadersCurrent says whether every header the check bound would bind
+// the same now: a process that keeps the check's answer, as the language
+// server keeps a snapshot, checks again when one was edited on disk
+// (#2426).
+func (info *Info) HeadersCurrent() bool {
+	for _, h := range info.Headers {
+		if !h.Current() {
+			return false
+		}
 	}
-	key := fmt.Sprintf("%s\x00%s\x00%d\x00%d\x00%s\x00%s", header, dir, st.Size(), st.ModTime().UnixNano(), clang, strings.Join(flags, "\x00"))
-	if text, ok := bound.Load(key); ok {
-		return text.([]byte), nil
+	return true
+}
+
+func boundHeader(header, dir, clang string, flags []string) ([]byte, HeaderInputs, error) {
+	var env strings.Builder
+	for _, v := range target.IncludeEnv {
+		env.WriteString(v + "=" + os.Getenv(v) + "\x00")
+	}
+	key := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%s", header, dir, clang, strings.Join(flags, "\x00"), env.String())
+	if e, ok := bound.Load(key); ok {
+		if e := e.(*boundEntry); e.in.Current() {
+			return e.text, e.in, nil
+		}
 	}
 	var src bytes.Buffer
-	if err := bind.Bind(bind.Options{Header: header, Dir: dir, Clang: clang, Flags: flags, Export: true}, &src); err != nil {
-		return nil, err
+	var files []string
+	start := time.Now()
+	if err := bind.Bind(bind.Options{Header: header, Dir: dir, Clang: clang, Flags: flags, Export: true, Deps: &files}, &src); err != nil {
+		return nil, HeaderInputs{}, err
 	}
-	bound.Store(key, src.Bytes())
-	return src.Bytes(), nil
+	dirs := target.HeaderSearchDirs(flags)
+	e := &boundEntry{text: src.Bytes(), in: HeaderInputs{Files: files, Dirs: dirs, State: target.InputState(files, dirs)}}
+	if target.ChangedSince(files, start) {
+		// Written while, or just before, clang read it: the state may
+		// be of the edit and the text of the file before it. Not kept,
+		// and its State made one no file has, so that a holder of this
+		// check (the language server) checks again (DepCache's rule).
+		e.in.State = ""
+		return e.text, e.in, nil
+	}
+	bound.Store(key, e)
+	return e.text, e.in, nil
 }
