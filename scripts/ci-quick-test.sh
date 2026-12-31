@@ -632,6 +632,23 @@ EOF
 grep -q "FAIL_RUN: .*the edited tests' retry, with their job's tools, ran out of time (13m0s): TestB did not finish, and 2 did not start: TestC TestD\." <<< "$got" || { echo "FAIL: the timed-out retry's line does not name TestB and the two that did not start: $got" >&2; status=1; }
 [ "$(grep -c '^FAIL_RUN' <<< "$got")" -eq 1 ] || { echo "FAIL: a timed-out retry failed with more than one line: $got" >&2; status=1; }
 
+# race_runs: a change to a Go file of internal/types, cgen or checker
+# runs race_tests under -race, once, in share 1 (#2421); a testdata
+# change, another package's, or the arm64 job runs none.
+# shellcheck disable=SC2034,SC2317 # read by the function eval'd from ci-quick.sh; the stubs are called by it
+got=$( (eval "$(sed -n '/^race_tests=/p; /^race_paths=/p; /^race_runs()/,/^}/p' scripts/ci-quick.sh)"
+	go_test() { echo "ran $QUICK_SHARD $3 $9"; }
+	for c in internal/types/instance.go internal/checker/check.go internal/types/testdata/x.dx internal/lists/lists.go; do
+		changed=$c
+		for a in 0 1; do
+			arm64=$a
+			for k in 1 2 3; do QUICK_SHARD=$k/3 race_runs | sed "s|^|$c arm64=$a |"; done
+		done
+	done) )
+want=$(printf '%s arm64=0 ran 1/3 %s\n' internal/types/instance.go './internal/types .' internal/types/instance.go './internal/cgen ^TestGenerateConcurrently$' \
+	internal/checker/check.go './internal/types .' internal/checker/check.go './internal/cgen ^TestGenerateConcurrently$')
+[ "$got" = "$want" ] || { echo "FAIL: race_runs:" >&2; echo "  got:  $got" >&2; echo "  want: $want" >&2; status=1; }
+
 # The tests test.sh hands to a job of their own (#2306's red): an
 # edited TestWindows… of cmd/deox, or TestCrossObjects's windows_
 # subtest, asks for windows-cross's list, not the driver's; TestCrossObjects
