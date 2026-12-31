@@ -319,13 +319,14 @@ func TestStackNoPanic(t *testing.T) {
 // at its prologue check ("internal: frame estimate: … reaches
 // dxe_main_Counter_m_step, which checks the stack"), in each shape:
 // the bound's own call, a nested generic's, and a generic type's
-// method's, whose type arguments are its receiver's.
+// method's, whose type arguments are its receiver's. The order shape is
+// a joined method whose own generic call is met before it joins.
 func TestNopanicBoundCall(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a program per shape and backend")
 	}
 	std, _ := filepath.Abs("../../std")
-	for _, shape := range []string{"direct", "nested", "bind"} {
+	for _, shape := range []string{"direct", "nested", "bind", "order"} {
 		src, _ := filepath.Abs("testdata/stackwrap/boundcall_" + shape + ".dx")
 		for _, backend := range []string{"c", "llvm"} {
 			t.Run(shape+"/"+backend, func(t *testing.T) {

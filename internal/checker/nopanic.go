@@ -393,6 +393,7 @@ func (e *effectsPass) noPanicReach(order []*effectFunc) {
 // put it in the set already: its calls are that package's to read.
 func (e *effectsPass) boundReach(seen map[*effectFunc]bool) {
 	done := map[string]bool{}
+	joined := false
 	var resolve func(fn *types.Func, binds map[*types.TypeParam]types.Type)
 	resolve = func(fn *types.Func, binds map[*types.TypeParam]types.Type) {
 		if fn == nil || fn.Decl == nil || fn.Decl.Body == nil {
@@ -415,8 +416,8 @@ func (e *effectsPass) boundReach(seen map[*effectFunc]bool) {
 			if ci == nil {
 				return true
 			}
-			if m := e.boundMethod(x, ci, binds); m != nil {
-				e.joinReach(fn, m, seen)
+			if m := e.boundMethod(x, ci, binds); m != nil && e.joinReach(fn, m, seen) {
+				joined = true
 			}
 			if ci.Fn != nil {
 				sub := e.recvBinds(ci, binds)
@@ -430,12 +431,23 @@ func (e *effectsPass) boundReach(seen map[*effectFunc]bool) {
 			return true
 		})
 	}
-	for _, g := range e.generic {
-		binds := e.recvBinds(g.ci, nil)
-		for tp, t := range g.ci.Binds {
-			binds[tp] = t
+	// Until a pass joins nothing: a method that joins may bring into the
+	// set, through its own calls, a generic whose instantiation an
+	// earlier pass met while it was outside and passed by (rename's
+	// review). A resolved instance is not walked again (done). It ends:
+	// a pass repeats only when joinReach added a method to a function's
+	// callees that was not there, and both are drawn from the program's
+	// finite functions, so the pairs run out.
+	for pass := true; pass; {
+		joined = false
+		for _, g := range e.generic {
+			binds := e.recvBinds(g.ci, nil)
+			for tp, t := range g.ci.Binds {
+				binds[tp] = t
+			}
+			resolve(g.ci.Fn, binds)
 		}
-		resolve(g.ci.Fn, binds)
+		pass = joined
 	}
 }
 
@@ -510,24 +522,25 @@ func (e *effectsPass) boundMethod(x *ast.CallExpr, ci *CallInfo, binds map[*type
 }
 
 // joinReach makes m one of fn's callees in the set and, for a method of
-// this package, a member with its own callees.
-func (e *effectsPass) joinReach(fn, m *types.Func, seen map[*effectFunc]bool) {
+// this package, a member with its own callees. It reports whether it
+// added anything.
+func (e *effectsPass) joinReach(fn, m *types.Func, seen map[*effectFunc]bool) bool {
 	if m.Decl == nil || m.Decl.Body == nil {
-		return
+		return false
 	}
 	callees := e.c.info.NoPanicCalls[fn]
 	for _, c := range callees {
 		if c == m {
-			return
+			return false
 		}
 	}
 	w := e.funcs[m]
 	if _, inSet := e.c.info.NoPanicCalls[m]; !inSet && w == nil {
-		return // another package's, not in its set
+		return false // another package's, not in its set
 	}
 	e.c.info.NoPanicCalls[fn] = append(callees, m)
 	if w == nil || seen[w] {
-		return
+		return true
 	}
 	seen[w] = true
 	queue := []*effectFunc{w}
@@ -554,6 +567,7 @@ func (e *effectsPass) joinReach(fn, m *types.Func, seen map[*effectFunc]bool) {
 		}
 		e.c.info.NoPanicCalls[ef.fd.obj] = cs
 	}
+	return true
 }
 
 // bindsKey names binds in a fixed order, for a set of instances.
