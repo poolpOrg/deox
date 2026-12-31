@@ -725,6 +725,11 @@ func (g *Gen) valuesNeed(n any, binds map[*types.TypeParam]types.Type, skip map[
 			if called[x] || skip[x] {
 				return
 			}
+			// A generic function never reaches here as a value: the
+			// checker refuses one, "wrap it in a closure to pass it"
+			// (testdata/err/nopanic.dx's passes_generic and
+			// passes_instance), and the closure is a FuncLit, counted
+			// below at the use's binds.
 			f, ok := g.info.Uses[x].(*types.Func)
 			if !ok || f.Builtin || f.Extern != "" || f.Decl == nil || f.Decl.Body == nil || len(f.Sig.TypeParams) > 0 {
 				return
