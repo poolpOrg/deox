@@ -796,10 +796,14 @@ PY
 )
 	[ -z "$bad" ] || { echo "FAIL: a .github file GitHub would not load: $bad" >&2; status=1; }
 else
-	# Said loudly in CI: only the YAML half catches a value YAML cut short.
+	# A failure in CI, where the lint runner (GitHub's ubuntu-24.04 image)
+	# has it, as run 52905618594 showed: only the YAML half catches a value
+	# YAML cut short, and the guard must not vanish unseen. A desk without
+	# it gets a line.
 	msg="python3 has no yaml module here: the .github files' YAML load is not checked, and only it catches an expression YAML cut short (the line check above ran)"
 	if [ -n "${GITHUB_ACTIONS:-}" ]; then
-		echo "::warning title=ci-quick-test::$msg"
+		echo "FAIL: $msg" >&2
+		status=1
 	else
 		echo "ci-quick-test: $msg" >&2
 	fi
