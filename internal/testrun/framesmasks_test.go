@@ -115,8 +115,13 @@ func runMasks(t *testing.T, opts Options, dir string, masks []string) (runs map[
 	}
 	t.Setenv(masksEnv, string(list))
 	t.Setenv(maskLimitEnv, limit.String())
-	// Each test a process of its own, which the runner runs per mask.
-	t.Setenv("DEOX_TEST_BATCH", "0")
+	// Each test a process of its own, which the runner runs per mask:
+	// testBatch's default. Set only when the environment asks for a
+	// batch, so that otherwise each program's environment is what it was
+	// with a build per mask, DEOX_CPU apart (main lane's review).
+	if v := os.Getenv("DEOX_TEST_BATCH"); v != "" && v != "0" {
+		t.Setenv("DEOX_TEST_BATCH", "0")
+	}
 	// The fuzz functions' corpora too: a kernel the mask selects is
 	// theirs as well (aesgcm's ghash_paths_agree asks clmul_hw).
 	opts.Exec, opts.ExecFuzz = []string{self}, true
