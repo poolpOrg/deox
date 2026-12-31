@@ -5231,11 +5231,26 @@ come from and a name. <code>pkg-config:</code> asks pkg-config (<code>$PKG_CONFI
 <code>pkg-config</code> on <code>PATH</code>): its <code>--cflags</code> go to clang when a header is
 imported (§9) by a package that links it, and to the C compiler of each
 unit; its <code>--libs</code> go to the link. What it says is part of the build
-cache's key, so an upgraded library rebuilds. A gap, as of 31 December
-2026 (#2475): a library whose flags stay the same is not in the key, so
-a static archive replaced in place (<code>-L dir -lname</code>, <code>lib/libname.a</code>
-built again) gives the executable linked from the archive before, from
-the cache; a shared library, read when the program runs, is current. A package it does not find
+cache's key, so an upgraded library rebuilds. So are the libraries the
+link reads, as its linker finds them: each <code>-l</code> along the <code>-L</code>
+directories, <code>$LIBRARY_PATH</code>'s, the compiler's (<code>-print-search-dirs</code>)
+and the linker's own (GNU ld's script's <code>SEARCH_DIR</code>s, ld64's search
+paths), a shared library by its path and what a linker script it is
+names, and a static archive by its path, size and times, so that an
+archive replaced in place, or one put ahead of it along the
+directories, links again, and <code>deox run</code>'s record finds them again
+before it runs a program (TestStaticArchiveRebuilds, #2475). A library
+the link takes that this search does not find keeps its executable out
+of the cache, linked every time. The libraries the compiler adds of its
+own (<code>-lc</code>, <code>libgcc</code>, and glibc's <code>libc_nonshared.a</code> behind <code>libc.so</code>)
+are not searched: those that ship with the compiler (<code>libgcc</code>) are
+replaced with it, and a compiler upgraded in place, at the same path,
+changes its identity by its file's size and time (§10). A response
+file (<code>@FILE</code>, the driver's or <code>-Wl,</code>'s) is not read for libraries,
+and its link's executable is not kept. A gap, as of 31 December 2026
+(#2426): the C library's (<code>libc_nonshared.a</code>), upgraded without the
+compiler, are in no key, and the executable linked from them before
+comes back from the cache. A package it does not find
 is an error at the line, with its message and the command that installs
 the package. <code>framework:</code> is a macOS framework: on another system it is
 an error, and the line belongs in a <code>_darwin.dx</code> file (§8.5). Another
