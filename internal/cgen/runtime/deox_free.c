@@ -444,11 +444,24 @@ void dx_interrupt_leave(uint64_t limit) {
 	dx_stack_limit = (uintptr_t)limit;
 }
 
+/* A panic between the two: to dx_panic_interrupt, the count back to 0.
+ * Not on wasm, which has no interrupt entry to call the pair: a page
+ * would carry dx_panic_interrupt and what it calls for nothing
+ * (TestUIChildTypeBudget, #2470's dispatch). */
+#if defined(__wasm__)
+#define DX_INTERRUPT_ROUTE(msg, len) ((void)0)
+#else
+#define DX_INTERRUPT_ROUTE(msg, len) \
+	do { \
+		if (dx_interrupt_depth != 0) { \
+			dx_interrupt_depth = 0; \
+			dx_panic_interrupt((msg), (uint32_t)(len)); \
+		} \
+	} while (0)
+#endif
+
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
-	if (dx_interrupt_depth != 0) {
-		dx_interrupt_depth = 0;
-		dx_panic_interrupt(dx_str_data(msg), (uint32_t)msg.len);
-	}
+	DX_INTERRUPT_ROUTE(dx_str_data(msg), msg.len);
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(dx_str_data(msg), msg.len);
 	dx_note_panic(dx_str_data(msg), msg.len);
@@ -458,10 +471,7 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 }
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
-	if (dx_interrupt_depth != 0) {
-		dx_interrupt_depth = 0;
-		dx_panic_interrupt(msg, (uint32_t)__builtin_strlen(msg));
-	}
+	DX_INTERRUPT_ROUTE(msg, __builtin_strlen(msg));
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(msg, __builtin_strlen(msg));
 	dx_note_panic(msg, __builtin_strlen(msg));

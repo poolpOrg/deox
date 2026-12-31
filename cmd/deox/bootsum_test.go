@@ -80,6 +80,11 @@ func TestBootIrqSum(t *testing.T) {
 			if probe.Run() != nil {
 				t.Skipf("no clang backend for %s", arch)
 			}
+			// Another architecture's objects are joined by ld.lld
+			// (freecmd.go), the host's by its own compiler.
+			if _, err := exec.LookPath("ld.lld"); err != nil && arch != runtime.GOARCH {
+				t.Skipf("no ld.lld to join the objects for none/%s", arch)
+			}
 			cache, dir := t.TempDir(), t.TempDir()
 			for _, backend := range []string{"c", "llvm"} {
 				for _, mode := range []string{"release", "-g", "-fast"} {
