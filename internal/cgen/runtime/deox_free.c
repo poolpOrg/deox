@@ -483,14 +483,33 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(msg, (size_t)len);
 	dx_note_panic(msg, (size_t)len);
-	/* The state -DDX_PANIC_NO_CLEANUP leaves (dx_unwind), for a host
-	 * that goes on (main's review): the mutexes the context holds
-	 * poisoned and released (#2105), the lists abandoned, and a
-	 * collection over (#2112). On a none target neither comes up:
-	 * std/sync is not built there, so no mutex is held and
-	 * dx_held_walk is NULL, and a collection runs with interrupts
-	 * masked (DX_COLLECT_ENTER), so none is under way when an
-	 * interrupt panics. Called all the same, as dx_unwind does. */
+	/* What a host that goes on finds (main's and asm's reviews): each
+	 * piece of the runtime's state that dx_unwind leaves pointing at
+	 * the frames, or set for them, let go here as it is there, since
+	 * these frames are never unwound:
+	 * - the mutexes the context holds, poisoned and released (#2105).
+	 *   std/sync is not built for none, so none is held there and
+	 *   dx_held_walk is NULL; called all the same;
+	 * - dx_panic_low and dx_panic_limit, the interrupt stack's depth
+	 *   and the limit the host set, for a scrub;
+	 * - the scrub's mark, cleared;
+	 * - the drops that wait, and a release's cells: their lists'
+	 *   heads, in the frames, abandoned (#1677, #2078);
+	 * - a collection under way, over (#2112). On a none target one
+	 *   runs with interrupts masked (DX_COLLECT_ENTER), so none is;
+	 * - the cleanups' chain, dx_pads, whose head is in the frames:
+	 *   let go, where dx_unwind runs it, or the host's next panic, an
+	 *   ordinary one, would run cleanups of frames it has written over
+	 *   (TestFreestanding's irqpanicpads.dx);
+	 * - the first panic's message, cleared below, so the next is told.
+	 * Left as they are: the stack's limit, which a host that goes on
+	 * sets again, as after any panic; interrupts, masked
+	 * (DX_PANIC_MASK); the context's roots, cells and drops lists
+	 * themselves, the interrupted context's, still current; and what
+	 * the interrupt cut in the middle, which a panic at a call never
+	 * does: a root's push, a reference count's update, a block of the
+	 * host's allocator. A host that goes on after an interrupt's panic
+	 * runs on that, and docs/freestanding.md says to start afresh. */
 	if (dx_held_walk != NULL) dx_held_walk(msg, (size_t)len);
 	dx_panic_low = DX_SP();
 	dx_panic_limit = dx_limit_set();
@@ -498,10 +517,6 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	dx_drop_abandoned();
 	dx_cells_abandoned();
 	dx_collect_unwound(NULL);
-	/* The cleanups' chain too, whose pads are in the interrupted
-	 * frames: none is run, and a host that goes on (after_panic) is past
-	 * those frames, where a panic of its own would walk into them
-	 * (interruptnest.dx, #2447). */
 	dx_pads = NULL;
 	dx_panic_unwinding_len = 0;
 	dx_host_panic(msg, (size_t)len);
