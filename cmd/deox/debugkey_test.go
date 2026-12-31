@@ -24,9 +24,14 @@ import (
 // the runtime's key and the standard library's: the same holds (asm's
 // review: a debug build compiled the runtime in the program's directory
 // of sources). Under both backends, for DEOX_CFLAGS=-g, -g, and -g
-// -trimpath.
+// -trimpath, and for a plain build, which asks for no debug information
+// (#2453): the C unit's bitcode named its file of the build's directory
+// (source_filename), the hardening probe's IR its own temporary
+// directory (ModuleID), and every frame report the build's directory, a
+// different content under one key each build. The objects, the bitcode,
+// the probe's IR and the frame reports are compared.
 func TestDebugObjectsOneContent(t *testing.T) {
-	slow(t, "thirty-six builds, each compiling every object")
+	slow(t, "forty-eight builds, each compiling every object")
 	t.Parallel()
 	std, err := filepath.Abs("../../std")
 	if err != nil {
@@ -44,6 +49,7 @@ func TestDebugObjectsOneContent(t *testing.T) {
 		{"cflags", []string{"DEOX_CFLAGS=-g"}, nil},
 		{"g", nil, []string{"-g"}},
 		{"trimpath", nil, []string{"-g", "-trimpath"}},
+		{"plain", nil, nil},
 	}
 	// The C backend with the system's cc and with clang: the maps are
 	// read the same by both, the later one winning where two match.
@@ -92,7 +98,10 @@ func TestDebugObjectsOneContent(t *testing.T) {
 					sums := map[string][32]byte{}
 					for _, sub := range []string{"obj", "rt"} {
 						filepath.WalkDir(filepath.Join(cache, sub), func(p string, d fs.DirEntry, err error) error {
-							if err != nil || d.IsDir() || !strings.HasSuffix(p, ".o") && !strings.HasSuffix(p, ".bc") {
+							if err != nil || d.IsDir() {
+								return nil
+							}
+							if ext := filepath.Ext(p); ext != ".o" && ext != ".bc" && ext != ".su" && ext != ".ll" {
 								return nil
 							}
 							data, err := os.ReadFile(p)
@@ -156,6 +165,7 @@ func TestDebugMapsKeepProgramsApart(t *testing.T) {
 		{"cflags", []string{"DEOX_CFLAGS=-g"}, nil},
 		{"g", nil, []string{"-g"}},
 		{"trimpath", nil, []string{"-g", "-trimpath"}},
+		{"plain", nil, nil},
 	} {
 		t.Run(m.name, func(t *testing.T) {
 			t.Parallel()

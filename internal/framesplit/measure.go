@@ -1,6 +1,7 @@
 package framesplit
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -36,6 +37,50 @@ const TCCNotMeasured = "a unit whose frames are measured: it gives no -fstack-us
 // dropped.
 func SU(obj string) string {
 	return strings.TrimSuffix(obj, filepath.Ext(obj)) + ".su"
+}
+
+// Portable rewrites the report at su so that no line names a
+// directory: "DIR/u4.c:12:5:f" becomes "u4.c:12:5:f". A build compiles
+// its units and its runtime in a directory of its own, named anew each
+// build, which gcc writes whole and clang relative to where it looks
+// from, and a report kept in the cache under its object's key held a
+// different path each time (#2453). The report is read by its
+// functions' names, which this keeps; the file is in messages only. A
+// report that cannot be read is left as it is, which Parse then says.
+func Portable(su string) error {
+	data, err := os.ReadFile(su)
+	if err != nil {
+		return err
+	}
+	lines := bytes.SplitAfter(data, []byte("\n"))
+	changed := false
+	for i, l := range lines {
+		// The file is the line up to its first ":", "u4.c:12:5:f" or
+		// IR's "u.ll:f", but a drive's ("C:\", "C:/"). A directory whose
+		// name held a ":" would be left in; os.MkdirTemp's never does.
+		end := -1
+		for k := 0; k < len(l) && l[k] != '\t'; k++ {
+			if l[k] != ':' {
+				continue
+			}
+			if k == 1 && k+1 < len(l) && (l[k+1] == '\\' || l[k+1] == '/') {
+				continue
+			}
+			end = k
+			break
+		}
+		if end < 0 {
+			continue
+		}
+		if cut := bytes.LastIndexAny(l[:end], `/\`); cut >= 0 {
+			lines[i] = l[cut+1:]
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return os.WriteFile(su, bytes.Join(lines, nil), 0o644)
 }
 
 // Measure compiles a unit's C with -fstack-usage, reads what the
@@ -132,6 +177,10 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 			}
 			if frames, err = Parse(data); err != nil {
 				return "", out, fmt.Errorf("internal: frame estimate: %s: %v", SU(tmp), err)
+			}
+			if e := Portable(SU(tmp)); e != nil {
+				os.Remove(tmp)
+				return "", out, e
 			}
 			if tool.Deps != nil {
 				if obj, e = placeDeps(tool, key1, tmp, src, begun); e != nil {

@@ -409,7 +409,59 @@ static void dx_note_panic(const char *msg, size_t len) {
 #define DX_PANIC_SAY(msg, len) ((void)0)
 #endif
 
+/* How many handlers an interrupt's entry is running on a stack of its
+ * own, between dx_interrupt_enter and dx_interrupt_leave (#2447): a
+ * handler written in deox, whose checks then see that stack's limit.
+ * While it is above 0, a panic tells the host at once and does not
+ * unwind (dx_panic_interrupt): the interrupted code's cleanups, drops,
+ * cells and held mutexes are on its own stack and in its own state, not
+ * the handler's. The panic sets it back to 0: the handler it ends, and
+ * every one it interrupted, never reach their dx_interrupt_leave, and a
+ * host that goes on (after_panic) is out of every interrupt, where a
+ * panic unwinds again. A handler that lets interrupts in again and is
+ * interrupted nests: each enter's limit goes to its own leave, innermost
+ * first, and each interrupt stack holds the margin under its handler. */
+static volatile uint32_t dx_interrupt_depth;
+
+/* For an interrupt's entry, on the stack of its own whose lowest
+ * address is low, sized for the margin and the handler: makes low the
+ * limit the handler's checks see, and returns the limit it replaced,
+ * for dx_interrupt_leave. A u64 each, one register on a 64-bit core,
+ * a pair (r0 and r1, a0 and a1) on a 32-bit one. */
+uint64_t dx_interrupt_enter(uint64_t low);
+uint64_t dx_interrupt_enter(uint64_t low) {
+	uint64_t limit = (uint64_t)dx_stack_limit;
+	dx_stack_limit = (uintptr_t)low;
+	dx_interrupt_depth++;
+	return limit;
+}
+
+/* The handler has returned: the interrupted code's limit, as
+ * dx_interrupt_enter returned it, is put back. */
+void dx_interrupt_leave(uint64_t limit);
+void dx_interrupt_leave(uint64_t limit) {
+	dx_interrupt_depth--;
+	dx_stack_limit = (uintptr_t)limit;
+}
+
+/* A panic between the two: to dx_panic_interrupt, the count back to 0.
+ * Not on wasm, which has no interrupt entry to call the pair: a page
+ * would carry dx_panic_interrupt and what it calls for nothing
+ * (TestUIChildTypeBudget, #2470's dispatch). */
+#if defined(__wasm__)
+#define DX_INTERRUPT_ROUTE(msg, len) ((void)0)
+#else
+#define DX_INTERRUPT_ROUTE(msg, len) \
+	do { \
+		if (dx_interrupt_depth != 0) { \
+			dx_interrupt_depth = 0; \
+			dx_panic_interrupt((msg), (uint32_t)(len)); \
+		} \
+	} while (0)
+#endif
+
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
+	DX_INTERRUPT_ROUTE(dx_str_data(msg), msg.len);
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(dx_str_data(msg), msg.len);
 	dx_note_panic(dx_str_data(msg), msg.len);
@@ -419,6 +471,7 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 }
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
+	DX_INTERRUPT_ROUTE(msg, __builtin_strlen(msg));
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(msg, __builtin_strlen(msg));
 	dx_note_panic(msg, __builtin_strlen(msg));
@@ -473,7 +526,7 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	dx_scrub_low = 0;
 	dx_drop_abandoned();
 	dx_cells_abandoned();
-	dx_collect_unwound(NULL);
+	dx_collect_over();
 	dx_pads = NULL;
 	dx_panic_unwinding_len = 0;
 	dx_host_panic(msg, (size_t)len);
@@ -496,8 +549,17 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
  * after dx_host_panic to do it (docs/freestanding.md, "Stacks";
  * TestFreestanding's stackagain.dx). */
 __attribute__((noreturn)) void dx_stack_overflow(void) {
+	/* Both straight paths to the host below leave every interrupt, as
+	 * DX_INTERRUPT_ROUTE does (#2470's review). A host that goes on is
+	 * then out of them, and its next panic unwinds. No path reaches
+	 * either with the count set today: the first overflow's panic, in a
+	 * handler, sets the count back before the host's hook can overflow
+	 * again; an ordinary panic masks interrupts (DX_PANIC_MASK); and no
+	 * handler's stack lies within half the margin of 0. The reset keeps
+	 * that from resting on the order. */
 	if (dx_overflow_low != 0 && dx_stack_limit == dx_overflow_low) {
 		dx_stack_limit = 0;
+		dx_interrupt_depth = 0;
 		static const char again[] = "stack overflow while panicking for a stack overflow";
 		dx_host_panic(again, sizeof again - 1);
 	}
@@ -509,6 +571,7 @@ __attribute__((noreturn)) void dx_stack_overflow(void) {
 		 * nothing, and the boards' RAM is far above it), so no test
 		 * reaches it; it ends as the straight path above does. */
 		dx_stack_limit = 0;
+		dx_interrupt_depth = 0;
 		static const char low[] = "stack overflow";
 		dx_host_panic(low, sizeof low - 1);
 	}
