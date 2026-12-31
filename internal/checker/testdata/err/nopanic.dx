@@ -225,9 +225,9 @@ fn resets_bound[F: Filter](f: mut F) {
 
 // Through a handle to a bound's type the call is the type's own method
 // too, and not refused as a call through an interface value (rename's
-// review). It is refused all the same, as on main: the bound's
-// declared effect is not read through the handle, a separate gap.
+// review), and the bound's declared effect is read through the handle
+// (#2474): what is left is the handle's own borrow count, which panics.
 @nopanic
 fn resets_shared[F: Filter](f: shared F) {
-    f.reset()                                       // ERROR "resets_shared is @nopanic, but it calls reset through an interface or a bound, which does not declare it"
+    f.reset()                                       // ERROR "resets_shared is @nopanic, but it calls a method through the shared handle f, whose borrow count panics on a conflict"
 }

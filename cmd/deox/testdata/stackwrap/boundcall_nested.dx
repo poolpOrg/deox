@@ -1,0 +1,27 @@
+// A @nopanic generic calls, through a bound, a method that is not a
+// leaf (#2418, TestNopanicBoundCall): the nested shape. The instance calls
+// the method's body without a check, and its bound counts the method's
+// tree; on main the build stopped at the method's prologue check.
+interface Step {
+    @nopanic fn step(mut) -> int
+}
+
+struct Counter { n: int }
+
+fn (c: mut Counter) step() -> int {
+    let mut a: [2000]int = [2000]int{}
+    for i in 0..a.len() { a[i] = int.wrapping_add(c.n, i) }
+    c.n = a[1999]
+    return c.n
+}
+
+@nopanic
+fn inner[S: Step](s: mut S) -> int => s.step()
+
+@nopanic
+fn go_[S: Step](s: mut S) -> int => inner(&s)
+
+fn main() {
+    let mut c = Counter{ n: 0 }
+    println(f"{go_(&c)}")
+}

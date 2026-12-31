@@ -3013,16 +3013,14 @@ interface value is refused: the vtable reaches the method's own
 prologue check, which can panic, and its stack is not in the caller's
 bound; one the interface declares `@nopanic` must be called through a
 bound, which is the type's own method, per instance (§3.1, #2418).
+A method called through a bound in a generic `@nopanic` function is
+the instance's type's own: it is in the tree, its body called without
+a check and its stack in the bound, per instance (#2418).
 A gap, as of 31 December 2026 (#2418): a function value called in a
 `@nopanic` function, a borrowed `fn` parameter or a value of a type
 parameter bounded by a `fn` type, reaches its function's entry, whose
-stack check can panic, and its stack is not counted; and a program the
-checker accepts, calling through a bound a method that is not a leaf,
-stops at build with an internal error, where the checker should refuse
-it or the bound count the method's tree: until that is
-fixed, a method that is not a leaf has no path in a `@nopanic` function,
-through an interface value (refused) or a bound (#2418). Both are to
-join the tree at the call that names the function or the type.
+stack check can panic, and its stack is not counted. It is to join the
+tree at the call that names the function.
 A gap, as of 31 December 2026 (#2418): that bound is estimated from the
 source, and a callee the C compiler or LLVM inlines into a recursive
 `@bound(n)` body is counted in it once but paid at every level, so such
