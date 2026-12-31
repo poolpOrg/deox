@@ -91,7 +91,13 @@ saves vector state), and the result is an object, not an executable:
 <code>deox build -target none/amd64 -o kernel_part.o</code>. The host links it.
 As built (<code>target.FreestandingFlags</code>), <code>-mno-red-zone</code> is x86-64's
 alone, and <code>-mgeneral-regs-only</code> is the host's to add through
-<code>$DEOX_CFLAGS</code> (below, "Decided").</p>
+<code>$DEOX_CFLAGS</code> (below, "Decided").
+The LLVM backend's IR unit gets the same as function attributes,
+since a flag of clang's does not reach IR: <code>nounwind</code> everywhere, and
+<code>noredzone</code> on x86-64. Without it, a leaf function kept its locals
+below the stack pointer, where an interrupt's frame is pushed (#2479;
+TestFreeIRNoRedZone reads every IR file a none/amd64 build gives
+clang, release and <code>-g</code>, and wants it on every function defined).</p>
 <p>On arm64, <code>-mno-outline-atomics</code> as well: the runtime's read-modify-writes,
 a shared count's increment and decrement, the mark of a dead box and the
 runtime's own counters (<code>dx_live_boxes</code>, <code>dx_drop_grew</code>), and a
