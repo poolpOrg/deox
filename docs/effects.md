@@ -776,10 +776,9 @@ Each step stands alone, with its own test:
    A gap, as of 31 December 2026 (#2418): that bound is estimated from
    the source, and a callee the C compiler or LLVM inlines into a
    recursive `@bound(n)` body is counted in it once but paid at every
-   level, so such a tree can overrun a stack that passed the check; a
+   level, so such a tree can overrun the stack the report asks for; a
    non-recursive tree's estimate is not yet checked against its measured
-   frames ("Stacks" above). A frame over half the margin outside a
-   `@nopanic` tree has been split and checked whole since #2396.
+   frames ("Stacks" above).
    Tested by
    `TestFreestanding`: `prog.dx` exports `on_tick`, `@nopanic
    @noblock`, which calls sha256's `@realtime` `new` and `block_size`;

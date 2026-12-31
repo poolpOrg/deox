@@ -192,8 +192,7 @@ source, and a callee the C compiler or LLVM inlines into a recursive
 `@bound(n)` body is counted in it once but paid at every level, so such
 a tree can overrun a stack that passed the check; a non-recursive tree's
 estimate is not yet checked against its measured frames
-(docs/effects.md, "Stacks"). A frame over half the margin outside a
-`@nopanic` tree has been split and checked whole since #2396.
+(docs/effects.md, "Stacks").
 
 ## The systems
 

@@ -3001,8 +3001,7 @@ source, and a callee the C compiler or LLVM inlines into a recursive
 `@bound(n)` body is counted in it once but paid at every level, so such
 a tree can overrun a stack that passed the check; a non-recursive tree's
 estimate is not yet checked against its measured frames (above, in this
-section). A frame over half the margin outside a `@nopanic` tree has
-been split and checked whole since #2396.
+section).
 The builtins that cannot panic are
 declared `@nopanic`. What the checker trusts, a builtin's or another
 package's declaration, `deox test -effects` checks at run time (§10).
@@ -5858,10 +5857,8 @@ handler runs on the stack it interrupts.
 A gap, as of 31 December 2026 (#2418): that bound is estimated from the
 source, and a callee the C compiler or LLVM inlines into a recursive
 `@bound(n)` body is counted in it once but paid at every level, so such
-a tree can overrun a stack that passed the check; a non-recursive tree's
-estimate is not yet checked against its measured frames (§6.1). A frame
-over half the margin outside a `@nopanic` tree has been split and
-checked whole since #2396.
+a tree can overrun the stack the report asks for; a non-recursive tree's
+estimate is not yet checked against its measured frames (§6.1).
 `deox build
 -buildmode=c-archive -o libNAME.a` writes a static library of the
 program's objects and the runtime's, with `libNAME.h` beside it, which
