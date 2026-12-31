@@ -180,8 +180,12 @@ echo timeout > "$tmp/mode"
 if quick unit "$tmp/xvfb"; then
 	fail "unit passed with TestGTKSample timed out"
 else
-	ends_with "go test ./internal/cgen: timed out after 20m0s in TestGTKSample"
-	ends_with "the edited tests ran out of this step's time"
+	# One line, the retry's, naming the test it was in; none of "did
+	# not pass here" for a test the cut stopped (#2396's).
+	ends_with "go test ./internal/cgen: the edited tests' retry, with their job's tools, ran out of time (20m0s): TestGTKSample did not finish"
+	if grep -q 'did not pass here' "$tmp/out"; then
+		fail "a timed-out retry also said 'did not pass here' of the test it cut"
+	fi
 fi
 rm -f "$tmp/mode"
 # A run that passes says no reasons.
@@ -567,6 +571,23 @@ grep -qx 'fast=true' <<< "$got" || { echo "FAIL: edited_first with TestOutputs a
 grep -q 'retry: ./internal/tutorial TestOutputs' <<< "$got" || { echo "FAIL: edited_first does not leave TestOutputs to unit's run: $got" >&2; status=1; }
 grep -q 'ran: .*TestOutputs' <<< "$got" && { echo "FAIL: edited_first ran TestOutputs before the fast list: $got" >&2; status=1; }
 grep -q 'ran: .*TestBlocks' <<< "$got" || { echo "FAIL: edited_first did not run TestBlocks: $got" >&2; status=1; }
+
+# A package's edited tests stay in its own share while a share holds
+# them, and spread over the shares, each test in one, when four times
+# their slow-list work passes 3/4 of edited_budget (#2396: cmd/deox's 49
+# edited tests ran out of unit 2/8's time twice).
+# shellcheck disable=SC2034 # read by the function eval'd from ci-quick.sh
+got=$( (eval "$(sed -n '/^edited_budget=/p; /^edited_spread()/,/^}/p' scripts/ci-quick.sh)"
+	few=$(printf '%s\n' TestFreeAsm TestWasm TestNotListed)
+	for k in 1 2 3 4; do echo "few $k: $(edited_spread ./cmd/deox 2 4 "$k" <<< "$few" | paste -sd' ')"; done
+	many=$(awk '$1 == "cmd/deox" { print $2 }' scripts/ci-slow-tests.txt | head -40)
+	for k in 1 2 3 4; do edited_spread ./cmd/deox 2 4 "$k" <<< "$many" | sed "s/^/$k /"; done) )
+want_few=$(printf 'few 1: \nfew 2: TestFreeAsm TestWasm TestNotListed\nfew 3: \nfew 4: ')
+[ "$(grep '^few' <<< "$got")" = "$want_few" ] || { echo "FAIL: edited_spread moved a light package's edited tests out of its share:" >&2; grep '^few' <<< "$got" >&2; status=1; }
+spread=$(grep -v '^few' <<< "$got")
+[ "$(awk '{ print $2 }' <<< "$spread" | sort | uniq -d)" = "" ] || { echo "FAIL: edited_spread put a test in two shares" >&2; status=1; }
+[ "$(wc -l <<< "$spread")" -eq 40 ] || { echo "FAIL: edited_spread left a test in no share: $(wc -l <<< "$spread") of 40" >&2; status=1; }
+[ "$(awk '{ print $1 }' <<< "$spread" | sort -u | wc -l)" -eq 4 ] || { echo "FAIL: edited_spread did not use the four shares for 40 slow tests" >&2; status=1; }
 
 # The tests test.sh hands to a job of their own (#2306's red): an
 # edited TestWindows… of cmd/deox, or TestCrossObjects's windows_

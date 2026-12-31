@@ -953,24 +953,39 @@ go_test() {
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
 		/^[ \t]*--- SKIP: / { print $3 ": " why[$3] }
 	' "$log")
-	[ "$rc" -eq 0 ] || fail_run "$kind: go test $1: $(test_failure "$rc" "$allow" "$log" "$skipped")"
 	# An edited test that ran out of the step's time (go test's own
-	# -timeout panic): say which, and that its whole run is main's. It
-	# stays a failure: the edited tests run whole, and one that did not
-	# finish has not passed (#1965's helper edit ran the whole-std tests
-	# into the 9 and 10 minute ends without a word of why).
+	# -timeout panic): one line, saying which did not finish and which
+	# never started, and that its whole run is main's. It stays a
+	# failure: the edited tests run whole, and one that did not finish
+	# has not passed (#1965's helper edit ran the whole-std tests into
+	# the 9 and 10 minute ends without a word of why; #2396's retry
+	# said "did not pass here" of each test after the cut, one line
+	# each, and the cause was in none of them).
+	local t q cut=
 	if [[ $kind == edited* ]] && grep -q '^panic: test timed out after' "$log"; then
-		local late
+		local late after= which="the edited tests"
 		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
-		fail_run "the edited tests ran out of this step's time ($(grep -m1 -o 'timed out after [0-9a-z.]*' "$log" | sed 's/timed out after //')): ${late:-one of them} did not finish. A pull request's quick tier runs an edited test whole; one this long is main's to run (scripts/ci-slow-tests.txt), so leave its file's change to main's run, or split the change so that it edits only what reaches the test"
+		[[ $kind == *"with its job's tools"* ]] && which="the edited tests' retry, with their job's tools,"
+		# The expected tests go test never reached: no --- line, and
+		# not the one it was in.
+		for t in ${go_test_expect:-}; do
+			q=$(ere_quote <<< "$t")
+			grep -qE -- "^ *--- [A-Z]+: $q " "$log" && continue
+			cut+=" $t "
+			grep -qxF -- "$t" <<< "${late// /$'\n'}" || after+="${after:+ }$t"
+		done
+		fail_run "$kind: go test $1: $which ran out of time ($(grep -m1 -o 'timed out after [0-9a-z.]*' "$log" | sed 's/timed out after //')): ${late:-one of them} did not finish${after:+, and $(wc -w <<< "$after") did not start: $after}. A pull request's quick tier runs an edited test whole: one test this long is main's to run (scripts/ci-slow-tests.txt), so leave its file's change to main's run or split the change; many that add up to it are the CI lane's to share out (edited_spread)"
+	elif [ "$rc" -ne 0 ]; then
+		fail_run "$kind: go test $1: $(test_failure "$rc" "$allow" "$log" "$skipped")"
 	fi
 	# Each of go_test_expect must have run, and passed or skipped for a
 	# reason ALLOW takes (TestListsAreCurrent on a pull request): a -run
 	# that matches nothing ends "ok … [no tests to run]". A name may be a
 	# subtest's, T/S, whose line go test indents (testdata_runs: a parent
 	# whose subtest pattern matches nothing passes having run nothing).
-	local t q
+	# One the timeout cut is in that line, not one of its own.
 	for t in ${go_test_expect:-}; do
+		[[ $cut == *" $t "* ]] && continue
 		q=$(ere_quote <<< "$t")
 		grep -qE -- "^ *--- PASS: $q " "$log" && continue
 		grep -qE -- "^ *--- SKIP: $q " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$q: " <<< "$skipped")" && continue
@@ -1333,8 +1348,7 @@ plan() {
 		# An edited_only_pkgs package: its edited tests, in their share,
 		# and no -short run of the rest.
 		if grep -qxF -- "$p" <<< "$only"; then
-			[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
-			theirs=$(edited "$p" | paste -sd'|')
+			theirs=$(edited "$p" | edited_spread "$p" "$i" "$n" "$k" | paste -sd'|')
 			[ -n "$theirs" ] && printf '%s\037\037%s\037\n' "$p" "$theirs"
 			continue
 		fi
@@ -1343,16 +1357,15 @@ plan() {
 		if [ "$n" -gt 1 ]; then
 			# This share's tests: every N-th of the package's tests less
 			# the slow ones and the edited, from the K-th; and the
-			# package's edited tests all in one share, the I-th of its
+			# package's edited tests in one share, the I-th of its
 			# package in turn, so that one share, not every one, installs
-			# their job's tools.
+			# their job's tools, or over the shares when one cannot hold
+			# them (edited_spread).
 			all=$(go test -list '.*' "$p" 2> /dev/null | grep -E '^(Test|Example)')
 			names=$(grep -vxE "${s:-^\$}" <<< "$all")
 			mine=$(grep -vxF "${ed:-^}" <<< "$names" | awk -v k="$k" -v n="$n" 'NR % n == k % n' | paste -sd'|')
-			theirs=
-			if [ $((i % n)) -eq $((k % n)) ]; then
-				theirs=$(grep -xF "${ed:-^}" <<< "$names" | paste -sd'|')
-			fi
+			theirs=$(edited_spread "$p" "$i" "$n" "$k" <<< "$ed")
+			theirs=$(grep -xF "${theirs:-^}" <<< "$names" | paste -sd'|')
 			# What each share leaves out and why, said in its log (#2209:
 			# TestBatchPackages ran in no share, slow on main's list): the
 			# slow-listed tests by name, from the list ci-slow-list.sh put
@@ -1363,7 +1376,7 @@ plan() {
 				pr=$(awk -v p="${p#./}" '$1 == p && $4 == "pr" { print $2 }' scripts/ci-slow-tests.txt)
 				held_pr=$(grep -xF "${pr:-^}" <<< "$held" | paste -sd' ')
 				held_main=$(grep -vxF "${pr:-^}" <<< "$held" | paste -sd' ')
-				echo "share $k/$n, ${p#./}: $(grep -c . <<< "$all") tests; $(grep -c . <<< "$held") slow on the list of ${slow_source:-scripts/ci-slow-tests.txt}, in no share: $(wc -w <<< "$held_main") run by main only (${held_main:-none}), $(wc -w <<< "$held_pr") by the heavy part (${held_pr:-none})${ed:+; $(grep -c . <<< "$ed") edited, run whole in share $(((i - 1) % n + 1))}; $(tr '|' '\n' <<< "$mine" | grep -c .) here, -short" >&2
+				echo "share $k/$n, ${p#./}: $(grep -c . <<< "$all") tests; $(grep -c . <<< "$held") slow on the list of ${slow_source:-scripts/ci-slow-tests.txt}, in no share: $(wc -w <<< "$held_main") run by main only (${held_main:-none}), $(wc -w <<< "$held_pr") by the heavy part (${held_pr:-none})${ed:+; $(grep -c . <<< "$ed") edited, $(tr '|' '\n' <<< "$theirs" | grep -c .) of them run whole here (edited_spread)}; $(tr '|' '\n' <<< "$mine" | grep -c .) here, -short" >&2
 			fi
 			[ -n "$names" ] || continue
 			[ -n "$mine$theirs" ] || continue
@@ -1374,6 +1387,45 @@ plan() {
 		printf '%s\037%s\037%s\037%s\n' "$p" "$mine" "$theirs" "$s"
 	done
 	data_plan
+}
+
+# edited_spread PKG I N K: of PKG's edited tests on standard input, a
+# name a line, those share K of N runs. They stay together in PKG's own
+# share, the I-th in turn, so that one share installs their job's
+# tools, while four times their work on the slow list (twice for a pull
+# request's runner against main's, twice for a tool's retry, which runs
+# a test again) is within 3/4 of the share's edited_budget. Past it one
+# share cannot hold them (#2396: cmd/deox's 49 edited tests, 814 s on
+# the list, ran 13 minutes before the install and ran out of the 13 left
+# after it, in unit 2/8, twice): they spread over the N shares, the
+# heaviest first to the share holding least, from PKG's own on, and each
+# share installs what its own need. A test off the list counts 3 s, the
+# list's floor. plan and edited_plan both ask it, of the same names, so
+# that the retry runs where the first run did.
+edited_spread() {
+	awk -v p="${1#./}" -v i="$2" -v n="$3" -v k="$4" -v budget="$edited_budget" '
+		FNR == NR { if ($1 == p) w[$2] = $3; next }
+		NF { m++; name[m] = $1; wt[m] = ($1 in w) ? w[$1] : 3; total += wt[m] }
+		END {
+			if (n < 1) n = 1
+			home = (i - 1) % n
+			me = (k - 1) % n
+			if (n == 1 || 4 * total <= 3 * budget * 60 / 4) {
+				if (home == me) for (j = 1; j <= m; j++) print name[j]
+				exit
+			}
+			for (j = 1; j <= m; j++) done[j] = 0
+			for (c = 1; c <= m; c++) {
+				best = 0
+				for (j = 1; j <= m; j++) if (!done[j] && (best == 0 || wt[j] > wt[best])) best = j
+				done[best] = 1
+				low = 0
+				for (o = 1; o < n; o++) if (load[o] < load[low]) low = o
+				load[low] += wt[best]
+				if ((home + low) % n == me) mine[best] = 1
+			}
+			for (j = 1; j <= m; j++) if (j in mine) print name[j]
+		}' scripts/ci-slow-tests.txt -
 }
 
 # device_edited PKG: an annotation on the run, and a line of the job's
@@ -1410,11 +1462,14 @@ edited_plan() {
 	fi
 	for p in $(unit_pkgs) $(edited_only_pkgs); do
 		i=$((i + 1))
-		[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
 		arm64_takes "$p" || continue
-		device_edited "$p"
-		left_edited "$p"
-		ed=$(edited "$p")
+		# The annotations once, from the package's own share; its
+		# edited tests where edited_spread puts them.
+		if [ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ]; then
+			device_edited "$p"
+			left_edited "$p"
+		fi
+		ed=$(edited "$p" | edited_spread "$p" "$i" "$n" "$k")
 		[ -n "$ed" ] || continue
 		s=$(skips "$p" "$ed")
 		# The edited tests go test knows (a func that does not build or
