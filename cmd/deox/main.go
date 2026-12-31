@@ -833,7 +833,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				}
 				irObj, irOut, irErr = framesplit.Measure(func(c string) string {
 					return filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), mflags...), "", c)+".o")
-				}, src, text, framesplit.HostedMargin, func(tmp string) (string, error) {
+				}, framesplit.WriteTo(src), text, framesplit.HostedMargin, func(tmp, _ string) (string, error) {
 					args := append(append(append([]string{}, tc.ir...), mflags...), "-c", "-Wno-override-module", "-o", tmp, src)
 					return tc.runBuffered("compile", "", args)
 				}, func(c string, fns map[string]int64) (string, map[string]int64, error) {

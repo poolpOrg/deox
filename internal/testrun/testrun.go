@@ -440,7 +440,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		measured, irOut, err := framesplit.Measure(func(text string) string {
 			sum := sha256.Sum256([]byte(strings.Join(irFlags, "\x00") + "\x00" + text))
 			return strings.TrimSuffix(obj, ".o") + fmt.Sprintf("-%x.o", sum[:8])
-		}, src, cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags), framesplit.HostedMargin, func(out string) (string, error) {
+		}, framesplit.WriteTo(src), cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags), framesplit.HostedMargin, func(out, _ string) (string, error) {
 			o, err := exec.Command(clang, append(append([]string{}, irFlags...), "-c", "-Wno-override-module", "-o", out, src)...).CombinedOutput()
 			return string(o), err
 		}, func(text string, fns map[string]int64) (string, map[string]int64, error) {
@@ -499,7 +499,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			prog, ccOut, err := framesplit.Measure(func(text string) string {
 				sum := sha256.Sum256([]byte(strings.Join(mflags, "\x00") + "\x00" + text))
 				return filepath.Join(tmp, fmt.Sprintf("%s-prog-%x.o", name, sum[:8]))
-			}, filepath.Join(tmp, name+"-prog.c"), c, framesplit.HostedMargin, func(obj string) (string, error) {
+			}, framesplit.WriteTo(filepath.Join(tmp, name+"-prog.c")), c, framesplit.HostedMargin, func(obj, _ string) (string, error) {
 				cargs := append(append([]string{}, mflags...), "-c", "-I", tmp, "-o", obj, filepath.Join(tmp, name+"-prog.c"))
 				o, err := exec.Command(cc, cargs...).CombinedOutput()
 				return string(o), err
@@ -1248,7 +1248,7 @@ func fuzz(opts Options, dir string, info *checker.Info, out io.Writer) (*Result,
 			measured, ccOut, err := framesplit.Measure(func(text string) string {
 				sum := sha256.Sum256([]byte(strings.Join(flags, "\x00") + "\x00" + text))
 				return filepath.Join(tmp, fmt.Sprintf("prog-%x.o", sum[:8]))
-			}, filepath.Join(tmp, u.src), c, framesplit.HostedMargin, func(o string) (string, error) {
+			}, framesplit.WriteTo(filepath.Join(tmp, u.src)), c, framesplit.HostedMargin, func(o, _ string) (string, error) {
 				b, err := exec.Command(cc, append(append([]string{}, flags...), "-c", "-o", o, filepath.Join(tmp, u.src))...).CombinedOutput()
 				return string(b), err
 			}, framesplit.SplitC)

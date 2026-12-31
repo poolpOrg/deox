@@ -34,7 +34,7 @@ func asBuilt(t *testing.T, text string, ir bool) string {
 		}
 	}
 	var compiled string
-	compile := func(tmp string) (string, error) {
+	compile := func(tmp, _ string) (string, error) {
 		data, err := os.ReadFile(src)
 		if err != nil {
 			return "", err
@@ -58,7 +58,7 @@ func asBuilt(t *testing.T, text string, ir bool) string {
 	_, out, err := framesplit.Measure(func(c string) string {
 		sum := sha256.Sum256([]byte(c))
 		return filepath.Join(dir, hex.EncodeToString(sum[:8])+".o")
-	}, src, text, framesplit.HostedMargin, compile, split)
+	}, framesplit.WriteTo(src), text, framesplit.HostedMargin, compile, split)
 	if err != nil {
 		t.Fatalf("the split: %v\n%s", err, out)
 	}

@@ -113,7 +113,7 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 			measured, o, err := framesplit.Measure(func(text string) string {
 				sum := sha256.Sum256([]byte(text))
 				return filepath.Join(tmp, fmt.Sprintf("prog-%x.o", sum[:8]))
-			}, src, c, margin, func(out string) (string, error) {
+			}, framesplit.WriteTo(src), c, margin, func(out, _ string) (string, error) {
 				b, err := exec.Command(cc[0], append(append([]string{}, args...), "-c", src, "-o", out)...).CombinedOutput()
 				return string(b), err
 			}, framesplit.SplitC)
@@ -277,7 +277,7 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 	measured, o, err := framesplit.Measure(func(t string) string {
 		sum := sha256.Sum256([]byte(t))
 		return strings.TrimSuffix(obj, ".o") + fmt.Sprintf("-%x.o", sum[:8])
-	}, src, text, margin, func(out string) (string, error) {
+	}, framesplit.WriteTo(src), text, margin, func(out, _ string) (string, error) {
 		b, err := exec.Command(clang, append(append([]string{}, args...), "-c", src, "-o", out)...).CombinedOutput()
 		return string(b), err
 	}, func(t string, fns map[string]int64) (string, map[string]int64, error) {

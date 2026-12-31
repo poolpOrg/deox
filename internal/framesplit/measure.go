@@ -41,15 +41,22 @@ func SU(obj string) string {
 // (SplitC, SplitIR), compiling again, until every frame is within
 // its limit or Rounds rounds have run; a body grown past its limit is
 // split again with the frame it has. The object is cached
-// by the C it was made from, the report beside it. src is where the C is
-// written for the compiler (debug: the file its #line directives name),
-// compile runs the compiler on it into tmp, and split splits the
+// by the C it was made from, the report beside it. write puts a text
+// where the compiler reads it, and returns that path: each text the
+// split makes is written by it before it is compiled, and a debug build
+// gives each text a place of its own, named by it, since a cached
+// object's debug information names the file it was compiled from, and
+// a text written over another's in place made that file hold the other
+// text, or a build at once compile the other text under this one's key
+// (#2396, syntax's review). WriteTo is one path for every text, for a
+// build's own directory. compile runs the compiler on src into tmp,
+// and split splits the
 // functions it is given (SplitC for C, SplitIR for IR): always in the
 // unit as generated, every function split so far with its body's need,
 // and it returns every body it made. also are other units the compile
 // links in (the whole-bitcode path's C), where a @nopanic body may be
 // defined: none is split (noPanicBody).
-func Measure(cacheObj func(c string) string, src, c string, margin int64, compile func(tmp string) (string, error), split func(c string, fns map[string]int64) (string, map[string]int64, error), also ...string) (obj, out string, err error) {
+func Measure(cacheObj func(c string) string, write func(c string) (string, error), c string, margin int64, compile func(tmp, src string) (string, error), split func(c string, fns map[string]int64) (string, map[string]int64, error), also ...string) (obj, out string, err error) {
 	defer func() {
 		// The driver prints a unit's output, not its error: a frame
 		// error is said there too.
@@ -74,12 +81,13 @@ func Measure(cacheObj func(c string) string, src, c string, margin int64, compil
 				goto check
 			}
 		}
-		if err = os.WriteFile(src, []byte(c), 0o644); err != nil {
-			return "", err.Error() + "\n", err
-		}
 		{
+			src, e := write(c)
+			if e != nil {
+				return "", e.Error() + "\n", e
+			}
 			tmp := obj + fmt.Sprintf(".%d.o", os.Getpid())
-			o, e := compile(tmp)
+			o, e := compile(tmp, src)
 			out += o
 			if e != nil {
 				os.Remove(tmp)
@@ -105,6 +113,7 @@ func Measure(cacheObj func(c string) string, src, c string, margin int64, compil
 				return "", out, e
 			}
 			if e := target.PlaceCached(tmp, obj); e != nil {
+				os.Remove(tmp)
 				return "", out, e
 			}
 		}
@@ -168,6 +177,14 @@ func Measure(cacheObj func(c string) string, src, c string, margin int64, compil
 		if c, bodies, err = split(orig, needs); err != nil {
 			return "", out, fmt.Errorf("internal: frame estimate: %v (%s)", err, strings.Join(why, "; "))
 		}
+	}
+}
+
+// WriteTo is Measure's write for one path, which every text is written
+// to in turn: a build's own directory, which nothing else reads.
+func WriteTo(path string) func(c string) (string, error) {
+	return func(c string) (string, error) {
+		return path, os.WriteFile(path, []byte(c), 0o644)
 	}
 }
 
