@@ -639,7 +639,7 @@ grep -q "FAIL_RUN: .*the edited tests' retry, with their job's tools, ran out of
 # this job does not allow, and another test's failure), a test that
 # skipped is not in the tool's line, and the pass with the job's tools
 # says nothing of the kind.
-# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
+# shellcheck disable=SC2016,SC2034,SC2317 # the stub's $CI_TEST_LOG is its own; read by the functions eval'd from ci-quick.sh; the stubs are called by them
 mt() { (eval "$(sed -n '/^ere_quote()/,/^}/p; /^missing_tools()/,/^}/p; /^test_failure()/,/^}/p; /^go_test()/,/^}/p' scripts/ci-quick.sh)"
 	printf '#!/usr/bin/env bash\ncat "%s" | tee "$CI_TEST_LOG"\nexit 1\n' "$tmp/mt.log" > "$tmp/mt-test"
 	chmod +x "$tmp/mt-test"
@@ -649,13 +649,14 @@ mt() { (eval "$(sed -n '/^ere_quote()/,/^}/p; /^missing_tools()/,/^}/p; /^test_f
 	go_test_expect=''
 	go_test "$1" '^$' ./internal/x -run x 2> /dev/null > "$tmp/mt.out"
 	cat "$tmp/mt.out"); }
+# shellcheck disable=SC2016 # $PATH is go test's text
 printf '=== RUN   TestLLD\n    lld_test.go:20: exec: "ld.lld": executable file not found in $PATH\n--- FAIL: TestLLD (0.01s)\n=== RUN   TestBoth\n=== RUN   TestBoth/x\n    b_test.go:9: exec: "clang": executable file not found in $PATH\n    b_test.go:9: exec: "riscv64-linux-gnu-gcc": executable file not found in $PATH\n    --- FAIL: TestBoth/x (0.00s)\n--- FAIL: TestBoth (0.00s)\n=== RUN   TestSkips\n    s_test.go:3: exec: "zig": executable file not found in $PATH\n--- SKIP: TestSkips (0.00s)\nFAIL\n' > "$tmp/mt.log"
 got=$(mt "edited by this change, before any install")
 grep -qF 'FAIL_RUN: edited by this change, before any install: go test ./internal/x: TestBoth failed for a missing tool (clang, riscv64-linux-gnu-gcc); TestLLD failed for a missing tool (ld.lld) instead of skipping: t.Skipf("no %s", tool) when exec.LookPath finds none, and the pass with its job'"'"'s tools will run it' <<< "$got" ||
 	{ echo "FAIL: a first-pass failure for missing tools does not name them: $got" >&2; status=1; }
 { [ "$(grep -c '^FAIL_RUN' <<< "$got")" -eq 2 ] && grep -qx 'FAIL_RUN: edited by this change, before any install: go test ./internal/x: skips not allowed here: TestSkips' <<< "$got"; } ||
 	{ echo "FAIL: a first-pass failure for missing tools drops the rest of its failure, or repeats the tests: $got" >&2; status=1; }
-grep 'missing tool' <<< "$got" | grep -q 'TestSkips\|zig' && { echo "FAIL: a test that skipped is named as failing for a missing tool: $got" >&2; status=1; }
+grep -qE 'missing tool.*(TestSkips|zig)' <<< "$got" && { echo "FAIL: a test that skipped is named as failing for a missing tool: $got" >&2; status=1; }
 printf '=== RUN   TestOther\n    o_test.go:3: wrong\n--- FAIL: TestOther (0.00s)\n' >> "$tmp/mt.log"
 got=$(mt "edited by this change, before any install")
 { [ "$(grep -c '^FAIL_RUN' <<< "$got")" -eq 2 ] && grep -qx 'FAIL_RUN: edited by this change, before any install: go test ./internal/x: failed: TestBoth TestLLD TestOther; skips not allowed here: TestSkips' <<< "$got"; } ||
