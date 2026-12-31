@@ -132,3 +132,26 @@ func absPathFlags(flags []string, wd string) []string {
 	}
 	return out
 }
+
+// cflagsNamePaths says whether flags name a file or a directory the
+// compiler reads, a flag of the lists above in any of its forms: a
+// build with such flags keys its objects by the contents of what each
+// compile read (target.DepCache, #2426), since an edit of a header they
+// reach changes the object, and the flags do not.
+func cflagsNamePaths(flags []string) bool {
+	for _, f := range flags {
+		for _, l := range [][]string{pathFlagsJoinable, pathFlagsSeparateDir, pathFlagsSeparateFile, pathFlagsEquals, pathFlagsEqualsFile} {
+			for _, p := range l {
+				if f == p || strings.HasSuffix(p, "=") && strings.HasPrefix(f, p) {
+					return true
+				}
+			}
+		}
+		for _, p := range pathFlagsJoinable {
+			if strings.HasPrefix(f, p) {
+				return true
+			}
+		}
+	}
+	return false
+}

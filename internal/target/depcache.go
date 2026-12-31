@@ -38,6 +38,7 @@ type DepCache struct {
 
 	mu     sync.Mutex
 	hashes map[string]string // path to sha256, "" for a file that cannot be read
+	used   map[string]bool   // the files of every set this build took or made
 }
 
 // ManifestSets is how many dependency sets a manifest keeps, the newest
@@ -53,7 +54,7 @@ const manifestHead = "deox deps 1"
 // skip (the build's own directory, whose name is new each build and
 // whose source is already in key1).
 func NewDepCache(cache, skip string) *DepCache {
-	return &DepCache{dir: filepath.Join(cache, "deps"), skip: skip, hashes: map[string]string{}}
+	return &DepCache{dir: filepath.Join(cache, "deps"), skip: skip, hashes: map[string]string{}, used: map[string]bool{}}
 }
 
 // Object is where the object of key1, of extension ext (".o", ".bc"),
@@ -67,6 +68,7 @@ func (d *DepCache) Object(objDir, key1, ext string) string {
 		}
 		obj := filepath.Join(objDir, key1+"-"+digest+ext)
 		if st, err := os.Stat(obj); err == nil && st.Size() > 0 {
+			d.use(set.files)
 			return obj
 		}
 	}
@@ -96,7 +98,38 @@ func (d *DepCache) Place(objDir, key1, ext, tmp, depfile string, cmdDir string) 
 		return "", err
 	}
 	d.record(key1, depSet{digest: digest, files: files})
+	d.use(files)
 	return obj, nil
+}
+
+// use notes files as read by an object this build links.
+func (d *DepCache) use(files []string) {
+	d.mu.Lock()
+	for _, f := range files {
+		d.used[f] = true
+	}
+	d.mu.Unlock()
+}
+
+// Used is every file the objects this build took or made were compiled
+// from, sorted, and the digest of their contents: what a record of the
+// whole build (deox run's script cache) checks on its next hit.
+func (d *DepCache) Used() (digest string, files []string) {
+	d.mu.Lock()
+	for f := range d.used {
+		files = append(files, f)
+	}
+	d.mu.Unlock()
+	sort.Strings(files)
+	digest, _ = d.digest(files)
+	return digest, files
+}
+
+// Holds says whether files, as they are now, have the digest a record
+// noted of them (Used): false where one is gone or cannot be read.
+func (d *DepCache) Holds(digest string, files []string) bool {
+	got, ok := d.digest(files)
+	return ok && got == digest
 }
 
 // DepFlags are the flags that make a compile write its dependency list

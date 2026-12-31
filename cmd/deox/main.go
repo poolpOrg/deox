@@ -580,6 +580,13 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	cflags = append(append([]string{}, tc.cc[1:]...), cflags...)
 	cache := cacheDir()
 	os.MkdirAll(filepath.Join(cache, "obj"), 0o755)
+	// $DEOX_CFLAGS that name a file or a directory: an object is keyed by
+	// what its compile read too (#2426), the build's own directory left
+	// out of it.
+	depCache = nil
+	if cache != "" && cflagsNamePaths(userCFlags()) {
+		depCache = target.NewDepCache(cache, dir)
+	}
 	// Where the runtime's C is compiled from: the build's directory, or
 	// a debug build's directory of the runtime's own.
 	rtSrc := ""
@@ -658,7 +665,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// (profile is set by now where the target needs frame pointers.)
 	// Not for a library: what tcc compiles needs its libtcc1.a, which
 	// the host's link would not have.
-	if fast && !library && !profile && cov == nil && sysroot == "" && cpuLevel == "" && !tc.cross && target.TCCTarget(tc.target) {
+	// tcc writes no dependency list: under flags that name a file
+	// (depCache), what it would compile is cc's (#2426).
+	if fast && !library && !profile && cov == nil && sysroot == "" && cpuLevel == "" && !tc.cross && depCache == nil && target.TCCTarget(tc.target) {
 		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" {
 			tflags := target.TCCFlags(cflags)
 			if obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt); err != nil {
@@ -1255,6 +1264,11 @@ func sourceDebugDir(cache, prefix string, files [][2]string) (string, error) {
 	return dir, nil
 }
 
+// depCache keys this build's objects by what their compiles read as
+// well, where $DEOX_CFLAGS names a file or a directory (#2426); nil for
+// any other build, which keys them as before.
+var depCache *target.DepCache
+
 // runtimeObject returns a compiled runtime, deox.o, from the user's cache,
 // compiling it once per runtime text, compiler and flags, and what the
 // compiler said. The runtime is the larger half of every build and
@@ -1271,10 +1285,17 @@ func runtimeObject(tc toolchain, cflags []string, dir, srcDir, h, rt string) (st
 	cache := cacheDir()
 	obj := filepath.Join(dir, "deox.o")
 	cached := ""
+	rtDir := filepath.Join(cache, "rt")
 	if cache != "" {
-		if err := os.MkdirAll(filepath.Join(cache, "rt"), 0o755); err == nil {
-			cached = filepath.Join(cache, "rt", key+".o")
-			if _, err := os.Stat(cached); err == nil {
+		if err := os.MkdirAll(rtDir, 0o755); err == nil {
+			cached = filepath.Join(rtDir, key+".o")
+			if depCache != nil {
+				// Under flags that name files, the object of the files
+				// as they are now (#2426).
+				if hit := depCache.Object(rtDir, key, ".o"); hit != "" {
+					return hit, "", nil
+				}
+			} else if _, err := os.Stat(cached); err == nil {
 				return cached, "", nil
 			}
 		}
@@ -1284,9 +1305,25 @@ func runtimeObject(tc toolchain, cflags []string, dir, srcDir, h, rt string) (st
 		src, cmdDir = filepath.Join(srcDir, "deox.c"), srcDir
 	}
 	args := append(append([]string{cc}, cflags...), "-c", "-o", obj, src)
+	depfile := ""
+	if depCache != nil {
+		// The list of what this compile reads, from this compile.
+		depfile = obj + ".d"
+		args = append(args, target.DepFlags(depfile)...)
+	}
 	out, err := tc.runBuffered("compile", cmdDir, args)
 	if err != nil {
 		return "", out, err
+	}
+	if cached != "" && depCache != nil {
+		tmp := cached + fmt.Sprintf(".%d", os.Getpid())
+		if data, err := os.ReadFile(obj); err == nil && os.WriteFile(tmp, data, 0o644) == nil {
+			if placed, err := depCache.Place(rtDir, key, ".o", tmp, depfile, cmdDir); err == nil && placed != tmp {
+				return placed, out, nil
+			}
+			os.Remove(tmp)
+		}
+		return obj, out, nil
 	}
 	if cached != "" {
 		// Put into place whole, and never over another build's entry,
@@ -1872,7 +1909,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "deox test: %s is a file; deox test DIR runs the tests of the package in DIR: deox test %s\n", name, dir)
 			quit(2)
 		}
-		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: userCFlags(), Verbose: verbose, Bench: bench,
+		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: userCFlags(), DepKeyed: cflagsNamePaths(userCFlags()), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode, With: withNames,
 			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, CTRerun: flags.ctRerun, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, SchedStrict: flags.schedStrict, Effects: flags.effects,
 			Matched: os.Getenv("DEOX_TEST_MATCHED") == "1"}

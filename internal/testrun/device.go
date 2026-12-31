@@ -196,7 +196,7 @@ func buildForDevice(opts Options, info *checker.Info, tmp string) (string, error
 		}
 		prog = obj
 	}
-	runtime := runtimeObject(opts.CC, args, tmp, h, rt)
+	runtime := runtimeObject(opts.CC, args, tmp, h, rt, opts.DepKeyed)
 	if runtime == "" {
 		runtime = filepath.Join(tmp, "deox.c")
 	}

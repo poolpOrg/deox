@@ -23,14 +23,19 @@ fn main() {
 }
 `
 
-// headerTest is that program's test, which passes only when the header
-// says 2.
+// headerTest is that program's test, which passes only when every
+// object of its program was compiled with the header saying 2: each
+// object's constructor sets the bit of the value it was compiled with,
+// so one object of the header before, the runtime's among them, sets
+// another bit whichever the link chose of the weak function.
 const headerTest = `import "ffi"
 
-@test fn the_header_says_two() {
-    let mut v: ffi.c_int = 0
-    unsafe { v = deox_hdr_value() }
-    assert(v as int == 2, "the header's value")
+extern "c" fn deox_hdr_seen() -> ffi.c_int
+
+@test fn the_header_says_two_in_every_object() {
+    let mut seen: ffi.c_int = 0
+    unsafe { seen = deox_hdr_seen() }
+    assert(seen as int == 4, f"the values the objects were compiled with, as bits: {seen as int}")
 }
 `
 
@@ -44,7 +49,11 @@ func writeHeader(t *testing.T, path string, v int) {
 	if st, err := os.Stat(path); err == nil {
 		keep = st.ModTime()
 	}
-	text := "__attribute__((weak)) int deox_hdr_value(void) { return " + string(rune('0'+v)) + "; }\n"
+	d := string(rune('0' + v))
+	text := "__attribute__((weak)) int deox_hdr_value(void) { return " + d + "; }\n" +
+		"__attribute__((weak)) int deox_hdr_mask;\n" +
+		"__attribute__((constructor)) static void deox_hdr_note(void) { deox_hdr_mask |= 1 << " + d + "; }\n" +
+		"__attribute__((weak)) int deox_hdr_seen(void) { return deox_hdr_mask; }\n"
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -105,10 +114,17 @@ func TestEditedHeaderRebuilds(t *testing.T) {
 				if want := string(rune('0'+v)) + "\n"; err != nil || string(out) != want {
 					t.Errorf("with the header edited to return %d, the program printed %q (%v), want %q: the cache gave the objects of the header before", v, out, err, want)
 				}
-				// deox test: the test passes with the header at 2 alone.
+				// deox test: the test passes with the header at 2 in every
+				// object of the test program, its cached runtime's too.
 				out2, err := run("test", "-backend="+backend, pkg)
 				if passed := err == nil; passed != (v == 2) {
 					t.Errorf("deox test with the header at %d: passed %v, want %v\n%s", v, passed, v == 2, strings.TrimSpace(out2))
+				}
+				// deox run: its script cache gives the program of the
+				// header as it is.
+				out3, err := run("run", "-backend="+backend, filepath.Join(pkg, "main.dx"))
+				if want := string(rune('0'+v)) + "\n"; err != nil || out3 != want {
+					t.Errorf("deox run with the header at %d printed %q (%v), want %q: the script cache gave the program of the header before", v, out3, err, want)
 				}
 			}
 		})
