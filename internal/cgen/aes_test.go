@@ -35,7 +35,7 @@ func TestAesKernelsNoSelect(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true}, filepath.Join(std, "crypto/aes"))
+			info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true, FreestandingTests: true}, filepath.Join(std, "crypto/aes"))
 			if len(errs) > 0 {
 				t.Fatalf("check: %v", errs[0])
 			}
@@ -211,7 +211,7 @@ fn main() {
 			}
 			c, err = Generate(info)
 		} else {
-			info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true}, filepath.Join(std, pkg))
+			info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true, FreestandingTests: true}, filepath.Join(std, pkg))
 			if len(errs) > 0 {
 				t.Fatalf("check %s: %v", pkg, errs[0])
 			}

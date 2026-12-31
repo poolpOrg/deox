@@ -190,6 +190,38 @@ func TestFixTargetPackageBuilt(t *testing.T) {
 	}
 }
 
+// TestFixNoneTakesNoTests checks the sweep for a target of the system
+// none, which has no test build (#2344): a single-target deox fix leaves
+// nothing from test files there, of a package of its own and of std's
+// (std/archive's tests import os, and were 254 of the 699 lines none
+// left from packages it builds), and examples/mobile/greet, which
+// imports task, is not built for none, by its own condition; nor for
+// wasi/wasm32, where its exports are JavaScript's and total parks,
+// which #2363's condition missed (#2344).
+func TestFixNoneTakesNoTests(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"lib.dx":      "pub fn one() -> int => 1\n",
+		"lib_test.dx": "import \"os\"\n\n@test fn counts() {\n    let ch = chan int(1)\n    ch <- one()\n    assert(os.args().len() > 0, \"args\")\n}\n",
+	})
+	if out, errs, code := cli(t, cache, dir, "", "fix", "-n", "-target", "none/arm", "."); code != 0 || out != "" || errs != "" {
+		t.Errorf("deox fix -n -target none/arm: exit %d\n%s%s", code, out, errs)
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, root, "", "fix", "-n", "-target", "none/arm", "./std/archive/..."); code != 0 || out != "" || errs != "" {
+		t.Errorf("deox fix -n -target none/arm ./std/archive/...: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, root, "", "check", "-target", "none/arm", "./examples/mobile/greet"); code == 0 || !strings.Contains(errs, "no .dx files in ./examples/mobile/greet for none/arm") {
+		t.Errorf("deox check -target none/arm ./examples/mobile/greet: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, root, "", "check", "-target", "wasi/wasm32", "./examples/mobile/greet"); code == 0 || !strings.Contains(errs, "no .dx files in ./examples/mobile/greet for wasi/wasm32") {
+		t.Errorf("deox check -target wasi/wasm32 ./examples/mobile/greet: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestFixOnly checks deox fix -only: only the fixes whose title starts
 // with the text given are made.
 func TestFixOnly(t *testing.T) {
@@ -311,7 +343,7 @@ func TestCleanTreeLeft(t *testing.T) {
 			t.Errorf("taken: %s", l)
 		}
 	}
-	if !strings.Contains(taken[0], "1 error generated.") {
+	if len(taken) > 0 && !strings.Contains(taken[0], "1 error generated.") {
 		t.Errorf("the import's message is not read as one entry: %q", taken[0])
 	}
 	want := []string{"deox fix: examples/other.dx:3:5:", "deox fix: examples/net.dx:1:1:", "deox fix: examples/net.dx:4:9:"}

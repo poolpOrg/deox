@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -46,6 +48,10 @@ bool greet_closed_write(void);
 #endif /* LIBGREET_H */
 `
 
+// greetHostOutput is what testdata/carchive/host.c prints when it runs
+// as it should: TestCArchive's, and TestAndroidLibrary's on a device.
+const greetHostOutput = "version=3 add=5 square=49 norm2=25 sum=4950\nthreads agree\nclosed write failed=1 handler kept=1 raised=0\n"
+
 // TestCArchive builds testdata/carchive/greet as a static library
 // (docs/mobile.md, steps 1 and 2) under both backends and links it into
 // a C host, which calls it from its main thread and from four threads
@@ -59,7 +65,7 @@ bool greet_closed_write(void);
 // header must be the one above and compile under -pedantic.
 func TestCArchive(t *testing.T) {
 	t.Parallel()
-	const want = "version=3 add=5 square=49 norm2=25 sum=4950\nthreads agree\nclosed write failed=1 handler kept=1 raised=0\n"
+	const want = greetHostOutput
 	for _, backend := range []string{"c", "llvm"} {
 		t.Run(backend, func(t *testing.T) {
 			t.Parallel()
@@ -293,8 +299,10 @@ func TestCArchiveRefused(t *testing.T) {
 			"deox build -buildmode=c-archive: testdata/carchive/hasmain has a main function, and a library has none; remove it, or build an executable without -buildmode\n"},
 		{"noexport", "", "testdata/carchive/noexport",
 			"deox build -buildmode=c-archive: testdata/carchive/noexport exports nothing, so C could call nothing in the library; add @export(\"name\") to the functions C calls\n"},
+		// Refused by the library's check, at its line and in the build's
+		// words, before any code is made (#2391).
 		{"tuple", "", "testdata/carchive/tuple",
-			"deox build -buildmode=c-archive: " + tuple + ": @export(\"pair\"): parameter p is (int, int), which a C header cannot spell: use a number, a bool, a raw pointer, an extern \"c\" fn or a @c struct\n"},
+			tuple + ":1:1: @export(\"pair\"): parameter p is (int, int), which a C header cannot spell: use a number, a bool, a raw pointer, an extern \"c\" fn or a @c struct; see docs/chapters/layout.md\n1 error(s)\n"},
 		{"cover", "-cover", "testdata/carchive/greet",
 			"deox build -buildmode=c-archive: -cover and -profile write their files when a program exits, and a library is not a program; build without them\n"},
 		{"freestanding", "-target=none/arm64", "testdata/carchive/greet",
@@ -416,16 +424,35 @@ func TestCArchiveTwoInOneProgram(t *testing.T) {
 // not with the C compiler's own ("conflicting types for 'read'",
 // "conflicting type qualifiers for 'stdout'", #2277). hdrmacro and
 // hdrmacrovalue name a function NULL and a value SIZE_MAX, macros the
-// headers define, which the build says are macros (#2331).
+// headers define, which the build says are macros (#2331), with the
+// header where the compiler names it (clang does, Apple's too; gcc does
+// not for a system header's macro). hdrglobal's optarg is a plain
+// global on glibc and on Darwin. hdrvalue's stdout is a variable on
+// glibc and a macro on Darwin (#define stdout __stdoutp), so its words
+// are the host's: main's macOS run at 3a9ebd12f had the macro's.
 func TestExportHeaderName(t *testing.T) {
 	t.Parallel()
 	cache := sharedCache(t)
 	std, _ := filepath.Abs("../../std")
+	// macro is the build's words for an export named like a macro, the
+	// header's place between parentheses where the compiler gives it.
+	macro := func(at, name string) string {
+		return regexp.QuoteMeta(at+`: @export("`+name+`") takes the name of a macro C's headers define`) + `( \([^()]+:[0-9]+\))?` +
+			regexp.QuoteMeta(`, which rewrites its C face, so it cannot be compiled; choose another name (SPEC §9)`)
+	}
+	declared := func(at, name string) string {
+		return regexp.QuoteMeta(at + `: @export("` + name + `") takes the name of C's ` + name + `, which the C library's headers declare`)
+	}
+	stdout := declared("hdrvalue.dx:5:1", "stdout")
+	if runtime.GOOS == "darwin" {
+		stdout = macro("hdrvalue.dx:5:1", "stdout")
+	}
 	for _, tc := range []struct{ pkg, want string }{
-		{"hdrname", `hdrname.dx:6:1: @export("read") takes the name of C's read, which the C library's headers declare`},
-		{"hdrvalue", `hdrvalue.dx:5:1: @export("stdout") takes the name of C's stdout, which the C library's headers declare`},
-		{"hdrmacro", `hdrmacro.dx:6:1: @export("NULL") takes the name of a macro C's headers define, which rewrites its C face, so it cannot be compiled; choose another name (SPEC §9)`},
-		{"hdrmacrovalue", `hdrmacrovalue.dx:5:1: @export("SIZE_MAX") takes the name of a macro C's headers define, which rewrites its C face, so it cannot be compiled; choose another name (SPEC §9)`},
+		{"hdrname", declared("hdrname.dx:6:1", "read")},
+		{"hdrglobal", declared("hdrglobal.dx:8:1", "optarg")},
+		{"hdrvalue", stdout},
+		{"hdrmacro", macro("hdrmacro.dx:6:1", "NULL")},
+		{"hdrmacrovalue", macro("hdrmacrovalue.dx:5:1", "SIZE_MAX")},
 	} {
 		pkg, _ := filepath.Abs("testdata/carchive/" + tc.pkg)
 		for _, backend := range []string{"c", "llvm"} {
@@ -447,7 +474,7 @@ func TestExportHeaderName(t *testing.T) {
 					if err == nil {
 						t.Fatalf("the export built:\n%s", out)
 					}
-					if !strings.Contains(string(out), tc.want) {
+					if !regexp.MustCompile(tc.want).Match(out) {
 						t.Errorf("the build does not say\n%s\nit says:\n%s", tc.want, out)
 					}
 					if strings.Contains(string(out), "conflicting type") {

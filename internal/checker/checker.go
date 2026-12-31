@@ -92,6 +92,12 @@ type Config struct {
 	// files are included and its @test functions are collected
 	// (SPEC §8.5).
 	Test bool
+	// FreestandingTests, a Go test's, makes a test build for a target
+	// of the system none read the package's test files after all, which
+	// no build for none does (TestFileSelectedFor, #2344): the code
+	// generator's tests reach a package's kernels through them, as
+	// std/crypto/aes's are (#2371).
+	FreestandingTests bool
 	// Overlay maps absolute file paths to contents that stand in for the
 	// files on disk, for a tool that checks buffers an editor has not
 	// saved. A path with no file on disk is a new file of its directory.
@@ -104,6 +110,11 @@ type Config struct {
 	// platform-suffixed files and decides the @build conditions (SPEC
 	// §8.5). The zero value is the host.
 	Target target.Target
+	// Library is a check for -buildmode=c-archive or c-shared: an
+	// export's types are then what the library's C header declares,
+	// and one it cannot spell is refused (SpeltInC, #2391). A program's
+	// exports are its own C's or assembly's, which read deox's types.
+	Library bool
 	// With are the names of the build's -with flags, which
 	// @build(with("NAME")) asks for (SPEC §8.5): none in a default build.
 	With []string
@@ -117,6 +128,10 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// ptrCarry and litCarry are what a function's and a closure's
+	// raw-pointer result carries of its operands (dangle.go, #2333).
+	ptrCarry map[ast.Node]ptrSummary
+	litCarry map[*ast.FuncLit]ptrSummary
 	// exitNamed are the locals an onexit or onerror names, and
 	// capturedVars those a closure captures: neither is bound in place
 	// (settleInPlace).
@@ -893,7 +908,7 @@ func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error)
 	var files []*ast.File
 	for _, name := range names {
 		if !strings.HasSuffix(name, ".dx") || !c.fileSelected(name) {
-			if !(c.testBuild && TestFileSelectedFor(c.cfg.Target, name)) {
+			if !(c.testBuild && (TestFileSelectedFor(c.cfg.Target, name) || c.cfg.FreestandingTests && testFileNamedFor(c.cfg.Target, name))) {
 				continue
 			}
 		}
@@ -992,6 +1007,9 @@ func (c *Checker) checkPackage(p *pkg) {
 		}
 	}
 	c.checkRecursive()
+	// A raw pointer kept past its owner, by summaries of the package's
+	// functions settled to a fixed point (dangle.go, #2333).
+	c.danglingPackage(p)
 	// A written borrow the body says (lies.go, part 3b).
 	c.writtenLies(p)
 	// A marker bound written on a function that is not pub
@@ -3331,7 +3349,6 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 	c.noteGlobal(t)
 	c.noViewIn(t, "a package-level value", d.At)
 	c.checkGlobalType(d, t)
-	c.danglingInit(d.Value)
 	c.fn = nil
 }
 

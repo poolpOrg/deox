@@ -48,6 +48,7 @@ fn frame_plant() -> List[string] {
 
 @noinline
 fn frame_handshake(suite: Suite) -> List[string] {
+    frames.calls()
     let p = pki(p256_key(), "www.example.test", 30)
     let mut roots = x509.pool()
     roots.add(p.root)

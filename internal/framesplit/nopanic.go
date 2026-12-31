@@ -1,0 +1,226 @@
+package framesplit
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// A function that goes without a prologue check runs inside a bound its
+// caller checked for it: a @nopanic function's body, which cgen names
+// _np in C, its entry checking the stack its whole tree of calls needs
+// (DX_STACK_NEED, cgen's nopanic.go); in IR, any function without the
+// check that cgen names ll_, a @nopanic body or a leaf, whose chain
+// cgen holds to its leaf budget. Nothing it reaches may check the stack again: that check can
+// panic, where @nopanic promises none and a leaf is not expected to.
+// The split adds such checks, a wrapper's DX_FRAME_NEED or IR's fs.over,
+// and the generated code has the prologue's (DX_STACK_CHECK, IR's
+// stack.over); cgen's own tests read its output before the split, and
+// once saw no wrapper (#2396). CheckedReach reads the units as they are
+// compiled, the split's work in them, and names each unchecked function
+// that reaches a check, by the path of calls that gets there.
+//
+// texts are the units of one compile: C, IR, or both on the
+// whole-bitcode path, a function of one called by name from the other.
+// A call of a function defined in none of them (the runtime's, another
+// unit's) is not followed: each unit is read when it is compiled.
+func CheckedReach(texts ...string) error {
+	defs := map[string]def{}
+	for _, text := range texts {
+		for name, d := range definitions(text) {
+			if _, dup := defs[name]; !dup {
+				defs[name] = d
+			}
+		}
+	}
+	var roots []string
+	for name, d := range defs {
+		if d.unchecked(name) {
+			roots = append(roots, name)
+		}
+	}
+	sort.Strings(roots)
+	var why []string
+	for _, root := range roots {
+		if d := defs[root]; d.ir && strings.HasSuffix(root, BodySuffix) {
+			// An IR function split though it had no check: its wrapper,
+			// under its name, is what its callers reach, inside the
+			// bound they checked for it. (A C function without one, a
+			// bridge or a thunk, is split as any.)
+			why = append(why, fmt.Sprintf("%s goes without a stack check, inside a bound its caller checked, but was split, and its wrapper checks the stack and can panic", strings.TrimSuffix(root, BodySuffix)))
+			continue
+		}
+		if path := checkedPath(defs, root); len(path) == 1 {
+			// Its own text checks: a split's wrapper under its name.
+			why = append(why, fmt.Sprintf("%s goes without a stack check, inside a bound its caller checked, but was split, and its wrapper checks the stack and can panic", root))
+		} else if path != nil {
+			why = append(why, fmt.Sprintf("%s goes without a stack check, inside a bound its caller checked, but reaches %s, which checks the stack and can panic (%s)", root, path[len(path)-1], strings.Join(path, " -> ")))
+		}
+	}
+	if len(why) > 0 {
+		return fmt.Errorf("internal: frame estimate: %s", strings.Join(why, "; "))
+	}
+	return nil
+}
+
+type def struct {
+	text string
+	ir   bool
+}
+
+// unchecked says whether the function goes without a prologue check
+// inside a bound its caller checked: a C function named _np without
+// DX_STACK_CHECK, or an IR function with neither the prologue's check
+// nor a wrapper's, named ll_ as cgen names a function's definition (a
+// @nopanic body, or a leaf whose frame is within the leaf rule). C's
+// other unchecked functions (a bridge, a closure's thunk) are one-line
+// calls of checked code, and IR's llu_ handlers, which run a frame's
+// cleanups as a panic unwinds it, call what the cleanups call: neither
+// is.
+func (d def) unchecked(name string) bool {
+	if d.ir {
+		return strings.HasPrefix(name, "ll_") && !d.checks()
+	}
+	return strings.HasSuffix(name, "_np") && !strings.Contains(d.text, "DX_STACK_CHECK()")
+}
+
+// checks says whether the definition checks the stack where it can
+// panic: the prologue's check, or a split wrapper's.
+func (d def) checks() bool {
+	if d.ir {
+		return strings.Contains(d.text, "stack.over") || strings.Contains(d.text, "fs.over:")
+	}
+	return strings.Contains(d.text, "DX_STACK_CHECK()") || strings.Contains(d.text, "DX_FRAME_NEED(")
+}
+
+var (
+	cCallRe  = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\(`)
+	irCallRe = regexp.MustCompile(`@([A-Za-z_$.][\w$.]*)\(`)
+)
+
+// checkedPath is the first path of calls, breadth first, from root to a
+// function that checks the stack, or nil.
+func checkedPath(defs map[string]def, root string) []string {
+	prev := map[string]string{root: ""}
+	queue := []string{root}
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		d := defs[name]
+		if d.checks() {
+			var path []string
+			for n := name; n != ""; n = prev[n] {
+				path = append([]string{n}, path...)
+			}
+			return path
+		}
+		re, body := cCallRe, d.text
+		if d.ir {
+			re = irCallRe
+		}
+		if i := strings.IndexByte(body, '\n'); i >= 0 && i < len(body)-1 {
+			// The calls are below the header, which names the function
+			// itself; a C definition on one line is read whole.
+			body = body[i:]
+		}
+		for _, m := range re.FindAllStringSubmatch(body, -1) {
+			callee := m[1]
+			if _, ok := defs[callee]; !ok {
+				continue
+			}
+			if _, seen := prev[callee]; seen {
+				continue
+			}
+			prev[callee] = name
+			queue = append(queue, callee)
+		}
+	}
+	return nil
+}
+
+// definitions indexes a unit's functions by name, as cgen and the split
+// write them: in C, a header at the start of a line ending " {" to the
+// "}" alone on a line, or a definition on one line; in IR, a define.
+func definitions(text string) map[string]def {
+	defs := map[string]def{}
+	lines := strings.SplitAfter(text, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSuffix(lines[i], "\n")
+		if line == "" || line[0] == ' ' || line[0] == '\t' || line[0] == '#' || strings.HasPrefix(line, "//") || strings.HasPrefix(line, "/*") {
+			continue
+		}
+		ir := strings.HasPrefix(line, "define ")
+		switch {
+		case strings.HasSuffix(line, " {"):
+			name := defName(line, ir)
+			if name == "" {
+				continue
+			}
+			var b strings.Builder
+			b.WriteString(lines[i])
+			j := i + 1
+			for ; j < len(lines); j++ {
+				b.WriteString(lines[j])
+				if lines[j] == "}\n" || lines[j] == "}" {
+					break
+				}
+			}
+			if _, dup := defs[name]; !dup {
+				defs[name] = def{b.String(), ir}
+			}
+			i = j
+		case !ir && strings.HasSuffix(line, " }") && strings.Contains(line, ") { "):
+			// A bridge or a closure's thunk, on one line.
+			if name := defName(line, false); name != "" {
+				if _, dup := defs[name]; !dup {
+					defs[name] = def{line + "\n", false}
+				}
+			}
+		}
+	}
+	return defs
+}
+
+// defName is the name a definition's header line defines, or "" for a
+// line that is not a function's (a struct's, an initializer's).
+func defName(line string, ir bool) string {
+	if ir {
+		at := strings.Index(line, " @")
+		if at < 0 {
+			return ""
+		}
+		rest := line[at+2:]
+		end := strings.IndexByte(rest, '(')
+		if end <= 0 {
+			return ""
+		}
+		return rest[:end]
+	}
+	// Leave out attributes, whose parentheses come before the name's.
+	for {
+		a := strings.Index(line, "__attribute__((")
+		if a < 0 {
+			break
+		}
+		depth, j := 0, a+len("__attribute__")
+		for ; j < len(line); j++ {
+			if line[j] == '(' {
+				depth++
+			} else if line[j] == ')' {
+				if depth--; depth == 0 {
+					break
+				}
+			}
+		}
+		if j >= len(line) {
+			return ""
+		}
+		line = line[:a] + line[j+1:]
+	}
+	m := cCallRe.FindStringSubmatch(line)
+	if m == nil || strings.Contains(line[:strings.Index(line, m[0])], "=") {
+		return ""
+	}
+	return m[1]
+}

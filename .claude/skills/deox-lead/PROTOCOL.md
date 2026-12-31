@@ -21,7 +21,7 @@ mkdir -p "$AGENTS/claims"
 | `$AGENTS/queue.md` | leader | the tasks waiting to be taken, in order |
 | `$AGENTS/claims/<slug>/` | the worker that made it | one task taken: see below |
 | `$AGENTS/ci-notes.md` | anyone appends, the CI optimizer reads | CI waste and flakes seen in passing |
-| `$AGENTS/test.lock` | nobody | `flock` on it around every local test run |
+| `$AGENTS/testlock.sh` | nobody | runs every local build, test and probe in a test slot and a memory scope (its locks: test.lock, test2.lock, test3.lock, light.lock) |
 | `$AGENTS/map.md` | leader | the open areas, how close each is to done, what is ready |
 | `$AGENTS/sweep` | leader | the one to three areas the team is finishing now, and why |
 | `$AGENTS/gaps.md` | leader | each persona's "not yet a fit if", and the issue tracking it |
@@ -128,6 +128,37 @@ on with whatever else is yours.
   ruleset does not ask for that, and each such merge reruns every job
   on a change main's own run already tests (49 of the same 322 runs,
   16% of the minutes).
+- **A stale base.** A pull request's run tests GitHub's
+  refs/pull/N/merge, made at the last push and kept when main moves, so
+  a ready mark's run tests an older main (30 of 54 ready runs on 30
+  December). The changes job's step "The run's base and main's tip"
+  (scripts/ci-stale-base.sh) says how many of main's commits the run's
+  base is behind and which files both sides touched, and fails only
+  when a file is in common; ready.sh refuses the same case before the
+  mark. Then merge `origin/main` into the pull request and push, rule
+  25's reason being "its ready run tested a stale base that overlaps",
+  and the reviewers confirm the new head. The leader's merge check reads
+  that line, and merges the trees by hand only when main moved again,
+  after the ready run, on a file the pull request changes.
+- **A PR that touches a workflow file** (anything under
+  `.github/workflows` or `.github/actions`). A workflow file GitHub
+  will not load makes no run at all, so there is no red check to see:
+  #2435's 6648f0632 had run 52903915184, "a workflow file issue", with
+  no job. ci-quick-test catches the cheap part: a file that does not
+  load as YAML, and a `${{ }}` not closed in its value or on its line.
+  Before merging such a PR, the leader checks that the ready run on its
+  head exists and has jobs, not only that no check is red. The author
+  checks that its draft lint ran on each head.
+- **A driver test with no weight** (quick's "driver weights" warning,
+  repeated in "all checks"). A cmd/deox test of 30 s or more that the
+  pull request edits, with no entry in `driver_weights`, is a warning
+  and never a red. #2431 merged past one, TestFreestandingQemuUser at
+  60 s on ready run 52916556694, and its weight came later in a pull
+  request of its own. When the warning shows on a draft or ready run,
+  the author adds the line it names to `scripts/test.sh` before the
+  merge, in its place by weight, and the reviewers confirm that head.
+  The figure is the runner's own. Main's driver weights step gives the
+  shard's figure, and a refresh corrects the line if it drifts.
 - **GitHub's API budget** (lanes.md rule 27). Every session shares the
   user's token and its hourly limit, which the sessions ran out of on
   30 December. Never run `gh run watch` or `gh pr checks --watch`
@@ -145,19 +176,28 @@ on with whatever else is yours.
   `go run ./internal/lists platforms` and commit it; draft lint fails
   while it is stale.
 - **Local tests.** Run only the tests your change touches; CI runs the
-  full suite. Run them one at a time across the whole machine, with at
-  most 4 jobs:
+  full suite. Every build, test and probe goes through
+  `$AGENTS/testlock.sh` (lanes.md rule 15), which takes one of the
+  three test slots and runs the command in a 24 GB memory scope
+  (`DEOX_TEST_MEM`), with at most 4 jobs:
 
   ```bash
-  flock "$AGENTS/test.lock" env -u DISPLAY -u WAYLAND_DISPLAY GOMAXPROCS=4 timeout 20m go test -p 4 ./internal/checker/...
+  env -u DISPLAY -u WAYLAND_DISPLAY GOMAXPROCS=4 "$AGENTS/testlock.sh" timeout 35m go test -p 4 -timeout 30m ./internal/checker/...
   ```
 
   `env -u DISPLAY -u WAYLAND_DISPLAY` keeps GTK and SDL tests off the
-  user's screen. Run compiler probes and experiments under a memory
-  limit, `ulimit -v 8000000` or
-  `systemd-run --user --scope -p MemoryMax=8G`, and a `timeout`: a
-  runaway compiler once took the machine down. ASan binaries are the
-  exception, since they need the address space.
+  user's screen. internal/checker in full needs `-timeout 30m`: it took
+  688 s on CI's amd64 runner and 782 s on arm64 (main's run
+  52748225206), and 745 to 888 s on this desk at load, past go test's
+  default 10 minutes; CI gives it 25 (#2352 is to make it faster). The
+  outer `timeout` is inside testlock.sh, so the wait for a slot does not
+  count. A stress or repeat loop of a light program takes the light
+  slot instead, with `DEOX_TEST_LIGHT=1`. Never `flock` the slots'
+  locks by hand: testlock.sh takes them, and a bare flock runs without
+  the memory scope. Within it, a compiler probe can add `ulimit -v
+  8000000` and a `timeout`: a runaway compiler once took the machine
+  down. ASan binaries are the exception to `ulimit -v`, since they need
+  the address space.
 - **Design questions.** The tracker's "Decided" section, SPEC.md and
   SYNTAX.md are the spec, with the answers in `$AGENTS/scope.md`. What
   they leave open is the user's to decide: send `BLOCKED`, and never
@@ -174,12 +214,56 @@ on with whatever else is yours.
   `.github/workflows/*`, `.github/actions/*`, `scripts/ci-*.sh` and the
   `ci-job` part of `scripts/test.sh`. A worker who needs a change there
   sends `CI ...` and works around it.
-- **A stale shard weight is not a red main.** When main's run is red
-  only on the driver job's "The shard weights against this shard's
-  times" step (scripts/test.sh's stale_weights: its last lines say the
-  tests passed), merges go on. The leader sends the CI optimizer the
-  line, and it measures driver_weights again in a one-file PR. With four
-  shards near 54 % of their timeout, a stale weight is no emergency.
+- **A shard near its timeout is the weights step's only red.** The
+  driver job's "The shard weights against this shard's times" step
+  (scripts/test.sh's stale_weights) is red when a shard's go test took
+  three quarters of its timeout or more (#2319's shard timed out at
+  1800 s). A test off its weight is a warning annotation, on a pull
+  request's run too, never a red. When main's run is red on that step
+  alone (its last lines say whether the tests passed), merges go on;
+  the leader sends the CI optimizer the line, and it rebalances
+  driver_weights, or adds a shard, in a PR of its own.
+- **macOS runners.** At most five macOS jobs run at once, and main's
+  Safari job, which holds main's ci verdict and its concurrency group,
+  needs one of them. Main's apple run takes three, for 18 to 30
+  minutes; an apple.yml dispatch with `jobs: all` takes three, one
+  with `macos` or `ios` takes one. So while main's apple run is in
+  progress (`gh run list -w apple.yml -b main -s in_progress`), at
+  most one one-runner dispatch; `all` only when main's apple run is
+  idle, and one at a time. On 30 December an `all` dispatch beside
+  main's apple run kept Safari queued 6m43 and main's ci group with it.
+  A dispatch is the leader's word, as before.
+- **Main's red issues.** ci.yml's report opens or comments on the issue
+  "main is red…" on a red push run and closes it on a green one;
+  apple.yml's report does the same on "main's apple run is red…". The
+  leader's tick reads both with one call, `gh issue list --state open
+  --search 'in:title "is red"' --json number,title,updatedAt,url`:
+  empty when neither is red, and a changed `updatedAt` is a new red.
+  ci.yml's report also keeps "the driver's shard weights need a
+  refresh: TestX…" open while the same test drifts from driver_weights
+  on two main runs in a row, and closes it on a run where none does.
+  It is no red, and its title has no "is red", so the first query
+  misses it; a second one finds it, `gh issue list --state open
+  --search 'in:title "need a refresh"' --json number,title,updatedAt,url`.
+  Its fix is the CI optimizer's refresh of driver_weights.
+- **A draft verdict, on demand.** ci.yml's dispatch with `tier: quick`
+  runs on a branch the jobs a ready run would, with the CI runners'
+  tools, on the branch merged into main's tip, one main for the whole
+  run, and never the Safari or Mac jobs, whatever `platforms` or the
+  repository variable CI_PLATFORMS say (the Mac queue is the scarce
+  one). The leader dispatches it
+  on a lane's request (`gh workflow run ci.yml --ref BRANCH -f
+  tier=quick`), one per head; a lane does not dispatch it itself. The
+  request names the head and why the desk cannot show it. Its verdict is
+  "draft verdict (dispatch)", never the required "all checks", so it is
+  no ready run: the ready mark and its run still come after the reviews.
+  It costs a ready run's minutes (8 to 31 job-minutes on 30 December),
+  and it is a run, not a push (rule 24). The runner's tools against a
+  desk's are in runner-tools.md, beside this file, with the date they
+  were read. A test that needs a host tool runs once with the tool
+  hidden; a change that depends on the compiler's choices (inlining,
+  frame layout, a diagnostic's words) asks for a draft verdict before
+  its reviews.
 - **Commits** follow CONTRIBUTING.md: `area: what is now true`, lower
   case, under 72 characters, no full stop, and a body that says why.
   End each commit with the attribution trailer your session was given.

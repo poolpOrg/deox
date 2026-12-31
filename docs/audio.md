@@ -150,8 +150,10 @@ a number of steps fixed by its inputs.
 - Recursion was already refused under `@nopanic`, which `@realtime`
   implies, since the stack check it needs can panic. `@bound(n)`
   before a function lets it call itself at most `n` deep, and its
-  stack bound counts `n` frames; two functions calling each other stay
-  refused.
+  stack bound counts `n` frames (a gap, as of 31 December 2026, #2418:
+  a callee inlined into such a body is counted once but paid at every
+  level; docs/effects.md, "Stacks"); two functions calling each other
+  stay refused.
 - A `@bound` is trusted as a builtin's effects are, and checked where
   the tests run: `deox test -effects` counts a loop's rounds and a
   function's depth and aborts past the bound, naming the function and
@@ -187,6 +189,12 @@ keeps for its next call, and cannot park. Two things change for audio:
 The callback is `@nopanic` by `@realtime`, so its stack bound is known
 (docs/effects.md, "Stacks"), and step 2 checks it against the guest's
 stack once, when the stream is opened, rather than on every buffer.
+A gap, as of 31 December 2026 (#2418): that bound is estimated from the
+source, and a callee the C compiler or LLVM inlines into a recursive
+`@bound(n)` body is counted in it once but paid at every level, so such
+a tree can overrun a stack that passed the check; a non-recursive tree's
+estimate is not yet checked against its measured frames
+(docs/effects.md, "Stacks").
 
 ## The systems
 
@@ -397,7 +405,9 @@ thread is no task of the plug-in's.
    its line or the lines above and before its label, it promises at
    most `n` rounds; before a function, at most `n` calls of itself
    under one another, which `@nopanic` then allows, and the stack
-   bound counts `n` frames. Mutual recursion stays refused. The
+   bound counts `n` frames (a gap, as of 31 December 2026, #2418: a
+   callee inlined into such a body is counted once but paid at every
+   level; docs/effects.md, "Stacks"). Mutual recursion stays refused. The
    parser, the formatter, the front end in deox and the
    tree-sitter grammar read and write it. `deox test -effects` counts
    rounds and frames and aborts past the bound, in both backends

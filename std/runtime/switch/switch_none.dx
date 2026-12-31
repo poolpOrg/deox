@@ -42,6 +42,7 @@
 import "atomic"
 import "ffi"
 import "runtime"
+import "volatile"
 
 /// The most contexts the package switches among, the program's own
 /// included.
@@ -139,10 +140,85 @@ pub fn trace(at: int, n: int) {
 /// contexts are made.
 pub fn run(ticks: u32, jitter: u32) {
     unsafe {
+        if atomic.load(&irq_top, atomic.Order.Relaxed) == 0 {
+            interrupt_stack(ffi.address(&irq_stack[0]), interrupt_stack_bytes)
+        }
+        stacks_split(atomic.load(&irq_top, atomic.Order.Relaxed))
+        atomic.store(&started, 1, atomic.Order.Relaxed)
         contexts[0] = runtime.context(0)
         atomic.store(&period, ticks, atomic.Order.Relaxed)
         atomic.store(&dither, jitter, atomic.Order.Relaxed)
         timer_on(ticks)
+    }
+}
+
+/// The interrupt's own stack (#2447): the entries run pick and the
+/// runtime's switch on it, not on the stack of the context they
+/// interrupted, whose room is its own code's. What the core itself
+/// saves for an interrupt, and the entry's saves, stay on the context's
+/// stack: they are the context's state. The bytes the package's own
+/// stack has, unless the program gives another (interrupt_stack): what
+/// pick and the runtime's switch use, as cmd/deox's TestSwitchIrqSum
+/// measures them, with 1 KiB more for the host's own handlers and one
+/// level of nesting.
+pub const interrupt_stack_bytes: int = 2048
+
+@align(16) let mut irq_stack: [512]u32 = [512]u32{}
+
+// The interrupt stack's lowest address and its top; the entries read
+// them by their symbols. Its lowest word is a canary every switch
+// checks, and the rest is painted, so that interrupt_stack_used can
+// count what the deepest interrupt wrote.
+@export("runtime_switch_irq_low") let mut irq_low: u32 = 0
+@export("runtime_switch_irq_top") let mut irq_top: u32 = 0
+@export("runtime_switch_irq_canary") let mut irq_canary: u32 = 0xD15E_A5ED
+
+const irq_paint: u32 = 0xA5A5_A5A5
+
+// Whether run has been called: interrupt_stack is refused after it.
+let mut started: u32 = 0
+
+/// Gives the interrupt the stack of size bytes from low, its lowest
+/// address, a multiple of 16, in place of the package's own 2 KiB:
+/// for a program whose own interrupts' handlers, which run on it too,
+/// need more, or whose RAM is short. Called before the first run, from
+/// the program's own context; after it, it panics: the Cortex-M33's
+/// main stack is moved to it once, when run first splits the stacks
+/// (asm's review).
+pub fn interrupt_stack(low: int, size: int) {
+    unsafe {
+        if atomic.load(&started, atomic.Order.Relaxed) != 0 {
+            panic("switch.interrupt_stack: called after run: the interrupt stack is given once, before the first run")
+        }
+    }
+    if low % 16 != 0 || size % 16 != 0 || size < 1024 {
+        panic(f"switch.interrupt_stack: {size} bytes from {low}: a multiple of 16 from a multiple of 16, 1 KiB at least")
+    }
+    unsafe {
+        let mut at = low + 4
+        while at < low + size {
+            volatile.write(ffi.ptr_at[u32](at), irq_paint)
+            at += 4
+        }
+        volatile.write(ffi.ptr_at[u32](low), atomic.load(&irq_canary, atomic.Order.Relaxed))
+        atomic.store(&irq_low, low as u32, atomic.Order.Relaxed)
+        atomic.store(&irq_top, (low + size) as u32, atomic.Order.Relaxed)
+    }
+}
+
+/// The most bytes of the interrupt stack any interrupt has used so far:
+/// what is no longer its paint, counted from its low end. For a host's
+/// tests of its own handlers' depth.
+pub fn interrupt_stack_used() -> int {
+    unsafe {
+        let low = atomic.load(&irq_low, atomic.Order.Relaxed) as int
+        let top = atomic.load(&irq_top, atomic.Order.Relaxed) as int
+        if top == 0 { return 0 }
+        let mut at = low + 4
+        while at < top && volatile.read(ffi.ptr_at[u32](at)) == irq_paint {
+            at += 4
+        }
+        return top - at
     }
 }
 
@@ -169,13 +245,32 @@ pub fn stop() => timer_off()
         atomic.store(&count, u32.wrapping_add(k, 1), atomic.Order.Relaxed)
         let mask = atomic.load(&ready_mask, atomic.Order.Relaxed)
         let n = atomic.load(&made, atomic.Order.Relaxed)
-        let mut next = c
-        for step in 1..9 {
-            let i = u32.wrapping_add(c, u32.truncate(step)) & 7
-            if i < n && (mask >> (i & 31)) & 1 == 1 {
-                next = i
-                break
+        // The first ready context after c, else the first from 0, which
+        // may be c itself. The mask is read a bit at a time, by a shift
+        // of 1: a shift by a variable is checked, and its panic, which
+        // cannot come, is still a call in the object at -O0, which the
+        // build's measure of the interrupt stack counts (#2447).
+        let mut after: u32 = 8
+        let mut first: u32 = 8
+        let mut m = mask
+        let mut i: u32 = 0
+        while i < 8 {
+            if i < n && m & 1 == 1 {
+                if first == 8 {
+                    first = i
+                }
+                if after == 8 && i > c {
+                    after = i
+                }
             }
+            m = m >> 1
+            i = u32.wrapping_add(i, 1)
+        }
+        let mut next = c
+        if after < 8 {
+            next = after
+        } else if first < 8 {
+            next = first
         }
         atomic.store(&prev, c, atomic.Order.Relaxed)
         atomic.store(&cur, next, atomic.Order.Relaxed)

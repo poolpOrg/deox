@@ -24,13 +24,29 @@ on:
   # By hand, on any branch: a port of the frame tests (macos-frames),
   # which its author has no Mac to try, is run on macos-15 before it
   # merges: gh workflow run apple.yml --ref BRANCH -f jobs=frames.
+  # With jobs=report, no macOS runner: the report job alone, which
+  # prints what it would post for main's run report_run (by default
+  # the newest that finished green or red), and posts nothing.
   workflow_dispatch:
     inputs:
       jobs:
-        description: all, frames, macos or ios
+        description: all, frames, macos, ios or report
         type: choice
-        options: [all, frames, macos, ios]
+        options: [all, frames, macos, ios, report]
         default: all
+      report_run:
+        description: with jobs=report, the id of main's apple run to report (empty for the newest)
+        type: string
+        default: ''
+      # A lane's test on a Mac before its merge: "PKG REGEX", go test's
+      # package and -run, in the macos-tests job alone (no other job
+      # runs). The macos job's named groups run the driver's tests a Mac
+      # runs differently, not the change's own (#2480's TestLinkInputs*
+      # ran in none of five dispatches, run 53010600807).
+      tests:
+        description: 'run only this go test on macOS: "PKG REGEX", e.g. "./cmd/deox ^TestLinkInputs"'
+        type: string
+        default: ''
   push:
     branches: [main, platforms]
     # As ci.yml's: a push that changes nothing these jobs read.
@@ -68,7 +84,7 @@ env:
 jobs:
   macos:
     name: macOS (build, check, std tests, selftests)
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'macos' }}
+    if: ${{ !inputs.tests && (inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'macos') }}
     runs-on: macos-15
     # internal/testrun is two steps of up to 25 minutes each.
     timeout-minutes: 75
@@ -174,19 +190,78 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CI_TEST_LOG: test-macos-library.log
-          # TestCSharedUnload skips here until the runtime keeps a dylib
-          # loaded itself, ld64 having no -z nodelete (#2272); that PR takes
-          # the test's skip and this line out.
-          ALLOW_SKIPS: '^TestCSharedUnload: a dylib is not kept loaded yet \(#2272\)$'
         # The library modes on a Mac, which no other job builds there:
         # c-shared (a dylib loaded by a C host, called, unloaded),
         # c-archive (ld64's link of one archive, two archives in one
-        # program, the C types and the generated header), and a library's
-        # initializer calling back into its host. About 45 s of work on
-        # Linux, and this runner took internal/testrun's tests in about
-        # 0.43 of Linux's time: with the test binary's build, two to
-        # three minutes.
-        run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestCShared|^TestCArchive|^TestLibInitCallsBack$|^TestExportHeaderName$'
+        # program, the C types and the generated header), a library's
+        # initializer calling back into its host, the signals a library
+        # and its host share (TestLibrarySignals), the boundary a call
+        # crosses between them, both modes and backends
+        # (TestLibraryBoundary), and deox check under -buildmode
+        # (TestCheckBuildmode). About 50 s of work on Linux, and this
+        # runner took internal/testrun's tests in about 0.43 of Linux's
+        # time: with the test binary's build, two to three minutes.
+        run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestCShared|^TestCArchive|^TestLibInitCallsBack$|^TestExportHeaderName$|^TestLibrarySignals$|^TestLibraryBoundary$|^TestCheckBuildmode$'
+      - name: go test ./cmd/deox, the crypto operations' stack depth
+        if: ${{ !cancelled() }}
+        env:
+          CI_TEST_LOG: test-macos-stack.log
+        # The deepest stack byte of 13 crypto operations in a fresh task
+        # under DEOX_STACK=1 MiB (TestCryptoStackDepth): ML-DSA's under
+        # 64 KiB, ML-KEM-1024's and SLH-DSA's under 128 KiB, a -fast
+        # build with gcc and with clang as cc, both Apple's clang here.
+        # Apple clang's frames are the larger ones: #2396's
+        # signing_in_a_task overflowed on macOS arm64 alone (#2405).
+        # No skip is allowed. About 45 s of work on Linux.
+        run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestCryptoStackDepth$'
+      - name: go test ./cmd/deox, the panic trace
+        if: ${{ !cancelled() }}
+        env:
+          CI_TEST_LOG: test-macos-trace.log
+          # musl is Linux's C library: its release trace has no macOS form.
+          ALLOW_SKIPS: '^TestPanicTraceMusl: musl-gcc is tested on linux/amd64 and linux/arm64: untested on this host$'
+        # A panic's trace on a Mac (SPEC 7.6), which no other job runs
+        # there: the frames of a debug build with their files and lines,
+        # read from the PROGRAM.dSYM that deox build -g has dsymutil make,
+        # and a release build's names through dladdr, walked by frame
+        # pointers (TestPanicTrace's debug, release and off rows); the
+        # LLVM backend's names (TestPanicTraceLLVM); an @inline function's
+        # frames with their lines (TestPanicTraceInline); a closure's
+        # frame once (TestClosureTraceOnce).
+        run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^(TestPanicTrace|TestPanicTraceLLVM|TestPanicTraceInline|TestPanicTraceMusl|TestClosureTraceOnce)$'
+      - name: go test ./cmd/deox, the tests only a Mac runs
+        if: ${{ !cancelled() }}
+        env:
+          CI_TEST_LOG: test-macos-harden.log
+        # test.sh's driver_macos, which the Linux driver leaves out
+        # (ci-quick-test.sh holds the two equal). TestHardenedMachO: hello
+        # built on both backends for the host (and run), for ios/arm64
+        # and for iossimulator/arm64, each read with debug/macho: MH_PIE,
+        # no MH_ALLOW_STACK_EXECUTION, and ___stack_chk_fail imported
+        # (#2355). TestLinkFramework: link "framework:Foundation" and a
+        # call into it through deox run; until here it ran nowhere, a
+        # skip on Linux and in no Mac step. No skip is allowed: a missing
+        # clang or iOS SDK fails it. Under a minute of work.
+        run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestHardenedMachO$|^TestLinkFramework$'
+      # What decides a build's objects and their cache entries on a Mac:
+      # internal/target whole (its C flags, the SDK root, the cache's
+      # placing and keys), and the driver's tests of the cache and its
+      # keys, by name. These ran on Linux alone, and a change to them
+      # was dispatched to a Mac and not run there (#2452, #2456, #2458,
+      # #2476, #2480).
+      - name: go test ./internal/target
+        if: ${{ !cancelled() }}
+        env:
+          CI_TEST_LOG: test-macos-target.log
+        run: scripts/ci-test.sh ./internal/target -timeout 10m
+      - name: go test ./cmd/deox, the build cache and its keys
+        if: ${{ !cancelled() }}
+        env:
+          CI_TEST_LOG: test-macos-cache.log
+          # TestCacheIsPerTarget's stand-in cross compiler is the system
+          # one, whose headers pass for linux only (gpu's review of #2486).
+          ALLOW_SKIPS: '^TestCacheIsPerTarget: the stand-in cross compiler is the system compiler, whose headers pass for linux only$'
+        run: scripts/ci-test.sh ./cmd/deox -timeout 20m -run '^(TestStaticArchive[A-Za-z0-9_]*|TestDefaultLinkIsKept|TestLinkInputs[A-Za-z0-9_]*|TestOwnHeaderRebuilds|TestHeader[A-Za-z0-9_]*|TestEditedHeaderRebuilds|TestSDKRootRebuilds|TestScriptCache[A-Za-z0-9_]*|TestScriptEnv[A-Za-z0-9_]*|TestDebugObjectsOneContent|TestObjectKey[A-Za-z0-9_]*|TestCache[A-Za-z0-9_]*|TestFastCache|TestDebugCache)$'
       - name: Kernels on MoltenVK
         # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
         # dispatch on gpu.open() and compare with gpu.cpu(), and the
@@ -229,8 +304,49 @@ jobs:
           path: |
             test-macos.log
             test-macos-effects.log
+            test-macos-stack.log
+            test-macos-harden.log
+            test-macos-target.log
+            test-macos-cache.log
             test-sdl.log
             selftests-macos.log
+          retention-days: 7
+
+  # A dispatch's tests input (above): that go test on macOS, and no other
+  # job. Its skips are listed, not refused: a lane runs a test here to
+  # see it, and the log shows why one skipped.
+  macos-tests:
+    name: macOS (the tests a dispatch names)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.tests != '' }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: macos
+      - name: The tests the dispatch names
+        env:
+          TESTS: ${{ inputs.tests }}
+          CI_TEST_LOG: test-macos-dispatch.log
+          ALLOW_SKIPS: '.'
+        run: |
+          read -r pkg re extra <<< "$TESTS"
+          if ! [[ $pkg =~ ^\./[A-Za-z0-9_./-]*$ ]] || [ -z "$re" ] || [ -n "$extra" ] || [[ $TESTS == *[$'\n\r']* ]]; then
+            # The input on one line: a newline in it would start a line
+            # the runner reads as a command of its own (syntax's review).
+            shown=${TESTS//[$'\n\r']/ }
+            echo "::error title=tests::tests is \"PKG REGEX\" on one line, a package under ./ and go test's -run, not '$shown'"
+            exit 1
+          fi
+          PATH="$(brew --prefix openssl@3)/bin:$PATH" scripts/ci-test.sh "$pkg" -timeout 40m -run "$re"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-macos-dispatch-log
+          path: test-macos-dispatch.log
           retention-days: 7
 
   macos-frames:
@@ -238,9 +354,13 @@ jobs:
     # This workflow's own runs only: a push to main or `platforms`, and
     # by hand. Not ci.yml's calls (jobs: macos), so that a merge group
     # or a pull request never waits on a job that only reports.
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'frames' }}
+    if: ${{ !inputs.tests && (inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'frames') }}
     runs-on: macos-15
-    timeout-minutes: 45
+    # The frame step's three go tests have 25, 25 and 20 minutes
+    # (scripts/ci-macos-frames.sh), and the job's limit leaves 15 more
+    # for the setup and the upload, so a go test's own timeout, with its
+    # message, fires first; the step took 16 to 24 (#2396).
+    timeout-minutes: 85
     # The tests that scan what a secret leaves in frames, on macOS arm64
     # with Apple's clang as the only compiler (the user's decision, 15
     # December): internal/testrun's TestAesGcmFrames and TestCryptoFrames,
@@ -307,7 +427,7 @@ jobs:
     # main: the app's Swift against the library's C header is where a
     # change to the C a library exports breaks it (#697, seen on main
     # only, at #776). That part fails the pull request.
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'ios' }}
+    if: ${{ !inputs.tests && (inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'ios') }}
     runs-on: macos-15
     # The simulator's two steps take 40 to 47 minutes on a usual runner,
     # and a slow one runs the same tests 1.47 times as long: on main's
@@ -355,3 +475,47 @@ jobs:
             selftests-ios.log
             examples/mobile/ios/build/derived/Logs/
           retention-days: 7
+
+  # A red on main is said as ci.yml's report says main's
+  # (scripts/ci-main-report.py, with REPORT_WORKFLOW=apple.yml): a
+  # comment naming the newly failing jobs on each pull request the run
+  # covers, and one open issue, "main's apple run is red", with the
+  # merges since the last finished run and a revert line for each; a
+  # green comments on that issue and closes it. Its own title, so that
+  # ci.yml's green never closes it nor this one ci.yml's. The macOS job
+  # was red unseen from 8 December until #2297 (#2197), and again today
+  # from #2364, because nothing read this workflow's runs on main. Red
+  # is macOS or the frames job failing: iOS reports without failing the
+  # run (continue-on-error), so its failure alone is no red here, but is
+  # named with the others when the run is red.
+  report:
+    name: report
+    needs: [macos, macos-frames, ios]
+    if: ${{ always() && (github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.jobs == '' || github.event_name == 'workflow_dispatch' && inputs.jobs == 'report') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT_WORKFLOW: apple.yml
+          # The verdict on a push is the script's apple_result: macOS
+          # and frames by name, never iOS (ci-quick-test.sh's rows).
+          NEEDS: ${{ toJSON(needs) }}
+          REPORT_RUN_INPUT: ${{ inputs.report_run }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            # By hand: a finished run of main, shown and not posted.
+            REPORT_RUN=${REPORT_RUN_INPUT:-$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/apple.yml/runs?branch=main&event=push&status=completed&per_page=50" --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure")][0].id')}
+            echo "reporting run $REPORT_RUN, posting nothing"
+            export REPORT_RUN DRY_RUN=1
+          fi
+          python3 scripts/ci-main-report.py

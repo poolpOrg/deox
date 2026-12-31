@@ -48,6 +48,10 @@ func TestMain(m *testing.M) {
 	noCoreDumps()
 	code := m.Run()
 	stopWebDrivers()
+	if unsplitPath != "" {
+		// TestStackUse's second driver (stackwrap_test.go).
+		os.RemoveAll(filepath.Dir(unsplitPath))
+	}
 	if driverDir != "" {
 		os.RemoveAll(driverDir)
 	}

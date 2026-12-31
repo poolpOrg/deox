@@ -294,6 +294,18 @@ built. Start the debugger at the module's root, where the relative
 names lead; a panic trace reads `at main.parse (./cmd/app/main.dx:12)`.
 A release build needs none of this: it holds no path at all.
 
+Without `-trimpath` the paths are the sources' and the cache's, not
+the directory you build from: a `-g` build compiles each package's
+generated C, the runtime and gdb's script each in a directory of the
+cache named by its own text (`debug/u-…`, `debug/rt-…`,
+`debug/dbg-…`), so two builds with one cache write the same objects
+from anywhere, and two programs the same object of a package or of
+the runtime they share (#2417). `-g` given in `$DEOX_CFLAGS` instead, to a build that is not a
+debug one, gives the compiler's line tables for C that is not kept:
+the build's own directory is named `deox-build` and the working
+directory `.`, so that those objects are the same from build to build
+too.
+
 ## The LLVM backend
 
 `deox build -g -backend=llvm` is debugged the same way, with the

@@ -1,3 +1,5 @@
+@build(os != "none" && os != "wasi")
+
 // mk: a task runner. A project is a mk.json naming tasks, each a shell
 // command with the tasks it depends on and the files it reads:
 //

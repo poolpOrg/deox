@@ -30,10 +30,10 @@ func TestSecretsMLDSA(t *testing.T) {
 		{"decompose by division",
 			funcMutation{header: "fn high_bits(", new: "    return (u32.wrapping_add(r, gamma2 - 1) / (2 * gamma2)) & 15\n"},
 			"u32.wrapping_add(r, gamma2 - 1) / (2 * gamma2) divides a secret, and a division takes a time that depends on its operands on most processors, which is how KyberSlash read keys; a division by a constant power of two is a shift and its remainder a mask, and anything else is computed by multiplication"},
-		// Within sign_mu alone, the decision to keep a candidate becomes
+		// Within sign_mu_in alone, the decision to keep a candidate becomes
 		// a branch on the mask of its checks.
 		{"acceptance by a branch",
-			funcMutation{header: "fn (sk: Sk[K, L]) sign_mu(", old: "        if accepted(bad == 0) {\n", new: "        if bad == 0 {\n"},
+			funcMutation{header: "fn (sk: Sk[K, L]) sign_mu_in(", old: "        if accepted(bad == 0) {\n", new: "        if bad == 0 {\n"},
 			"if takes a bool, and bad == 0 is a Secret[u32]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(bad == 0) != 0, where the outcome is public"},
 	}
 	for _, tc := range cases {

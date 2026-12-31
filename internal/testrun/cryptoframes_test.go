@@ -89,7 +89,10 @@ func TestCryptoFrames(t *testing.T) {
 	}
 	t.Setenv("CC", hostCC())
 	t.Setenv("DEOX_TCC", "")
-	row := regexp.MustCompile(`(?m)^\s*FRAMES (.+?): (.*) deepest (\d+)$`)
+	// Each run's mask is runMasks's; this is the build's, which does
+	// not read it, and any run outside the masks'.
+	t.Setenv("DEOX_CPU", "")
+	row := regexp.MustCompile(`(?m)^\s*FRAMES (.+?): (.*) reach (-?\d+) deepest (\d+)$`)
 	count := regexp.MustCompile(`([a-z]+) (\d+)`)
 	control := regexp.MustCompile(`(?m)^\s*CONTROL deep (true|false) blind (-?\d+)$`)
 	for _, p := range cryptoFrames {
@@ -97,54 +100,76 @@ func TestCryptoFrames(t *testing.T) {
 		if runtime.GOARCH != "amd64" {
 			masks = []string{"", "none"}
 		}
-		for _, mask := range masks {
-			for _, backend := range []string{"c", "llvm"} {
-				for _, mode := range []string{"fast", "release"} {
-					name := fmt.Sprintf("%s/%s/%s/DEOX_CPU=%s", p.pkg, backend, mode, mask)
-					t.Run(name, func(t *testing.T) {
-						t.Setenv("DEOX_CPU", mask)
-						var out strings.Builder
-						res, err := Run(Options{StdRoot: std, Timeout: 5 * time.Minute, Verbose: true, Mode: mode, Backend: backend, Run: regexp.MustCompile(`^the_stack_below_[a-z_]+_is_scanned$`)}, filepath.Join(std, "crypto", p.pkg), &out)
-						if err != nil {
-							t.Fatalf("%v\n%s", err, out.String())
-						}
-						if res.Failed != 0 || res.Passed == 0 {
-							t.Fatalf("%d passed, %d failed:\n%s", res.Passed, res.Failed, out.String())
-						}
-						rows := row.FindAllStringSubmatch(out.String(), -1)
-						if len(rows) != p.rows {
-							t.Fatalf("%d rows, want %d:\n%s", len(rows), p.rows, out.String())
-						}
-						// The read's blind zone in this build, which
-						// frames.check holds within 512 bytes.
-						if c := control.FindStringSubmatch(out.String()); c != nil {
-							t.Logf("control: deep end seen %s, blind to the first %s bytes", c[1], c[2])
-						} else {
-							t.Errorf("no CONTROL line:\n%s", out.String())
-						}
-						for _, r := range rows {
-							left, required := 0, 0
-							for _, c := range count.FindAllStringSubmatch(r[2], -1) {
-								n, _ := strconv.Atoi(c[2])
-								left += n
-								// Bcrypt salts are public and returned in the encoded hash.
-								// Keep their residue visible without dropping the password
-								// assertion along with it (#1840).
-								if p.pkg != "bcrypt" || c[1] != "salt" {
-									required += n
-								}
+		for _, backend := range []string{"c", "llvm"} {
+			for _, mode := range []string{"fast", "release"} {
+				// Built once and run under each mask, a subtest each, of
+				// the name it had when each mask built it again (#2436).
+				t.Run(fmt.Sprintf("%s/%s/%s", p.pkg, backend, mode), func(t *testing.T) {
+					runs, res, out, err := runMasks(t, Options{StdRoot: std, Timeout: 5 * time.Minute, Mode: mode, Backend: backend, Run: regexp.MustCompile(`^the_stack_below_[a-z_]+_is_scanned$`)}, filepath.Join(std, "crypto", p.pkg), masks)
+					if err != nil {
+						t.Fatalf("%v\n%s", err, out)
+					}
+					if res.Passed+res.Failed == 0 {
+						t.Fatalf("no test ran:\n%s", out)
+					}
+					if n := outsideMasks(runs, res); n != 0 {
+						t.Errorf("%d failed outside the masks' runs:\n%s", n, out)
+					}
+					for _, mask := range masks {
+						t.Run("DEOX_CPU="+mask, func(t *testing.T) {
+							r := runs[mask]
+							if r == nil || r.runs == 0 {
+								t.Fatalf("did not run:\n%s", out)
 							}
-							mark := "clean"
-							if left > 0 {
-								mark = "LEFT"
-								if p.held && required > 0 {
-									t.Errorf("left below the call: %s: %s deepest %s", r[1], r[2], r[3])
-								}
+							if len(r.failed) != 0 {
+								t.Fatalf("%s:\n%s", strings.Join(r.failed, "; "), r.out)
 							}
-							t.Logf("%s %s: %s deepest %s", mark, r[1], r[2], r[3])
-						}
-					})
-				}
+							rows := row.FindAllStringSubmatch(r.out, -1)
+							if len(rows) != p.rows {
+								t.Fatalf("%d rows, want %d:\n%s", len(rows), p.rows, r.out)
+							}
+							// The read's blind zone in this build, which
+							// frames.check holds within 512 bytes.
+							if c := control.FindStringSubmatch(r.out); c != nil {
+								t.Logf("control: deep end seen %s, blind to the first %s bytes", c[1], c[2])
+							} else {
+								t.Errorf("no CONTROL line:\n%s", r.out)
+							}
+							for _, w := range rows {
+								// The read must cover where the helper's own
+								// calls began (frames.reach), or the row is
+								// an absence of nothing: AES-GCM's was blind
+								// under LLVM (#2395). A row read from a task
+								// stack has no helper on it.
+								reach, _ := strconv.Atoi(w[3])
+								if reach < 0 || reach > 32768 {
+									if !strings.Contains(w[1], "task stack") || reach >= 0 {
+										t.Errorf("the read does not cover the call's own calls (#2395): %s: reach %s", w[1], w[3])
+									}
+								}
+								left, required := 0, 0
+								for _, c := range count.FindAllStringSubmatch(w[2], -1) {
+									n, _ := strconv.Atoi(c[2])
+									left += n
+									// Bcrypt salts are public and returned in the encoded hash.
+									// Keep their residue visible without dropping the password
+									// assertion along with it (#1840).
+									if p.pkg != "bcrypt" || c[1] != "salt" {
+										required += n
+									}
+								}
+								mark := "clean"
+								if left > 0 {
+									mark = "LEFT"
+									if p.held && required > 0 {
+										t.Errorf("left below the call: %s: %s reach %s deepest %s", w[1], w[2], w[3], w[4])
+									}
+								}
+								t.Logf("%s %s: %s reach %s deepest %s", mark, w[1], w[2], w[3], w[4])
+							}
+						})
+					}
+				})
 			}
 		}
 	}

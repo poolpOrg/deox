@@ -147,9 +147,13 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			}
 			f.cpu = v
 			rest = rest[n:]
-		} else if v, n, ok := flagValue(rest, "-buildmode"); build && ok {
-			switch v {
-			case "exe", "c-archive", "c-shared", "firmware":
+		} else if v, n, ok := flagValue(rest, "-buildmode"); (build || cmd == "check") && ok {
+			switch {
+			case v == "exe", v == "c-archive", v == "c-shared", v == "firmware" && build:
+			case cmd == "check":
+				// A check asks for a library's rules or a program's
+				// (#2391); a chip's link has no rules of its own.
+				return rest, fmt.Errorf("deox check -buildmode takes exe (a program's rules) or c-archive or c-shared (a library's: an export's types are what its C header declares); got %q", v)
 			default:
 				return rest, fmt.Errorf("unknown -buildmode %q; use exe (a program), c-archive (a static library C calls), c-shared (a shared one) or firmware (a chip's ELF)", v)
 			}

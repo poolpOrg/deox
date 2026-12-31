@@ -571,12 +571,12 @@ func TestRuntimeCacheBehindTheShim(t *testing.T) {
 	}
 	hosted := []string{"--sdk", "macosx", "clang", "-std=gnu11", "-O1"}
 	point(clangs[0])
-	a, err := runtimeObjectErr(xcrun, hosted, src, h, rt)
+	a, err := runtimeObjectErr(xcrun, hosted, src, h, rt, false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	point(clangs[1])
-	b, err := runtimeObjectErr(xcrun, hosted, src, h, rt)
+	b, err := runtimeObjectErr(xcrun, hosted, src, h, rt, false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

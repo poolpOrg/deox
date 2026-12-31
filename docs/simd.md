@@ -291,8 +291,9 @@ over four.
   driver reads `$DEOX_CFLAGS` and asks for the fallback: integer lanes
   in general registers, and float lanes refused, as scalar floats are
   under that flag.
-- **tcc**, which a fast build tries first (internal/target/fast.go),
-  has no vector extension, and gets the fallback too.
+- **tcc**, which a fast build leaves out while its frames cannot be
+  measured (#2358, internal/target/fast.go), has no vector extension,
+  and would get the fallback too.
 
 The **portable fallback** is a struct of `N` lanes and a loop per
 operation, with the same checks and order of additions. It is also the

@@ -4,7 +4,10 @@
 // zeroed (clear) and read (take), the 16-byte pieces of a key, a keyed
 // state or a plaintext found there and how deep (pieces), a row of them
 // printed for testrun to collect (row), and a control that the read sees
-// both the first bytes under the test's frame and the deep end (control).
+// both the first bytes under the test's frame and the deep end (control),
+// and how far below the test's frame the calls its helper makes begin
+// (calls, reach): a read that does not reach them proves nothing
+// (#2395).
 //
 // The read copies into a static array by a loop, so that nothing but
 // take's own frame and, in a fast build, the calls its loop makes, is
@@ -32,17 +35,100 @@ pub fn here() -> int {
 }
 
 /// Zeroes the 64 KiB of stack below the caller's frame, so that what a
-/// read finds there is what came after.
+/// read finds there is what came after. One array of 64 KiB was over
+/// half the stack's margin, and every frames test program had a split
+/// function and compiled twice for it (#2436). Frames of smaller arrays
+/// one under another leave what lay in their other slots, which nothing
+/// writes, and those may hold what a test's setup left (LLVM's left a
+/// piece of it, as clear's own locals did): so clear has none, the
+/// stack from 8 KiB down to 68 KiB under it is written a word at a time
+/// (clear_deep), and then a 12 KiB array right under its frame zeroed
+/// (clear_top), over where clear_deep's frame and its calls lay. The
+/// frame of the wipe clear_top calls is left under its array: a pointer
+/// and a length. Nothing checks those words are the stack's, and a
+/// task's stack has no guard between it and the next of its slab
+/// (asm's and rename's reviews): so first a checked frame proves them
+/// (room), and a stack without the room panics "stack overflow", as
+/// the one frame's check did, before any word is written.
 @noinline
 pub fn clear() {
-    let mut z = [65536]u8{}
+    room()
+    clear_deep()
+    clear_top()
+}
+
+// A frame of a 12 KiB array, at the depth clear_deep's frame takes
+// next. Its prologue's stack check, which a frame within half the
+// margin has, proves the margin of 64 KiB under the whole frame: 76 KiB
+// under its top (88 in a fast build), past the 68 KiB clear_deep
+// writes. The array is wiped, as clear_top's is, so that it is in the
+// frame: no binding of the package holds its address, which a batch of
+// tests would have to set back between them.
+@noinline
+fn room() {
+    let mut a = [12288]u8{}
+    a[0] = 1
+    subtle.wipe(&a)
+}
+
+// Zeroes the words of the stack from 8 KiB to 68 KiB under its frame,
+// below the frames its loop makes, the shallow end first: a stack that
+// a guard page grows (Windows's) is touched a page after another, as a
+// compiler's probes of a large frame touch it.
+@noinline
+fn clear_deep() {
+    let mut a = [16]u8{}
+    a[0] = 1
+    let mut at: int = 0
+    unsafe { at = ffi.address[u8](&a[0]) }
+    at -= at % 8
+    let low = at - 69632
+    let mut p = at - 8192 - 8
+    while p >= low {
+        unsafe { *ffi.ptr_at[u64](p) = 0 }
+        p -= 8
+    }
+}
+
+// Zeroes a 12 KiB array of its frame: the stack right under clear's.
+@noinline
+fn clear_top() {
+    let mut z = [12288]u8{}
     z[0] = 1
     subtle.wipe(&z)
 }
 
+/// Where the frames of the calls a test's helper makes begin, as calls
+/// recorded it, 0 for none since the last take; and what take made of
+/// it, reach's answer.
+let mut calls_from: int = 0
+let mut calls_reach: int = -1
+
+/// Records, called first in a frame test's helper, where the frames of
+/// the calls the helper makes begin: take measures it against what it
+/// reads (reach). AES-GCM's helper once inlined a 64 KiB array on the
+/// LLVM backend, its frame filled the read, and the seal and the open
+/// ran below it, unread, every row clean (#2395).
+@noinline
+pub fn calls() {
+    let mut a = [16]u8{}
+    a[0] = 1
+    let mut at: int = 0
+    unsafe { at = ffi.address[u8](&a[0]) }
+    calls_from = at + 16
+}
+
+/// How far below at, as take read last, the helper's calls began: from
+/// 0 to the 64 KiB take reads, the read covers their first frames; -1
+/// when no helper recorded it since the take before; -2 when it was on
+/// another stack (a task's) than the one read.
+pub fn reach() -> int => calls_reach
+
 /// Reads the 64 KiB below at into the static array, the deep end first.
 @noinline
 pub fn take(at: int) {
+    calls_reach = if calls_from == 0 { -1 } else if calls_from > at || at - calls_from > 65536 { -2 } else { at - calls_from }
+    calls_from = 0
     for i in 0..8192 { unsafe { snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
 }
 
@@ -81,8 +167,9 @@ fn zero(s: string) -> bool {
     return true
 }
 
-/// Prints one row for testrun: `FRAMES op: name n name n ... deepest d`,
-/// the pieces of each of whats found in left, under its name.
+/// Prints one row for testrun: `FRAMES op: name n name n ... reach r
+/// deepest d`, the pieces of each of whats found in left, under its
+/// name, and reach's answer for the take that read left.
 pub fn row(op: string, left: string, names: List[string], whats: List[string]) {
     let mut line = f"FRAMES {op}:"
     let mut deepest = 0
@@ -91,7 +178,7 @@ pub fn row(op: string, left: string, names: List[string], whats: List[string]) {
         line.push(f" {names[k]} {n}")
         if d > deepest { deepest = d }
     }
-    println(f"{line} deepest {deepest}")
+    println(f"{line} reach {calls_reach} deepest {deepest}")
 }
 
 /// n bytes of noise from seed, the same for the same seed.

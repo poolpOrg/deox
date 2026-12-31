@@ -287,7 +287,7 @@ const cacheTagSignature = "Signature: 8a477f597d28d172789f06886806bc55"
 // it wrote tags, and is adopted. TestCacheEntriesNamed holds the
 // sources to it.
 var CacheEntries = []string{
-	"bin", "cc", "debug", "debugger", "fuzz", "mod", "obj", "repl",
+	"bin", "cc", "debug", "debugger", "deps", "fuzz", "mod", "obj", "repl",
 	"rt", "rt-test", "run", "script", "shim", "std", "tree-sitter",
 }
 

@@ -88,8 +88,9 @@ Three things stand out.
   of the checking is of the imports.
 - **An edit is bound by cc.** The one unit compiled is 70 to 100 ms,
   the link 13 to 31. The tcc fast path (internal/target/fast.go) is
-  there for this and compiles nothing, since the runtime and the
-  generated code use `__int128`, which tcc lacks.
+  there for this and compiles nothing: tcc reports no frames, which a
+  frame over half the stack's margin needs to be split (#2358), and the
+  runtime and the generated code use `__int128`, which tcc lacks.
 
 ## What other languages do
 
@@ -127,14 +128,15 @@ Three things stand out.
 Two changes, each on its own.
 
 **Run the cached executable where it lies.** The cache writes an
-executable once, to a temporary name that is renamed into place, and
+executable once, to a temporary name that is linked into place, and
 never writes it again (`build`, cmd/deox/main.go). A second build of
-the same program renames another file over that name, which leaves a
-running program's file as it was on every system that runs one, so
-the copy guards against nothing the rename does not. `deox run` then
+the same program, which missed the entry too, leaves the first's file
+where it is and drops its own (`target.PlaceCached`, which every cache
+entry is placed by since #2415), so a running program's file stays as
+it was and the copy guards against nothing. `deox run` then
 execs `cache/bin/KEY` itself, with `argv[0]` named as now. A build
 whose executable is not in the cache yet links it to a temporary name
-in `bin/`, renames it into place and execs that: the file run is the
+in `bin/`, links it into place and execs that: the file run is the
 file cached, and the next run finds it already assessed. This is
 every `deox run`, not only scripts. It brings macOS's unchanged run
 from 160 ms to about 55 and leaves Linux's as it is; an edited run on
@@ -143,10 +145,10 @@ which no driver can avoid (macOS exempts the programs a terminal
 starts once the terminal is listed under System Settings, Privacy &
 Security, Developer Tools; docs/macos.md can say so).
 
-On Windows a running executable cannot be replaced, so a rename onto
-the name of one that runs fails; the build then keeps the file it
-linked under its temporary name and runs that, and leaves the cache as
-it was.
+On Windows a running executable cannot be replaced, and none is: a
+build that finds one at its name runs that one. Where the file cannot
+be placed at all, the build keeps the file it linked under its
+temporary name and runs that, and leaves the cache as it was.
 
 **Key a lone script's executable by its bytes.** This is step 4 of
 docs/commands.md. A file built on its own imports the standard library
@@ -343,7 +345,10 @@ Each step is one pull request, with its own test.
    the key before it parses: the hash of the `deox` executable, the
    target, the mode, the backend, `$CC`, `$DEOX_CFLAGS`, `$DEOX_CLANG`,
    `$DEOX_SYSROOT`, `$DEOX_TCC`, `$DEOX_OPENSSL_DIR`, `$PATH` (which
-   decides the cc, tcc and clang found), `$DEOX_STD` and the hash of
+   decides the cc, tcc and clang found), `$CPATH` and
+   `$C_INCLUDE_PATH` (#2426), macOS's `$SDKROOT`, `$DEVELOPER_DIR` and
+   `$TOOLCHAINS` (which decide the SDK and the Xcode's clang),
+   `$DEOX_PROVEN_GUARD` (#2473), `$DEOX_STD` and the hash of
    its tree, the file's absolute path (a panic names it) and its
    bytes. `script/KEY` in the cache names the executable in `bin/`;
    when both are there the run execs it, and otherwise builds as

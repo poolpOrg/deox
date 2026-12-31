@@ -1,5 +1,7 @@
 @build(os != "none" && os != "wasi")
+import "crypto/aes"
 import "crypto/internal/aesgcm_hw"
+import "ffi"
 import "internal/frames"
 import "os"
 import "strings"
@@ -8,13 +10,16 @@ import "strings"
 // from a function that holds no secret, as a program that keeps its
 // Cipher by ref does (QUIC): each call is scrubbed on its way back
 // (docs/secrets.md, step 11). For every size class this prints a row:
-// the 16-byte pieces of the round keys, of H's powers and of the
-// plaintext it finds in the 64 KiB below, and how deep the deepest
-// lies. It asserts nothing about them itself, since what a build may
-// leave depends on the backend and the build mode, which the test
-// cannot see: TestAesGcmFrames (internal/testrun) runs it in each and
-// holds the rows to what each promises (#1520). It asserts only its
-// control, that the scan sees a frame nothing scrubs.
+// the 16-byte pieces of the round keys, of H's powers, of the
+// plaintext and of the Cipher's own bytes (cipher_bytes) it finds in
+// the 64 KiB below, how far below the test's frame the call's own
+// calls began (frames.reach), and how deep the deepest piece lies.
+// TestAesGcmFrames holds the reach to the 64 KiB read, or the row
+// proves nothing (#2395). It asserts nothing about the pieces itself,
+// since what a build may leave depends on the backend and the build
+// mode, which the test cannot see: TestAesGcmFrames (internal/testrun)
+// runs it in each and holds the rows to what each promises (#1520). It
+// asserts only its control, that the scan sees a frame nothing scrubs.
 @test fn the_stack_below_a_call_is_scanned() {
     // Under AddressSanitizer reading below the stack pointer is an
     // underflow, by design.
@@ -28,17 +33,20 @@ import "strings"
     // the seal had left it (#1520).
     let mut lefts: List[string] = []
     let mut pts: List[string] = []
+    let mut reaches: List[int] = []
     for n in [64, 255, 511, 1400, 16384] {
         for forged in [false, true] {
             frames.clear()
             let pt = call(c, n, forged)
             frames.take(at)
             lefts.push(frames.taken())
+            reaches.push(frames.reach())
             pts.push(pt)
         }
     }
     let keys = key_bytes_of(c)
     let powers = power_bytes_of(c)
+    let whole = cipher_bytes()
     let mut row = 0
     for n in [64, 255, 511, 1400, 16384] {
         for forged in [false, true] {
@@ -46,8 +54,10 @@ import "strings"
             let (k, dk) = frames.pieces(left, keys)
             let (p, dp) = frames.pieces(left, powers)
             let (x, dx) = frames.pieces(left, pts[row])
-            let deep = if dk > dp && dk > dx { dk } else if dp > dx { dp } else { dx }
-            println(f"FRAMES n={n} {if forged { "open" } else { "seal" }}: keys {k} powers {p} plaintext {x} deepest {deep}")
+            let (w, dw) = frames.pieces(left, whole)
+            let mut deep = if dk > dp && dk > dx { dk } else if dp > dx { dp } else { dx }
+            if dw > deep { deep = dw }
+            println(f"FRAMES n={n} {if forged { "open" } else { "seal" }}: keys {k} powers {p} plaintext {x} cipher {w} reach {reaches[row]} deepest {deep}")
             row += 1
         }
     }
@@ -82,10 +92,38 @@ fn power_bytes_of(c: ref Cipher) -> string {
     return s
 }
 
+// The bytes of a Cipher of the same key, as a value of it holds them
+// (frames.pieces passes over the pieces that are zero): the block's (aes.Cipher's
+// rounds and its schedule, sk, which neither key_bytes_of nor
+// power_bytes_of has), the h fields and hp, up to the handles. The LLVM
+// backend's bridge to seal and open copied the whole Cipher into its
+// own frame, above the scrub, and the rows found only hp: the schedule
+// was there too, on every CPU path, and nothing looked for it (#2395).
+@noinline
+fn cipher_bytes() -> string {
+    let mut c = new(the_key()) or panic("key")
+    let mut base: int = 0
+    let mut end: int = 0
+    unsafe {
+        base = ffi.address[aes.Cipher](&c.block)
+        end = ffi.address[Simd[u64, 2]](&c.hp[3]) + 16
+    }
+    let mut s = ""
+    let mut at = base
+    while at < end {
+        let mut w: u64 = 0
+        unsafe { w = *ffi.ptr_at[u64](at) }
+        for k in 0..8 { s.push_byte(u8.truncate(w >> (8 * k as u64))) }
+        at += 8
+    }
+    return s
+}
+
 // A seal of n bytes, or the open of one with a bit flipped, from a
 // function that holds no secret. It returns the plaintext.
 @noinline
 fn call(c: ref Cipher, n: int, forged: bool) -> string {
+    frames.calls()
     let pt = noise_bytes(u32.truncate(n + 3), n)
     let nonce = noise_bytes(5, 12)
     let s = c.seal(nonce, pt, "aad") or panic("seal")

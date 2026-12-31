@@ -16,7 +16,9 @@ import (
 // any chain of calls that starts at a checked function and goes
 // through unchecked ones only, the frames add up to no more than
 // leafBudget bytes (8 KiB, an eighth of the margin). The rest of the
-// margin stays what it was for.
+// margin stays what it was for. On a freestanding target, whose margin
+// is 8 KiB, it is 256 bytes less (FreeLeafBudget): what an interrupt's
+// entry saves on the stack it interrupts.
 //
 // An unchecked function is therefore a leaf of the checked world: it
 // calls nothing but other unchecked functions, in no cycle; it makes
@@ -58,6 +60,26 @@ const (
 	leafBase    = 256
 	leafPerNode = 32
 )
+
+// FreeLeafBudget is a freestanding target's budget, which cmd/deox's
+// TestSwitchIrqSum adds to the saves: its margin is 8 KiB
+// at the least, and an interrupt's entry saves the interrupted
+// context's registers on that context's stack, inside the same margin
+// (#2447): the Cortex-M33's core frame with the floating-point
+// registers and its entry's saves, 208 bytes, riscv32's 128, rounded
+// up to 256. The rest of what an interrupt uses is on a stack of its
+// own (std/runtime/switch).
+const FreeLeafBudget = leafBudget - 256
+
+// leafLimit is the budget of the target being built: a none target's
+// takes interrupts on a context's stack, a wasm target's does not, and
+// keeps the hosted budget.
+func (g *Gen) leafLimit() int {
+	if g.info.Target.IsFreestanding() {
+		return FreeLeafBudget
+	}
+	return leafBudget
+}
 
 type leafInfo struct {
 	need     int  // bytes of stack below the caller this function may use
@@ -213,7 +235,7 @@ func (g *Gen) leafScan(fn *types.Func) (int, bool) {
 			}
 		}
 	})
-	if !ok || own+deepest > leafBudget {
+	if !ok || own+deepest > g.leafLimit() {
 		return 0, false
 	}
 	return own + deepest, true

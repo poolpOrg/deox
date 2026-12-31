@@ -1,3 +1,5 @@
+@build(os != "none" && os != "wasi")
+
 // What the apps' tests check through the exports, here without them.
 @test fn a_name_is_greeted() {
     assert(greeting("Swift") == "hello, Swift")

@@ -1,0 +1,95 @@
+// The deepest byte of a task's stack that one cryptographic operation
+// touches (#2405, the main lane's harness for #2358): `stack OP SIZE`
+// runs OP in a fresh task whose stack is SIZE bytes (DEOX_STACK set to
+// the same) and prints `OP R used N`, N the bytes from the stack's top
+// to its deepest non-zero byte. The stack is a fresh mapping, zeroed,
+// and aligned to its size, so that is as deep as the task went. The
+// keys that signing and verification use are made in main, outside the
+// task, so that each measures itself alone; `none` measures the task
+// and this program's own frames.
+import "crypto/mldsa"
+import "crypto/mlkem"
+import "crypto/slhdsa"
+import "ffi"
+import "os"
+import "strings"
+import "task"
+
+let mut size = 1048576
+
+fn deepest_used() -> int {
+    let mut a = [16]u8{}
+    a[0] = 1
+    let mut at: int = 0
+    unsafe { at = ffi.address[u8](&a[0]) }
+    let base = at - at % size
+    let mut i = base + 16384
+    unsafe {
+        while i < at {
+            if *ffi.ptr_at[u64](i) != 0 { break }
+            i += 8
+        }
+    }
+    return base + size - i
+}
+
+struct Keys {
+    k44: mldsa.PrivateKey44
+    k65: mldsa.PrivateKey65
+    k87: mldsa.PrivateKey87
+    s44: string
+    s65: string
+    s87: string
+}
+
+fn op(what: string, k: Keys) -> int {
+    match what {
+        "none"              => return 0
+        "mldsa_keygen44"    => return mldsa.generate44().public_key().bytes().len()
+        "mldsa_keygen65"    => return mldsa.generate65().public_key().bytes().len()
+        "mldsa_keygen87"    => return mldsa.generate87().public_key().bytes().len()
+        "mldsa_sign44"      => return (k.k44.sign("m", "") or "").len()
+        "mldsa_sign65"      => return (k.k65.sign("m", "") or "").len()
+        "mldsa_sign87"      => return (k.k87.sign("m", "") or "").len()
+        "mldsa_verify44"    => return if k.k44.public_key().verify("m", k.s44, "") { 1 } else { 0 }
+        "mldsa_verify65"    => return if k.k65.public_key().verify("m", k.s65, "") { 1 } else { 0 }
+        "mldsa_verify87"    => return if k.k87.public_key().verify("m", k.s87, "") { 1 } else { 0 }
+        "mlkem1024"         => {
+            let dk = mlkem.generate1024()
+            let (ss, ct) = dk.encapsulation_key().encapsulate()
+            return if (dk.decapsulate(ct) or "") == ss { 1 } else { 0 }
+        }
+        "slhdsa_sha2_128s"  => return slh(slhdsa.Set.Sha2_128s)
+        "slhdsa_sha2_256f"  => return slh(slhdsa.Set.Sha2_256f)
+        "slhdsa_shake_256f" => return slh(slhdsa.Set.Shake256f)
+        _                   => return -1
+    }
+}
+
+// Key generation, signing and verification with the set.
+fn slh(set: slhdsa.Set) -> int {
+    let sk = slhdsa.generate(set)
+    let sig = sk.sign("m", "") or ""
+    return if sk.public_key().verify("m", sig, "") { 1 } else { 0 }
+}
+
+fn main() {
+    let what = os.args().get(1) or ""
+    size = strings.parse_int(os.args().get(2) or "1048576") or 1048576
+    let k44 = mldsa.generate44()
+    let k65 = mldsa.generate65()
+    let k87 = mldsa.generate87()
+    let s44 = k44.sign("m", "") or ""
+    let s65 = k65.sign("m", "") or ""
+    let s87 = k87.sign("m", "") or ""
+    let keys = Keys{ k44: k44, k65: k65, k87: k87, s44: s44, s65: s65, s87: s87 }
+    let res = chan int(1)
+    let g = task.group()
+    g.start(fn() {
+        let r = op(what, keys)
+        println(f"{what} {r} used {deepest_used()}")
+        res <- r
+    })
+    discard <-res or -1
+    g.wait()
+}

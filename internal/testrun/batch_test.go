@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/parser"
 	"github.com/poolpOrg/deox/internal/target"
 )
 
@@ -722,6 +724,14 @@ pub fn set(k: Secret[u64]) {
 		{"an exported let mut, which its host may write", `@export("lvl")
 let mut lvl: i32 = 1
 `, "the package-level let mut lvl of example.com/m/dep", ""},
+		// An attribute that changes only where the binding lies is set
+		// back as the one without it (#2466: TestStdBatchState's scan
+		// read such a line as no let mut at all).
+		{"an aligned let mut", `@align(16)
+let mut buf: [4]u64 = [4]u64{}
+
+pub fn set(n: u64) => buf[0] = n
+`, "", "buf"},
 		{"a mutex", `import "sync"
 
 let guard = sync.mutex(0)
@@ -811,11 +821,66 @@ pub fn set(n: int) {
 	}
 }
 
+// TestBatchAlignedState: a package-level let mut whose declaration
+// begins with an attribute, @align(16), is set back before each test of
+// a batch as any other (cgen.BatchResets): a_sets changes it, b_reads
+// wants its first value, in order and reversed. Were it left as a_sets
+// left it, b_reads would see 9 in the batch and 5 in a process of its
+// own (#2466, the cross-talk TestStdBatchState's scan could not see).
+func TestBatchAlignedState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the launch logger is a shell script")
+	}
+	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
+		t.Skipf("no C compiler: %v", err)
+	}
+	log := filepath.Join(t.TempDir(), "launches")
+	logged := launchLogger(t, log)
+	root := batchFixture(t, map[string]string{
+		"deox.mod": "module example.com/m\n",
+		"p/p.dx": `@align(16)
+let mut level: [2]u64 = [5, 0]
+
+pub fn get() -> u64 => level[0]
+
+pub fn set(n: u64) {
+    level[0] = n
+}
+`,
+		"t/t_test.dx": `import "example.com/m/p"
+
+@test fn a_sets() {
+    p.set(9)
+    assert(p.get() == 9)
+}
+
+@test fn b_reads() {
+    assert(p.get() == 5, f"saw {p.get()}, want 5 as a process of its own does")
+}
+`,
+	})
+	for _, mode := range []string{"", "1", "reverse"} {
+		t.Setenv("DEOX_TEST_BATCH", mode)
+		var out strings.Builder
+		if _, err := Run(Options{StdRoot: "../../std", Exec: logged}, filepath.Join(root, "t"), &out); err != nil {
+			t.Fatalf("DEOX_TEST_BATCH=%q: %v\n%s", mode, err, out.String())
+		}
+		got, _ := keyedLaunches(t, log)
+		if v := verdicts(out.String()); v["a_sets"] != "ok" || v["b_reads"] != "ok" {
+			t.Errorf("DEOX_TEST_BATCH=%q: %v:\n%s", mode, v, out.String())
+		}
+		if mode != "" && len(got) != 1 {
+			t.Errorf("DEOX_TEST_BATCH=%s: launches %q, want the one batch", mode, got)
+		}
+	}
+}
+
 // TestStdBatchState: every package-level binding that can change in a
 // std package that std's own tests import is one the batch sets back
 // before each test, so that no std package's tests lose their batch to
 // it, on a device where the batch is the default: std/log's level and
-// stamps, internal/frames' buffer (#2263). The list the run finds is
+// stamps, internal/frames' buffer (#2263) and where its helper's calls
+// began (#2395). The list the run finds is
 // what the test names; a new binding that cannot be set back fails here,
 // and is set back by the batch, or its importers' tests keep a process
 // each, by choice and with its reason in batchRefusal.
@@ -850,37 +915,152 @@ func TestStdBatchState(t *testing.T) {
 		got = append(got, k)
 	}
 	sort.Strings(got)
-	const want = "internal/frames.snap log.stamps log.threshold"
+	const want = "internal/frames.calls_from internal/frames.calls_reach internal/frames.snap log.stamps log.threshold"
 	if strings.Join(got, " ") != want {
 		t.Errorf("std's bindings set back before each test: %q, want %q", strings.Join(got, " "), want)
 	}
 	// The checks above see std as this machine builds it. Every file of
 	// std, for whatever target, a _windows.dx or an _arm64.dx included,
-	// is read for a package-level let mut, which must be one of those
-	// (values' review of #2263).
-	var all []string
+	// is parsed for its package-level let muts (values' review of
+	// #2263): read as declarations, so that one whose line begins with
+	// an attribute, @export or @align, is seen as the compiler sees it
+	// (#2466: a scan of lines that began with `let mut` saw none of
+	// them), and a let mut in a comment is not. One in a file a hosted
+	// target builds must be one of those set back; one in a file that
+	// only freestanding targets build (none, wasi: a test binary there
+	// runs one test to a process, TestBatchEntryHostedOnly) is never in
+	// a batch, and must be named below with its reason: a binding is not
+	// left out by the scan's blindness, nor excused when a hosted build
+	// has it.
+	var hosted []target.Target
+	for _, tg := range target.All() {
+		if !tg.FreeRuntime() {
+			hosted = append(hosted, tg)
+		}
+	}
+	// A file a -with name selects, @build(with("blas")), is built by a
+	// hosted target when a build passes the name: each file is judged
+	// with no names and with every name std's @build lines use at once
+	// (rename's review), so that a let mut of std/linalg/blas is not
+	// taken for a freestanding one. That is every name at once and none:
+	// a file that wants one name without another, with("a") &&
+	// !with("b"), is true under neither, so a second name in std fails
+	// below until each subset of the names is judged here.
+	var files []string
+	withName := regexp.MustCompile(`with\("([^"]+)"\)`)
+	withSeen := map[string]bool{}
+	var withs []string
 	filepath.WalkDir("../../std", func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".dx") || strings.HasSuffix(p, "_test.dx") || strings.Contains(p, "/testdata/") {
 			return nil
 		}
+		files = append(files, p)
+		return nil
+	})
+	var batched, freeOnly []string
+	for _, p := range files {
 		b, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		pkg, _ := filepath.Rel("../../std", filepath.Dir(p))
-		for _, line := range strings.Split(string(b), "\n") {
-			rest, ok := strings.CutPrefix(strings.TrimPrefix(line, "pub "), "let mut ")
-			if !ok {
+		for _, m := range withName.FindAllSubmatch(b, -1) {
+			if !withSeen[string(m[1])] {
+				withSeen[string(m[1])] = true
+				withs = append(withs, string(m[1]))
+			}
+		}
+	}
+	for _, p := range files {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := parser.ParseFile(p, b)
+		if err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		onHosted := false
+		for _, tg := range hosted {
+			if !checker.FileSelectedFor(tg, filepath.Base(p)) {
 				continue
 			}
-			name := strings.FieldsFunc(rest, func(r rune) bool { return r == ':' || r == ' ' || r == '=' })[0]
-			all = append(all, filepath.ToSlash(pkg)+"."+name)
+			for _, with := range [][]string{nil, withs} {
+				keep := true
+				for _, a := range f.Attrs {
+					if a.Name == "build" && len(a.Args) == 1 {
+						ok, berr := checker.EvalBuild(tg, with, a.Args[0])
+						if berr != nil {
+							t.Fatalf("%s: @build: %s", p, berr.Msg)
+						}
+						keep = keep && ok
+					}
+				}
+				onHosted = onHosted || keep
+			}
+			if onHosted {
+				break
+			}
 		}
-		return nil
-	})
-	sort.Strings(all)
-	if strings.Join(all, " ") != want {
-		t.Errorf("std's package-level let muts, every target's files: %q, want %q", strings.Join(all, " "), want)
+		pkg, _ := filepath.Rel("../../std", filepath.Dir(p))
+		for _, decl := range f.Decls {
+			if v, ok := decl.(*ast.ValueDecl); ok && v.Mutable {
+				name := filepath.ToSlash(pkg) + "." + v.Name
+				if onHosted {
+					batched = append(batched, name)
+				} else {
+					freeOnly = append(freeOnly, name)
+				}
+			}
+		}
+	}
+	if len(withs) == 0 {
+		t.Errorf("no with(\"NAME\") found in std's @build lines: the judgement under -with names is not exercised")
+	}
+	if len(withs) > 1 {
+		sort.Strings(withs)
+		t.Errorf("std's @build lines name %d -with names, %q: the judgement above tries none and all at once, and a file that wants one without another is true under neither; judge each subset of them (rename's review of #2472)", len(withs), withs)
+	}
+	sort.Strings(batched)
+	if strings.Join(batched, " ") != want {
+		t.Errorf("std's package-level let muts that a hosted target builds, every target's files: %q, want %q", strings.Join(batched, " "), want)
+	}
+	// Those only freestanding targets build, each with its reason: a
+	// new one is named here when it is added, and one named that is gone
+	// or that a hosted target now builds fails.
+	const switchState = "runtime/switch's @export-ed state: runtime/switch builds for none alone"
+	freeOnlyWhy := map[string]string{
+		// switch.run's mark that the stacks are split, which
+		// interrupt_stack refuses after (#2457).
+		"runtime/switch.started": "runtime/switch builds for none alone",
+		// The contexts and stack pointers of the tasks switched, the
+		// ready set and the current and previous one, the count of
+		// switches, the trace's place and size, the period and its
+		// dither (#2447).
+		"runtime/switch.contexts":   switchState,
+		"runtime/switch.sps":        switchState,
+		"runtime/switch.made":       switchState,
+		"runtime/switch.ready_mask": switchState,
+		"runtime/switch.cur":        switchState,
+		"runtime/switch.prev":       switchState,
+		"runtime/switch.count":      switchState,
+		"runtime/switch.trace_at":   switchState,
+		"runtime/switch.trace_cap":  switchState,
+		"runtime/switch.period":     switchState,
+		"runtime/switch.dither":     switchState,
+		// The interrupt's own stack, its bounds and its canary (#2447).
+		"runtime/switch.irq_stack":  "the interrupt's stack, @align(16): runtime/switch builds for none alone",
+		"runtime/switch.irq_low":    switchState,
+		"runtime/switch.irq_top":    switchState,
+		"runtime/switch.irq_canary": switchState,
+	}
+	var named []string
+	for k := range freeOnlyWhy {
+		named = append(named, k)
+	}
+	sort.Strings(named)
+	sort.Strings(freeOnly)
+	if strings.Join(freeOnly, " ") != strings.Join(named, " ") {
+		t.Errorf("std's package-level let muts that only freestanding targets build: %q, named with a reason: %q", strings.Join(freeOnly, " "), strings.Join(named, " "))
 	}
 }
 

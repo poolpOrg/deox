@@ -12,6 +12,7 @@ import (
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/espimage"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
 )
@@ -89,12 +90,24 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		flags = append(flags, "-g")
 	}
 	flags = append(flags, tgt.CFlags()...)
-	if firmware {
-		// A section for each function and datum, so that the link
-		// keeps only what the program reaches.
-		flags = append(flags, "-ffunction-sections", "-fdata-sections")
+	// A section for each function and datum: so that a firmware's link
+	// keeps only what the program reaches, and so that every call,
+	// a static function's too, has a relocation the interrupt stack's
+	// check reads (checkIrqStack, #2447).
+	flags = append(flags, "-ffunction-sections", "-fdata-sections")
+	flags = append(flags, userCFlags()...)
+	// Every frame measured: a function whose frame is over half the
+	// margin split, its check made before its frame exists, and the
+	// runtime's frames within that half (#2358, internal/framesplit).
+	margin := framesplit.FreeMargin(flags)
+	flags = append(flags, "-fstack-usage")
+	if freeIsClang(cc) {
+		// Each function's frame in the object too, which the interrupt
+		// stack's check reads for a function the report leaves out:
+		// clang 18 writes no report line for one with no frame (#2478's
+		// dispatches). gcc has no such flag, and its report is whole.
+		flags = append(flags, "-fstack-size-section")
 	}
-	flags = append(flags, strings.Fields(os.Getenv("DEOX_CFLAGS"))...)
 	var objs []string
 	for _, unit := range []string{"prog", "deox_rt"} {
 		obj := filepath.Join(tmp, unit+".o")
@@ -102,16 +115,37 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		if unit == "prog" {
 			// The dialect of its inline assembly (cgen.AsmFlags).
 			args = append(args, cgen.AsmFlags(tgt, c)...)
+			src := filepath.Join(tmp, "prog.c")
+			measured, o, err := framesplit.Measure(func(text string) string {
+				return framesplit.ObjectName(tmp, "prog", cc[0], args, text)
+			}, framesplit.WriteTo(src), c, margin, framesplit.Compiler{CC: cc[0], Args: args, Target: tgt.String()}, func(out, _ string) (string, error) {
+				b, err := exec.Command(cc[0], append(append([]string{}, args...), "-c", src, "-o", out)...).CombinedOutput()
+				return string(b), err
+			}, framesplit.SplitC)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "compiling %s for %s failed:\n%s%s", unit, tgt, o, freestandingCCHint([]byte(o)))
+				quit(1)
+			}
+			objs = append(objs, measured)
+			continue
 		}
 		args = append(args, "-c", filepath.Join(tmp, unit+".c"), "-o", obj)
 		if o, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "compiling %s for %s failed:\n%s%s", unit, tgt, o, freestandingCCHint(o))
 			quit(1)
 		}
+		if err := framesplit.CheckObject(obj, margin/2); err != nil {
+			fmt.Fprintf(os.Stderr, "compiling %s for %s: %v\n", unit, tgt, err)
+			quit(1)
+		}
 		objs = append(objs, obj)
 	}
 	if ll != "" {
-		objs = append(objs, freestandingIR(ll, tmp, level, debug))
+		objs = append(objs, freestandingIR(ll, tmp, level, debug, margin))
+	}
+	if err := checkIrqStack(objs); err != nil {
+		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
+		quit(1)
 	}
 	joiner := append(append([]string{cc[0]}, cc[1:]...), "-r", "-nostdlib", "-o", out)
 	if len(cc) > 1 && strings.HasPrefix(cc[1], "--target=") {
@@ -152,7 +186,7 @@ func writeImage(elfOut string) {
 	if err != nil {
 		fatal(fmt.Errorf("the app image of %s: %v", elfOut, err))
 	}
-	if err := os.WriteFile(img, b, 0o644); err != nil {
+	if err := writeOutput(img, b, 0o644); err != nil {
 		fatal(err)
 	}
 }
@@ -224,13 +258,13 @@ func freestandingLibgcc(t target.Target) string {
 // the machine's flags the C units have (target.ArchFlags) and those of
 // $DEOX_CFLAGS (a kernel's -mgeneral-regs-only), and a frame pointer in
 // every function, as -fno-omit-frame-pointer gives the C units.
-func freestandingIR(ll, tmp, level string, debug bool) string {
+func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 	clang := os.Getenv("DEOX_CLANG")
 	if clang == "" {
 		clang = "clang"
 	}
 	args := append([]string{"--target=" + tgt.Triple(), level, "-Wno-override-module"}, tgt.ArchFlags()...)
-	for _, f := range strings.Fields(os.Getenv("DEOX_CFLAGS")) {
+	for _, f := range userCFlags() {
 		if strings.HasPrefix(f, "-m") {
 			args = append(args, f)
 		}
@@ -238,23 +272,38 @@ func freestandingIR(ll, tmp, level string, debug bool) string {
 	if debug {
 		args = append(args, "-g")
 	}
-	if firmware {
-		args = append(args, "-ffunction-sections", "-fdata-sections")
-	}
-	src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog_ll.o")
+	// As the C units' (checkIrqStack).
+	args = append(args, "-ffunction-sections", "-fdata-sections", "-fstack-size-section")
+	src := filepath.Join(tmp, "prog.ll")
 	// nounwind, as the C units' functions are without exceptions: a
 	// panic unwinds by the pad stack, never by tables, and arm's EHABI
 	// would otherwise name a personality routine no host links.
-	text := cgen.FunctionAttrs(cgen.FramePointers(ll), []string{"nounwind"})
-	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
-		fatal(err)
+	attrs := []string{"nounwind"}
+	if tgt.Resolve().Arch == "amd64" {
+		// And no red zone, as -mno-red-zone gives the C units: an
+		// interrupt's frame is pushed below the stack pointer, where a
+		// leaf function would keep its locals. A flag of clang's does not
+		// reach IR, whose functions carry it as an attribute (#2479,
+		// TestFreeIRNoRedZone).
+		attrs = append(attrs, "noredzone")
 	}
-	args = append(args, "-c", src, "-o", obj)
-	if o, err := exec.Command(clang, args...).CombinedOutput(); err != nil {
+	text := cgen.FunctionAttrs(cgen.FramePointers(ll), attrs)
+	// Measured and split as the C is (#2358).
+	args = append(args, "-fstack-usage")
+	ip := fmt.Sprintf("i%d", tgt.PointerBits())
+	measured, o, err := framesplit.Measure(func(t string) string {
+		return framesplit.ObjectName(tmp, "prog_ll", clang, args, t)
+	}, framesplit.WriteTo(src), text, margin, framesplit.Compiler{CC: clang, Args: args, Target: tgt.String()}, func(out, _ string) (string, error) {
+		b, err := exec.Command(clang, append(append([]string{}, args...), "-c", src, "-o", out)...).CombinedOutput()
+		return string(b), err
+	}, func(t string, fns map[string]int64) (string, map[string]int64, error) {
+		return framesplit.SplitIR(t, fns, ip, margin, true)
+	})
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "compiling the IR unit for %s failed:\n%s", tgt, o)
 		quit(1)
 	}
-	return obj
+	return measured
 }
 
 // freestandingCCHint is what a freestanding build adds when the C
@@ -268,6 +317,22 @@ func freestandingCCHint(out []byte) string {
 	}
 	return ""
 }
+
+// freeIsClang says whether cc, a freestanding build's compiler, is
+// clang, which takes -fstack-size-section: from its --version, once a
+// process.
+func freeIsClang(cc []string) bool {
+	key := strings.Join(cc, "\x00")
+	if v, ok := freeClang[key]; ok {
+		return v
+	}
+	out, _ := exec.Command(cc[0], append(append([]string{}, cc[1:]...), "--version")...).Output()
+	v := bytes.Contains(out, []byte("clang"))
+	freeClang[key] = v
+	return v
+}
+
+var freeClang = map[string]bool{}
 
 // freestandingCC is the compiler of a freestanding build: $CC when it is
 // set, the system's when the target is this machine's architecture,
@@ -337,7 +402,7 @@ func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".wasm"
 	}
-	cflags := strings.Fields(os.Getenv("DEOX_CFLAGS"))
+	cflags := userCFlags()
 	if tests {
 		// A page of tests reports what deox test does: a failed check
 		// with its values and place (deox_core.h, DX_SITES).
@@ -350,4 +415,57 @@ func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool
 		quit(1)
 	}
 	return cgen.JSFiles(info)
+}
+
+// switchIrqOwn is the share of std/runtime/switch's interrupt stack
+// (interrupt_stack_bytes, 2 KiB) the package keeps for what it runs
+// there itself; the other 1 KiB is for a host's handlers and their
+// nesting (docs/freestanding.md, "The interrupt's stack").
+const switchIrqOwn = 2048 - 1024
+
+// checkIrqStack refuses a build that uses std/runtime/switch whose
+// interrupt does more than the interrupt stack holds (#2447): the
+// deepest of the chains the entries run there, pick's unchecked
+// entry, the runtime's switch for an interrupt and the interrupt's
+// panic (dx_context_switch_irq, dx_panic_interrupt), measured from the
+// frames the compiler reported and the calls the objects make, must be
+// within switchIrqOwn. A flag that grows frames, -O0 or a sanitizer,
+// or an edit of the package or the runtime, can take it past. A build
+// whose objects do not define pick's unchecked entry does not use the
+// switch, and is not read.
+func checkIrqStack(objs []string) error {
+	g, err := framesplit.ObjectGraph(objs...)
+	if err != nil {
+		return fmt.Errorf("the interrupt stack's chains: %v", err)
+	}
+	if _, ok := g.Calls["runtime_switch_pick_unchecked"]; !ok {
+		return nil
+	}
+	var deepest int64
+	var through []string
+	for _, root := range []string{"runtime_switch_pick_unchecked", "dx_context_switch_irq", "dx_panic_interrupt"} {
+		if _, ok := g.Calls[root]; !ok {
+			return fmt.Errorf("runtime/switch's interrupt stack: the objects define runtime_switch_pick_unchecked and not %s, which its entries call", root)
+		}
+		d, path, err := g.Deepest(root)
+		if err != nil {
+			return fmt.Errorf("runtime/switch's interrupt stack: %v", err)
+		}
+		if root == "runtime_switch_pick_unchecked" && !g.Reaches(root, "dxe_runtime_switch_f_pick") {
+			// The face calls pick's body: a reading that does not see
+			// it would bound the stack by the face alone (#2478's
+			// dispatch).
+			return fmt.Errorf("runtime/switch's interrupt stack: the objects' relocations show no call from runtime_switch_pick_unchecked to pick's body, which it calls: the chain cannot be read")
+		}
+		if d > deepest {
+			deepest, through = d, path
+		}
+	}
+	if deepest > switchIrqOwn {
+		return fmt.Errorf("runtime/switch's interrupt runs %d bytes deep on its stack, over the %d the package keeps of its 2 KiB for itself, by %d, through %s (each function's frame in bytes, from the compiler's -fstack-usage): the frames of the package's interrupt or of the runtime grew past its share, through $DEOX_CFLAGS (a sanitizer, -O0) or an edit of std/runtime/switch or the runtime; a larger switch.interrupt_stack does not change the share, which is the package's own (docs/freestanding.md, \"The interrupt's stack\")", deepest, switchIrqOwn, deepest-switchIrqOwn, strings.Join(through, " > "))
+	}
+	// As the build says a @nopanic export's bound: what the host, and
+	// cmd/deox's TestSwitchIrqSum, read.
+	fmt.Fprintf(os.Stderr, "deox: runtime/switch's interrupt runs at most %d bytes deep on its interrupt stack, of the %d it keeps for itself, room %d: %s\n", deepest, switchIrqOwn, switchIrqOwn-deepest, strings.Join(through, " > "))
+	return nil
 }

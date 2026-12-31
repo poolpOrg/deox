@@ -54,6 +54,7 @@ import "strings"
 // A seal or an open, from a function that holds no secret.
 @noinline
 fn call(key: string, nonce: string, data: string, opening: bool) -> string {
+    frames.calls()
     if opening { return open(key, nonce, data, "aad") or panic("open") }
     return seal(key, nonce, data, "aad") or panic("seal")
 }

@@ -176,8 +176,10 @@ func TestSecretFieldWipes(t *testing.T) {
 	// The C of either backend: the List's drop, the channel's making,
 	// the box's drop, and the keyed type's drop helper, which zeroes the
 	// value once the drop method has run. drop is how the helper calls
-	// the drop method: by address in the C backend (#1509, byPtr), by
-	// value from the LLVM backend's C, whose methods are LLVM functions.
+	// the drop method: by address (#1509, byPtr), from the LLVM
+	// backend's C too, whose methods are LLVM functions behind C faces
+	// that take it so since #2395; by value there before, a copy of
+	// the secret in the helper's frame.
 	containers := func(t *testing.T, c, drop string) {
 		after := drop + "\n\tdx_rt_wipe(&(*v), sizeof (*v));"
 		for _, s := range []string{
@@ -222,7 +224,7 @@ func TestSecretFieldWipes(t *testing.T) {
 			t.Fatal(err)
 		}
 		count(t, ll, "@ll_dxe_main_f_", "i1 true)")
-		containers(t, bc, "_drop((*v));")
+		containers(t, bc, "_drop(&(*v));")
 		if !strings.Contains(ll, "call void @dx_list_grow_wipe(") {
 			t.Errorf("the IR's push does not grow by dx_list_grow_wipe")
 		}

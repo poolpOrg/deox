@@ -1,0 +1,266 @@
+// Operations the checker proves cannot trap (Info.SafeOps) are written
+// without their helper's check (provenArith, #2473): a shift by a count
+// masked below the width, a division by a divisor tested not zero (at
+// least 1 for a signed one), an unsigned remainder by one, and a signed
+// value proven at least zero converted to an unsigned type as wide. Each
+// must give the value the helper gives the same operands, which reach
+// it through a call that carries no fact (opaque_*), for every integer
+// kind at its limits.
+fn opaque_i8(v: i8) -> i8 => v
+fn opaque_i16(v: i16) -> i16 => v
+fn opaque_i32(v: i32) -> i32 => v
+fn opaque_i64(v: i64) -> i64 => v
+fn opaque_int(v: int) -> int => v
+fn opaque_u8(v: u8) -> u8 => v
+fn opaque_u16(v: u16) -> u16 => v
+fn opaque_u32(v: u32) -> u32 => v
+fn opaque_u64(v: u64) -> u64 => v
+fn opaque_int_count(v: int) -> int => v
+fn check_i8(x: i8, n: int, d: i8) -> int {
+    let mut bad = 0
+    if x << (n & 7) != x << opaque_int_count(n & 7) {
+        bad += 1
+    }
+    if x >> (n & 7) != x >> opaque_int_count(n & 7) {
+        bad += 1
+    }
+    if d >= 1 {
+        if x / d != x / opaque_i8(d) {
+            bad += 1
+        }
+    }
+    return bad
+}
+fn check_i16(x: i16, n: int, d: i16) -> int {
+    let mut bad = 0
+    if x << (n & 15) != x << opaque_int_count(n & 15) {
+        bad += 1
+    }
+    if x >> (n & 15) != x >> opaque_int_count(n & 15) {
+        bad += 1
+    }
+    if d >= 1 {
+        if x / d != x / opaque_i16(d) {
+            bad += 1
+        }
+    }
+    return bad
+}
+fn check_i32(x: i32, n: int, d: i32) -> int {
+    let mut bad = 0
+    if x << (n & 31) != x << opaque_int_count(n & 31) {
+        bad += 1
+    }
+    if x >> (n & 31) != x >> opaque_int_count(n & 31) {
+        bad += 1
+    }
+    if d >= 1 {
+        if x / d != x / opaque_i32(d) {
+            bad += 1
+        }
+    }
+    return bad
+}
+fn check_i64(x: i64, n: int, d: i64) -> int {
+    let mut bad = 0
+    if x << (n & 63) != x << opaque_int_count(n & 63) {
+        bad += 1
+    }
+    if x >> (n & 63) != x >> opaque_int_count(n & 63) {
+        bad += 1
+    }
+    if d >= 1 {
+        if x / d != x / opaque_i64(d) {
+            bad += 1
+        }
+    }
+    return bad
+}
+fn check_int(x: int, n: int, d: int) -> int {
+    let mut bad = 0
+    if x << (n & 63) != x << opaque_int_count(n & 63) {
+        bad += 1
+    }
+    if x >> (n & 63) != x >> opaque_int_count(n & 63) {
+        bad += 1
+    }
+    if d >= 1 {
+        if x / d != x / opaque_int(d) {
+            bad += 1
+        }
+    }
+    return bad
+}
+fn check_u8(x: u8, n: int, d: u8) -> int {
+    let mut bad = 0
+    if x << (n & 7) != x << opaque_int_count(n & 7) {
+        bad += 1
+    }
+    if x >> (n & 7) != x >> opaque_int_count(n & 7) {
+        bad += 1
+    }
+    if d != 0 {
+        if x / d != x / opaque_u8(d) {
+            bad += 1
+        }
+        if x % d != x % opaque_u8(d) {
+            bad += 1
+        }
+    }
+    return bad
+}
+fn check_u16(x: u16, n: int, d: u16) -> int {
+    let mut bad = 0
+    if x << (n & 15) != x << opaque_int_count(n & 15) {
+        bad += 1
+    }
+    if x >> (n & 15) != x >> opaque_int_count(n & 15) {
+        bad += 1
+    }
+    if d != 0 {
+        if x / d != x / opaque_u16(d) {
+            bad += 1
+        }
+        if x % d != x % opaque_u16(d) {
+            bad += 1
+        }
+    }
+    return bad
+}
+fn check_u32(x: u32, n: int, d: u32) -> int {
+    let mut bad = 0
+    if x << (n & 31) != x << opaque_int_count(n & 31) {
+        bad += 1
+    }
+    if x >> (n & 31) != x >> opaque_int_count(n & 31) {
+        bad += 1
+    }
+    if d != 0 {
+        if x / d != x / opaque_u32(d) {
+            bad += 1
+        }
+        if x % d != x % opaque_u32(d) {
+            bad += 1
+        }
+    }
+    return bad
+}
+fn check_u64(x: u64, n: int, d: u64) -> int {
+    let mut bad = 0
+    if x << (n & 63) != x << opaque_int_count(n & 63) {
+        bad += 1
+    }
+    if x >> (n & 63) != x >> opaque_int_count(n & 63) {
+        bad += 1
+    }
+    if d != 0 {
+        if x / d != x / opaque_u64(d) {
+            bad += 1
+        }
+        if x % d != x % opaque_u64(d) {
+            bad += 1
+        }
+    }
+    return bad
+}
+fn conv(xs: []u8) -> u64 => xs.len() as u64
+
+fn main() {
+    let mut bad = 0
+    let mut checks = 0
+    let xs_i8 = [i8.min, -5, -1, 0, 1, 7, i8.max]
+    let ds_i8 = [i8.min, -3, -1, 0, 1, 2, 3, 10, i8.max]
+    for x in xs_i8 {
+        for n in 0..8 {
+            for d in ds_i8 {
+                bad += check_i8(x, n, d)
+                checks += 1
+            }
+        }
+    }
+    let xs_i16 = [i16.min, -5, -1, 0, 1, 7, i16.max]
+    let ds_i16 = [i16.min, -3, -1, 0, 1, 2, 3, 10, i16.max]
+    for x in xs_i16 {
+        for n in 0..16 {
+            for d in ds_i16 {
+                bad += check_i16(x, n, d)
+                checks += 1
+            }
+        }
+    }
+    let xs_i32 = [i32.min, -5, -1, 0, 1, 7, i32.max]
+    let ds_i32 = [i32.min, -3, -1, 0, 1, 2, 3, 10, i32.max]
+    for x in xs_i32 {
+        for n in 0..32 {
+            for d in ds_i32 {
+                bad += check_i32(x, n, d)
+                checks += 1
+            }
+        }
+    }
+    let xs_i64 = [i64.min, -5, -1, 0, 1, 7, i64.max]
+    let ds_i64 = [i64.min, -3, -1, 0, 1, 2, 3, 10, i64.max]
+    for x in xs_i64 {
+        for n in 0..64 {
+            for d in ds_i64 {
+                bad += check_i64(x, n, d)
+                checks += 1
+            }
+        }
+    }
+    let xs_int = [int.min, -5, -1, 0, 1, 7, int.max]
+    let ds_int = [int.min, -3, -1, 0, 1, 2, 3, 10, int.max]
+    for x in xs_int {
+        for n in 0..64 {
+            for d in ds_int {
+                bad += check_int(x, n, d)
+                checks += 1
+            }
+        }
+    }
+    let xs_u8 = [0, 1, 5, 200, u8.max]
+    let ds_u8 = [0, 1, 2, 3, 10, u8.max]
+    for x in xs_u8 {
+        for n in 0..8 {
+            for d in ds_u8 {
+                bad += check_u8(x, n, d)
+                checks += 1
+            }
+        }
+    }
+    let xs_u16 = [0, 1, 5, 1000, u16.max]
+    let ds_u16 = [0, 1, 2, 3, 10, u16.max]
+    for x in xs_u16 {
+        for n in 0..16 {
+            for d in ds_u16 {
+                bad += check_u16(x, n, d)
+                checks += 1
+            }
+        }
+    }
+    let xs_u32 = [0, 1, 5, 1000, u32.max]
+    let ds_u32 = [0, 1, 2, 3, 10, u32.max]
+    for x in xs_u32 {
+        for n in 0..32 {
+            for d in ds_u32 {
+                bad += check_u32(x, n, d)
+                checks += 1
+            }
+        }
+    }
+    let xs_u64 = [0, 1, 5, 1000, u64.max]
+    let ds_u64 = [0, 1, 2, 3, 10, u64.max]
+    for x in xs_u64 {
+        for n in 0..64 {
+            for d in ds_u64 {
+                bad += check_u64(x, n, d)
+                checks += 1
+            }
+        }
+    }
+    let b = [3]u8{}
+    if conv(b[..]) != 3 {
+        bad += 1
+    }
+    println(f"provenops: {checks} checks, {bad} differ")
+}

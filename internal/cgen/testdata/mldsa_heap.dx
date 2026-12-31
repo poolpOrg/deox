@@ -1,0 +1,37 @@
+// The program TestMLDSAHeap runs under the allocator shim
+// (testdata/heapscan.c): `mldsa_heap WHAT` with an ML-DSA-65 key made
+// from a fixed seed. WHAT is bytes (print the expanded key in hex, for
+// the test to find s1 in it, with no shim), keygen (make the key, whose
+// workspace holds s1 as sampled), expanded (read the key back from its
+// expanded bytes, whose workspace holds s1 as decoded), or control (make
+// the key, then decode s1 from its bytes into a List of u32 and drop
+// it: the shim must see that block). A workspace is wiped before its
+// operation returns (#2405), so key generation and reading an expanded
+// key give back no block that holds s1.
+import "crypto/mldsa"
+import "encoding/hex"
+import "os"
+
+fn main() {
+    let what = os.args()[1]
+    let sk = mldsa.private_key65("0123456789abcdef0123456789abcdef") or panic("a seed of 32 bytes")
+    if what == "bytes" { println(hex.encode(sk.bytes())) }
+    if what == "expanded" {
+        let back = mldsa.private_key65_expanded(sk.bytes()) or panic("its own expanded key")
+        println(f"{what} {back.bytes().len()}")
+    }
+    if what == "control" {
+        // s1's first polynomial as key generation sampled it: η - v
+        // modulo q of each half-byte v of the key's s1 bytes, from 128.
+        let b = sk.bytes()
+        let mut l = List[u32].with_capacity(256)
+        for i in 0..128 as int {
+            let lo = b[128 + i] as u32 & 15
+            let hi = b[128 + i] as u32 >> 4
+            l.push((8380417 + 4 - lo) % 8380417)
+            l.push((8380417 + 4 - hi) % 8380417)
+        }
+        println(f"{what} {l.len()}")
+    }
+    if what == "keygen" { println(f"{what} {sk.public_key().bytes().len()}") }
+}

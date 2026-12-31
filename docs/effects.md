@@ -186,10 +186,48 @@ The prologue check of §6.1 panics, so a `@nopanic` function may not
 recurse, but into itself under `@bound(n)`, which its bound counts as
 `n` frames ("Bounded time" below), and may call only what the checker
 can see: no function
-value without a bound, no interface method without a declared effect.
+value without a bound, no interface method without a declared effect,
+and no method through an interface value at all: the vtable reaches
+the method's own prologue check, which can panic, and its stack is not
+in the caller's bound. A method the interface declares the effect on
+is called through a bound, `[F: Filter](f: mut F)`, which is the
+type's own method, per instance (#2418).
 Its calls form a tree whose frames have a bound, computed as `leaf.go`
 bounds an unchecked function's: twice every parameter and local, four
 times every aggregate an expression makes, 32 bytes an expression.
+
+A method called through a bound in a generic `@nopanic` or
+`@realtime` function is the instance's type's own: the checker puts it
+in the tree at each instantiation, with what it calls, so that the
+instance calls its body without a check and its stack is in the bound,
+the largest over the instances (#2418). Through a handle to the type,
+`shared F`, the bound's declared effect is read as well (#2474).
+
+A function value a `@nopanic` function passes to a function of the
+tree, for a borrowed `fn` parameter or a type parameter bounded by a
+`fn` type, or to a function value it calls, runs during that call
+(#2418). The caller's bound counts its stack on top of the callee's,
+summed over what the call passes, since one may run inside another.
+
+- **A face.** A function, or a closure written at the call, is passed
+  as a face, which calls its body without a check, where the callee
+  does nothing with the parameter but call it, or pass it on to a
+  callee that keeps the same rule. A face reaches no builtin, no C
+  function and no closure, so the runtime never calls one.
+- **The ordinary value.** Anywhere else, when the callee calls the
+  parameter in a closure for one, or when the function holds a secret,
+  it is the ordinary value. Its entry checks the stack, and the check
+  cannot fail: the stack it checks is in the bound.
+- **Refused.** A value whose function is not known where it is passed,
+  `h.f`, is refused, and the message names it. A parameter passed on
+  is counted by the caller that passed it.
+- **Recursion through the argument.** `apply(down, x)` in `down`
+  needs `@bound(n)`, and each level counts apply's chain. Through a
+  function value, the stack on each level is not known, and it is
+  refused.
+
+A function without the effect passes the ordinary value: its entry
+checks its own stack, as any call from such a function does.
 
 The check moves to the caller. A function without the effect checks,
 before it calls a `@nopanic` one, that the bound fits below the stack
@@ -198,6 +236,19 @@ unchecked. A `@nopanic` caller adds the callee's bound to its own.
 When C calls one directly, as an interrupt does, the stack is the
 host's to give (docs/freestanding.md), and `deox build` reports each
 exported function's bound.
+
+A gap, as of 31 December 2026 (#2418): a `@nopanic` function's entry
+checks a bound that cgen estimates from the source. A callee that the C
+compiler or LLVM inlines into a recursive `@bound(n)` body is counted in
+it once but paid at every level. A `@bound(100)` function calling an
+`@inline` callee with a 16 KB local overran a 512 KiB task stack that
+passed the check, ending in SIGSEGV with no panic message: built with
+the C backend in release, and with LLVM in fast and release; the C
+backend's fast build did not inline it. On a none target, which has no
+guard page, such an overrun would write below the stack (not run).
+Whether a non-recursive tree's estimate covers its measured frames is
+not checked yet. A frame over half the margin outside a `@nopanic` tree
+has been split and checked whole since #2396.
 
 Nothing below a `@nopanic` function can unwind, so one that owns
 values registers no handler on the pad stack (§7.6): a push and a pop
@@ -230,7 +281,9 @@ keep:
   declares it on the method: `interface Filter { @realtime fn
   run(mut, buf: mut []f32) }`. A type satisfies the interface only if
   its method keeps it, checked where the type is converted to the
-  interface or claims it (`struct Biquad : Filter`).
+  interface or claims it (`struct Biquad : Filter`). Under `@nopanic`
+  and `@realtime` such a method is called through the bound, not an
+  interface value, whose call is refused there ("Stacks" above).
 - An effect is also a marker bound: `T: copyable + noalloc` says that
   copying, dropping, and the equality, order, hash and formatting the
   other markers give keep `@noalloc` for `T`. `int` satisfies every
@@ -759,7 +812,14 @@ Each step stands alone, with its own test:
    open question below. An exported `@nopanic` function's stack bound
    is `cgen.StackBounds`, which a freestanding `deox build` prints on
    standard error: `deox: on_tick is @nopanic and checks no stack: it
-   and its calls use at most N bytes below its caller`. Tested by
+   and its calls use at most N bytes below its caller`.
+   A gap, as of 31 December 2026 (#2418): that bound is estimated from
+   the source, and a callee the C compiler or LLVM inlines into a
+   recursive `@bound(n)` body is counted in it once but paid at every
+   level, so such a tree can overrun the stack the report asks for; a
+   non-recursive tree's estimate is not yet checked against its measured
+   frames ("Stacks" above).
+   Tested by
    `TestFreestanding`: `prog.dx` exports `on_tick`, `@nopanic
    @noblock`, which calls sha256's `@realtime` `new` and `block_size`;
    the host calls it through a weak symbol before `dx_start`, as an
@@ -1130,7 +1190,7 @@ most `n` rounds:
 
 ```
 @realtime
-fn settle(state: mut Filter) -> f32 {
+fn settle[S: Solver](state: mut S) -> f32 {
     let mut err = state.error()
     @bound(16) while err > eps {
         err = state.refine()
@@ -1143,6 +1203,9 @@ Before a function, it promises at most `n` calls of itself under one
 another. The function may then call itself, under `@realtime` and
 under `@nopanic`, and the bound of its stack ("Stacks" above) counts
 `n` of its own frames and the deepest chain under the innermost one.
+A gap, as of 31 December 2026 (#2418): a callee the C compiler or LLVM
+inlines into such a body is counted once but paid at every level
+("Stacks" above).
 Two functions that call each other are still refused: one function
 under `@bound` is the form to write them in. `@bound` is the only
 attribute a statement takes (SYNTAX §16), and `deox fmt` writes it on

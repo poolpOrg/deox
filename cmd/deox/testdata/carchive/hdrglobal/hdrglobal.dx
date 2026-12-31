@@ -1,0 +1,9 @@
+// An exported value named after a plain global the C library's headers
+// declare, on glibc and on Darwin alike (unistd.h's char *optarg): the
+// build says so in deox's words (#2277). stdout, hdrvalue's, is a macro
+// on Darwin (#define stdout __stdoutp), so its words there are the
+// macro's.
+import "ffi"
+
+@export("optarg")
+let shown: ffi.c_int = 1

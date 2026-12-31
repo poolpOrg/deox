@@ -27,6 +27,7 @@ import "strings"
 
 @noinline
 fn frame_call(key: string, msg: string) -> string {
+    frames.calls()
     let dk = decapsulation_key768(key) or panic("key")
     let (expected, ct) = dk.encapsulation_key().encapsulate_derand(msg[..32]) or panic("encapsulate")
     let got = dk.decapsulate(ct) or panic("decapsulate")
