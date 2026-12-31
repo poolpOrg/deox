@@ -96,7 +96,56 @@ _Static_assert(DX_STACK_MARGIN >= 8 * 1024, "DX_STACK_MARGIN is below the 8 KiB 
 /* The margin, for the LLVM backend's IR (llvm.go, stackCheck). */
 extern const uintptr_t dx_stack_margin;
 __attribute__((noreturn)) void dx_stack_overflow(void);
-#define DX_STACK_CHECK() do { if (__builtin_expect((uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN, 0)) dx_stack_overflow(); } while (0)
+/* The stack pointer once the frame is made (#2358), as on hosted targets
+ * (deox.h): measuring the frame's top, a frame larger than the margin
+ * passed while its locals reached below the limit. The local's address
+ * is an input of the read, so the frame exists before it wherever the
+ * compiler puts the prologue. wasm reads the frame address (below): its stack
+ * is linear memory under __stack_pointer, which no register move reads. */
+#if defined(__x86_64__)
+#define DX_READ_SP(v, p) __asm__ volatile("{mov %%rsp, %0|mov %0, rsp}" : "=r"(v) : "r"(p))
+#elif defined(__i386__)
+#define DX_READ_SP(v, p) __asm__ volatile("{mov %%esp, %0|mov %0, esp}" : "=r"(v) : "r"(p))
+#elif defined(__aarch64__) || defined(__arm__)
+#define DX_READ_SP(v, p) __asm__ volatile("mov %0, sp" : "=r"(v) : "r"(p))
+#elif defined(__riscv)
+#define DX_READ_SP(v, p) __asm__ volatile("mv %0, sp" : "=r"(v) : "r"(p))
+#elif defined(__wasm__)
+/* wasm: the frame address, which there is the stack pointer once the
+ * frame is made (main's form). The local's address made every checked
+ * function keep a frame in linear memory, and a page grew by up to 1%
+ * (#2396's ready run). */
+#define DX_READ_SP(v, p) ((void)(p), (v) = (uintptr_t)__builtin_frame_address(0))
+#else
+#define DX_READ_SP(v, p) ((v) = (uintptr_t)(p))
+#endif
+#define DX_STACK_CHECK() do { char probe_; uintptr_t sp_; DX_READ_SP(sp_, &probe_); if (__builtin_expect(sp_ < dx_stack_limit + DX_STACK_MARGIN, 0)) dx_stack_overflow(); } while (0)
+/* A function whose frame is larger than half the margin is split by the
+ * driver (internal/framesplit), as on hosted targets (deox.h): the
+ * wrapper checks with DX_FRAME_NEED that the body's frame, n bytes as
+ * the compiler measured it, fits above the limit and the margin before
+ * the body, DX_FRAME_BODY, exists. Before the first spill of a frame
+ * that would pass its own check too late (Thumb-1 spills before an
+ * after-frame check). A limit of 0 checks nothing. */
+#define DX_FRAME_NEED(n) do { char probe_; uintptr_t sp_; DX_READ_SP(sp_, &probe_); if (__builtin_expect(dx_stack_limit != 0 && sp_ < dx_stack_limit + DX_STACK_MARGIN + (uintptr_t)(n), 0)) dx_stack_overflow(); } while (0)
+#if defined(__clang__)
+#define DX_FRAME_BODY __attribute__((noinline))
+#else
+#define DX_FRAME_BODY __attribute__((noinline, noclone))
+#endif
+/* A split function's inline copy, which the other split bodies call so
+ * that its frame merges into theirs, checked by their wrappers: it never
+ * has a definition of its own (#2396). gcc makes a failure to inline an
+ * always_inline function an error, and emits no unused static one;
+ * clang's GNU extern inline is never emitted, so a call it did not
+ * inline is an undefined symbol at the link, naming the copy. clang
+ * takes the latter without a word where gcc warns of the statics such a
+ * copy uses. */
+#if defined(__clang__)
+#define DX_FRAME_COPY extern inline __attribute__((gnu_inline, always_inline))
+#else
+#define DX_FRAME_COPY static inline __attribute__((always_inline))
+#endif
 /* The check before entering what a @nopanic function reaches, which
  * has none of its own (docs/effects.md): need bytes, with the margin
  * under them. */

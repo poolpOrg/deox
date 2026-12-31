@@ -322,7 +322,9 @@ __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
 	out(2, "\n", 1);
 #ifdef HOST_GOES_ON
 	if (near_armed) HOST_LONGJMP(near);
-	if (after_panic) HOST_LONGJMP(resume);
+	/* Once: a program that panics again in after_panic ends here. */
+	static int resumed;
+	if (after_panic && !resumed++) HOST_LONGJMP(resume);
 #endif
 	quit(3);
 }
@@ -349,9 +351,16 @@ __attribute__((noreturn)) void host_main(void) {
 	}
 	if (after_panic) {
 #ifdef HOST_GOES_ON
-		dx_stack_limit = (unsigned long)__builtin_frame_address(0) - 128 * 1024;
+		static unsigned long host_limit;
+		host_limit = (unsigned long)__builtin_frame_address(0) - 128 * 1024;
+		dx_stack_limit = host_limit;
 		if (HOST_SETJMP(resume) == 0) dx_start();
 		else {
+			/* A host that goes on sets its limit again: an overflow's
+			 * panic left it lowered by half the margin, for the
+			 * panic's own way here (deox_free.c, dx_stack_overflow;
+			 * docs/freestanding.md, "Stacks"). */
+			dx_stack_limit = host_limit;
 			if (residue_base) {
 				/* A host on another stack, which has another limit:
 				 * nothing written, the key still below, the record kept

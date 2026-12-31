@@ -401,6 +401,18 @@ jobs:
           - {part: heavy, shard: 1/3}
           - {part: heavy, shard: 2/3}
           - {part: heavy, shard: 3/3}
+    # A name for each unit share's weights line (the weights step): a
+    # matrix's legs share the job's outputs, and a leg sets only its own,
+    # an empty one not being set, so none overwrites another's.
+    outputs:
+      weights_1: ${{ steps.weights.outputs.weights_1 }}
+      weights_2: ${{ steps.weights.outputs.weights_2 }}
+      weights_3: ${{ steps.weights.outputs.weights_3 }}
+      weights_4: ${{ steps.weights.outputs.weights_4 }}
+      weights_5: ${{ steps.weights.outputs.weights_5 }}
+      weights_6: ${{ steps.weights.outputs.weights_6 }}
+      weights_7: ${{ steps.weights.outputs.weights_7 }}
+      weights_8: ${{ steps.weights.outputs.weights_8 }}
     runs-on: ubuntu-24.04
     # 35: a test the change edits runs whole (go test -timeout 20m) after
     # the share's -short run (5m), and its tools may be installed first.
@@ -543,6 +555,22 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           QUICK_SHARD: ${{ matrix.shard }}
+      # An edited driver test of 30 s or more with no weight in
+      # driver_weights (scripts/ci-quick.sh, weights_note): its lines, as
+      # the job's output weights_K for unit share K, one line with " ## "
+      # between them, for "all checks" to say again where authors and the
+      # leader read.
+      - name: The driver weights this share's tests need
+        id: weights
+        if: ${{ always() && matrix.part == 'unit' }}
+        # Never a red of quick, which is required.
+        continue-on-error: true
+        env:
+          QUICK_SHARD: ${{ matrix.shard }}
+        run: |
+          f=$RUNNER_TEMP/quick-weights.txt
+          [ -s "$f" ] || exit 0
+          echo "weights_${QUICK_SHARD%/*}=$(sort -u "$f" | awk 'NR > 1 { printf " ## " } { printf "%s", $0 }')" >> "$GITHUB_OUTPUT"
 
   # quick's lint part (scripts/ci-quick.sh lint: deox fmt on the changed
   # files, the lists the scripts keep in agreement, ci-quick-test), as a
@@ -2631,6 +2659,25 @@ jobs:
     # 5-minute timeout on 15 December, #1816).
     timeout-minutes: 2
     steps:
+      # The quick unit shares' weightless driver tests (weights_note in
+      # scripts/ci-quick.sh, through quick's outputs weights_1 to 8): a
+      # warning here and a line of the verdict's summary, never a red,
+      # nor a skip of the verdict's steps below (it goes on on error).
+      - name: The driver weights this change's tests need
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          # Quoted: " #" would begin a YAML comment, cutting the expression.
+          WEIGHTS: "${{ join(needs.quick.outputs.*, ' ## ') }}"
+        run: |
+          w=$WEIGHTS
+          while [ -n "$w" ]; do
+            line=${w%% ## *}
+            case "$w" in *' ## '*) w=${w#* ## } ;; *) w= ;; esac
+            [ -n "$line" ] || continue
+            echo "::warning title=driver weights::$line"
+            printf '%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+          done
       # Never skipped: GitHub counts a skipped required check as passed,
       # and on 7 December #1051 merged on its draft run's skipped
       # "all checks" while the real run had not started. A draft's
