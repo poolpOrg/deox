@@ -5207,7 +5207,11 @@ come from and a name. <code>pkg-config:</code> asks pkg-config (<code>$PKG_CONFI
 <code>pkg-config</code> on <code>PATH</code>): its <code>--cflags</code> go to clang when a header is
 imported (§9) by a package that links it, and to the C compiler of each
 unit; its <code>--libs</code> go to the link. What it says is part of the build
-cache's key, so an upgraded library rebuilds. A package it does not find
+cache's key, so an upgraded library rebuilds. A gap, as of 31 December
+2026 (#2475): a library whose flags stay the same is not in the key, so
+a static archive replaced in place (<code>-L dir -lname</code>, <code>lib/libname.a</code>
+built again) gives the executable linked from the archive before, from
+the cache; a shared library, read when the program runs, is current. A package it does not find
 is an error at the line, with its message and the command that installs
 the package. <code>framework:</code> is a macOS framework: on another system it is
 an error, and the line belongs in a <code>_darwin.dx</code> file (§8.5). Another
@@ -5474,7 +5478,19 @@ the importing package's directory is on the include path. A path with
 a directory part, <code>import "SDL3/SDL.h"</code>, binds the headers of that
 directory with it, since an umbrella header declares little itself. A call into
 it is a foreign call, in <code>unsafe</code>, and the library is linked with
-<code>link "z"</code> as for declarations written by hand. A binding is kept for as
+<code>link "z"</code> as for declarations written by hand. The generated C does
+not include the header: what it declares reaches each unit as the
+binding, its macros as constants and its structs with their layout, so
+an edit of the header, or of one it includes, that changes them changes
+the unit's text and so its key, and one that does not changes no object
+(TestOwnHeaderRebuilds, #2426). That holds from one <code>deox build</code>, <code>run</code>
+or <code>test</code> to the next, each of which binds a header once. A gap, as of
+31 December 2026 (#2426): a <code>deox repl</code> session and the language server
+keep a header's binding by the header's own path, size and time, below:
+the REPL builds each input with it, and the language server's
+diagnostics, hovers and completions come from it, so an edit of a
+header it includes, or one that keeps the header's size and time, is
+not seen until the session or the server starts again. A binding is kept for as
 long as the process runs, by the header's path, size and time, so a
 language server reads each header once. Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
