@@ -1039,7 +1039,7 @@ go_test() {
 		local missing=''
 		[ "$kind" = "edited by this change, before any install" ] && missing=$(missing_tools "$log")
 		if [ -n "$missing" ]; then
-			fail_run "$kind: go test $1: $(awk '{ t = $1; $1 = ""; sub(/^ /, ""); printf "%s%s failed for a missing tool (%s)", (NR > 1 ? "; " : ""), t, $0 }' <<< "$missing") instead of skipping: t.Skipf(\"no %s\", tool) when exec.LookPath finds none, and the pass with its job's tools will run it"
+			fail_run "$kind: go test $1: $(awk '{ t = $1; $1 = ""; sub(/^ /, ""); printf "%s%s failed with a tool not found (%s)", (NR > 1 ? "; " : ""), t, $0 }' <<< "$missing"): a test that needs a tool skips without it, t.Skipf(\"no %s\", tool) when exec.LookPath finds none, and the pass with its job's tools will run it; if the tool is not why it failed, its log says what is"
 			# The rest of test_failure's line stays: another test's
 			# failure, a build failure, a timeout, a skip not allowed.
 			local part rest='' generic

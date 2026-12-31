@@ -652,17 +652,17 @@ mt() { (eval "$(sed -n '/^ere_quote()/,/^}/p; /^missing_tools()/,/^}/p; /^test_f
 # shellcheck disable=SC2016 # $PATH is go test's text
 printf '=== RUN   TestLLD\n    lld_test.go:20: exec: "ld.lld": executable file not found in $PATH\n--- FAIL: TestLLD (0.01s)\n=== RUN   TestBoth\n=== RUN   TestBoth/x\n    b_test.go:9: exec: "clang": executable file not found in $PATH\n    b_test.go:9: exec: "riscv64-linux-gnu-gcc": executable file not found in $PATH\n    --- FAIL: TestBoth/x (0.00s)\n--- FAIL: TestBoth (0.00s)\n=== RUN   TestSkips\n    s_test.go:3: exec: "zig": executable file not found in $PATH\n--- SKIP: TestSkips (0.00s)\nFAIL\n' > "$tmp/mt.log"
 got=$(mt "edited by this change, before any install")
-grep -qF 'FAIL_RUN: edited by this change, before any install: go test ./internal/x: TestBoth failed for a missing tool (clang, riscv64-linux-gnu-gcc); TestLLD failed for a missing tool (ld.lld) instead of skipping: t.Skipf("no %s", tool) when exec.LookPath finds none, and the pass with its job'"'"'s tools will run it' <<< "$got" ||
+grep -qF 'FAIL_RUN: edited by this change, before any install: go test ./internal/x: TestBoth failed with a tool not found (clang, riscv64-linux-gnu-gcc); TestLLD failed with a tool not found (ld.lld): a test that needs a tool skips without it, t.Skipf("no %s", tool) when exec.LookPath finds none, and the pass with its job'"'"'s tools will run it; if the tool is not why it failed, its log says what is' <<< "$got" ||
 	{ echo "FAIL: a first-pass failure for missing tools does not name them: $got" >&2; status=1; }
 { [ "$(grep -c '^FAIL_RUN' <<< "$got")" -eq 2 ] && grep -qx 'FAIL_RUN: edited by this change, before any install: go test ./internal/x: skips not allowed here: TestSkips' <<< "$got"; } ||
 	{ echo "FAIL: a first-pass failure for missing tools drops the rest of its failure, or repeats the tests: $got" >&2; status=1; }
-grep -qE 'missing tool.*(TestSkips|zig)' <<< "$got" && { echo "FAIL: a test that skipped is named as failing for a missing tool: $got" >&2; status=1; }
+grep -qE 'tool not found.*(TestSkips|zig)' <<< "$got" && { echo "FAIL: a test that skipped is named as failing for a missing tool: $got" >&2; status=1; }
 printf '=== RUN   TestOther\n    o_test.go:3: wrong\n--- FAIL: TestOther (0.00s)\n' >> "$tmp/mt.log"
 got=$(mt "edited by this change, before any install")
 { [ "$(grep -c '^FAIL_RUN' <<< "$got")" -eq 2 ] && grep -qx 'FAIL_RUN: edited by this change, before any install: go test ./internal/x: failed: TestBoth TestLLD TestOther; skips not allowed here: TestSkips' <<< "$got"; } ||
 	{ echo "FAIL: another failure beside the missing tools loses its own line: $got" >&2; status=1; }
 got=$(mt "edited by this change, with its job's tools")
-grep -q 'missing tool' <<< "$got" && { echo "FAIL: the pass with the job's tools says a tool is missing: $got" >&2; status=1; }
+grep -q 'tool not found' <<< "$got" && { echo "FAIL: the pass with the job's tools says a tool is missing: $got" >&2; status=1; }
 
 # The tests test.sh hands to a job of their own (#2306's red): an
 # edited TestWindows… of cmd/deox, or TestCrossObjects's windows_
