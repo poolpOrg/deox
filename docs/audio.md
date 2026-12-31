@@ -150,8 +150,10 @@ a number of steps fixed by its inputs.
 - Recursion was already refused under `@nopanic`, which `@realtime`
   implies, since the stack check it needs can panic. `@bound(n)`
   before a function lets it call itself at most `n` deep, and its
-  stack bound counts `n` frames; two functions calling each other stay
-  refused.
+  stack bound counts `n` frames (a gap, as of 31 December 2026, #2418:
+  a callee inlined into such a body is counted once but paid at every
+  level; docs/effects.md, "Stacks"); two functions calling each other
+  stay refused.
 - A `@bound` is trusted as a builtin's effects are, and checked where
   the tests run: `deox test -effects` counts a loop's rounds and a
   function's depth and aborts past the bound, naming the function and
