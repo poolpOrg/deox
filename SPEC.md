@@ -6073,8 +6073,17 @@ docs/mobile.md's later steps.
   gdb's script's and `deox test`'s runtime are kept so yet. A
   package's units, the IR module and the C unit's bitcode are keyed by
   the flags alone, and can still be the objects of a header before its
-  edit under flags that name a path, until #2426's second part. The
-  runtime knows when it is built that way: it tells AddressSanitizer of every move from
+  edit under flags that name a path, until #2426's second part. Which
+  compiler compiled is in every key by its file, its links followed,
+  with its size and time, and for a shim of macOS (`xcrun`, or
+  `/usr/bin`'s `cc` and `clang`) the clang `xcrun --find` names. The
+  SDK the system's headers come from is chosen apart from both, and is
+  in the keys too: `$SDKROOT`'s, and on macOS, for any compiler, each
+  SDK of the Xcode a shim runs from (`$DEVELOPER_DIR`, else
+  `xcode-select`'s) and of the Command Line Tools, the default sysroot
+  of a clang that is no shim, each by its path, its version and the
+  time of its settings, so that a build after an Xcode or SDK update
+  compiles again (#2426). The runtime knows when it is built that way: it tells AddressSanitizer of every move from
   one task's stack to another, names the stacks to its leak check so
   that what a task parked at the end still holds is not a leak, gives
   tasks four times the stack, since every frame carries red zones, and
@@ -6092,8 +6101,9 @@ docs/mobile.md's later steps.
   path and bytes, the `deox` executable's hash, the target, the mode,
   the backend and the environment a build reads (`$CC`,
   `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
-  `$DEOX_OPENSSL_DIR`, `$PATH`, and `$DEOX_STD` with its tree's
-  content); a later run with that key execs the cached executable
+  `$DEOX_OPENSSL_DIR`, `$PATH`, macOS's `$SDKROOT`, `$DEVELOPER_DIR`
+  and `$TOOLCHAINS`, and `$DEOX_STD` with its tree's content); a later
+  run with that key execs the cached executable
   without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):
   declarations join the session's package, statements are the body of

@@ -133,7 +133,11 @@ say_reasons() {
 # root .md, and every string literal naming one (a StdRoot option, a
 # root constant); the pull request that added the table lists each
 # site, mapped or left out, and why. data_reads_agree holds each name
-# to a func of its package's tests.
+# to a func of its package's tests. A package written !./pkg runs its
+# row's tests whole, not -short, and even when unit_pkgs runs the
+# package: internal/testrun's TestStdBatchState skips under -short, and
+# reads the whole of std's package-level let muts (#2449 added one to
+# std/internal/frames, and only main's full tier ran the test).
 # Not here, gaps accepted: main runs them. Of internal/checker's,
 # TestStdSortsForNone (the whole of std) takes 131 s -short on a
 # runner, which took a pull request's longest unit share from 146 s to
@@ -141,7 +145,8 @@ say_reasons() {
 # TestRecheckRecordsTheSame is the slow list's, 401 s of work. An
 # examples/ change still runs internal/parser's TestExamples and
 # internal/checker's TestOK (14 s -short on a runner).
-data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|TestStdChecksForEveryTarget|TestStdInternal|TestUnderStd|TestCtInstr
+data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|TestStdChecksForEveryTarget|TestStdInternal|TestUnderStd|TestCtInstr|TestLentAgrees
+^std/.+\.dx$ !./internal/testrun TestStdBatchState
 ^std/.+\.dx$ ./internal/doc TestStd|TestCtCoverage|TestCtPackageCoverage|TestCtGraph|TestDocKeepsOnce|TestDocUses|TestSecretResultSignature|TestDocAsks|TestDocKeeps|TestDocLies|TestDocLentBuiltins
 ^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
 ^std/.+\.dx$ ./internal/refeval TestTasks|TestSolutions
@@ -168,7 +173,8 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 
 # data_plan: plan's lines for the tests data_reads names for the changed
 # files, this share's of them (every N-th, from the K-th), less those of
-# a package unit_pkgs runs whole.
+# a package unit_pkgs runs whole; a ! row's in a fifth field, WHOLE, run
+# without -short (unit).
 data_plan() {
 	local re pkg tests own k=1 n=1
 	if [ -n "${QUICK_SHARD:-}" ]; then
@@ -179,10 +185,13 @@ data_plan() {
 	while read -r re pkg tests; do
 		[ -n "$re" ] || continue
 		grep -qE -- "$re" <<< "$changed" || continue
-		grep -qxF -- "$pkg" <<< "$own" && continue
+		[ "${pkg#!}" = "$pkg" ] && grep -qxF -- "$pkg" <<< "$own" && continue
 		tr '|' '\n' <<< "$tests" | sed "s|^|$pkg |"
 	done <<< "$data_reads" | sort -u | awk -v k="$k" -v n="$n" 'NR % n == k % n' |
-		awk '{ t[$1] = ($1 in t) ? t[$1] "|" $2 : $2 } END { for (p in t) printf "%s\037%s\037\037\n", p, t[p] }' | sort
+		awk '
+			{ p = $1; f = "short"; if (substr(p, 1, 1) == "!") { p = substr(p, 2); f = "whole" }
+			  pk[p] = 1; if (f == "short") s[p] = (p in s) ? s[p] "|" $2 : $2; else w[p] = (p in w) ? w[p] "|" $2 : $2 }
+			END { for (p in pk) printf "%s\037%s\037\037\037%s\n", p, s[p], w[p] }' | sort
 }
 
 # data_sites: FILE DECLARATION for each top-level declaration of a
@@ -223,6 +232,7 @@ data_reads_agree() {
 	local re pkg tests t bad=0 listed found
 	while read -r re pkg tests; do
 		[ -n "$re" ] || continue
+		pkg=${pkg#!}
 		for t in ${tests//|/ }; do
 			grep -qE "^func $t\(" "$pkg"/*_test.go || { echo "data_reads: $pkg has no test $t" >&2; bad=1; }
 		done
@@ -1706,9 +1716,26 @@ arm64_fixtures() {
 # go list), run=false otherwise. heavy's list less its exclusions,
 # which can only make it shorter: a share it says true for may still
 # find nothing of its own, as heavy says.
+# std_layout: whether the change adds, deletes or renames a std .dx,
+# or edits a std .dx's @build line: what decides which files a package
+# has on a target, which internal/lsp's TestRepositorySources (226 s of
+# work, on main's slow list) checks across the tree (#2294 broke main
+# so). The heavy part runs it then. With no range known, it does.
+std_layout() {
+	grep -qE '^std/.+\.dx$' <<< "$changed" || return 1
+	[ -n "$diff_base" ] || return 0
+	git diff --name-status "$diff_base" "$diff_head" -- 'std/*.dx' | grep -qE '^[ADR]' && return 0
+	git diff -U0 "$diff_base" "$diff_head" -- 'std/*.dx' | grep -qE '^[-+][[:space:]]*@build[[:space:](]'
+}
+std_layout_tests='internal/lsp TestRepositorySources'
 heavy_any() {
 	local p
 	if grep -qxE 'go\.(mod|sum)' <<< "$changed"; then
+		echo run=true
+		return
+	fi
+	if std_layout; then
+		echo "a std .dx is added, removed or renamed, or its @build line changes: the heavy part runs $std_layout_tests" >&2
 		echo run=true
 		return
 	fi
@@ -1751,7 +1778,7 @@ heavy_part() {
 		grep -q '^internal/cgen/runtime/' <<< "$changed"; then
 		secret_runs=1
 	fi
-	list=$(for p in $(go_pkgs); do
+	list=$( (for p in $(go_pkgs); do
 		p=${p#./}
 		ed=$(edited "$p")
 		awk -v p="$p" '$1 == p && $4 == "pr" { print $3, $1, $2 }' scripts/ci-slow-tests.txt |
@@ -1762,7 +1789,16 @@ heavy_part() {
 				fi
 				echo "$w $q $t"
 			done
-	done |
+	done
+	# What a std file's addition or @build line can break (std_layout),
+	# at its slow-list work.
+	if std_layout; then
+		while read -r q t; do
+			[ -n "$q" ] || continue
+			w=$(awk -v p="$q" -v n="$t" '$1 == p && $2 == n { print $3 }' scripts/ci-slow-tests.txt)
+			echo "${w:-60} $q $t"
+		done <<< "$std_layout_tests"
+	fi) |
 		sort -k1,1nr -k3,3 |
 		awk -v n="$n" -v k="$k" '
 			{ best = 1; for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
@@ -1788,11 +1824,19 @@ unit() {
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	while IFS=$'\037' read -r p mine theirs s; do
+	local whole
+	while IFS=$'\037' read -r p mine theirs s whole; do
 		if [ "$arm64" = 1 ]; then
 			# The edited tests only, of the packages main's arm64 job runs.
-			mine=
+			mine='' whole=''
 			arm64_takes "$p" || theirs=
+		fi
+		if [ -n "$whole" ]; then
+			# data_reads' ! rows: tests that read std as data and skip
+			# under -short, whole.
+			go_test_expect=${whole//|/ }
+			go_test "reads std as data, whole" . "$p" -timeout 10m -run "^($whole)\$"
+			go_test_expect=''
 		fi
 		if [ -n "$mine" ]; then
 			if [ "$mine" = . ]; then
