@@ -796,7 +796,13 @@ PY
 )
 	[ -z "$bad" ] || { echo "FAIL: a .github file GitHub would not load: $bad" >&2; status=1; }
 else
-	echo "ci-quick-test: python3 has no yaml module here: the .github files' YAML load is not checked (the line check above ran)" >&2
+	# Said loudly in CI: only the YAML half catches a value YAML cut short.
+	msg="python3 has no yaml module here: the .github files' YAML load is not checked, and only it catches an expression YAML cut short (the line check above ran)"
+	if [ -n "${GITHUB_ACTIONS:-}" ]; then
+		echo "::warning title=ci-quick-test::$msg"
+	else
+		echo "ci-quick-test: $msg" >&2
+	fi
 fi
 # The shard's pace: every test half again as slow, and one at 2.05
 # times its weight raw (0886093eb's TestUIFocusBrowser, 76 s against 37
