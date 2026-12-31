@@ -963,7 +963,7 @@ go_test() {
 	# each, and the cause was in none of them).
 	local t q cut=
 	if [[ $kind == edited* ]] && grep -q '^panic: test timed out after' "$log"; then
-		local late after= which="the edited tests"
+		local late after='' which="the edited tests"
 		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
 		[[ $kind == *"with its job's tools"* ]] && which="the edited tests' retry, with their job's tools,"
 		# The expected tests go test never reached: no --- line, and
