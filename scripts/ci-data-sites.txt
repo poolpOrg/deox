@@ -109,6 +109,7 @@ library cmd/deox/sim_test.go TestSimStdTime
 library cmd/deox/stack_test.go buildStack
 library cmd/deox/stackwrap_test.go TestStackDebugCache
 library cmd/deox/stackwrap_test.go TestStackNoPanic
+library cmd/deox/stackwrap_test.go TestNopanicBoundCall
 library cmd/deox/stackwrap_test.go TestStackTrace
 library cmd/deox/stackwrap_test.go TestStackUse
 library cmd/deox/stackwrap_test.go TestStackWide

@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -376,4 +377,191 @@ func (e *effectsPass) noPanicReach(order []*effectFunc) {
 		}
 		e.c.info.NoPanicCalls[ef.fd.obj] = callees
 	}
+	e.boundReach(seen)
+}
+
+// boundReach adds to the reach the type's own method that an instance
+// of a @nopanic generic function calls through a bound (#2418). Each
+// is called directly, per instance, and was emitted as an ordinary
+// function, entered at its stack check, which can panic: CheckedReach
+// stopped the build at one that was not a leaf, and the instance's
+// bound did not count it. The method joins the generic's callees, of
+// every instance alike, so that the bound takes the largest of them,
+// and the set, with what it calls in its turn. A generic call in the
+// body is followed with its type arguments made of the caller's. The
+// method of a type of another package joins only when that package
+// put it in the set already: its calls are that package's to read.
+func (e *effectsPass) boundReach(seen map[*effectFunc]bool) {
+	done := map[string]bool{}
+	var resolve func(fn *types.Func, binds map[*types.TypeParam]types.Type)
+	resolve = func(fn *types.Func, binds map[*types.TypeParam]types.Type) {
+		if fn == nil || fn.Decl == nil || fn.Decl.Body == nil {
+			return
+		}
+		if _, inSet := e.c.info.NoPanicCalls[fn]; !inSet {
+			return
+		}
+		key := fmt.Sprintf("%p", fn) + bindsKey(binds)
+		if done[key] {
+			return
+		}
+		done[key] = true
+		walkChildren(fn.Decl.Body, func(n any) bool {
+			x, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			ci := e.c.info.Calls[x]
+			if ci == nil {
+				return true
+			}
+			if m := e.boundMethod(x, ci, binds); m != nil {
+				e.joinReach(fn, m, seen)
+			}
+			if ci.Fn != nil {
+				sub := e.recvBinds(ci, binds)
+				for tp, t := range ci.Binds {
+					sub[tp] = types.Subst(t, binds)
+				}
+				if len(sub) > 0 {
+					resolve(ci.Fn, sub)
+				}
+			}
+			return true
+		})
+	}
+	for _, g := range e.generic {
+		binds := e.recvBinds(g.ci, nil)
+		for tp, t := range g.ci.Binds {
+			binds[tp] = t
+		}
+		resolve(g.ci.Fn, binds)
+	}
+}
+
+// recvBinds is what a method call's receiver binds: the type arguments
+// of a generic type's value, Holder[Counter] for h.go_(), to its
+// declaration's type parameters, which the method's body names, made of
+// binds where they are the caller's own. Empty for any other call.
+func (e *effectsPass) recvBinds(ci *CallInfo, binds map[*types.TypeParam]types.Type) map[*types.TypeParam]types.Type {
+	out := map[*types.TypeParam]types.Type{}
+	if ci.Kind != CallMethod || ci.Recv == nil {
+		return out
+	}
+	t := e.c.info.Types[ci.Recv]
+	for {
+		if r, ok := t.(*types.Ref); ok {
+			t = r.Elem
+			continue
+		}
+		break
+	}
+	n, ok := t.(*types.Named)
+	if !ok {
+		return out
+	}
+	for i, tp := range n.Origin().TypeParams {
+		if i < len(n.Args) {
+			out[tp] = types.Subst(n.Args[i], binds)
+		}
+	}
+	return out
+}
+
+// boundMethod is the type's own method a call through a type
+// parameter's bound reaches under binds, or nil.
+func (e *effectsPass) boundMethod(x *ast.CallExpr, ci *CallInfo, binds map[*types.TypeParam]types.Type) *types.Func {
+	var recv types.Type
+	var name string
+	switch {
+	case ci.Static != nil:
+		recv, name = ci.Static.Of, ci.Static.Name
+	case ci.Dynamic && ci.Recv != nil:
+		recv = e.c.info.Types[ci.Recv]
+		if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
+			name = sel.Sel
+		}
+	default:
+		return nil
+	}
+	for {
+		if r, ok := recv.(*types.Ref); ok {
+			recv = r.Elem
+			continue
+		}
+		break
+	}
+	if _, onParam := recv.(*types.TypeParam); !onParam || name == "" {
+		return nil
+	}
+	t := types.Subst(recv, binds)
+	for {
+		if r, ok := t.(*types.Ref); ok {
+			t = r.Elem
+			continue
+		}
+		break
+	}
+	n, ok := t.(*types.Named)
+	if !ok {
+		return nil
+	}
+	return n.Method(name)
+}
+
+// joinReach makes m one of fn's callees in the set and, for a method of
+// this package, a member with its own callees.
+func (e *effectsPass) joinReach(fn, m *types.Func, seen map[*effectFunc]bool) {
+	if m.Decl == nil || m.Decl.Body == nil {
+		return
+	}
+	callees := e.c.info.NoPanicCalls[fn]
+	for _, c := range callees {
+		if c == m {
+			return
+		}
+	}
+	w := e.funcs[m]
+	if _, inSet := e.c.info.NoPanicCalls[m]; !inSet && w == nil {
+		return // another package's, not in its set
+	}
+	e.c.info.NoPanicCalls[fn] = append(callees, m)
+	if w == nil || seen[w] {
+		return
+	}
+	seen[w] = true
+	queue := []*effectFunc{w}
+	for len(queue) > 0 {
+		ef := queue[0]
+		queue = queue[1:]
+		var cs []*types.Func
+		have := map[*types.Func]bool{}
+		for _, edge := range ef.edges {
+			if !have[edge.fn] {
+				have[edge.fn] = true
+				cs = append(cs, edge.fn)
+			}
+			if v := e.funcs[edge.fn]; v != nil && !seen[v] {
+				seen[v] = true
+				queue = append(queue, v)
+			}
+		}
+		for _, f := range ef.outside {
+			if !have[f] {
+				have[f] = true
+				cs = append(cs, f)
+			}
+		}
+		e.c.info.NoPanicCalls[ef.fd.obj] = cs
+	}
+}
+
+// bindsKey names binds in a fixed order, for a set of instances.
+func bindsKey(binds map[*types.TypeParam]types.Type) string {
+	keys := make([]string, 0, len(binds))
+	for tp, t := range binds {
+		keys = append(keys, fmt.Sprintf("%p=%s", tp, t))
+	}
+	sort.Strings(keys)
+	return "[" + strings.Join(keys, ",") + "]"
 }

@@ -310,6 +310,44 @@ func TestStackNoPanic(t *testing.T) {
 	}
 }
 
+// TestNopanicBoundCall: a @nopanic generic function that calls, through
+// a bound, a method that is not a leaf builds and runs (#2418). The
+// method is the instance's type's own; the checker puts it in the
+// @nopanic tree at each instantiation, so that the instance calls its
+// body without a check and its stack is in the bound. Before, the
+// instance called the method's ordinary entry, and the build stopped
+// at its prologue check ("internal: frame estimate: … reaches
+// dxe_main_Counter_m_step, which checks the stack"), in each shape:
+// the bound's own call, a nested generic's, and a generic type's
+// method's, whose type arguments are its receiver's.
+func TestNopanicBoundCall(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program per shape and backend")
+	}
+	std, _ := filepath.Abs("../../std")
+	for _, shape := range []string{"direct", "nested", "bind"} {
+		src, _ := filepath.Abs("testdata/stackwrap/boundcall_" + shape + ".dx")
+		for _, backend := range []string{"c", "llvm"} {
+			t.Run(shape+"/"+backend, func(t *testing.T) {
+				if backend == "llvm" {
+					if _, err := llvmClang(); err != nil {
+						t.Skipf("no clang for the LLVM backend: %v", err)
+					}
+				}
+				bin := filepath.Join(t.TempDir(), "boundcall")
+				cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, src)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != "1999\n" {
+					t.Errorf("%v, want 1999:\n%s", err, out)
+				}
+			})
+		}
+	}
+}
+
 // TestStackTrace checks that a split function is one line of a panic's
 // trace, on both backends: the wrapper keeps the function's name and its
 // body is X__dxbody (ll_X__dxbody under LLVM, with ll_X and X above it),
