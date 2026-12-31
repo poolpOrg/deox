@@ -354,9 +354,10 @@ var stdRoots = map[string]map[Cap]string{
 		// freestanding build's, the runtime's words for the running stack
 		// switched with a program's own stacks, its margin, and a
 		// context's roots and cells (#1057); they name nothing of the
-		// system.
+		// system; dx_panic_interrupt, an interrupt's panic, tells the host
+		// (#2447).
 		0: `collect_cycles dump_tasks dx_context_margin dx_context_state
-			dx_context_switch is_main_thread live_boxes main_thread
+			dx_context_switch dx_context_switch_irq dx_panic_interrupt is_main_thread live_boxes main_thread
 			main_thread_get stack_remaining stop_cpu_profile with_stack
 			with_stack_get`,
 	},
