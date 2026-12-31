@@ -799,6 +799,14 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				unitObjs[i], unitOuts[i], unitErrs[i] = framesplit.Measure(func(c string) string {
 					return filepath.Join(cache, "obj", objectKey(tc.target, cc, mflags, h, c)+".o")
 				}, write, u.C, framesplit.HostedMargin, tool, func(tmp, src string) (string, error) {
+					// The command is mflags, which the object's name and the
+					// memo of splits are keyed by (#2418), and what follows
+					// from the key: the include directory and, under -g, the
+					// text's own debug directory, named by deox.h and the
+					// text (sourceDebugDir), with -trimpath's map of it,
+					// whose flag is in cflags too; and under depCache the
+					// flags that write what the compile read beside the
+					// object, which change nothing in it (#2426).
 					incDir, cmdDir, unitMap := dir, "", []string(nil)
 					if debug {
 						// Named as its #line directives name it, relative
@@ -940,10 +948,17 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				if wholeBC != "" {
 					linkedC = []string{units[0].C}
 				}
+				// One value for the flags the compile passes, after the
+				// compiler (#2418): the object's name, the memo's key and
+				// the command are made from it. The key and the memo take
+				// it as the measure's input; the split below rewrites the
+				// linked C's bitcode path in it, the measure's state, so
+				// the next compile names the split bitcode.
+				irArgs := append(append(append([]string{}, tc.ir[1:]...), mflags...), "-Wno-override-module")
 				irObj, irOut, irErr = framesplit.Measure(func(c string) string {
-					return filepath.Join(irObjDir(cache, dir, wholeBC), objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), mflags...), "", c)+".o")
-				}, irWrite, text, framesplit.HostedMargin, framesplit.Compiler{CC: tc.ir[0], Args: append(append([]string{}, tc.ir[1:]...), mflags...), Target: tc.target.String()}, func(tmp, src string) (string, error) {
-					args := append(append(append([]string{}, tc.ir...), mflags...), "-c", "-Wno-override-module", "-o", tmp, src)
+					return filepath.Join(irObjDir(cache, dir, wholeBC), objectKey(tc.target, tc.ir[0], irArgs, "", c)+".o")
+				}, irWrite, text, framesplit.HostedMargin, framesplit.Compiler{CC: tc.ir[0], Args: slices.Clone(irArgs), Target: tc.target.String()}, func(tmp, src string) (string, error) {
+					args := append(append([]string{tc.ir[0]}, irArgs...), "-c", "-o", tmp, src)
 					return tc.runBuffered("compile", "", args)
 				}, func(c string, fns map[string]int64) (string, map[string]int64, error) {
 					// A function of the C unit linked in as bitcode is split
@@ -971,9 +986,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 						if bc == "" {
 							return "", nil, fmt.Errorf("the C unit's bitcode, split, did not compile")
 						}
-						for i, f := range mflags {
+						for i, f := range irArgs {
 							if f == wholeBC {
-								mflags[i] = bc
+								irArgs[i] = bc
 							}
 						}
 						wholeBC = bc

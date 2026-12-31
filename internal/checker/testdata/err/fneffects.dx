@@ -85,8 +85,16 @@ fn (q: mut Quiet) run(buf: mut []f32) {
 struct Chatty { k: f32 }
 fn (c: mut Chatty) run(buf: mut []f32) { println("run") }
 
+// Through an interface value the call reaches the method's own stack
+// check, which can panic, and its stack is not in the caller's bound
+// (#2418); through a bound it is the type's own method, per instance.
 @realtime
 fn process(f: mut Filter, buf: mut []f32) {
+    f.run(&buf)                                     // ERROR "process is @realtime, but it calls run through an interface, whose stack it does not bound and whose method checks the stack, which can panic; take the value as a type parameter bounded by the interface"
+}
+
+@realtime
+fn process_bound[F: Filter](f: mut F, buf: mut []f32) {
     f.run(&buf)
 }
 
@@ -109,7 +117,7 @@ fn each(xs: []int, f: fn(int)) {
 }
 
 fn shout(x: int) {
-    println("shout")                                  // ERROR "shouts is @noalloc, but it passes shout, which it calls (line 124), which calls println, a builtin that is not declared @noalloc"
+    println("shout")                                  // ERROR "shouts is @noalloc, but it passes shout, which it calls (line 132), which calls println, a builtin that is not declared @noalloc"
 }
 
 @noalloc

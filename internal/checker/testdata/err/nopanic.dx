@@ -204,3 +204,30 @@ fn sends(ch: chan int) {
 interface Filter {
     @nopanic fn reset(mut)
 }
+
+struct Gate { open: bool }
+
+fn (g: mut Gate) reset() { g.open = false }
+
+// Called through an interface value, the method's own prologue checks
+// the stack, which can panic, and the caller's bound does not hold it
+// (#2418); called through a bound, it is the type's own method, per
+// instance, and the promise holds.
+@nopanic
+fn resets(f: mut Filter) {
+    f.reset()                                       // ERROR "resets is @nopanic, but it calls reset through an interface, whose stack it does not bound and whose method checks the stack, which can panic"
+}
+
+@nopanic
+fn resets_bound[F: Filter](f: mut F) {
+    f.reset()
+}
+
+// Through a handle to a bound's type the call is the type's own method
+// too, and not refused as a call through an interface value (rename's
+// review). It is refused all the same, as on main: the bound's
+// declared effect is not read through the handle, a separate gap.
+@nopanic
+fn resets_shared[F: Filter](f: shared F) {
+    f.reset()                                       // ERROR "resets_shared is @nopanic, but it calls reset through an interface or a bound, which does not declare it"
+}
