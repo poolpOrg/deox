@@ -6,8 +6,9 @@
 // Main reads the interrupts' count over and over and keeps the most it
 // moved between two of its reads, less one: the contexts main gave way
 // to in a row. With the spinner ready and the other ended, one; were
-// the ended one picked again, two. With nothing ready, or main alone,
-// none, main the one running and the spinner not moved. Then the
+// the ended one picked again, two, and at the empty mask, where it
+// would be the only one ready, a hang that qemu's limit ends. With
+// nothing ready, or main alone, none, and the spinner not moved. Then the
 // spinner ready again gives one: what shows the count sees a switch.
 // On the Cortex-M33 and riscv32's virt (TestSwitchReturnAndEmptyMask).
 

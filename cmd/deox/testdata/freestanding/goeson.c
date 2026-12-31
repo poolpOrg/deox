@@ -6,7 +6,10 @@
  * machine: it leaves the panic's frames for a fresh stack, from the
  * top, and goes on there in host_goes_on, which says whether
  * interrupts are masked where control came back to the host, then
- * ends the machine as a program's return does. */
+ * ends the machine as a program's return does. For a panic in thread
+ * mode on the main stack alone, as these programs' are: one taken in an
+ * interrupt's handler would go on in handler mode, its exception still
+ * active, which this does not undo. */
 #undef dx_host_panic
 #undef dx_start
 
