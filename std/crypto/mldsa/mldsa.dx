@@ -76,9 +76,9 @@
 // workspace on the heap, wiped before they return, and hold a few
 // polynomials at a time on the stack: each fits in a task's stack with
 // room, in a fast build too (#2405). In a fast build, which deox test
-// and deox run make, key generation goes 59,320 bytes deep with clang
-// 18 on Linux amd64 and 60,288 on macOS arm64, signing 51,192 and
-// 52,224, verification 48,856 and 49,936, the deepest at any set; gcc's
+// and deox run make, key generation goes 59,448 bytes deep with clang
+// 18 on Linux amd64 and 60,432 on macOS arm64, signing 51,320 and
+// 52,320, verification 48,952 and 50,048, the deepest at any set; gcc's
 // figures are lower, some 35 KiB at most. A release build went some 32
 // KiB deep at most where it was measured once, on Linux amd64 with gcc
 // 16, clang 23 and LLVM for #2410, which no test holds. A default task's
