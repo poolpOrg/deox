@@ -195,7 +195,7 @@ jobs:
       runtime: ${{ steps.jobs.outputs.runtime }}
       # A pull request's change to what every build goes through (the
       # runtime's C, internal/framesplit, internal/target, cmd/deox's own
-      # code): asan, windows-cross and the driver's five shards, as on
+      # code): asan, windows-cross and the driver's six shards, as on
       # main (#2396), on a pull request's run only: a quick dispatch stays
       # quick, and the full one runs them anyway.
       build_path: ${{ steps.jobs.outputs.build_path }}
@@ -970,7 +970,7 @@ jobs:
       - run: scripts/test.sh ci-job site
 
   driver:
-    name: test ./cmd/deox (${{ matrix.shard }}/5)
+    name: test ./cmd/deox (${{ matrix.shard }}/6)
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && (needs.changes.outputs.full == 'true' || github.event_name == 'pull_request' && needs.changes.outputs.build_path == 'true') }}
     # On GitHub's runners, for pull requests as for main, whatever
@@ -987,19 +987,26 @@ jobs:
     # job_driver) plus about 4 minutes of setup stay under this one, so
     # go test's own timeout, listing what was still running, fires first.
     timeout-minutes: 40
-    # Five shards, run at once (SHARD in scripts/test.sh): together
+    # Six shards, run at once (SHARD in scripts/test.sh): together
     # they run the job's tests, each test in one of them. Three ran at 61,
     # 77 and 79 % of go test's 30 minutes on 56e09bba0 with fresh weights,
     # GitHub's runners varying by a fifth (#2319). Four came to about
     # 1100 s each (61 %), and a runner at 1.35 times the weights' pace
     # took one to 1407 s, past the weights step's three quarters
     # (87f1891b2, #2406); 30 December's paces reached 1.35, and
-    # 0886093eb's 1.46. Five come to about 880 s (49 %): three quarters
-    # at a pace of 1.54, the timeout at 2.05.
+    # 0886093eb's 1.46. Five came to about 880 s (49 %), until the tests
+    # added by 31 December took them to 1070 s of weight each and a shard
+    # to 1300 s of go test, 72 % (main's run 53020944126; the weights
+    # step fails at 75 %). Six deal 891 to 894 s, the five runs of 31
+    # December's 4608 to 5062 s of go test 768 to 844 s a shard on
+    # average; each shard's job adds about 2 minutes of setup. The
+    # refreshed weights' first run (53047579119) dealt five shards of
+    # 802 to 1238 s, 69 %: the deal was even, the runners not, so one
+    # slow runner more is the margin.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1104,7 +1111,7 @@ jobs:
           key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
       - run: scripts/test.sh ci-job driver
         env:
-          SHARD: ${{ matrix.shard }}/5
+          SHARD: ${{ matrix.shard }}/6
           # TestWebBrowser copies the page it built here, and the
           # component tests theirs under ui/, for the safari job, which
           # has no WebAssembly toolchain.

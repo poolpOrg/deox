@@ -1137,7 +1137,7 @@ grep -qx 'TestPair 24.54' <<< "$got" || { echo "FAIL: test_times reads a test of
 
 # scripts/ci-changes.sh's build_path (#2396's three main reds): the
 # runtime's C, internal/framesplit's, internal/target's and cmd/deox's
-# own Go run asan, windows-cross and the driver's five shards on a ready
+# own Go run asan, windows-cross and the driver's six shards on a ready
 # run; their tests, testdata and the rest of internal/cgen do not.
 # ci.yml gates those three jobs on it, and windows-cross runs on it
 # whatever windows_cross says (internal/framesplit is not in the shared

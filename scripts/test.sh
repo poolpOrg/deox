@@ -512,8 +512,8 @@ job_frontend() {
 # (TestDefaultLinkIsKept, TestStaticArchiveRebuilds,
 # TestSwitchLeafInterrupt, TestSwitchHostHandlerOverrun) took 9, 8, 5
 # and 4 s on 53034211287 and count three. These weights deal main's
-# 417 driver tests at 4e7901cff into five shards of 1070 to 1073 s
-# (ci.yml's driver job says why five). The last refresh, of 30
+# 417 driver tests at 4e7901cff into six shards of 891 to 894 s
+# (ci.yml's driver job says why six). The last refresh, of 30
 # December, weighed 94 tests, TestWebJSPI at 263 (now 169) and
 # TestCheckTrees at 185 (now 260, its longest subtest the floor since
 # #2443). stale_weights warns when one is off by twice or more again,

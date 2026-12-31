@@ -68,7 +68,7 @@ ran in parallel, for what a regression would look like:
 | `go test ./internal/cgen` | 3.5 to 4.5 min | 21 min | every example and test program under both backends, and the interop tests |
 | `go test ./internal/cgen -run 'TestPrograms$'` | 35 s | 5.6 min | the C backend's table |
 | `go test ./internal/cgen -run TestLLVMBackend` | 45 s after TestPrograms, which builds the C side of nearly every program; 1.5 min alone | 10.7 min | the LLVM backend's, each program against the C backend's build |
-| `go test -timeout 2h ./cmd/deox` | 75 to 82 min, the sum of the go test times of CI's five driver shards, each the package's share on a 4-CPU runner (31 December), against the 5 to 7 min the whole package took on a desk when this table was made; one test or file at a time with `-run` | | the driver end to end: gdb, valgrind, profiles, coverage, cross builds |
+| `go test -timeout 2h ./cmd/deox` | 75 to 82 min, the sum of the go test times of CI's driver shards (five then), each the package's share on a 4-CPU runner (31 December), against the 5 to 7 min the whole package took on a desk when this table was made; one test or file at a time with `-run` | | the driver end to end: gdb, valgrind, profiles, coverage, cross builds |
 | `go test -short ./...` | 5 min; 7 min with `-p 1 -parallel 2` on two processors | | |
 | `scripts/test.sh full` | 17 min on two processors of an idle machine: driver 3.6, windows-cross 3.1, cgen-c 3.2, cgen-llvm 3.8, fast 3.2 | | |
 
