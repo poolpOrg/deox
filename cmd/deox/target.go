@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -475,8 +476,14 @@ func (tc toolchain) run(stage, dir string, argv []string) error {
 // own, and a failed step of a cross build is explained as run explains
 // it.
 func (tc toolchain) runBuffered(stage, dir string, argv []string) (string, error) {
+	return tc.runBufferedIn(stage, dir, argv, nil)
+}
+
+// runBufferedIn is runBuffered with in as the compiler's standard input.
+func (tc toolchain) runBufferedIn(stage, dir string, argv []string, in io.Reader) (string, error) {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
+	cmd.Stdin = in
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out

@@ -6245,16 +6245,26 @@ docs/mobile.md's later steps.
   the generated C has no line directives, the runtime uses neither
   `__FILE__` nor `__DATE__`, and its panic trace names functions and
   no files. A debug build (`-g`) is for a debugger on the machine that
-  built it and names its sources where they are, so it is the same
-  only when built in the same place; `-g -trimpath` gives that up for
-  a debug build that is the same everywhere: sources are named
-  relative to the module's root, or to the directory of a lone file,
-  the standard library's under `deox/std`, and the directory the
-  generated C is compiled in is `.`. A debugger started at the
-  module's root finds the sources, and a panic trace names them from
-  there (`./main.dx:12`). The driver's tests build one program in two
-  directories with two caches for each backend and compare. On macOS
-  the linker signs a program under the name of the file it writes, so
+  built it and names its sources, and the cache's copy of the
+  generated C, where they are, so it is the same only when built from
+  the same place with the same cache (from any working directory: it
+  compiles each unit, the runtime and gdb's script in a directory of
+  the cache named by its own text); `-g -trimpath`
+  gives that up for a debug build that is the same everywhere: sources
+  are named relative to the module's root, or to the directory of a
+  lone file, the standard library's under `deox/std`, and the
+  directory the generated C is compiled in is `.`. A debugger started
+  at the module's root finds the sources, and a panic trace names them
+  from there (`./main.dx:12`). The driver's tests build one program in two
+  directories with two caches for each backend and compare. Debug
+  information asked for in `$DEOX_CFLAGS` (`-g`) of a build that is not
+  a debug one names the build's own directory `deox-build` and the
+  working directory `.`: the generated C it was compiled from is not
+  kept. However debug information is asked for (`-g`, `-g -trimpath`,
+  `-g` in `$DEOX_CFLAGS`), one key of the cache holds one content: two
+  builds that compile an object of one key write the same bytes
+  (TestDebugObjectsOneContent, #2417). On macOS the linker signs a
+  program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and
   the comparison holds there too (docs/macos.md).
 - **Hardened builds** (docs/hardening.md). A program for a hosted

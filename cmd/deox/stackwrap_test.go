@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"debug/dwarf"
 	"debug/elf"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/target"
 )
 
@@ -359,4 +363,176 @@ func TestStackTrace(t *testing.T) {
 	if c, ll := traces["c"], traces["llvm"]; ll != "" && c != ll {
 		t.Errorf("the LLVM backend's trace is not the C one's:\nC:\n%s\nLLVM:\n%s", c, ll)
 	}
+}
+
+// TestStackDebugCache: a debug build of a program with split functions,
+// built twice into one cache and then by two builds at once, on both
+// backends (#2396, syntax's review). Every C object of the cache names,
+// in its debug information, a file that holds the text it was compiled
+// from: a split unit's object a text with the split's bodies, an
+// unsplit one's a text without. The split object has the wrapper and
+// the body; and each program's trace has its line. The split text was
+// once written over the unit's in the program's debug directory: the
+// next build wrote the unit's text back, and the split object, cached
+// under the split text's key and never replaced (target.PlaceCached),
+// named a file of the other text from then on, or two builds at once
+// compiled the other text under that key.
+func TestStackDebugCache(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program four times per backend")
+	}
+	if runtime.GOOS != "linux" {
+		t.Skip("reads the cache's ELF objects")
+	}
+	std, _ := filepath.Abs("../../std")
+	src, _ := filepath.Abs("testdata/stackwrap/trace.dx")
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			if backend == "llvm" {
+				if _, err := llvmClang(); err != nil {
+					t.Skipf("no clang for the LLVM backend: %v", err)
+				}
+			}
+			cache, dir := t.TempDir(), t.TempDir()
+			build := func(n int) error {
+				out := filepath.Join(dir, fmt.Sprintf("trace%d", n))
+				cmd := exec.Command(driver(t), "build", "-g", "-backend="+backend, "-o", out, src)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "DEOX_CFLAGS=")
+				if o, err := cmd.CombinedOutput(); err != nil {
+					return fmt.Errorf("build %d: %v\n%s", n, err, o)
+				}
+				o, _ := exec.Command(out).CombinedOutput()
+				if tr := strings.Join(traceLines(string(o)), "\n"); strings.Count(tr, "at main.loud (") != 1 || !strings.Contains(tr, "trace.dx:21)") {
+					return fmt.Errorf("build %d: want main.loud once, with its line:\n%s", n, o)
+				}
+				return nil
+			}
+			for n := range 2 {
+				if err := build(n); err != nil {
+					t.Fatal(err)
+				}
+			}
+			errs := make([]error, 2)
+			var wg sync.WaitGroup
+			for n := range 2 {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					errs[n] = build(2 + n)
+				}()
+			}
+			wg.Wait()
+			for _, err := range errs {
+				if err != nil {
+					t.Error(err)
+				}
+			}
+			objs, _ := filepath.Glob(filepath.Join(cache, "obj", "*.o"))
+			split := 0
+			for _, obj := range objs {
+				name, text, ok := debugSource(t, obj)
+				if !ok {
+					continue
+				}
+				su, err := os.ReadFile(framesplit.SU(obj))
+				if err != nil {
+					continue // not a measured unit's
+				}
+				want := strings.Contains(string(su), framesplit.BodySuffix)
+				if got := strings.Contains(text, framesplit.BodySuffix); got != want {
+					t.Errorf("%s names %s, whose text has split bodies %v; its report says %v", filepath.Base(obj), name, got, want)
+				}
+				if want {
+					split++
+					if !definesSplit(t, obj, "") {
+						t.Errorf("%s, split, has no wrapper with its body", filepath.Base(obj))
+					}
+				}
+			}
+			if split == 0 {
+				t.Errorf("no split C object in the cache (%d objects): the test tests nothing", len(objs))
+			}
+			{
+				// calm's own: in the C unit, or under LLVM in the IR
+				// object, whose debug information names the .dx.
+				found := false
+				for _, obj := range objs {
+					found = found || definesSplit(t, obj, "calm")
+				}
+				if !found {
+					t.Errorf("no object in the cache has calm's wrapper and body")
+				}
+			}
+		})
+	}
+}
+
+// debugSource is the file obj's first compilation unit names, as its
+// debug information gives it (the directory and the name), and that
+// file's text, for a C unit's object: ok is false for one with no debug
+// information or another language's.
+func debugSource(t *testing.T, obj string) (name, text string, ok bool) {
+	t.Helper()
+	f, err := elf.Open(obj)
+	if err != nil {
+		return "", "", false
+	}
+	defer f.Close()
+	d, err := f.DWARF()
+	if err != nil {
+		return "", "", false
+	}
+	e, err := d.Reader().Next()
+	if err != nil || e == nil {
+		return "", "", false
+	}
+	name, _ = e.Val(dwarf.AttrName).(string)
+	if !strings.HasSuffix(name, ".c") {
+		return "", "", false
+	}
+	if comp, _ := e.Val(dwarf.AttrCompDir).(string); !filepath.IsAbs(name) {
+		name = filepath.Join(comp, name)
+	}
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Errorf("%s names %s, which is not there: %v", filepath.Base(obj), name, err)
+		return name, "", false
+	}
+	if udir := filepath.Dir(name); strings.HasPrefix(filepath.Base(udir), "u-") {
+		// A unit's directory of the cache is named by the texts it holds
+		// (sourceDebugDir): it holds those, and only those, still.
+		h, _ := os.ReadFile(filepath.Join(udir, "deox.h"))
+		sum := sha256.New()
+		for _, f := range [][2]string{{"deox.h", string(h)}, {filepath.Base(name), string(data)}} {
+			fmt.Fprintf(sum, "%s\x00%d\x00%s", f[0], len(f[1]), f[1])
+		}
+		if want := "u-" + hex.EncodeToString(sum.Sum(nil)[:16]); filepath.Base(udir) != want {
+			t.Errorf("%s names %s, in a directory whose texts are those of %s", filepath.Base(obj), name, want)
+		}
+	}
+	return name, string(data), true
+}
+
+// definesSplit says whether obj defines both a function whose name has
+// fn in it ("": any) and its split body.
+func definesSplit(t *testing.T, obj, fn string) bool {
+	t.Helper()
+	f, err := elf.Open(obj)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	syms, _ := f.Symbols()
+	defined := map[string]bool{}
+	for _, s := range syms {
+		if s.Section != elf.SHN_UNDEF && strings.Contains(s.Name, fn) {
+			defined[s.Name] = true
+		}
+	}
+	for name := range defined {
+		if body, ok := strings.CutSuffix(name, framesplit.BodySuffix); ok && defined[body] {
+			return true
+		}
+	}
+	return false
 }

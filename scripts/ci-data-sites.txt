@@ -47,6 +47,10 @@ library cmd/deox/dbgniche_test.go TestGDBNiche
 library cmd/deox/deadlockdump_test.go TestDeadlockDumpASan
 library cmd/deox/debugger_test.go typesProgram
 library cmd/deox/debugger_test.go typesProgramLLVM
+library cmd/deox/debugkey_test.go TestDebugFlagsKeepRelativePaths
+library cmd/deox/debugkey_test.go TestDebugMapsKeepProgramsApart
+library cmd/deox/debugkey_test.go TestDebugObjectsOneContent
+library cmd/deox/debugkey_test.go TestDebugMapsNotGivenToTCC
 library cmd/deox/deepcollect_test.go TestDeepCollectWasi
 library cmd/deox/droppanic_test.go TestDropPanicOnce
 library cmd/deox/errno_test.go buildFile
@@ -94,6 +98,7 @@ library cmd/deox/sim_test.go TestSimSqlite
 library cmd/deox/sim_test.go TestSimStdNet
 library cmd/deox/sim_test.go TestSimStdTime
 library cmd/deox/stack_test.go buildStack
+library cmd/deox/stackwrap_test.go TestStackDebugCache
 library cmd/deox/stackwrap_test.go TestStackNoPanic
 library cmd/deox/stackwrap_test.go TestStackTrace
 library cmd/deox/stackwrap_test.go TestStackUse
