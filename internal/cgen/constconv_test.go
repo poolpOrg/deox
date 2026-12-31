@@ -125,8 +125,8 @@ func TestConstConversions(t *testing.T) {
 	var isrc strings.Builder
 	var iline []int
 	for _, tc := range cints {
-		fmt.Fprintf(&isrc, "fn cid_%s(x: %s) -> %s => x\n", tc.name, tc.name, tc.name)
-		iline = append(iline, -1)
+		fmt.Fprintf(&isrc, "type R_%s = %s\nfn cid_%s(x: %s) -> %s => x\n", tc.name, tc.name, tc.name, tc.name, tc.name)
+		iline = append(iline, -1, -1)
 	}
 	for i, c := range cases {
 		if c.e.trap != nil {
@@ -143,6 +143,9 @@ func TestConstConversions(t *testing.T) {
 		} else {
 			t.Fatalf("the initialisers' program: an error outside them: %v", e)
 		}
+	}
+	if iinfo == nil {
+		t.Fatalf("the initialisers' program was not checked: %v", ierrs)
 	}
 	var initsLeft int
 	if iinfo != nil {
@@ -412,6 +415,20 @@ var cints = []*cint{
 }
 
 var cintInt = cints[4]
+
+// cnamed is each integer type's own named type, type R_T = T (SPEC
+// §3.3): a conversion to it and back is a rename, which keeps the value
+// and, since #2496, the facts the proofs read through it.
+var cnamed = func() map[*cint]*cint {
+	m := map[*cint]*cint{}
+	for _, t := range cints {
+		m[t] = &cint{"R_" + t.name, t.bits, t.signed}
+	}
+	return m
+}()
+
+// crename is x renamed to its type's named type and back, (x as R_T) as T.
+func crename(x *cexpr) *cexpr { return cconv("as", x.t, cconv("as", cnamed[x.t], x)) }
 
 // cexpr is a generated expression: a, its constant path; b, its
 // run-time path; its type; and the oracle's value v, or trap, the node
@@ -779,6 +796,44 @@ func constCases(short bool) []ccase {
 			add(cconv("as", cintInt, inner()))
 		}
 	}
+	// The masks as a grid, so that each proof rule they meet is held by
+	// many cases, not one (the leader's review): for each type, a mask one
+	// below the width and at it, around each conversion of a spread of
+	// literals, as a shift's count; and for an index, int masks of 255 and
+	// 256.
+	spread := []*big.Int{big.NewInt(-1), big.NewInt(7), big.NewInt(8), big.NewInt(16), big.NewInt(31), big.NewInt(32), big.NewInt(63), big.NewInt(64), big.NewInt(255), big.NewInt(256)}
+	for _, t := range cints {
+		for _, c := range []int64{int64(t.bits) - 1, int64(t.bits)} {
+			for _, f := range forms {
+				for _, v := range spread {
+					count := cbin("&", cconv(f, t, clit(cintInt, v)), clitT(t, big.NewInt(c)))
+					add(cbin("<<", clitT(t, big.NewInt(1)), count))
+					add(cbin(">>", clitT(t, t.max()), count))
+				}
+			}
+		}
+	}
+	for _, c := range []int64{255, 256} {
+		for _, f := range forms {
+			for _, v := range lits {
+				add(cbin("&", cconv(f, cintInt, clit(cintInt, v)), clitT(cintInt, big.NewInt(c))))
+			}
+		}
+	}
+	// A rename to a type's named type and back (#2496): the value kept,
+	// and so the facts; a truncate inside one wraps all the same.
+	for k := 0; k < 300; k++ {
+		x := cconv(forms[next(3)], cints[next(len(cints))], clit(cintInt, lits[next(len(lits))]))
+		switch next(3) {
+		case 0:
+			add(cconv("as", cintInt, crename(x)))
+		case 1:
+			e := cedges(x.t)
+			add(cbin(cops[next(len(cops))], crename(x), clitT(x.t, e[next(len(e))])))
+		default:
+			add(crename(cconv("as", cintInt, x)))
+		}
+	}
 	// A mask around a conversion, the proofs' rule for an index, i & c,
 	// and for a shift count, n & c (syntax's review): an index through
 	// as int, and a shift whose count is one.
@@ -813,6 +868,7 @@ func constProgram(cases []ccase, keep, keepProbe []bool) (string, []constLine) {
 		lines = append(lines, constLine{c, role})
 	}
 	for _, t := range cints {
+		w(-1, 0, "type R_%s = %s", t.name, t.name)
 		w(-1, 0, "fn id_%s(x: %s) -> %s => x", t.name, t.name, t.name)
 		w(-1, 0, "fn cid_%s(x: %s) -> %s => x", t.name, t.name, t.name)
 	}
