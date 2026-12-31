@@ -91,8 +91,10 @@ extern uintptr_t dx_stack_limit;
 
 /* The host may want more room below a checked frame (an interrupt that
  * runs on the stack it interrupts), through $DEOX_CFLAGS; never less
- * than a leaf, which is not checked, may use (SPEC §6.1). */
-_Static_assert(DX_STACK_MARGIN >= 8 * 1024, "DX_STACK_MARGIN is below the 8 KiB an unchecked leaf may use");
+ * than a leaf, which is not checked, may use, with what an interrupt's
+ * entry saves on the stack it interrupts: 7,936 and 256 bytes
+ * (SPEC §6.1, #2447). */
+_Static_assert(DX_STACK_MARGIN >= 8 * 1024, "DX_STACK_MARGIN is below the 8 KiB an unchecked leaf and an interrupt's saves may use");
 /* The margin, for the LLVM backend's IR (llvm.go, stackCheck). */
 extern const uintptr_t dx_stack_margin;
 __attribute__((noreturn)) void dx_stack_overflow(void);
