@@ -317,7 +317,10 @@ func TestStackNoPanic(t *testing.T) {
 // walk's frames and wide's once. With wide inlined into walk, as gcc
 // did at -O2 and LLVM in both modes, each level paid wide's frame, and
 // a 512 KiB stack that passed the check ended in SIGSEGV. Each build
-// runs walk on such a stack and prints its sum twice.
+// runs walk on such a stack and prints its sum twice; on none/arm and
+// none/riscv32, where nothing runs, testdata/stackwrap/boundfree.dx's
+// build must pass the build's own comparison of its frames with the
+// bound.
 func TestStackNoPanicInline(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a program per backend and mode")
@@ -341,6 +344,45 @@ func TestStackNoPanicInline(t *testing.T) {
 				const want = "201898843\n201898843\n"
 				if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != want {
 					t.Errorf("%v, want %q:\n%s", err, want, out)
+				}
+			})
+		}
+	}
+	// On a none target nothing runs the program: the build itself holds
+	// it, comparing the frames the compiler made for walk's tree with
+	// the bound its entry checks (framesplit.MeasuredNeeds), which with
+	// wide inlined into walk refused all four builds (193,600 bytes over
+	// 139,328 on arm's C backend).
+	free, _ := filepath.Abs("testdata/stackwrap/boundfree.dx")
+	for _, tg := range []string{"none/arm", "none/riscv32"} {
+		for _, backend := range []string{"c", "llvm"} {
+			t.Run(strings.ReplaceAll(tg, "/", "-")+"/"+backend, func(t *testing.T) {
+				if backend == "llvm" {
+					if _, err := llvmClang(); err != nil {
+						t.Skipf("no clang for the LLVM backend: %v", err)
+					}
+				}
+				// clang for the target and ld.lld, as TestStackNoPanic's
+				// none rows: without them this skips, and quick's edited
+				// pass runs it again with the driver job's tools.
+				for _, tool := range []string{"clang", "ld.lld"} {
+					if _, err := exec.LookPath(tool); err != nil {
+						t.Skipf("no %s", tool)
+					}
+				}
+				tgt, err := target.Parse(tg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				probe := exec.Command("clang", "--target="+tgt.Triple(), "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
+				probe.Stdin = strings.NewReader("int x;\n")
+				if probe.Run() != nil {
+					t.Skipf("no clang that builds for %s", tgt.Triple())
+				}
+				cmd := exec.Command(driver(t), "build", "-backend="+backend, "-target", tg, "-o", filepath.Join(t.TempDir(), "boundfree.o"), free)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
 				}
 			})
 		}

@@ -1,0 +1,26 @@
+// boundinline.dx's shape for a none target (TestStackNoPanicInline,
+// #2418), where nothing runs it: a @nopanic recursion under @bound(100)
+// calls wide, with a 1.6 KB local, at every level. Inlined into walk,
+// wide's frame would be paid 100 times, 160 KB under a bound that
+// counts it once; the build compares the frames the compiler made with
+// the bound and refuses one under them, so that a build that passes
+// holds it.
+@nopanic
+@inline
+fn wide(seed: u64) -> u64 {
+    let mut a: [200]u64 = [200]u64{}
+    for i in 0..a.len() { a[i] = u64.wrapping_mul(i as u64, seed) }
+    let mut s: u64 = 0
+    for i in 0..a.len() { s = u64.wrapping_add(s, a[i] ^ seed) }
+    return s
+}
+
+@nopanic
+@bound(100)
+fn walk(n: u64, seed: u64) -> u64 {
+    let w = wide(u64.wrapping_add(seed, n))
+    if n == 0 { return w }
+    return u64.wrapping_add(walk(u64.wrapping_sub(n, 1), seed), w) >> 1
+}
+
+fn main() => println(f"{walk(99, 3)}")
