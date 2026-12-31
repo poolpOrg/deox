@@ -34,10 +34,11 @@ import (
 // the search of its libraries left incomplete is never kept, and says
 // which library it did not find.
 //
-// Nothing a value of the environment holds is printed, nor anything
-// made from one: what $DEOX_CFLAGS, $CPATH and the rest say is never in
-// the report, only the paths of files the cache's records name, and
-// under -trimpath those as the build's trimmed paths are.
+// The files a build read are named by their paths, which a -I in
+// $DEOX_CFLAGS or $CPATH may have led to, and under -trimpath as the
+// build's trimmed paths are; no other value of a flag or of the
+// environment, nor anything derived from one, a digest among them, is
+// printed (gpu's and the leader's review).
 
 // whyMode is set by `deox cache why`: build looks keys up and compiles
 // nothing (whyObject, errWhy).
@@ -71,6 +72,15 @@ func whyNote(e whyEntry) {
 		whyOrder = append(whyOrder, e.What)
 	}
 	whyEntries[e.What] = e
+}
+
+// whyAddReason adds a line to what's reasons, after the others.
+func whyAddReason(what, reason string) {
+	whyMu.Lock()
+	defer whyMu.Unlock()
+	e := whyEntries[what]
+	e.Reasons = append(e.Reasons, reason)
+	whyEntries[what] = e
 }
 
 // whyObject looks up the object a key names, path, its first key under

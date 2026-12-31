@@ -844,8 +844,10 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					what := fmt.Sprintf("unit %d, package %s", i, u.Pkg.Path)
 					if unitErrs[i] != nil && !errors.Is(unitErrs[i], errWhy) {
 						whyNote(whyEntry{What: what, Reasons: []string{unitErrs[i].Error()}})
-					} else {
-						whyObject(what, lastKey)
+					} else if !whyObject(what, lastKey) && lastKey != filepath.Join(cache, "obj", objectKey(tc.target, cc, mflags, h, u.C)+".o") {
+						// The unit as generated is there, and splits: the
+						// miss is a split text's (rename's review).
+						whyAddReason(what, "the unit as generated is in the cache and splits (a frame over half the margin): the object of a text its split makes is not")
 					}
 				}
 				return
