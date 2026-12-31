@@ -289,7 +289,9 @@ jobs:
     # or a pull request never waits on a job that only reports.
     if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'frames' }}
     runs-on: macos-15
-    timeout-minutes: 45
+    # The frame step's three go tests have 25, 25 and 20 minutes
+    # (scripts/ci-macos-frames.sh); the step took 16 to 24 (#2396).
+    timeout-minutes: 80
     # The tests that scan what a secret leaves in frames, on macOS arm64
     # with Apple's clang as the only compiler (the user's decision, 15
     # December): internal/testrun's TestAesGcmFrames and TestCryptoFrames,

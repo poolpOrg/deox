@@ -936,9 +936,42 @@ bash32_lint 2> "$tmp/bash32.out" || { cat "$tmp/bash32.out" >&2; fail "bash32_li
 
 # apple.yml's internal/testrun step leaves out the frame scans, which
 # macos-frames runs (scripts/ci-macos-frames.sh): the same names (#2197).
-want=$(grep -oE '"internal/testrun \^\([^)]*\)' scripts/ci-macos-frames.sh | sed -E 's/.*\^\(//; s/\)$//' | tr '|' '\n' | sort)
+want=$(grep -oE '"internal/testrun [0-9]+m \^\([^)]*\)' scripts/ci-macos-frames.sh | sed -E 's/.*\^\(//; s/\)$//' | tr '|' '\n' | sort)
 got=$(grep -E 'ci-test\.sh \./internal/testrun .*-skip ' .github/workflows/apple.yml | sed -E "s/.*-skip '\^\(//; s/\)\\$'.*//" | tr '|' '\n' | grep -vxE 'TestCtMsan|TestStdPackagesEffects' | sort)
 { [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "FAIL: apple.yml's internal/testrun step skips '$(paste -sd' ' <<< "$got")', not ci-macos-frames.sh's frame tests '$(paste -sd' ' <<< "$want")'" >&2; status=1; }
+
+# ci-macos-frames.sh with a go whose TestCryptoFrames run times out:
+# the step's log holds go test's panic and the tests it cut, the cut
+# required test "did not finish", and the other runs still report.
+mkdir -p "$tmp/frames/repo/scripts" "$tmp/frames/bin"
+cp scripts/ci-macos-frames.sh "$tmp/frames/repo/scripts/"
+cat > "$tmp/frames/bin/go" <<'GO'
+#!/usr/bin/env bash
+case "$*" in
+*'^(TestCryptoFrames)$'*)
+	printf '=== RUN   TestCryptoFrames\n=== RUN   TestCryptoFrames/blake2\npanic: test timed out after 25m0s\n\trunning tests:\n\t\tTestCryptoFrames (25m0s)\n\t\tTestCryptoFrames/blake2 (3m1s)\n\ngoroutine 1 [running]:\nFAIL\tdeox/internal/testrun\t1500.123s\nFAIL\n'
+	exit 1
+	;;
+*internal/testrun*) printf -- '--- PASS: TestAesGcmFrames (1.00s)\n--- PASS: TestConnectionTaskFrames (1.00s)\n--- PASS: TestConnectionLifetimeFrames (1.00s)\nPASS\n' ;;
+*) printf -- '--- PASS: TestStackScrub (1.00s)\nPASS\n' ;;
+esac
+GO
+chmod +x "$tmp/frames/bin/go"
+frames_code=0
+PATH="$tmp/frames/bin:$PATH" GITHUB_STEP_SUMMARY="$tmp/frames/summary" MACOS_FRAMES_REQUIRED='TestCryptoFrames#1836 TestAesGcmFrames#1822 TestStackScrub#1822' \
+	bash "$tmp/frames/repo/scripts/ci-macos-frames.sh" > "$tmp/frames/out" 2>&1 || frames_code=$?
+for frames_want in 'panic: test timed out after 25m0s' $'\t\tTestCryptoFrames (25m0s)' $'FAIL\tdeox/internal/testrun\t1500.123s' \
+	"::error title=macOS frames::internal/testrun's go test timed out after 25m0s, cutting TestCryptoFrames;" \
+	'::error title=macOS frames::TestCryptoFrames is required here (#1836) and did not finish: its go test timed out after 25m0s (frames-1-testrun.log;' \
+	'frame tests: 4 passed, 0 failed, 0 skipped'; do
+	grep -qF -- "$frames_want" "$tmp/frames/out" || { cat "$tmp/frames/out" >&2; fail "ci-macos-frames.sh's timeout output lacks '$frames_want'"; }
+done
+[ "$frames_code" = 1 ] || fail "ci-macos-frames.sh exits $frames_code, not 1, when a required test's go test times out"
+grep -qF "**A go test timed out after 25m0s** (frames-1-testrun.log, -run '^(TestCryptoFrames)\$'), cutting TestCryptoFrames" "$tmp/frames/summary" || { cat "$tmp/frames/summary" >&2; fail "ci-macos-frames.sh's summary does not name the timed-out run"; }
+if grep -qE 'did not run|TestAesGcmFrames is required|TestStackScrub is required' "$tmp/frames/out"; then
+	cat "$tmp/frames/out" >&2
+	fail "ci-macos-frames.sh reports a timeout as not run, or a passing test as failed"
+fi
 
 # apple.yml's report on a push to main: red from macOS and frames by
 # name, never from iOS, which reports without failing the run
