@@ -1044,6 +1044,16 @@ Under <code>"interrupt"</code>: no parameters, no result.</li>
 target with none, as for a block.</li>
 <li>**<code>sym</code>**: the name is a function or a package-level value with a C
 symbol; a function named so is one with C's representation.
+<code>sym(f.unchecked)</code> names a second entry of an <code>@export @nopanic</code>
+function, <code>NAME_unchecked</code>, that calls its body without the check
+that its bound is there below the stack pointer: for assembly that
+runs it on a stack it accounts for itself, as an interrupt's own
+stack is (#2447). It is for a freestanding target: on one with tasks
+a call from assembly is entered as a C callback is, which may move it
+onto a task's stack, the one stack whose check it would skip, so it
+is refused there. Any other function, or another name after the dot,
+is refused too (internal/checker's and cmd/deox's
+<code>TestAsmUnchecked</code>).
 **<code>const</code>**: the expression is a constant of an integer type.
 Every placeholder in a template is one of them, and each is used.</li>
 <li><strong>Clobbers against the convention.</strong> A block may state
