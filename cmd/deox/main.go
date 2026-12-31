@@ -1122,7 +1122,12 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if wd, err := os.Getwd(); err == nil {
 		linkWith = target.AbsLinkArgs(linkWith, wd)
 	}
-	linkSys := linkSearchDirs(tc.cc, cflags, tc.target.Resolve().OS, cache)
+	linkSys, linkerSaid := linkSearchDirs(tc.cc, cflags, tc.target.Resolve().OS, cache)
+	if !linkerSaid {
+		linkerUnsaid.Do(func() {
+			fmt.Fprintf(os.Stderr, "warning: %s -Wl,-v printed no \"Library search paths:\": the linker's own directories are unknown, so an executable linking a library from them, -lm among them, is linked every build and never kept in the cache (#2480)\n", tc.cc[0])
+		})
+	}
 	inputs, linkComplete := target.LinkInputs(linkWith, linkSys, tc.target.Resolve().OS)
 	lastLink = linkRecord{args: linkWith, sys: linkSys, goos: tc.target.Resolve().OS, inputs: inputs, complete: linkComplete}
 	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append(append([]string{}, cflags...), tc.link...), hardLD...), guiLD...), strings.Join(objects, " "), strings.Join(append(append(append([]string{}, libFlags...), pkgCFlags...), linkArgs...), " ")+"\x00"+inputs)+tc.target.ExeSuffix())
@@ -1681,30 +1686,38 @@ type linkRecord struct {
 
 var lastLink linkRecord
 
+// linkerUnsaid says once a command that the linker did not list its own
+// directories (linkSearchDirs).
+var linkerUnsaid sync.Once
+
 // linkSearchDirs are the directories after the -L ones that a link by
 // cc, the compiler and its leading arguments, searches under flags
 // (target.LinkSearchDirs: the compiler's and the linker's own), kept in
 // cache's cc directory by the compiler's identity and the flags, as
 // ccIsClang keeps its answer: two processes the first time, none after.
-// None when neither says, and then not kept.
-func linkSearchDirs(cc, flags []string, goos, cache string) []string {
+// None when neither says, and then not kept; nor when the linker did
+// not list its own (linkerSaid false, target.LinkSearchDirs), which
+// the link reports once a command (linkerUnsaid).
+func linkSearchDirs(cc, flags []string, goos, cache string) (dirs []string, linkerSaid bool) {
 	key := sha256.Sum256([]byte(target.CCIdentity(cc[0]) + "\x00" + strings.Join(cc[1:], "\x00") + "\x00\x00" + strings.Join(flags, "\x00") + "\x00\x00" + goos))
 	dir := filepath.Join(cache, "cc")
 	saved := filepath.Join(dir, hex.EncodeToString(key[:16])+".linkdirs")
 	if b, err := os.ReadFile(saved); err == nil {
-		return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+		return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"), true
 	}
-	dirs := target.LinkSearchDirs(cc, flags, goos)
-	if len(dirs) == 0 {
-		// Not kept: a compiler that does not answer now may later.
-		return nil
+	dirs, linkerSaid = target.LinkSearchDirs(cc, flags, goos)
+	if len(dirs) == 0 || !linkerSaid {
+		// Not kept: a compiler that does not answer now may later, and
+		// a linker that did not say is asked again, and reported, on
+		// every build rather than once (the leader's review of #2480).
+		return dirs, linkerSaid
 	}
 	os.MkdirAll(dir, 0o755)
 	tmp := fmt.Sprintf("%s.%d", saved, os.Getpid())
 	if os.WriteFile(tmp, []byte(strings.Join(dirs, "\n")+"\n"), 0o644) == nil {
 		os.Rename(tmp, saved)
 	}
-	return dirs
+	return dirs, true
 }
 
 // unitBitcode returns the LLVM backend's C unit compiled to bitcode by

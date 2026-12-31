@@ -426,7 +426,15 @@ func LinkerSearchDirs(out, sysroot string) []string {
 // None where neither says (zig cc): the -L directories alone are then
 // searched, and a library found nowhere else keeps its executable out of
 // the cache (LinkInputs' complete).
-func LinkSearchDirs(cc, flags []string, goos string) []string {
+//
+// linkerSaid is false where the linker always lists its directories and
+// this one did not: ld64's -v gives a "Library search paths:" block on
+// every link, its SDK's usr/lib among them, where darwin's -lm is found.
+// Without it every link on such a host is held out of the cache, which
+// no test would say, so the caller reports it (the leader's review of
+// #2480). GNU ld's --verbose and lld's, which has no script, are not
+// held to a form.
+func LinkSearchDirs(cc, flags []string, goos string) (dirs []string, linkerSaid bool) {
 	env := make([]string, 0, len(os.Environ()))
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(e, "LIBRARY_PATH=") {
@@ -439,7 +447,8 @@ func LinkSearchDirs(cc, flags []string, goos string) []string {
 		out, _ := cmd.CombinedOutput()
 		return string(out)
 	}
-	dirs := SearchDirs(run("-print-search-dirs"))
+	dirs = SearchDirs(run("-print-search-dirs"))
+	linkerSaid = goos != "darwin" && goos != "ios"
 	if tmp, err := os.MkdirTemp("", "deox-ldprobe-"); err == nil {
 		defer os.RemoveAll(tmp)
 		src := filepath.Join(tmp, "m.c")
@@ -456,7 +465,11 @@ func LinkSearchDirs(cc, flags []string, goos string) []string {
 					sysroot = flags[i+1]
 				}
 			}
-			dirs = append(dirs, LinkerSearchDirs(run(src, "-o", filepath.Join(tmp, "a.out"), verbose), sysroot)...)
+			out := run(src, "-o", filepath.Join(tmp, "a.out"), verbose)
+			if strings.Contains(out, "Library search paths:") {
+				linkerSaid = true
+			}
+			dirs = append(dirs, LinkerSearchDirs(out, sysroot)...)
 		}
 	}
 	seen := map[string]bool{}
@@ -467,5 +480,5 @@ func LinkSearchDirs(cc, flags []string, goos string) []string {
 			out = append(out, d)
 		}
 	}
-	return out
+	return out, linkerSaid
 }

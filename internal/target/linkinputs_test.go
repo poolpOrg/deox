@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -231,7 +233,7 @@ func TestLinkInputsAgreesWithTheLinker(t *testing.T) {
 		args = append(args, "-lpthread")
 	}
 	goos := Host().Resolve().OS
-	sys := LinkSearchDirs([]string{cc}, nil, goos)
+	sys, _ := LinkSearchDirs([]string{cc}, nil, goos)
 	found := resolveLinks(args, sys, goos)
 	cmd := exec.Command(cc, append(append([]string{"-o", filepath.Join(dir, "a.out"), filepath.Join(dir, "m.c")}, args...), "-Wl,-t")...)
 	out, err := cmd.CombinedOutput()
@@ -324,5 +326,34 @@ func TestLinkInputsScriptBareMember(t *testing.T) {
 	}
 	if !strings.Contains(got, so1) || strings.Contains(got, "nowhere") || strings.Contains(got, "_start") || strings.Contains(got, "bigarm") {
 		t.Errorf("the script's members are not libq.so.1 alone: %q", got)
+	}
+}
+
+// TestLinkSearchDirsLinkerSaid: on darwin a probe link whose -Wl,-v
+// gives no "Library search paths:" block is said to be so (linkerSaid
+// false), where the block's directories are read when it is there; on
+// an ELF system no form is asked of the linker (the leader's review of
+// #2480). The compiler is a stand-in script.
+func TestLinkSearchDirsLinkerSaid(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the compiler stand-in is a shell script")
+	}
+	dir := t.TempDir()
+	cc := filepath.Join(dir, "cc")
+	script := "#!/bin/sh\ncase \" $* \" in\n*\" -print-search-dirs \"*) printf 'libraries: =/cc/lib\\n' ;;\n*\" -Wl,-v \"*) [ -n \"$SAY\" ] && printf 'Library search paths:\\n\\t/sdk/usr/lib\\nFramework search paths:\\n' >&2 ;;\nesac\nexit 0\n"
+	if err := os.WriteFile(cc, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SAY", "")
+	if dirs, said := LinkSearchDirs([]string{cc}, nil, "darwin"); said {
+		t.Errorf("darwin, no block: linkerSaid true, dirs %q", dirs)
+	}
+	if _, said := LinkSearchDirs([]string{cc}, nil, "linux"); !said {
+		t.Errorf("linux: linkerSaid false, where no form is asked of GNU ld or lld")
+	}
+	t.Setenv("SAY", "1")
+	dirs, said := LinkSearchDirs([]string{cc}, nil, "darwin")
+	if !said || !slices.Contains(dirs, "/sdk/usr/lib") || !slices.Contains(dirs, "/cc/lib") {
+		t.Errorf("darwin, the block: linkerSaid %v, dirs %q, want /cc/lib and /sdk/usr/lib", said, dirs)
 	}
 }
