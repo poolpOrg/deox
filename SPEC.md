@@ -5992,7 +5992,15 @@ docs/mobile.md's later steps.
   `-include` or along `-I`, is a compile again, whatever its size and
   time (#2426). A list a build loses to another written at once costs
   a compile, never another's object; a file of a list that is gone, or
-  cannot be read, is a miss. tcc, which writes no such list, is then
+  cannot be read, is a miss. A file that changed while the compile
+  ran leaves its object out of the cache: a file a flag names, by its
+  bytes before and after the compile; another, by a change time (or, on
+  Windows, a time of last write) not two seconds before the compile's
+  start. A header put ahead of one a compile read, earlier along the
+  directories the flags search (`-iquote`, `-I`, `-isystem`,
+  `-idirafter`), is a compile again too: a list holds, as absent, the
+  name each header it read would have had in each directory before the
+  one it was found in. tcc, which writes no such list, is then
   not used; `deox run`'s record holds the files of the build too.
   A gap, as of 31 December 2026 (#2426): only the runtime's object,
   gdb's script's and `deox test`'s runtime are kept so yet. A

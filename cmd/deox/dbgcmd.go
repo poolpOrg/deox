@@ -67,8 +67,10 @@ func debuggerObject(tc toolchain, cflags []string, cache string, trimmed bool) (
 	}
 	tmp := obj + fmt.Sprintf(".%d", os.Getpid())
 	args := append(append([]string{tc.cc[0]}, cflags...), "-c", "-o", tmp, src)
+	var compile target.Compile
 	if depCache != nil {
 		args = append(args, target.DepFlags(tmp+".d")...)
+		compile = depCache.Begin()
 	}
 	// In that directory: the one the compiler runs in is in the debug
 	// information too (#2417).
@@ -76,9 +78,14 @@ func debuggerObject(tc toolchain, cflags []string, cache string, trimmed bool) (
 		return "", fmt.Errorf("compiling the debugger's script into the program failed")
 	}
 	if depCache != nil {
-		placed, err := depCache.Place(objDir, key, ".o", tmp, tmp+".d", dir)
+		placed, err := depCache.Place(objDir, key, ".o", tmp, tmp+".d", dir, compile)
 		if err != nil {
 			return "", fmt.Errorf("the debugger's script: %w", err)
+		}
+		if placed == tmp {
+			// Not cached: linked from the build's own directory, not
+			// left in the cache's (asm's review).
+			placed = depCache.Uncached(tmp)
 		}
 		return placed, nil
 	}

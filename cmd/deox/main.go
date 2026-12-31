@@ -585,7 +585,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// out of it.
 	depCache = nil
 	if cache != "" && cflagsNamePaths(userCFlags()) {
-		depCache = target.NewDepCache(cache, dir)
+		depCache = target.NewDepCache(cache, dir, cflagsNamedFiles(userCFlags())...).Dirs(cflagsSearchDirs(userCFlags())...)
 	}
 	// Where the runtime's C is compiled from: the build's directory, or
 	// a debug build's directory of the runtime's own.
@@ -1306,10 +1306,12 @@ func runtimeObject(tc toolchain, cflags []string, dir, srcDir, h, rt string) (st
 	}
 	args := append(append([]string{cc}, cflags...), "-c", "-o", obj, src)
 	depfile := ""
+	var compile target.Compile
 	if depCache != nil {
 		// The list of what this compile reads, from this compile.
 		depfile = obj + ".d"
 		args = append(args, target.DepFlags(depfile)...)
+		compile = depCache.Begin()
 	}
 	out, err := tc.runBuffered("compile", cmdDir, args)
 	if err != nil {
@@ -1318,7 +1320,7 @@ func runtimeObject(tc toolchain, cflags []string, dir, srcDir, h, rt string) (st
 	if cached != "" && depCache != nil {
 		tmp := cached + fmt.Sprintf(".%d", os.Getpid())
 		if data, err := os.ReadFile(obj); err == nil && os.WriteFile(tmp, data, 0o644) == nil {
-			if placed, err := depCache.Place(rtDir, key, ".o", tmp, depfile, cmdDir); err == nil && placed != tmp {
+			if placed, err := depCache.Place(rtDir, key, ".o", tmp, depfile, cmdDir, compile); err == nil && placed != tmp {
 				return placed, out, nil
 			}
 			os.Remove(tmp)
@@ -1909,7 +1911,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "deox test: %s is a file; deox test DIR runs the tests of the package in DIR: deox test %s\n", name, dir)
 			quit(2)
 		}
-		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: userCFlags(), DepKeyed: cflagsNamePaths(userCFlags()), Verbose: verbose, Bench: bench,
+		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: userCFlags(), DepKeyed: cflagsNamePaths(userCFlags()), DepNamed: cflagsNamedFiles(userCFlags()), DepDirs: cflagsSearchDirs(userCFlags()), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode, With: withNames,
 			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, CTRerun: flags.ctRerun, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, SchedStrict: flags.schedStrict, Effects: flags.effects,
 			Matched: os.Getenv("DEOX_TEST_MATCHED") == "1"}

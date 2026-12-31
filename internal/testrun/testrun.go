@@ -37,9 +37,15 @@ type Options struct {
 	// compiler reads: its cached runtime is keyed by what its compile
 	// read too, and tcc, which writes no list of it, is not used (#2426).
 	DepKeyed bool
-	Timeout  time.Duration // per test; 60s when zero, ten times that for an instrumented build
-	Verbose  bool          // print each test's output even when it passes
-	Bench    bool          // run the @bench functions after the tests
+	// DepNamed are the files CFlags name (-include x.h), whose bytes a
+	// compile of the cached runtime is checked against before and after.
+	DepNamed []string
+	// DepDirs are the directories CFlags search for a header, in order:
+	// a header put ahead of one the runtime read is a compile again.
+	DepDirs []string
+	Timeout time.Duration // per test; 60s when zero, ten times that for an instrumented build
+	Verbose bool          // print each test's output even when it passes
+	Bench   bool          // run the @bench functions after the tests
 
 	// CT times each @ct_test function after the tests, in a process of
 	// its own, for CTTime (10s when zero) or until it shows a leak
@@ -479,7 +485,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			inputs = fastInputs(opts, level, args, tmp, name, h, rt, out)
 		}
 		if inputs == nil {
-			runtime := runtimeObject(cc, args, tmp, h, rt, opts.DepKeyed)
+			runtime := runtimeObject(cc, args, tmp, h, rt, opts.DepKeyed, opts.DepNamed, opts.DepDirs)
 			if runtime == "" {
 				runtime = filepath.Join(tmp, "deox.c")
 			}
@@ -789,7 +795,7 @@ func fastInputs(opts Options, level string, cflags []string, tmp, name, h, rt st
 		return nil
 	}
 	flags := target.TCCFlags(cflags)
-	runtime, err := runtimeObjectErr(tcc, flags, tmp, h, rt, false)
+	runtime, err := runtimeObjectErr(tcc, flags, tmp, h, rt, false, nil, nil)
 	if err == nil {
 		prog := filepath.Join(tmp, name+"-prog.o")
 		var msg []byte

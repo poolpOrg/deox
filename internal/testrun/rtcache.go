@@ -53,8 +53,8 @@ func runtimeCacheDir() string {
 // deps is a run whose $DEOX_CFLAGS name a file or a directory
 // (Options.DepKeyed): the object is then keyed by what its compile read
 // too (target.DepCache, #2426).
-func runtimeObject(cc string, flags []string, srcDir, h, rt string, deps bool) string {
-	obj, _ := runtimeObjectErr(cc, flags, srcDir, h, rt, deps)
+func runtimeObject(cc string, flags []string, srcDir, h, rt string, deps bool, named, dirs []string) string {
+	obj, _ := runtimeObjectErr(cc, flags, srcDir, h, rt, deps, named, dirs)
 	return obj
 }
 
@@ -62,7 +62,7 @@ func runtimeObject(cc string, flags []string, srcDir, h, rt string, deps bool) s
 // returns "": the compiler's first line, for a fast build to say why
 // tcc did not compile the runtime. A failure is remembered for the run
 // as an object is.
-func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string, deps bool) (string, error) {
+func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string, deps bool, named, dirs []string) (string, error) {
 	// By which compiler cc is, not its name alone (target.CCIdentity).
 	key := target.RuntimeObjectKey(cc, flags, h, rt)
 	runtimeMu.Lock()
@@ -80,7 +80,7 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string, deps bool
 	cached := filepath.Join(dir, key+".o")
 	var dc *target.DepCache
 	if deps {
-		dc = target.NewDepCache(dir, srcDir)
+		dc = target.NewDepCache(dir, srcDir, named...).Dirs(dirs...)
 		if hit := dc.Object(dir, key, ".o"); hit != "" {
 			r.obj = hit
 			return r.obj, nil
@@ -93,8 +93,10 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string, deps bool
 	// one, and never over another's (target.PlaceCached).
 	tmp := fmt.Sprintf("%s.%d.o", cached, os.Getpid())
 	args := append(append([]string{}, flags...), "-c", "-I", srcDir, "-o", tmp, filepath.Join(srcDir, "deox.c"))
+	var compile target.Compile
 	if dc != nil {
 		args = append(args, target.DepFlags(tmp+".d")...)
+		compile = dc.Begin()
 	}
 	if msg, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 		os.Remove(tmp)
@@ -103,7 +105,7 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string, deps bool
 		return "", r.err
 	}
 	if dc != nil {
-		placed, err := dc.Place(dir, key, ".o", tmp, tmp+".d", "")
+		placed, err := dc.Place(dir, key, ".o", tmp, tmp+".d", "", compile)
 		if err != nil {
 			r.err = err
 			return "", err

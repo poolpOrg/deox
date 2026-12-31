@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // A DepCache keys a cached object by the contents of what its compile
@@ -33,8 +34,10 @@ import (
 // Files are hashed every time they are asked of, once a build: an edit
 // that keeps a file's size and time is an edit all the same.
 type DepCache struct {
-	dir  string // the cache's deps directory
-	skip string // a directory whose files are never a dependency: the build's own
+	dir   string   // the cache's deps directory
+	skip  string   // a directory whose files are never a dependency: the build's own
+	named []string // the files the flags name, known before a compile reads them
+	dirs  []string // the directories the flags search, in their order (Dirs)
 
 	mu     sync.Mutex
 	hashes map[string]string // path to sha256, "" for a file that cannot be read
@@ -52,9 +55,111 @@ const manifestHead = "deox deps 1"
 
 // NewDepCache is a DepCache in cache, whose sets never hold a file under
 // skip (the build's own directory, whose name is new each build and
-// whose source is already in key1).
-func NewDepCache(cache, skip string) *DepCache {
-	return &DepCache{dir: filepath.Join(cache, "deps"), skip: skip, hashes: map[string]string{}, used: map[string]bool{}}
+// whose source is already in key1). named are the files the compiler's
+// flags name (-include x.h, a profile), which a compile is checked
+// against by their bytes before and after it (Begin).
+func NewDepCache(cache, skip string, named ...string) *DepCache {
+	return &DepCache{dir: filepath.Join(cache, "deps"), skip: skip, named: named, hashes: map[string]string{}, used: map[string]bool{}}
+}
+
+// changeSlack is how long before a compile's start a file's change
+// still counts as during it: a system stamps a file's times from a
+// clock that runs by ticks, a few milliseconds behind the one a build
+// reads, and FAT by the two seconds, so an edit just after the start can
+// bear a time just before it. A file changed that close to a compile is
+// not cached from; the build after compiles it again and caches it then.
+var changeSlack = 2 * time.Second
+
+// changeTimeOf is changeTime, and a test's stand-in for a system that
+// keeps none (Windows).
+var changeTimeOf = changeTime
+
+// Dirs gives d the directories the compiler's flags search for a
+// header (-iquote, -I, -isystem, -idirafter), in the order the flags
+// give them. A set then also holds, for each file it read, the names
+// under those directories where the same header would have been found
+// first, as absent: one that comes to be there is a miss, a header put
+// ahead along the chain (rename's review: a/x.h added before -I b's).
+// The name a header was asked for is the path below the directory it
+// was found in when that is one of these; for one found elsewhere (the
+// system's directories, or beside the header that included it) each of
+// its last three path names is taken for it, as <sys/types.h> is
+// "types.h", "sys/types.h" or "include/sys/types.h", and those that are
+// there when the set is recorded, which the compile did not take, are
+// left out.
+func (d *DepCache) Dirs(dirs ...string) *DepCache {
+	for _, dir := range dirs {
+		d.dirs = append(d.dirs, filepath.Clean(dir))
+	}
+	return d
+}
+
+// absentPrefix marks a set's entry that must not be there.
+const absentPrefix = "!"
+
+// absent are the entries a set holds for files: each name along the
+// search directories that would have come before the file found, absent
+// now.
+func (d *DepCache) absent(files []string) []string {
+	if len(d.dirs) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	note := func(p string) {
+		if seen[p] {
+			return
+		}
+		seen[p] = true
+		if _, err := os.Lstat(p); os.IsNotExist(err) {
+			out = append(out, absentPrefix+p)
+		}
+	}
+	sep := string(filepath.Separator)
+	for _, f := range files {
+		found := -1
+		for i, dir := range d.dirs {
+			if strings.HasPrefix(f, dir+sep) {
+				found = i
+				break
+			}
+		}
+		if found >= 0 {
+			rel := strings.TrimPrefix(f, d.dirs[found]+sep)
+			for _, dir := range d.dirs[:found] {
+				note(filepath.Join(dir, rel))
+			}
+			continue
+		}
+		parts := strings.Split(f, sep)
+		for n := 1; n <= 3 && n < len(parts); n++ {
+			rel := filepath.Join(parts[len(parts)-n:]...)
+			for _, dir := range d.dirs {
+				note(filepath.Join(dir, rel))
+			}
+		}
+	}
+	return out
+}
+
+// A Compile is what a compile is checked against when its object is
+// placed: when it started, and the bytes of the files the flags name as
+// they were then.
+type Compile struct {
+	start time.Time
+	named map[string]string
+}
+
+// Begin is taken before a compile starts: an object Place puts in the
+// cache was compiled from files that held still while it ran (#2426,
+// asm's review: a header saved during the compile gave the object of
+// the file as the compiler read it, keyed by the file as it was after).
+func (d *DepCache) Begin() Compile {
+	c := Compile{start: time.Now().Add(-changeSlack), named: map[string]string{}}
+	for _, f := range d.named {
+		c.named[f] = hashFile(f)
+	}
+	return c
 }
 
 // Object is where the object of key1, of extension ext (".o", ".bc"),
@@ -81,13 +186,48 @@ func (d *DepCache) Object(objDir, key1, ext string) string {
 // set in key1's manifest, and returns the object's path. The depfile is
 // removed. A list that cannot be read, or a file of it that cannot,
 // leaves tmp uncached: the path returned is tmp itself.
-func (d *DepCache) Place(objDir, key1, ext, tmp, depfile string, cmdDir string) (string, error) {
+//
+// An object is left uncached, too, when a file it was compiled from may
+// have changed while the compile ran: a file the flags name whose bytes
+// differ from Begin's, or a file of the list changed (written, or its
+// times set) at or after the compile's start, by its change time where
+// the system keeps one and its time of last write elsewhere. The digest
+// is of the files as they are read here, not as the build read them
+// before.
+func (d *DepCache) Place(objDir, key1, ext, tmp, depfile string, cmdDir string, c Compile) (string, error) {
 	data, err := os.ReadFile(depfile)
 	os.Remove(depfile)
 	if err != nil {
 		return tmp, nil
 	}
+	for f, before := range c.named {
+		if hashFile(f) != before {
+			return tmp, nil
+		}
+	}
 	files := d.depFiles(data, cmdDir)
+	for _, f := range files {
+		// Read again, not taken from the build's earlier reads: one that
+		// differs changed during the build (rename's review).
+		d.mu.Lock()
+		earlier, seen := d.hashes[f]
+		d.mu.Unlock()
+		if seen && earlier != hashFile(f) {
+			return tmp, nil
+		}
+		st, err := os.Stat(f)
+		if err != nil || !st.ModTime().Before(c.start) {
+			return tmp, nil
+		}
+		if ct, ok := changeTimeOf(st); ok && !ct.Before(c.start) {
+			return tmp, nil
+		}
+		d.mu.Lock()
+		delete(d.hashes, f)
+		d.mu.Unlock()
+	}
+	files = append(files, d.absent(files)...)
+	sort.Strings(files)
 	digest, ok := d.digest(files)
 	if !ok {
 		return tmp, nil
@@ -166,17 +306,47 @@ func (d *DepCache) hash(f string) string {
 	if ok {
 		return sum
 	}
-	if file, err := os.Open(f); err == nil {
-		h := sha256.New()
-		if _, err := io.Copy(h, file); err == nil {
-			sum = hex.EncodeToString(h.Sum(nil))
-		}
-		file.Close()
-	}
+	sum = hashFile(f)
 	d.mu.Lock()
 	d.hashes[f] = sum
 	d.mu.Unlock()
 	return sum
+}
+
+// hashFile is the sha256 of f's bytes, "" when it cannot be read; for
+// an entry that must be absent (absentPrefix), "absent" while nothing is
+// at its path and "" once something is, which no digest takes.
+func hashFile(f string) string {
+	if p, ok := strings.CutPrefix(f, absentPrefix); ok {
+		if _, err := os.Lstat(p); os.IsNotExist(err) {
+			return "absent"
+		}
+		return ""
+	}
+	file, err := os.Open(f)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, file); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Uncached is where an object Place left out of the cache is linked
+// from: moved into the build's own directory, which goes with the build,
+// so that no stray is left in the cache's.
+func (d *DepCache) Uncached(tmp string) string {
+	if d.skip == "" {
+		return tmp
+	}
+	own := filepath.Join(d.skip, filepath.Base(tmp))
+	if os.Rename(tmp, own) != nil {
+		return tmp
+	}
+	return own
 }
 
 // depFiles are the files of a make rule as -MD writes it ("obj: a b \

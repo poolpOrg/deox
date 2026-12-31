@@ -155,3 +155,59 @@ func cflagsNamePaths(flags []string) bool {
 	}
 	return false
 }
+
+// cflagsNamedFiles are the files flags name, as they resolve them
+// (userCFlags): a file of -include, -imacros, -include-pch, -specs= or
+// -fplugin=, and the profile and ignorelist files of the "=" forms,
+// those that are there. A compile is checked against their bytes before
+// and after it (target.DepCache.Begin, #2426): known before the compile
+// reads them, they need no trust in a file's times.
+func cflagsNamedFiles(flags []string) []string {
+	var files []string
+	add := func(p string) {
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			files = append(files, p)
+		}
+	}
+	for i := 0; i < len(flags); i++ {
+		f := flags[i]
+		for _, s := range pathFlagsSeparateFile {
+			if f == s && i+1 < len(flags) {
+				add(flags[i+1])
+			}
+		}
+		for _, l := range [][]string{pathFlagsEquals, pathFlagsEqualsFile} {
+			for _, s := range l {
+				if p, ok := strings.CutPrefix(f, s); ok && s != "--sysroot=" {
+					add(p)
+				}
+			}
+		}
+	}
+	return files
+}
+
+// cflagsSearchDirs are the directories flags search for a header, in
+// their order: -iquote, -I, -isystem and -idirafter, apart or joined. A
+// set of the cache holds the names a header found later along them
+// would have had in each earlier one, absent (target.DepCache.Dirs,
+// #2426): a header put ahead of it is a compile again.
+func cflagsSearchDirs(flags []string) []string {
+	var dirs []string
+	for i := 0; i < len(flags); i++ {
+		f := flags[i]
+		for _, s := range []string{"-iquote", "-I", "-isystem", "-idirafter"} {
+			switch {
+			case f == s && i+1 < len(flags):
+				dirs = append(dirs, flags[i+1])
+				i++
+			case f != s && strings.HasPrefix(f, s) && (s != "-I" || !strings.HasPrefix(f, "-I-")):
+				dirs = append(dirs, strings.TrimPrefix(f, s))
+			default:
+				continue
+			}
+			break
+		}
+	}
+	return dirs
+}

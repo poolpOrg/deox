@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,11 @@ func writeHeader(t *testing.T, path string, v int) {
 	}
 }
 
+// settle waits past the cache's slack for a file changed just before a
+// compile (target's changeSlack, 2 s), which would leave the build's
+// objects uncached and the next build compiling them whatever it reads.
+func settle() { time.Sleep(2500 * time.Millisecond) }
+
 // TestEditedHeaderRebuilds: a header that $DEOX_CFLAGS names, -include
 // x.h, is read by every compile of a build, and an edit of it changes
 // the program, so a build after the edit compiles again where the cache
@@ -107,6 +113,7 @@ func TestEditedHeaderRebuilds(t *testing.T) {
 			bin := filepath.Join(root, "prog.bin")
 			for _, v := range []int{1, 2} {
 				writeHeader(t, hdr, v)
+				settle()
 				if out, err := run("build", "-backend="+backend, "-o", bin, pkg); err != nil {
 					t.Fatalf("build with the header at %d: %v\n%s", v, err, out)
 				}
@@ -125,6 +132,137 @@ func TestEditedHeaderRebuilds(t *testing.T) {
 				out3, err := run("run", "-backend="+backend, filepath.Join(pkg, "main.dx"))
 				if want := string(rune('0'+v)) + "\n"; err != nil || out3 != want {
 					t.Errorf("deox run with the header at %d printed %q (%v), want %q: the script cache gave the program of the header before", v, out3, err, want)
+				}
+			}
+		})
+	}
+}
+
+// TestHeaderEditedDuringCompile: a header edited while the compile that
+// reads it runs leaves that compile's object out of the cache, so that
+// the build after it compiles the header as it is (#2426, asm's review:
+// the object of the header as the compiler read it went into the cache
+// under the digest of the header as it was after, for good). A stand-in
+// compiler runs cc and then, on the runtime's compile, edits the header,
+// its size and time kept. The header is named by -include (checked by
+// its bytes before and after), or reached from one along -I (checked by
+// its change time).
+func TestHeaderEditedDuringCompile(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	realCC, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("no cc")
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []string{"named", "reached"} {
+		t.Run(row, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			pkg, inc := filepath.Join(root, "prog"), filepath.Join(root, "inc")
+			for _, d := range []string{pkg, inc} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(pkg, "main.dx"), []byte(headerProgram), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			named := filepath.Join(root, "x.h")
+			edited := named
+			if row == "reached" {
+				edited = filepath.Join(inc, "y.h")
+				if err := os.WriteFile(named, []byte("#include \"y.h\"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeHeader(t, edited, 1)
+			// What the stand-in writes over it mid-compile: the header at 2.
+			next := filepath.Join(root, "next.h")
+			writeHeader(t, next, 2)
+			cc := filepath.Join(root, "cc")
+			script := "#!/bin/sh\n\"$DX_CC\" \"$@\" || exit\ncase \" $* \" in *deox.c*) if [ -n \"$DX_EDIT\" ]; then t=$(mktemp); touch -r \"$DX_FILE\" \"$t\"; cat \"$DX_NEXT\" > \"$DX_FILE\"; touch -r \"$t\" \"$DX_FILE\"; rm -f \"$t\"; fi ;; esac\n"
+			if err := os.WriteFile(cc, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// The files stand still well before the first build's start:
+			// a file changed just before a compile is never cached from
+			// (changeSlack), which would hide what this test looks at.
+			settle()
+			env := append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "CC="+cc, "DX_CC="+realCC, "DX_FILE="+edited, "DX_NEXT="+next,
+				"DEOX_CFLAGS=-I "+inc+" -include "+named)
+			bin := filepath.Join(root, "prog.bin")
+			build := func(extra ...string) {
+				cmd := exec.Command(driver(t), "build", "-backend=c", "-o", bin, pkg)
+				cmd.Dir = root
+				cmd.Env = append(env, extra...)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+			}
+			build("DX_EDIT=1")
+			if b, _ := os.ReadFile(edited); !strings.Contains(string(b), "return 2") {
+				t.Fatalf("the stand-in did not edit %s during the build", edited)
+			}
+			build()
+			out, err := exec.Command(bin).CombinedOutput()
+			if err != nil || string(out) != "2\n" {
+				t.Errorf("after %s's edit during the runtime's compile, the next build's program printed %q (%v), want \"2\\n\": the cache kept the object of the header before the edit", row, out, err)
+			}
+		})
+	}
+}
+
+// TestShadowingHeaderRebuilds: a header put ahead of the one a build
+// read, earlier along -I, is compiled in the next build (rename's review
+// of #2426): with DEOX_CFLAGS='-I a -I b -include x.h' and x.h in b
+// alone, the program prints b's value; a/x.h added, b's unchanged, the
+// next build into the same cache prints a's. Both backends.
+func TestShadowingHeaderRebuilds(t *testing.T) {
+	t.Parallel()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
+			if backend == "llvm" {
+				if _, err := llvmClang(); err != nil {
+					t.Skipf("no clang for the LLVM backend: %v", err)
+				}
+			}
+			root := t.TempDir()
+			pkg, a, b := filepath.Join(root, "prog"), filepath.Join(root, "a"), filepath.Join(root, "b")
+			for _, d := range []string{pkg, a, b} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(pkg, "main.dx"), []byte(headerProgram), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			writeHeader(t, filepath.Join(b, "x.h"), 1)
+			env := append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS=-I "+a+" -I "+b+" -include x.h")
+			bin := filepath.Join(root, "prog.bin")
+			for i, want := range []string{"1\n", "2\n"} {
+				if i == 1 {
+					writeHeader(t, filepath.Join(a, "x.h"), 2)
+				}
+				settle()
+				cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, pkg)
+				cmd.Dir = root
+				cmd.Env = env
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != want {
+					t.Errorf("build %d printed %q (%v), want %q: with a/x.h put ahead of b/x.h, the cache gave the object of b's", i+1, out, err, want)
 				}
 			}
 		})
