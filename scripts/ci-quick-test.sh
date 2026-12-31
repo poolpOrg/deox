@@ -1410,7 +1410,7 @@ jobs, bad = w['jobs'], []
 runs = ' '.join(st.get('run', '') for st in jobs['macos']['steps'])
 if 'ci-test.sh ./internal/target -timeout' not in runs:
     bad.append("the macos job does not run ./internal/target")
-for t in ('TestEditedHeaderRebuilds', 'TestSDKRootRebuilds', 'TestScriptCache', 'TestObjectKey', 'TestDebugObjectsOneContent'):
+for t in ('TestEditedHeaderRebuilds', 'TestSDKRootRebuilds', 'TestScriptCache', 'TestObjectKey', 'TestDebugObjectsOneContent', 'TestReproducibleBuilds', 'TestReproducibleCacheInside'):
     if not any('ci-test.sh ./cmd/deox' in st.get('run', '') and t in st.get('run', '') for st in jobs['macos']['steps']):
         bad.append("the macos job does not run cmd/deox's " + t)
 # Each allowed skip of the cache step is a skip its test has.
