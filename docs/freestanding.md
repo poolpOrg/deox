@@ -550,11 +550,15 @@ In order, each step shipping on its own:
    `virt` and calls the deox half's `mmu_on`, which turns the MMU
    on with inline assembly (docs/asm.md), without which RAM is device
    memory and an unaligned access faults. That is the architecture's
-   rule, and a test of it needs a board or a qemu that models it: qemu
-   11.1.4 raises the alignment fault on the kernel with the MMU left
-   off (its first access of 16 bytes at an address aligned to 8),
-   Ubuntu 24.04's qemu 8.2.2, which CI runs, does not, so no test holds
-   it (#2374). Both map
+   rule, and `TestBootWithoutMMU` holds it only on an emulator that
+   models it. It asks the emulator first, by what it does: a probe's
+   8-byte load from RAM not aligned to 8, with the MMU off. Where that
+   faults, the kernel with the MMU left off must take the alignment
+   fault too (its first access of 16 bytes at an address aligned to 8),
+   on both backends; where it runs on and exits, the test asks no more
+   and logs the qemu it saw. qemu 11.1.4 models the rule; Ubuntu
+   24.04's qemu 8.2.2, which CI runs, does not, so CI holds the probe
+   alone (#2374). No release between them was tried. Both map
    memory over tables the deox half declares with `@align(4096)
    @export`, and the
    deox half drives the serial port: arm64's PL011 through
