@@ -18,7 +18,8 @@ import (
 // written, waits for the first's archiver to have its inputs before the
 // driver places it; the first's archiver then waits for the second build
 // to end. Every input the archiver was given must be the same file after
-// as before. A second object renamed over the first changed the file
+// as before; with the renames into place of before #2415 the lists of
+// their inodes differ, and this test fails. A second object renamed over the first changed the file
 // under ar, which opens a member and then takes its size from the name:
 // with -g the two differ, by the build directories they name, and a
 // shorter second one cut the first one's copy short in an archive ar
@@ -109,5 +110,45 @@ exec "$DX_AR" "$@"
 	}
 	if string(before) != string(after) {
 		t.Errorf("a cache entry was replaced while the archiver held it; before the second build placed its objects:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// TestWriteOutputWhole: an output is written whole under a name of its
+// own and renamed over the one asked for, and a name that is a symbolic
+// link stays one, the file it names replaced (#2415, rename's review).
+func TestWriteOutputWhole(t *testing.T) {
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "libx.h")
+	if err := os.WriteFile(plain, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeOutput(plain, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(plain); string(b) != "new" {
+		t.Errorf("%s holds %q", plain, b)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	named := filepath.Join(dir, "named.a")
+	link := filepath.Join(dir, "libx.a")
+	if err := os.WriteFile(named, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(named, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeOutput(link, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Lstat(link); err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("%s is no longer a symbolic link: %v", link, err)
+	}
+	if b, _ := os.ReadFile(named); string(b) != "new" {
+		t.Errorf("the file the link names holds %q", b)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*.tmp")); len(left) > 0 {
+		t.Errorf("left beside the outputs: %v", left)
 	}
 }

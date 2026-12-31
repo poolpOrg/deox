@@ -117,8 +117,14 @@ func writeLibrary(tc toolchain, info *checker.Info, out string, objects, libs []
 // writeOutput writes data to name whole, under a name of its own
 // beside it that is renamed into place, as the archive and the linked
 // libraries are: a reader of name sees the file before or after, never
-// one cut short, and a failure leaves name as it was (#2415).
+// one cut short, and a failure leaves name as it was (#2415). A name
+// that is a symbolic link stays one: the file it names is replaced.
 func writeOutput(name string, data []byte, mode os.FileMode) error {
+	if st, err := os.Lstat(name); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		if dest, err := filepath.EvalSymlinks(name); err == nil {
+			name = dest
+		}
+	}
 	tmp := fmt.Sprintf("%s.%d.tmp", name, os.Getpid())
 	if err := os.WriteFile(tmp, data, mode); err != nil {
 		os.Remove(tmp)

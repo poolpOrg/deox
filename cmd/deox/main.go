@@ -727,7 +727,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				os.Remove(tmp)
 				return
 			}
-			target.PlaceCached(tmp, obj)
+			if target.PlaceCached(tmp, obj) != nil {
+				os.Remove(tmp)
+			}
 		}
 	}
 	for i := range units {
@@ -799,7 +801,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				os.Remove(tmp)
 				return
 			}
-			target.PlaceCached(tmp, irObj)
+			if target.PlaceCached(tmp, irObj) != nil {
+				os.Remove(tmp)
+			}
 		})
 	}
 	wg.Wait()
@@ -932,6 +936,8 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// file system. A program another build put there first stays,
 		// and is the one run; where it cannot be placed (on Windows
 		// while another run executes it, before), this one runs its own.
+		// A macOS debug build's bundle is out's, named by out, which
+		// the cached program's name never was, before as now.
 		if target.PlaceCached(out, cached) == nil {
 			return cached
 		}
