@@ -68,9 +68,12 @@ func SanitizedWrappers(bodies map[string]int64, args []string, threshold int64) 
 			}
 		}
 		for _, s := range strings.Split(v, ",") {
-			switch s {
-			case "address", "kernel-address", "hwaddress", "kernel-hwaddress", "all":
+			switch {
+			case s == "address" || s == "kernel-address" || s == "hwaddress" || s == "kernel-hwaddress":
 				asan = on
+			case s == "all" && !on:
+				// -fno-sanitize=all; gcc and clang refuse -fsanitize=all.
+				asan = false
 			}
 		}
 	}
