@@ -52,7 +52,9 @@ func debuggerObject(tc toolchain, cflags []string, dir, cache string) (string, e
 	}
 	tmp := obj + fmt.Sprintf(".%d", os.Getpid())
 	args := append(append([]string{tc.cc[0]}, cflags...), "-c", "-o", tmp, src)
-	if err := tc.run("compile", "", args); err != nil {
+	// In the directory of the build's sources, as the units are: the
+	// directory the compiler runs in is in the debug information (#2417).
+	if err := tc.run("compile", dir, args); err != nil {
 		return "", fmt.Errorf("compiling the debugger's script into the program failed")
 	}
 	if err := target.PlaceCached(tmp, obj); err != nil {
