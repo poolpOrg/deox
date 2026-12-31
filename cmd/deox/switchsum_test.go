@@ -50,9 +50,25 @@ func TestSwitchIrqSum(t *testing.T) {
 		"riscv32": {128, "the trap entry's stores 128"},
 	}
 	boardRigs(t, []string{"cortexm33", "virt"}, func(r *boardRig) {
+		// Every mode a none build is made in: the release build, -g's (at
+		// -O0) and -fast's (the leader's review: #2457 measured release
+		// alone).
+		for _, mode := range []string{"release", "-g", "-fast"} {
+			irqSumRow(r, mode, tools, saves[r.tg.Arch].total, saves[r.tg.Arch].what)
+		}
+	})
+}
+
+// irqSumRow is one mode's row of TestSwitchIrqSum.
+func irqSumRow(r *boardRig, mode string, tools map[string]string, saveTotal int, saveWhat string) {
+	{
 		obj := filepath.Join(r.dir, "switchdeep-sum.o")
 		src, _ := filepath.Abs("testdata/freestanding/switchdeep")
-		cmd := exec.Command(driver(r.t), "build", "-backend="+r.backend, "-target", r.tg.String(), "-o", obj, src)
+		args := []string{"build", "-backend=" + r.backend, "-target", r.tg.String(), "-o", obj, src}
+		if mode != "release" {
+			args = append([]string{"build", mode}, args[1:]...)
+		}
+		cmd := exec.Command(driver(r.t), args...)
 		cmd.Dir = r.dir
 		cmd.Env = append(os.Environ(), "DEOX_CACHE="+r.cache, "DEOX_CFLAGS=-ffunction-sections -fdata-sections -fstack-size-section")
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -60,7 +76,7 @@ func TestSwitchIrqSum(t *testing.T) {
 		}
 		g := readFrames(r.t, obj, tools["llvm-readobj"], tools["llvm-objdump"])
 		irq, irqPath := 0, ""
-		for _, f := range []string{"runtime_switch_pick_unchecked", "dx_context_switch", "runtime_switch_overrun"} {
+		for _, f := range []string{"runtime_switch_pick_unchecked", "dx_context_switch_irq", "dx_panic_interrupt"} {
 			if _, ok := g.calls[f]; !ok {
 				r.t.Fatalf("%s: the object has no %s", r.chip.Machine, f)
 			}
@@ -71,9 +87,9 @@ func TestSwitchIrqSum(t *testing.T) {
 		// The package's 2 KiB (switch.interrupt_stack_bytes, a constant),
 		// less the 1 KiB kept for a host's handlers and nesting.
 		own := 2048 - 1024
-		r.t.Logf("%s, %s: the interrupt stack: its deepest chain, measured from this build's frames, %d bytes, of the package's own share %d (2,048 less the host's 1,024, constants): room %d; the chain: %s", r.chip.Machine, r.backend, irq, own, own-irq, irqPath)
+		r.t.Logf("%s, %s, %s: the interrupt stack: its deepest chain, measured from this build's frames, %d bytes, of the package's own share %d (2,048 less the host's 1,024, constants): room %d; the chain: %s", r.chip.Machine, r.backend, mode, irq, own, own-irq, irqPath)
 		if irq > own {
-			r.t.Errorf("%s: the interrupt's chain, measured, grew to %d bytes, %d over the package's own share of its interrupt stack, %d: %s", r.chip.Machine, irq, irq-own, own, irqPath)
+			r.t.Errorf("%s, %s: the interrupt's chain, measured, grew to %d bytes, %d over the package's own share of its interrupt stack, %d: %s", r.chip.Machine, mode, irq, irq-own, own, irqPath)
 		}
 		deepC, cPath := 0, ""
 		for f := range g.calls {
@@ -85,17 +101,16 @@ func TestSwitchIrqSum(t *testing.T) {
 		}
 		margin := int(framesplit.FreeMargin(nil))
 		leaf := cgen.FreeLeafBudget
-		sv := saves[r.tg.Arch]
-		used := max(leaf, deepC) + sv.total
-		r.t.Logf("%s, %s: a context's margin: max(the leaf budget %d, cgen's constant; the runtime's deepest C chain %d, measured: %s) + the saves %d, constants (%s) = %d, of the margin %d (deox_free.h's DX_STACK_MARGIN, a constant): room %d", r.chip.Machine, r.backend, leaf, deepC, cPath, sv.total, sv.what, used, margin, margin-used)
+		used := max(leaf, deepC) + saveTotal
+		r.t.Logf("%s, %s, %s: a context's margin: max(the leaf budget %d, cgen's constant; the runtime's deepest C chain %d, measured: %s) + the saves %d, constants (%s) = %d, of the margin %d (deox_free.h's DX_STACK_MARGIN, a constant): room %d", r.chip.Machine, r.backend, mode, leaf, deepC, cPath, saveTotal, saveWhat, used, margin, margin-used)
 		if used > margin {
 			grew := "the leaf budget or the saves, constants, grew, or the margin shrank"
 			if deepC > leaf {
 				grew = "the runtime's deepest C chain, measured, grew past the leaf budget"
 			}
-			r.t.Errorf("%s: what may run in a context's margin, %d bytes, is %d over it, %d: %s", r.chip.Machine, used, used-margin, margin, grew)
+			r.t.Errorf("%s, %s: what may run in a context's margin, %d bytes, is %d over it, %d: %s", r.chip.Machine, mode, used, used-margin, margin, grew)
 		}
-	})
+	}
 }
 
 // frameGraph is an object's functions: each one's frame, and what it

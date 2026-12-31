@@ -19,6 +19,8 @@
 
 @build(os == "none")
 
+import "ffi"
+
 /// What the runtime keeps for one stack: the lowest address its
 /// functions may use, the cleanups a panic on it would run, how far
 /// down it a secret has been, and the cycle collector's roots and a
@@ -88,3 +90,18 @@ extern "c" fn dx_context_state() -> u64
 /// symbol, the runtime's (deox_free.c), so that `sym` names it in a
 /// template.
 pub extern "c" fn dx_context_switch(save: *mut Context, load: *Context)
+
+/// dx_context_switch for an interrupt's entry, on the interrupt's own
+/// stack (std/runtime/switch, #2447): its panics, a Context of another
+/// layout or no memory for a context's first state, are told at once
+/// and do not unwind the context interrupted (dx_panic_interrupt).
+pub extern "c" fn dx_context_switch_irq(save: *mut Context, load: *Context)
+
+/// Panics from an interrupt's handler, on the interrupt's own stack
+/// (std/runtime/switch, #2447): the host is told at once, with the
+/// len bytes from msg, and the interrupted context's frames are left
+/// as they are: its cleanups and drops do not run, and a secret they
+/// hold is not wiped. For an entry's own panic, its stack being sized
+/// for the handler alone. Its name is its C symbol, the runtime's
+/// (deox_free.c).
+pub extern "c" fn dx_panic_interrupt(msg: *ffi.c_void, len: u32)

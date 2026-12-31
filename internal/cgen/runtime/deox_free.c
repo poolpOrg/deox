@@ -247,10 +247,13 @@ typedef struct dx_context {
  * another layout is refused, not read past. */
 #define DX_CONTEXT_WORDS 5
 void dx_context_switch(dx_context *save, const dx_context *load);
-static __attribute__((noreturn, noinline)) void dx_context_refused(uint64_t words) {
+void dx_context_switch_irq(dx_context *save, const dx_context *load);
+__attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len);
+/* The message a Context of another layout is refused with, into msg;
+ * its length. */
+static size_t dx_context_refused_msg(char *msg, uint64_t words) {
 	static const char head[] = "a runtime.Context made for another runtime: ";
 	static const char tail[] = " words, want 5";
-	char msg[sizeof head + 3 + sizeof tail];
 	/* Two digits, by subtraction: a 32-bit core without a divider
 	 * links no libgcc for a division (docs/microcontrollers.md). */
 	unsigned w = words > 99 ? 99 : (unsigned)words, tens = 0;
@@ -261,34 +264,63 @@ static __attribute__((noreturn, noinline)) void dx_context_refused(uint64_t word
 	*d++ = (char)('0' + w);
 	for (const char *p = tail; *p; p++) *d++ = *p;
 	*d = 0;
+	return (size_t)(d - msg);
+}
+#define DX_CONTEXT_REFUSED_BYTES (sizeof "a runtime.Context made for another runtime: " + 3 + sizeof " words, want 5")
+static __attribute__((noreturn, noinline)) void dx_context_refused(uint64_t words) {
+	char msg[DX_CONTEXT_REFUSED_BYTES];
+	dx_context_refused_msg(msg, words);
 	dx_panic_cstr(msg);
 }
-void dx_context_switch(dx_context *save, const dx_context *load) {
-	if (__builtin_expect(save->words != DX_CONTEXT_WORDS, 0)) dx_context_refused(save->words);
-	if (__builtin_expect(load->words != DX_CONTEXT_WORDS, 0)) dx_context_refused(load->words);
-	uint64_t limit = load->limit, pads = load->pads, scrub = load->scrub, state = load->state;
-	save->limit = dx_stack_limit;
-	save->pads = (uintptr_t)dx_pads;
-	save->scrub = dx_scrub_low;
-	save->state = (uintptr_t)dx_state_cur;
-	dx_ctx_state *next = (dx_ctx_state *)(uintptr_t)state;
-	if (next == NULL) {
-		/* Its first time, for a Context runtime.stack_context did not
-		 * make: a collector's and a release's own, which the next save
-		 * keeps in it. */
-		next = dx_calloc(1, sizeof *next);
-		if (next == NULL) dx_panic_cstr("out of memory");
-		next->roots.threshold = 64;
-	}
-	dx_stack_limit = (uintptr_t)limit;
-	dx_pads = (dx_pad *)(uintptr_t)pads;
-	dx_scrub_low = (uintptr_t)scrub;
-	dx_state_cur = next;
-	dx_cells_slot = &next->cells;
-	dx_held_slot = &next->held;
-	dx_drops_cur = &next->drops;
-	dx_roots_cur = &next->roots;
+/* From an interrupt's entry, on the interrupt's stack: not unwound
+ * there (dx_panic_interrupt). */
+static __attribute__((noreturn, noinline)) void dx_context_refused_irq(uint64_t words) {
+	char msg[DX_CONTEXT_REFUSED_BYTES];
+	size_t n = dx_context_refused_msg(msg, words);
+	dx_panic_interrupt(msg, (uint32_t)n);
 }
+static __attribute__((noreturn, noinline)) void dx_context_oom_irq(void) {
+	static const char msg[] = "out of memory";
+	dx_panic_interrupt(msg, (uint32_t)(sizeof msg - 1));
+}
+static __attribute__((noreturn, noinline)) void dx_context_oom(void) {
+	dx_panic_cstr("out of memory");
+}
+/* The switch, twice: dx_context_switch for a host's own code, and
+ * dx_context_switch_irq for an interrupt's entry (std/runtime/switch),
+ * whose panics, a Context of another layout or no memory for a
+ * context's first state, are told at once and not unwound
+ * (dx_panic_interrupt, #2447). Written once, so that neither has the
+ * other's way out, whatever the optimiser folds. */
+#define DX_CONTEXT_SWITCH(name, refused, oom) \
+void name(dx_context *save, const dx_context *load) { \
+	if (__builtin_expect(save->words != DX_CONTEXT_WORDS, 0)) refused(save->words); \
+	if (__builtin_expect(load->words != DX_CONTEXT_WORDS, 0)) refused(load->words); \
+	uint64_t limit = load->limit, pads = load->pads, scrub = load->scrub, state = load->state; \
+	save->limit = dx_stack_limit; \
+	save->pads = (uintptr_t)dx_pads; \
+	save->scrub = dx_scrub_low; \
+	save->state = (uintptr_t)dx_state_cur; \
+	dx_ctx_state *next = (dx_ctx_state *)(uintptr_t)state; \
+	if (next == NULL) { \
+		/* Its first time, for a Context runtime.stack_context did not \
+		 * make: a collector's and a release's own, which the next save \
+		 * keeps in it. */ \
+		next = dx_calloc(1, sizeof *next); \
+		if (next == NULL) oom(); \
+		next->roots.threshold = 64; \
+	} \
+	dx_stack_limit = (uintptr_t)limit; \
+	dx_pads = (dx_pad *)(uintptr_t)pads; \
+	dx_scrub_low = (uintptr_t)scrub; \
+	dx_state_cur = next; \
+	dx_cells_slot = &next->cells; \
+	dx_held_slot = &next->held; \
+	dx_drops_cur = &next->drops; \
+	dx_roots_cur = &next->roots; \
+}
+DX_CONTEXT_SWITCH(dx_context_switch, dx_context_refused, dx_context_oom)
+DX_CONTEXT_SWITCH(dx_context_switch_irq, dx_context_refused_irq, dx_context_oom_irq)
 
 /* A context's roots and cell list, made ahead of its first switch by
  * runtime.stack_context, so that the switch, which may be an interrupt
@@ -393,6 +425,28 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	dx_unwind(msg, __builtin_strlen(msg));
 	dx_panic_unwinding_len = 0;
 	dx_host_panic(msg, __builtin_strlen(msg));
+}
+
+/* A panic taken inside an interrupt's handler, on the interrupt's own
+ * stack (std/runtime/switch, #2447): the frames under the interrupted
+ * code are on another stack, and its cleanups, its drops and a
+ * collection are not run there, on a stack sized for the handler alone
+ * (and where a collection's depth check would read the other stack's
+ * limit). The host is told at once, as under -DDX_PANIC_NO_CLEANUP:
+ * the interrupted context's frames are left as they are, a secret in
+ * them included. dx_panic_low is the interrupt stack's, for a host that
+ * goes on and scrubs. */
+__attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len) {
+	DX_PANIC_MASK();
+	DX_PANIC_SAY(msg, (size_t)len);
+	dx_note_panic(msg, (size_t)len);
+	dx_panic_low = DX_SP();
+	dx_panic_limit = dx_limit_set();
+	dx_scrub_low = 0;
+	dx_drop_abandoned();
+	dx_cells_abandoned();
+	dx_panic_unwinding_len = 0;
+	dx_host_panic(msg, (size_t)len);
 }
 
 /* A frame that would reach within the margin of the limit (#2358). A

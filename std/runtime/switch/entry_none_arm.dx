@@ -19,8 +19,9 @@ import "volatile"
 /// code, then r4 to r11 and the return word, and one word more, so that
 /// the frame is 8-aligned as the AAPCS asks; asks pick, unchecked, on the
 /// interrupt stack, for the next context; for another one, calls
-/// dx_context_switch with the two contexts' runtime.Context. Then it
-/// checks the interrupt stack's canary, and pops what the chosen
+/// dx_context_switch_irq with the two contexts' runtime.Context (whose
+/// panics do not unwind the context interrupted). Then it checks the
+/// interrupt stack's canary, and pops what the chosen
 /// context's stack holds and returns into it.
 extern "interrupt" fn PendSV_Handler() asm {
     arm {
@@ -69,7 +70,9 @@ extern "interrupt" fn PendSV_Handler() asm {
         "ldr r0, 10f"
         "movs r1, #0"
         "str r1, [r0]"
-        "bl {overrun}"
+        "adr r0, 12f"
+        "movs r1, #87"
+        "bl {panic}"
         "b ."
         ".p2align 2"
         "4:"
@@ -86,9 +89,18 @@ extern "interrupt" fn PendSV_Handler() asm {
         ".word {irq_top}"
         "10:"
         ".word dx_stack_limit"
+        "12:"
+        // The message, 87 bytes: "switch: an interrupt overran the interrupt stack (switch.interrupt_stack gives it more)".
+        ".byte 115, 119, 105, 116, 99, 104, 58, 32, 97, 110, 32, 105, 110, 116, 101, 114"
+        ".byte 114, 117, 112, 116, 32, 111, 118, 101, 114, 114, 97, 110, 32, 116, 104, 101"
+        ".byte 32, 105, 110, 116, 101, 114, 114, 117, 112, 116, 32, 115, 116, 97, 99, 107"
+        ".byte 32, 40, 115, 119, 105, 116, 99, 104, 46, 105, 110, 116, 101, 114, 114, 117"
+        ".byte 112, 116, 95, 115, 116, 97, 99, 107, 32, 103, 105, 118, 101, 115, 32, 105"
+        ".byte 116, 32, 109, 111, 114, 101, 41"
+        ".p2align 2"
         pick = sym(pick.unchecked)
-        switch = sym(runtime.dx_context_switch)
-        overrun = sym(overrun)
+        switch = sym(runtime.dx_context_switch_irq)
+        panic = sym(runtime.dx_panic_interrupt)
         prev = sym(prev)
         contexts = sym(contexts)
         sps = sym(sps)

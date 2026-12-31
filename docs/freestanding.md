@@ -1235,11 +1235,27 @@ registers are saved. It calls `pick` there through
 `sym(pick.unchecked)`, the entry that does not check its bound: a check
 there would hold the interrupt stack's frame to the interrupted
 context's limit, another stack's. What vouches for the room instead is
-the sum of the frames the compilers report (`TestSwitchIrqSum`): what
-runs on the interrupt stack, `pick`, `runtime.dx_context_switch` and
-the overrun's panic, is at most 464 bytes on the M33 and 560 on
-riscv32, and the deepest an interrupt was seen to write is 40 and 56
-(`TestSwitchDeepContext`). `pick`'s bound, which the build prints, is
+the sum of the frames the compilers report (`TestSwitchIrqSum`, in
+every mode a none build is made in, both backends): what runs on the
+interrupt stack, `pick`, `runtime.dx_context_switch_irq` and an
+interrupt-time panic, is at most 160 bytes on the M33 and 176 on
+riscv32 in a release build, 240 on both in a `-g` one, and the deepest
+an interrupt was seen to write is 40 and 56 (`TestSwitchDeepContext`).
+
+**A panic in the interrupt** does not unwind the context it
+interrupted (#2447): the overrun's, and `runtime.dx_context_switch_irq`'s
+for a `runtime.Context` of another layout or no memory for a context's
+first state, are told to the host at once
+(`runtime.dx_panic_interrupt`), as `-DDX_PANIC_NO_CLEANUP` tells it.
+The interrupted context's cleanups and drops are its own, on its own
+stack, and do not run on the interrupt's; nor does a collection. So
+the program ends with that context's frames as they were: a secret
+they hold is not wiped, by its drop or by the panic's scrub, which the
+board hosts do not call, and which a host that goes on and calls
+`dx_panic_scrub` runs over the interrupt stack, where the panic was,
+not over the context's (`TestSwitchPanicInInterrupt`, a context
+holding a cleanup that would print, a secret whose wipe would, and a
+chain 2,000 links deep). `pick`'s bound, which the build prints, is
 6,384 bytes (`TestSwitchPickBound`): an estimate from the source, which
 no longer has to fit any margin.
 

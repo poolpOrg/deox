@@ -222,16 +222,6 @@ pub fn interrupt_stack_used() -> int {
     }
 }
 
-/// Where the entry goes when the interrupt stack's canary is gone: an
-/// interrupt overran it, the host's handler or this package's. The
-/// entry has set the stack pointer back to the stack's top and the
-/// limit to none, for the panic's way out.
-@export("runtime_switch_overrun") fn overrun() {
-    unsafe {
-        let size = atomic.load(&irq_top, atomic.Order.Relaxed) - atomic.load(&irq_low, atomic.Order.Relaxed)
-        panic(f"switch: an interrupt overran the interrupt stack's {size} bytes (switch.interrupt_stack gives it more)")
-    }
-}
 
 /// Stops the timer and the interrupts; the context that calls it goes
 /// on alone. Callable from any context.
