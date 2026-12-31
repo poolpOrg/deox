@@ -204,7 +204,7 @@ func TestMeasuredNeeds(t *testing.T) {
 	// A mark the check cannot read fails it, not passes: in no
 	// definition, or in one read under a macro's name.
 	for _, unit := range []string{
-		"static int lost_np(int x) {\n" + mark(100, 1) + "\treturn x;\n}\n\nstatic int x = 1; " + mark(100, 1) + "\n",
+		"static int lost_np(int x) {\n" + mark(100, 1) + "\treturn x;\n}\n\nstatic int x = 1;\n" + mark(100, 1) + "\n",
 		"static DX_NEW_MACRO(\"z\") int h_np(int x) {\n" + mark(100, 1) + "\treturn x;\n}\n",
 	} {
 		if err := MeasuredNeeds(nil, unit); err == nil || !strings.Contains(err.Error(), "a header the split cannot read") {
@@ -213,6 +213,45 @@ func TestMeasuredNeeds(t *testing.T) {
 	}
 	if err := MeasuredNeeds(frames[:2], "static int b_np(int x) {\n"+mark(400, 1)+"\treturn x;\n}\n\n"+"static int a_np(int x) {\n"+mark(1000, 1)+"\treturn b_np(x);\n}\n"); err != nil {
 		t.Errorf("a tree within its need: %v", err)
+	}
+	// The mark's text in the program's data is no mark: a string holds no
+	// raw newline, so it is never the line cgen writes (rename's review:
+	// println("dx-np need=1 depth=1") stopped every build). In C and IR.
+	data := "static struct { char data[21]; } dxl_0 = { \"" + NeedMark + " need=1 depth=1\" };\n" +
+		"@.str = private constant [21 x i8] c\"" + NeedMark + " need=1 depth=1\\00\"\n" +
+		"static int a_np(int x) {\n" + mark(1000, 1) + "\treturn x;\n}\n"
+	if err := MeasuredNeeds(frames[:2], data); err != nil {
+		t.Errorf("the mark's text in a string: %v, want it read as data", err)
+	}
+	// IR built with -g carries the line's location after the mark, read
+	// as part of it: ll_q's need of 100 holds its 5,000-byte frame to it.
+	dbg := "define internal void @ll_q() {\nstart:\n\t; /* " + NeedMark + " need=100 depth=1 */, !dbg !412\n\tret void\n}\n"
+	if err := MeasuredNeeds([]Frame{{Func: "ll_q", Bytes: 5000}}, dbg); err == nil || !strings.Contains(err.Error(), "ll_q's tree takes 5000 bytes") {
+		t.Errorf("a -g IR mark: %v, want ll_q held to its need", err)
+	}
+	// A mark the check cannot read whole is refused, not taken as none
+	// (asm's review).
+	for _, m := range []string{"need=100x depth=1", "need=-100 depth=1", "need=100 depth=one", "need=99999999999999999999 depth=1", "need=100", "need=100 depth=1 */, !dbg !x"} {
+		unit := "static int w_np(int x) {\n\t/* " + NeedMark + " " + m + " */\n\treturn x;\n}\n"
+		if err := MeasuredNeeds(nil, unit); err == nil || !strings.Contains(err.Error(), "is not need=N depth=D") {
+			t.Errorf("%s: %v, want the mark refused", m, err)
+		}
+	}
+	// A face (#2485), named as a value and called through the pointer it
+	// is passed in, runs on top of the call it is passed to: hof_np's tree
+	// is takes_np's and big_np's through the face, 40 + 5,000 and more,
+	// over its need of 1,000. Read by its calls alone, takes_np is all
+	// that is under hof_np, and the tree within it (rename's review).
+	faces := []Frame{{Func: "hof_np", Bytes: 32}, {Func: "takes_np", Bytes: 40}, {Func: "dxfn_np_big", Bytes: 16}, {Func: "big_np", Bytes: 5000}}
+	face := "static int big_np(int x) {\n" + mark(6000, 1) + "\treturn x;\n}\n\n" +
+		"static int dxfn_np_big(void *env, int a0) { (void)env; return big_np(a0); }\n\n" +
+		"static int takes_np(fnv f) {\n" + mark(200, 1) + "\treturn f.fn(f.env, 1);\n}\n\n" +
+		"static int hof_np(void) {\n" + mark(1000, 1) + "\treturn takes_np((fnv){ NULL, dxfn_np_big, NULL });\n}\n"
+	if err := MeasuredNeeds(faces, face); err == nil || !strings.Contains(err.Error(), "hof_np's tree takes 5088 bytes") {
+		t.Errorf("a face's frames: %v, want hof_np's tree to hold takes_np's and the face's", err)
+	}
+	if err := CheckedReach(face); err != nil {
+		t.Errorf("a face to an unchecked body: %v", err)
 	}
 }
 

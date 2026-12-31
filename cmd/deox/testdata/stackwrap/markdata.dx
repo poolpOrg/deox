@@ -1,0 +1,23 @@
+// The mark cgen writes in a @nopanic body's text is no mark in the
+// program's data (TestNopanicMarkData, #2451, rename's review): this
+// string stopped every build with an internal error while the text
+// anywhere counted. hof passes big, which has a 16 KB local, to apply
+// as a face, whose frames the build's measure counts on top of apply's.
+
+@nopanic
+fn big(x: int) -> int {
+    let mut a: [2000]int = [2000]int{}
+    for i in 0..a.len() { a[i] = int.wrapping_add(x, i) }
+    return a[1999]
+}
+
+@nopanic
+fn apply(f: fn(int) -> int, x: int) -> int => f(x)
+
+@nopanic
+fn hof(x: int) -> int => apply(big, x)
+
+fn main() {
+    println("dx-np need=1 depth=1")
+    println(f"{hof(1)}")
+}

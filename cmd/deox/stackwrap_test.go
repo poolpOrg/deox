@@ -428,6 +428,40 @@ func TestStackNoPanicInline(t *testing.T) {
 	}
 }
 
+// TestNopanicMarkData: a program whose data holds the text of the mark
+// cgen writes in a @nopanic body, and passes a face, builds and runs on
+// both backends, -O and -fast (#2451, rename's review): the mark counts
+// only on its own line, where no string can put it, and the build's
+// measure counts the face's frames on top of the call it is passed to.
+func TestNopanicMarkData(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program per backend and mode")
+	}
+	std, _ := filepath.Abs("../../std")
+	src, _ := filepath.Abs("testdata/stackwrap/markdata.dx")
+	for _, backend := range []string{"c", "llvm"} {
+		for _, mode := range []string{"-O", "-fast"} {
+			t.Run(backend+mode, func(t *testing.T) {
+				if backend == "llvm" {
+					if _, err := llvmClang(); err != nil {
+						t.Skipf("no clang for the LLVM backend: %v", err)
+					}
+				}
+				bin := filepath.Join(t.TempDir(), "markdata")
+				cmd := exec.Command(driver(t), "build", mode, "-backend="+backend, "-o", bin, src)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				const want = "dx-np need=1 depth=1\n2000\n"
+				if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != want {
+					t.Errorf("%v, want %q:\n%s", err, want, out)
+				}
+			})
+		}
+	}
+}
+
 // TestStackTrace checks that a split function is one line of a panic's
 // trace, on both backends: the wrapper keeps the function's name and its
 // body is X__dxbody (ll_X__dxbody under LLVM, with ll_X and X above it),

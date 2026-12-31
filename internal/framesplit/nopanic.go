@@ -27,8 +27,12 @@ import (
 // A call of a function defined in none of them (the runtime's, another
 // unit's) is not followed: each unit is read when it is compiled. Calls
 // are read by name, so a call through a function pointer or a macro is
-// not followed either: the split calls a wrapper by its name, and a
-// @nopanic body calls no function value (the checker refuses one).
+// not followed either: the split calls a wrapper by its name. A
+// function value a @nopanic body passes is followed where it is a face
+// (cgen's dxfn_np_NAME, which calls NAME's unchecked body, #2485): the
+// face is named as a value, and what it calls is the body's tree
+// (faceRefs). Any other function value it passes is the ordinary one,
+// whose entry checks a stack its caller's bound already holds.
 //
 // It reads the calls of each definition the roots reach, once, up to
 // the checks, where a path ends; what reaches a check is found from the
@@ -67,7 +71,7 @@ func CheckedReach(texts ...string) error {
 			// A path ends at a check: what it calls is not read.
 			continue
 		}
-		cs := callees(defs, name)
+		cs := append(callees(defs, name), faceRefs(defs, name, false)...)
 		calls[name] = cs
 		for _, c := range cs {
 			callers[c] = append(callers[c], name)
@@ -175,6 +179,50 @@ func callees(defs map[string]def, name string) []string {
 			out = append(out, callee)
 		}
 	})
+	return out
+}
+
+// faceRefs are the functions defined in defs that name's body names as a
+// value, not called there: the faces cgen passes for a function value
+// in a @nopanic body (dxfn_np_NAME, which calls NAME's unchecked body,
+// #2485), and, with closures, a closure's code (dxc_), whose body a face
+// closure is. A C name is a word not followed by "(", an IR one an
+// "@NAME" not followed by "(".
+func faceRefs(defs map[string]def, name string, closures bool) []string {
+	d := defs[name]
+	body := d.text
+	if i := strings.IndexByte(body, '\n'); i >= 0 && i < len(body)-1 {
+		body = body[i:]
+	}
+	var out []string
+	seen := map[string]bool{name: true}
+	word := func(b byte) bool {
+		return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || (d.ir && (b == '.' || b == '$'))
+	}
+	for i := 0; i < len(body); {
+		if !word(body[i]) || (i > 0 && word(body[i-1])) {
+			i++
+			continue
+		}
+		j := i
+		for j < len(body) && word(body[j]) {
+			j++
+		}
+		w := body[i:j]
+		k := j
+		for k < len(body) && (body[k] == ' ' || body[k] == '\t') {
+			k++
+		}
+		named := !d.ir || (i > 0 && body[i-1] == '@')
+		face := strings.HasPrefix(w, "dxfn_np_") || closures && strings.HasPrefix(w, "dxc_")
+		if named && face && (k >= len(body) || body[k] != '(') && !seen[w] {
+			if _, ok := defs[w]; ok {
+				seen[w] = true
+				out = append(out, w)
+			}
+		}
+		i = j
+	}
 	return out
 }
 
@@ -394,12 +442,72 @@ func firstCalled(text string) (name string, at int) {
 // the source; MeasuredNeeds holds the compiled tree to it.
 const NeedMark = "dx-np"
 
-// markPrefix is how readDefs counts the marks, the text and each
-// definition alike: a count of a regexp's matches over a unit cost as
-// much as the check it guards.
-const markPrefix = NeedMark + " need="
+// markPrefix is the mark's text, and markC and markIR the line cgen
+// writes it on (noPanicMark): a tab, a comment, in IR after a ";". A
+// mark counts only there, at the start of a line, where no data of the
+// program can put it: a C string never holds a raw newline (cgen escapes
+// one), and an IR c"" writes it \0A. A string "dx-np need=1 depth=1"
+// stopped every build with an internal error when the text anywhere
+// counted (rename's review). Counted without a regexp, as a regexp's
+// matches over a unit cost as much as the check it guards.
+const (
+	markPrefix = NeedMark + " need="
+	markC      = "\n\t/* " + markPrefix
+	markIR     = "\n\t; /* " + markPrefix
+)
 
-var needMarkRe = regexp.MustCompile(NeedMark + ` need=(\d+) depth=(\d+)`)
+// countMarks is how many marks text holds, at their line.
+func countMarks(text string) int {
+	return strings.Count(text, markC) + strings.Count(text, markIR)
+}
+
+// parseMark reads the mark a body's text holds, need=N depth=D */,
+// ok false for a text without one, and an error for a mark it cannot
+// read whole: the check fails closed (asm's review: need=100x, need=-1,
+// depth=one and a need past int64 read as no mark at all).
+func parseMark(name, text string) (need, depth int64, ok bool, err error) {
+	at := strings.Index(text, markC)
+	n, ir := len(markC), false
+	if at < 0 {
+		if at = strings.Index(text, markIR); at < 0 {
+			return 0, 1, false, nil
+		}
+		n, ir = len(markIR), true
+	}
+	rest := text[at+n:]
+	end := strings.IndexByte(rest, '\n')
+	if end < 0 {
+		end = len(rest)
+	}
+	line := rest[:end]
+	bad := fmt.Errorf("internal: frame estimate: %s's mark %q is not need=N depth=D */", name, NeedMark+" need="+line)
+	ns, after, found := strings.Cut(line, " depth=")
+	if !found {
+		return 0, 0, false, bad
+	}
+	ds, tail, found := strings.Cut(after, " */")
+	// In IR built with -g, the line carries its location after the
+	// comment, ", !dbg !N", as every line the backend emits does.
+	if ir {
+		if loc, ok := strings.CutPrefix(tail, ", !dbg !"); ok && loc != "" && strings.Trim(loc, "0123456789") == "" {
+			tail = ""
+		}
+	}
+	if !found || strings.TrimSpace(tail) != "" {
+		return 0, 0, false, bad
+	}
+	for _, digits := range []string{ns, ds} {
+		if digits == "" || strings.Trim(digits, "0123456789") != "" {
+			return 0, 0, false, bad
+		}
+	}
+	need, err1 := strconv.ParseInt(ns, 10, 64)
+	depth, err2 := strconv.ParseInt(ds, 10, 64)
+	if err1 != nil || err2 != nil {
+		return 0, 0, false, bad
+	}
+	return need, depth, true, nil
+}
 
 // MeasuredNeeds compares, for each body of texts that carries cgen's
 // mark (NeedMark), the stack its tree takes as compiled with the need
@@ -472,19 +580,23 @@ func measuredTrees(frames []Frame, texts []string) (map[string]tree, error) {
 	if err != nil {
 		return nil, err
 	}
+	type marked struct{ need, depth int64 }
+	marks := map[string]marked{}
+	for name, d := range defs {
+		need, depth, ok, err := parseMark(name, d.text)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			marks[name] = marked{need, depth}
+		}
+	}
 	mark := func(name string) (need, depth int64, ok bool) {
-		text := defs[name].text
-		if !strings.Contains(text, markPrefix) {
-			// Most of a unit: the regexp only where a mark is.
+		m, ok := marks[name]
+		if !ok {
 			return 0, 1, false
 		}
-		m := needMarkRe.FindStringSubmatch(text)
-		if m == nil {
-			return 0, 1, false
-		}
-		need, _ = strconv.ParseInt(m[1], 10, 64)
-		depth, _ = strconv.ParseInt(m[2], 10, 64)
-		return need, depth, true
+		return m.need, m.depth, true
 	}
 	took := map[string]int64{}
 	var walk func(name string) int64
@@ -500,6 +612,14 @@ func measuredTrees(frames []Frame, texts []string) (map[string]tree, error) {
 		for _, c := range callees(defs, name) {
 			deepest = max(deepest, walk(c))
 		}
+		// A face it passes runs inside the call it is passed to, on top
+		// of that callee's frames: counted over the deepest, which holds
+		// whichever call that is (rename's review of #2485's faces).
+		face := int64(0)
+		for _, f := range faceRefs(defs, name, true) {
+			face = max(face, walk(f))
+		}
+		deepest += face
 		own := size[name]
 		if entry, ok := strings.CutSuffix(name, "_np"); ok && marked && own == 0 {
 			// A C body inlined whole into its entry, its frame there.
@@ -531,13 +651,13 @@ func readDefs(texts []string) (map[string]def, error) {
 		found := definitions(text)
 		marked := 0
 		for name, d := range found {
-			n := strings.Count(d.text, markPrefix)
+			n := countMarks(d.text)
 			if n > 0 && !(d.ir && strings.HasPrefix(name, "ll_")) && !(!d.ir && strings.HasSuffix(name, "_np")) {
 				return nil, fmt.Errorf("internal: frame estimate: a @nopanic body's mark was read in a definition named %s, not a body's: a header the split cannot read", name)
 			}
 			marked += n
 		}
-		if n := strings.Count(text, markPrefix); n != marked {
+		if n := countMarks(text); n != marked {
 			return nil, fmt.Errorf("internal: frame estimate: unit %d of %d has %d @nopanic bodies marked, of which %d were read as definitions: a header the split cannot read", i+1, len(texts), n, marked)
 		}
 		for name, d := range found {
