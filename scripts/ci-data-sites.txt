@@ -219,6 +219,7 @@ library internal/cgen/kernelsecret_test.go TestKernelNoSecretAsserts
 library internal/cgen/kernelsecret_test.go TestKernelSecretArgumentRefused
 library internal/cgen/layout_order_test.go TestLayoutOutputStable
 library internal/cgen/leaf_test.go TestLeafFrames
+library internal/cgen/leaf_test.go TestLeafFramesCompilers
 library internal/cgen/letinplace_test.go TestLetInPlace
 library internal/cgen/lines_test.go TestDebugLineOfStatement
 library internal/cgen/lines_test.go TestDebugLines

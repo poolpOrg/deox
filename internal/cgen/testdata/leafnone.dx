@@ -1,0 +1,24 @@
+// The leaves a none target's program runs, for TestLeafFramesCompilers:
+// std's ciphers and hashes as a board would use them. aes's load and
+// store and blake2's start_b are within 256 bytes of the hosted leaf
+// budget, the nearest of std's leaves to it (#2457). Not poly1305: its
+// 128-bit integers do not yet pass between C and IR on a none target,
+// and the LLVM backend refuses it there.
+import "crypto/aes"
+import "crypto/blake2"
+import "crypto/chacha20"
+import "crypto/sha256"
+import "crypto/sha3"
+
+fn main() {
+    let key = "0123456789abcdef0123456789abcdef"
+    let c = aes.new(key) or panic("aes")
+    let block = c.encrypt_block("sixteen byte blk") or panic("block")
+    let back = c.decrypt_block(block) or panic("back")
+    let stream = chacha20.xor(key, "twelve bytes", 1, back) or panic("chacha20")
+    let mut b = blake2.new_b(32) or panic("blake2")
+    b.update(stream)
+    let mut h = sha3.new()
+    h.update(b.sum())
+    println(sha256.hex_sum(h.sum()))
+}
