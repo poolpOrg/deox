@@ -1,7 +1,8 @@
-/* deox runtime: the part of the Windows half that is text and
- * nothing else, so that it can be compiled and tested on any system
- * (internal/cgen/wintext_test.go): UTF-8 to and from UTF-16, and the
- * quoting of a command line.
+/* deox runtime: the part of the Windows half that calls nothing of
+ * Windows, so that it can be compiled and tested on any system
+ * (internal/cgen/wintext_test.go, winonce_test.go): UTF-8 to and from
+ * UTF-16, the quoting of a command line, the reading of the
+ * executable's symbol and line tables, and the once-only load of them.
  *
  * UTF-16 units are uint16_t here, which is what wchar_t is on Windows
  * and is not anywhere else. Memory comes from the allocator named by
@@ -13,6 +14,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
+#include <stdatomic.h>
 
 #ifndef DX_WT_ALLOC
 #define DX_WT_ALLOC(n) malloc(n)
@@ -446,4 +448,36 @@ static const char *dx_wt_pe_symbol(const dx_wt_pe *pe, uint64_t rva, uint32_t *s
 	return pe->strs + pe->syms[lo - 1].name;
 }
 
+
+/* A load done once, by whichever caller asks first (#2444): the
+ * executable's tables, which a panic's trace asks for under its lock,
+ * and a profile written at exit or a task dump under none, so that two
+ * threads may ask at once. The first to ask is told to load, and calls
+ * dx_wt_once_end when every word of it is written. A call that finds
+ * the load under way, another thread's or its own (a fault taken in
+ * it, traced), is told so and goes on without the tables, as a trace
+ * of a build without -g does: it does not wait, since the thread it
+ * would wait on may be the one stopped. One told it is done reads what
+ * the load wrote: done is stored with release after it, and read with
+ * acquire. In a struct with the tables, zero is "not asked". */
+typedef _Atomic int dx_wt_once;
+enum { DX_WT_ONCE_NONE, DX_WT_ONCE_BUSY, DX_WT_ONCE_DONE };
+
+/* True when the caller is to load. False otherwise, with *done saying
+ * whether the load is done (true) or under way (false). */
+static bool dx_wt_once_begin(dx_wt_once *o, bool *done) {
+	int s = atomic_load_explicit(o, memory_order_acquire);
+	if (s == DX_WT_ONCE_NONE &&
+	    atomic_compare_exchange_strong_explicit(o, &s, DX_WT_ONCE_BUSY, memory_order_acquire, memory_order_acquire)) {
+		*done = false;
+		return true;
+	}
+	*done = s == DX_WT_ONCE_DONE;
+	return false;
+}
+
+/* The load is written: a call from now on is told it is done. */
+static void dx_wt_once_end(dx_wt_once *o) {
+	atomic_store_explicit(o, DX_WT_ONCE_DONE, memory_order_release);
+}
 #endif
