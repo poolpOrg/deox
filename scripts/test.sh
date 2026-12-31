@@ -65,7 +65,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan crypto-o2 crypto-frames secret-scan cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan crypto-o2 crypto-frames secret-scan cpu-masks pads-calls sanitizer proven asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -1734,6 +1734,65 @@ job_asan_pr() {
 # (c, the default, or llvm: asan-llvm.yml's daily run).
 # LeakSanitizer's limits here: deox.c, above dx_lsan_stacks (a lone
 # leak can hide; nothing is checked after a panic).
+# The standard library's tests under the proven-ops guard (#2473,
+# #2496): both backends drop the run-time check of an operation the
+# checker proves safe (Info.SafeOps: shifts, / and unsigned %, the
+# nonneg conversion), so a hole in a proof is a wrong value, not a
+# panic. DEOX_PROVEN_GUARD keeps each such check as a trap of its own,
+# counting the ops it passes into DEOX_PROVEN_LOG, a line per test
+# process. One backend a run, by the run's number (GITHUB_RUN_NUMBER):
+# C on an even one, LLVM on an odd; PROVEN_BACKEND names one. Main's
+# alone: a regression in the proofs std reaches shows at its merge.
+job_proven() {
+	local driver backend=${PROVEN_BACKEND:-} log out rc=0
+	if [ -z "$backend" ]; then
+		backend=c
+		[ $((${GITHUB_RUN_NUMBER:-0} % 2)) -eq 0 ] || backend=llvm
+	fi
+	driver=$(build_driver)
+	log=${DEOX_PROVEN_LOG:-$(mktemp)}
+	: > "$log"
+	out=$(mktemp)
+	echo "+ DEOX_PROVEN_GUARD=1 DEOX_PROVEN_LOG=$log $driver test -backend=$backend -p 4 std/..." >&2
+	DEOX_PROVEN_GUARD=1 DEOX_PROVEN_LOG=$log "$driver" test -backend="$backend" -p 4 std/... 2>&1 | tee "$out" || rc=$?
+	proven_check "$out" "$log" "$backend" || rc=1
+	rm -f "$out"
+	return "$rc"
+}
+
+# proven_check OUT LOG BACKEND: the guard's verdict on a run whose output
+# is OUT and whose count file is LOG. It fails on a guard that fired
+# (a "proven-safe op failed its check" line: a proof that does not
+# hold), on a LOG line that is not a decimal (its format changed, and
+# the sum would mean nothing), and on a sum of 0: the guard not built
+# in, and the run checking nothing. A test process killed by a signal
+# writes no line, so a failing run can count short; it fails anyway.
+proven_check() {
+	local out=$1 log=$2 backend=$3 fires bad sum procs status=0
+	fires=$(grep -c 'proven-safe op failed its check' "$out" || true)
+	bad=$(grep -cvE '^[0-9]+$' "$log" || true)
+	procs=$(grep -c . "$log" || true)
+	sum=$(awk '{ s += $1 } END { printf "%.0f", s }' "$log")
+	echo "proven ops: $sum passed the guard's checks in $procs test processes ($backend backend); $fires fired"
+	[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "proven ops ($backend backend): $sum checked in $procs test processes, $fires fired" >> "$GITHUB_STEP_SUMMARY"
+	if [ "$fires" -gt 0 ]; then
+		echo "::error title=proven-safe ops::$fires proven-safe op(s) failed their check on the $backend backend: a proof the checker made does not hold for a value std's tests reach (the lines above; a wrong value without the guard)"
+		status=1
+	fi
+	if [ "$bad" -gt 0 ]; then
+		echo "::error title=proven-safe ops::$bad line(s) of $log are not a count (one decimal a line, a test process each): the guard's log format changed, and this check reads it no more"
+		status=1
+	fi
+	if [ "$procs" -gt 0 ] && [ "$bad" -eq 0 ] && [ "$sum" = 0 ]; then
+		echo "::error title=proven-safe ops::the guard counted no proven op in $procs test processes: DEOX_PROVEN_GUARD is not built in, and the job checks nothing"
+		status=1
+	elif [ "$procs" -eq 0 ]; then
+		echo "::error title=proven-safe ops::no test process wrote $log: the guard is not built in, or no test ran"
+		status=1
+	fi
+	return "$status"
+}
+
 job_sanitizer() {
 	local driver backend=${SANITIZER_BACKEND:-c}
 	driver=$(build_driver)
@@ -1855,6 +1914,7 @@ run_job() {
 	cpu-masks) job_cpu_masks ;;
 	pads-calls) job_pads_calls ;;
 	sanitizer) job_sanitizer ;;
+	proven) job_proven ;;
 	asan-pr) job_asan_pr ;;
 	sanitize-thread) job_sanitize_thread ;;
 	fuzz) job_fuzz ;;
