@@ -352,9 +352,10 @@ never takes this path.</p>
 the key before it parses: the hash of the <code>deox</code> executable, the
 target, the mode, the backend, <code>$CC</code>, <code>$DEOX_CFLAGS</code>, <code>$DEOX_CLANG</code>,
 <code>$DEOX_SYSROOT</code>, <code>$DEOX_TCC</code>, <code>$DEOX_OPENSSL_DIR</code>, <code>$PATH</code> (which
-decides the cc, tcc and clang found), macOS's <code>$SDKROOT</code>,
-<code>$DEVELOPER_DIR</code> and <code>$TOOLCHAINS</code> (which decide the SDK and the
-Xcode's clang), <code>$DEOX_STD</code> and the hash of
+decides the cc, tcc and clang found), <code>$CPATH</code> and
+<code>$C_INCLUDE_PATH</code> (#2426), macOS's <code>$SDKROOT</code>, <code>$DEVELOPER_DIR</code> and
+<code>$TOOLCHAINS</code> (which decide the SDK and the Xcode's clang),
+<code>$DEOX_STD</code> and the hash of
 its tree, the file's absolute path (a panic names it) and its
 bytes. <code>script/KEY</code> in the cache names the executable in <code>bin/</code>;
 when both are there the run execs it, and otherwise builds as

@@ -5749,13 +5749,19 @@ directories the flags search (<code>-iquote</code>, then <code>-I</code>, then
 whatever the flags' order), or beside a header of the list that
 includes it by a quoted name, is a compile again too: a list holds,
 as absent, the name each header it read would have had in each
-directory before the one it was found in. tcc, which writes no such list, is then
-not used; <code>deox run</code>'s record holds the files of the build too.
-A gap, as of 31 December 2026 (#2426): only the runtime's object,
-gdb's script's and <code>deox test</code>'s runtime are kept so yet. A
-package's units, the IR module and the C unit's bitcode are keyed by
-the flags alone, and can still be the objects of a header before its
-edit under flags that name a path, until #2426's second part. Which
+directory before the one it was found in. Every object a build keeps
+is keyed so: each unit's, in each round of its frame measure (§6.1),
+the runtime's, gdb's script's, <code>deox test</code>'s runtime, and the C
+unit's bitcode, whose name the IR module's key holds. An object left
+out of the cache is linked from the build's own directory, and the
+executable linked from it is not kept. tcc, which writes no such
+list, is then not used; <code>deox run</code>'s record holds the files of the
+build too. <code>$CPATH</code> and <code>$C_INCLUDE_PATH</code>, which the compiler reads as
+more directories to search, after the <code>-I</code> and the <code>-isystem</code> ones,
+key objects so as well, set alone, and their values are in every
+list's digest. A word <code>@FILE</code> of <code>$DEOX_CFLAGS</code> is a response file,
+read by <code>deox</code> as the compiler reads one, so that the keys hold the
+flags it holds (#2426). Which
 compiler compiled is in every key by its file, its links followed,
 with its size and time, and for a shim of macOS (<code>xcrun</code>, or
 <code>/usr/bin</code>'s <code>cc</code> and <code>clang</code>) the clang <code>xcrun --find</code> names. The
@@ -5783,9 +5789,10 @@ library's, and that embeds nothing, is recorded under a key of its
 path and bytes, the <code>deox</code> executable's hash, the target, the mode,
 the backend and the environment a build reads (<code>$CC</code>,
 <code>$DEOX_CFLAGS</code>, <code>$DEOX_CLANG</code>, <code>$DEOX_SYSROOT</code>, <code>$DEOX_TCC</code>,
-<code>$DEOX_OPENSSL_DIR</code>, <code>$PATH</code>, macOS's <code>$SDKROOT</code>, <code>$DEVELOPER_DIR</code>
-and <code>$TOOLCHAINS</code>, and <code>$DEOX_STD</code> with its tree's content); a later
-run with that key execs the cached executable
+<code>$DEOX_OPENSSL_DIR</code>, <code>$PATH</code>, <code>$CPATH</code>, <code>$C_INCLUDE_PATH</code>, macOS's
+<code>$SDKROOT</code>, <code>$DEVELOPER_DIR</code> and <code>$TOOLCHAINS</code>, and <code>$DEOX_STD</code> with
+its tree's content); a later run with that key execs the cached
+executable
 without parsing anything.
 <code>deox repl</code> reads a session one input at a time (docs/repl.md):
 declarations join the session's package, statements are the body of
