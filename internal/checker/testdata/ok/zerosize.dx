@@ -1,0 +1,29 @@
+// A zero-length array in a @c struct is laid out as C lays it out
+// (SPEC §11.1, §11.20, #2492): 0 bytes, at its own alignment, so a
+// trailing one adds nothing, one alone makes a struct of 0 bytes, and
+// one between two fields moves the next field to its alignment without
+// taking room. The figures are gcc's and clang's offsetof and sizeof
+// for the same structs, on x86-64 and on 32-bit arm
+// (TestZeroSizedLayout checks this file for both); the stride of each
+// is held to C's sizeof on both backends by cmd/deox's TestFreeZeroSize.
+@c @size(4) struct Hdr {
+    @offset(0) len: u32
+    @offset(4) data: [0]u8
+}
+
+@c @size(0) struct OnlyZero {
+    @offset(0) data: [0]u8
+}
+
+@c @size(8) struct Mid {
+    @offset(0) a: u8
+    @offset(4) z: [0]u32
+    @offset(4) b: u8
+}
+
+fn main() {
+    let h = Hdr{ len: 1, data: [0]u8{} }
+    let o = OnlyZero{ data: [0]u8{} }
+    let m = Mid{ a: 2, z: [0]u32{}, b: 3 }
+    println(f"{h.len} {o.data.len()} {m.a} {m.b}")
+}
