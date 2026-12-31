@@ -63,16 +63,16 @@ func TestConstConversions(t *testing.T) {
 
 	// Check, and drop what the checker refuses: allowed for an
 	// expression that traps, an error for one that does not.
-	keep := make([]bool, len(cases))
+	keep, keepProbe := make([]bool, len(cases)), make([]bool, len(cases))
 	for i := range keep {
-		keep[i] = true
+		keep[i], keepProbe[i] = true, true
 	}
 	var info *checker.Info
 	var src string
 	var lines []constLine
-	refused := 0
+	refused, probesRefused := 0, 0
 	for round := 0; ; round++ {
-		src, lines = constProgram(cases, keep)
+		src, lines = constProgram(cases, keep, keepProbe)
 		var errs []*checker.Error
 		info, errs = checker.Check(checker.Config{StdRoot: "../../std"}, "constconv.dx", []byte(src))
 		if len(errs) == 0 {
@@ -88,10 +88,20 @@ func TestConstConversions(t *testing.T) {
 			}
 			ln := lines[l]
 			c := cases[ln.c]
+			outside := c.e.evaluates() && (c.e.v.Sign() < 0 || c.e.v.Cmp(big.NewInt(256)) >= 0)
 			switch {
 			case ln.role == 'r' || ln.role == 'q':
 				t.Fatalf("the run-time path of %s is refused, the generator's: %v", c.e.a, e)
-			case c.e.evaluates() && !(ln.role == 'p' && (c.e.v.Sign() < 0 || c.e.v.Cmp(big.NewInt(256)) >= 0)):
+			case ln.role == 'p' && (outside || !c.e.evaluates()):
+				// a[constant] past the end is an error: the index alone
+				// goes, and the case still prints (rename's and syntax's
+				// review).
+				if keepProbe[ln.c] {
+					probesRefused++
+				}
+				keepProbe[ln.c] = false
+				continue
+			case c.e.evaluates():
 				t.Errorf("%s: refused, though it is %s: %s", c.e.a, c.e.v, e.Msg)
 			}
 			if keep[ln.c] {
@@ -108,6 +118,50 @@ func TestConstConversions(t *testing.T) {
 	}
 
 	phase("checked")
+
+	// The initialisers of what traps, in a program of their own that is
+	// checked and not run: each is refused, or left to start-up, never
+	// computed by the compiler (eval.go's traps; syntax's review).
+	var isrc strings.Builder
+	var iline []int
+	for _, tc := range cints {
+		fmt.Fprintf(&isrc, "fn cid_%s(x: %s) -> %s => x\n", tc.name, tc.name, tc.name)
+		iline = append(iline, -1)
+	}
+	for i, c := range cases {
+		if c.e.trap != nil {
+			fmt.Fprintf(&isrc, "let k_%d: %s = cid_%s(%s)\n", i, c.e.t.name, c.e.t.name, c.e.a)
+			iline = append(iline, i)
+		}
+	}
+	isrc.WriteString("fn main() {\n}\n")
+	iinfo, ierrs := checker.Check(checker.Config{StdRoot: "../../std"}, "constinit.dx", []byte(isrc.String()))
+	irefused := map[int]bool{}
+	for _, e := range ierrs {
+		if l := e.Pos.Line - 1; l >= 0 && l < len(iline) && iline[l] >= 0 {
+			irefused[iline[l]] = true
+		} else {
+			t.Fatalf("the initialisers' program: an error outside them: %v", e)
+		}
+	}
+	var initsLeft int
+	if iinfo != nil {
+		for _, d := range iinfo.Decls[iinfo.Packages[len(iinfo.Packages)-1]] {
+			vd, isVal := d.Decl.(*ast.ValueDecl)
+			if !isVal || !strings.HasPrefix(vd.Name, "k_") || vd.Value == nil {
+				continue
+			}
+			i, _ := strconv.Atoi(strings.TrimPrefix(vd.Name, "k_"))
+			if irefused[i] {
+				continue
+			}
+			initsLeft++
+			if iinfo.Values[vd.Value] != nil {
+				t.Errorf("let k: %s = %s: computed by the compiler, though it traps (%s)", cases[i].e.t.name, cases[i].e.a, cases[i].e.why)
+			}
+		}
+	}
+	t.Logf("initialisers of what traps: %d refused, %d left to start-up, none computed", len(irefused), initsLeft)
 
 	// The facts, for what traps.
 	fns := map[string]*ast.FuncDecl{}
@@ -144,7 +198,7 @@ func TestConstConversions(t *testing.T) {
 				t.Errorf("%s: the trapping node %s is not found in the checker's tree", c.e.a, c.e.trap.a)
 			}
 		}
-		if c.probe && c.e.refuse == "" && (c.e.trap != nil || c.e.v.Sign() < 0 || c.e.v.Cmp(big.NewInt(256)) >= 0) {
+		if c.probe && keepProbe[i] && c.e.refuse == "" && (c.e.trap != nil || c.e.v.Sign() < 0 || c.e.v.Cmp(big.NewInt(256)) >= 0) {
 			ix, isIx := unparenT(ret(fmt.Sprintf("p_%d", i))).(*ast.IndexExpr)
 			if !isIx {
 				t.Fatalf("p_%d: not an index", i)
@@ -165,7 +219,13 @@ func TestConstConversions(t *testing.T) {
 			values++
 		}
 	}
-	t.Logf("%d refused, each one that traps; checked %d trapping operations against Info.SafeOps and %d out-of-range indexes against Info.InBounds; %d initialisers computed by the compiler", refused, safeChecked, boundsChecked, values)
+	run := 0
+	for i, c := range cases {
+		if keep[i] && c.e.evaluates() {
+			run++
+		}
+	}
+	t.Logf("refused: %d expressions, each one that traps or does not fit, and %d constant indexes out of range, their expressions kept; run for their values: %d; checked: %d trapping operations against Info.SafeOps, %d out-of-range indexes against Info.InBounds; initialisers computed by the compiler: %d", refused, probesRefused, run, safeChecked, boundsChecked, values)
 	if t.Failed() {
 		return
 	}
@@ -180,7 +240,7 @@ func TestConstConversions(t *testing.T) {
 		v := c.e.v.String()
 		want[strconv.Itoa(i)] = v + " " + v + " " + v
 		order = append(order, strconv.Itoa(i))
-		if c.probe && c.e.v.Sign() >= 0 && c.e.v.Cmp(big.NewInt(256)) < 0 {
+		if c.probe && keepProbe[i] && c.e.v.Sign() >= 0 && c.e.v.Cmp(big.NewInt(256)) < 0 {
 			want["p"+strconv.Itoa(i)] = v + " " + v
 			order = append(order, "p"+strconv.Itoa(i))
 		}
@@ -272,7 +332,10 @@ func unparenT(e ast.Expr) ast.Expr {
 }
 
 // constNode is the node of the checker's tree e, parsed from g.a, that
-// stands for the generator's node want.
+// stands for the generator's node want. A call's arguments pair with
+// the node's operands by position, which holds for the method forms,
+// T.wrapping_add(x, y), whose receiver is the type and no argument
+// (rename's review).
 func constNode(g *cexpr, e ast.Expr, want *cexpr) ast.Expr {
 	e = unparenT(e)
 	if g == want {
@@ -471,7 +534,7 @@ func cneg(x *cexpr) *cexpr {
 }
 
 // cops are the binary operations: an operator, or a method on the type.
-var cops = []string{"+", "-", "*", "<<", ">>", "/", "%", "wrapping_add", "wrapping_sub", "wrapping_mul", "saturating_add", "saturating_sub", "saturating_mul"}
+var cops = []string{"+", "-", "*", "<<", ">>", "/", "%", "&", "|", "^", "wrapping_add", "wrapping_sub", "wrapping_mul", "saturating_add", "saturating_sub", "saturating_mul"}
 
 func cbin(op string, x, y *cexpr) *cexpr {
 	t := x.t
@@ -503,6 +566,12 @@ func cbin(op string, x, y *cexpr) *cexpr {
 			return cexact(e, new(big.Int).Sub(a, b), what)
 		case "*":
 			return cexact(e, new(big.Int).Mul(a, b), what)
+		case "&":
+			return cexact(e, new(big.Int).And(a, b), what)
+		case "|":
+			return cexact(e, new(big.Int).Or(a, b), what)
+		case "^":
+			return cexact(e, new(big.Int).Xor(a, b), what)
 		case "<<", ">>":
 			// An untyped constant has no width: only a negative count,
 			// or a value past the checker's 512 bits, is refused.
@@ -554,6 +623,17 @@ func cbin(op string, x, y *cexpr) *cexpr {
 			return cfail(e, fmt.Sprintf("%s %s %s overflows %s", a, op, b, t.name))
 		}
 		e.v = v
+	case "&", "|", "^":
+		// Two's complement on both sides, as big.Int's are: the result
+		// of two Ts is a T.
+		switch op {
+		case "&":
+			e.v = new(big.Int).And(a, b)
+		case "|":
+			e.v = new(big.Int).Or(a, b)
+		default:
+			e.v = new(big.Int).Xor(a, b)
+		}
 	case "wrapping_add", "wrapping_sub", "wrapping_mul":
 		e.v = t.wrap(exact(map[string]byte{"wrapping_add": '+', "wrapping_sub": '-', "wrapping_mul": '*'}[op]))
 	case "saturating_add", "saturating_sub", "saturating_mul":
@@ -572,8 +652,9 @@ func cbin(op string, x, y *cexpr) *cexpr {
 		if b.Sign() == 0 {
 			return cfail(e, "a division by zero")
 		}
-		if t.signed && a.Cmp(t.min()) == 0 && b.Cmp(big.NewInt(-1)) == 0 {
-			return cfail(e, fmt.Sprintf("%s's minimum %s minus one", t.name, op))
+		if op == "/" && t.signed && a.Cmp(t.min()) == 0 && b.Cmp(big.NewInt(-1)) == 0 {
+			// T.min % -1 is 0 (SPEC §4.3, dx_rem_); only / traps.
+			return cfail(e, fmt.Sprintf("%s's minimum / minus one", t.name))
 		}
 		if op == "/" {
 			e.v = new(big.Int).Quo(a, b)
@@ -657,6 +738,12 @@ func constCases(short bool) []ccase {
 				add(cneg(clit(t, v)))
 				add(cneg(clitT(t, v)))
 			}
+			// T.min / -1 traps and T.min % -1 is 0, written as rows and
+			// not left to the draw (rename's review).
+			for _, op := range []string{"/", "%"} {
+				add(cbin(op, clit(t, t.min()), clit(t, big.NewInt(-1))))
+				add(cbin(op, clitT(t, t.min()), clitT(t, big.NewInt(-1))))
+			}
 		}
 	}
 	if short {
@@ -692,6 +779,19 @@ func constCases(short bool) []ccase {
 			add(cconv("as", cintInt, inner()))
 		}
 	}
+	// A mask around a conversion, the proofs' rule for an index, i & c,
+	// and for a shift count, n & c (syntax's review): an index through
+	// as int, and a shift whose count is one.
+	for k := 0; k < 300; k++ {
+		t := cints[next(len(cints))]
+		e := cedges(t)
+		masked := cbin("&", cconv(forms[next(3)], t, clit(cintInt, lits[next(len(lits))])), clitT(t, e[next(len(e))]))
+		if next(2) == 0 {
+			add(cconv("as", cintInt, masked))
+		} else {
+			add(cbin([]string{"<<", ">>"}[next(2)], clitT(t, e[next(len(e))]), masked))
+		}
+	}
 	return out
 }
 
@@ -705,7 +805,7 @@ type constLine struct {
 
 // constProgram writes the kept cases as one program, a declaration a
 // line.
-func constProgram(cases []ccase, keep []bool) (string, []constLine) {
+func constProgram(cases []ccase, keep, keepProbe []bool) (string, []constLine) {
 	var sb strings.Builder
 	var lines []constLine
 	w := func(c int, role byte, format string, args ...any) {
@@ -733,7 +833,7 @@ func constProgram(cases []ccase, keep []bool) (string, []constLine) {
 			w(i, 'k', "let k_%d: %s = cid_%s(%s)", i, e.t.name, e.t.name, e.a)
 			main = append(main, fmt.Sprintf(`    println(f"%d {c_%d()} {%s()} {k_%d}")`, i, i, r, i))
 		}
-		if c.probe {
+		if c.probe && keepProbe[i] {
 			w(i, 'p', "fn p_%d(a: [256]u8) -> u8 => a[%s]", i, e.a)
 			if e.evaluates() && e.v.Sign() >= 0 && e.v.Cmp(big.NewInt(256)) < 0 {
 				q := fmt.Sprintf("q_%d", i)
