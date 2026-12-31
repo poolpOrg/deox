@@ -818,3 +818,40 @@ func TestMeasureDeps(t *testing.T) {
 		t.Errorf("left in the cache's directory: %q", left)
 	}
 }
+
+// TestPortable: a frame report kept in the cache names its files
+// without their directories, as gcc writes them (the whole path) and as
+// clang does (a path relative to where it looks from), a Windows path
+// with its drive too, so that one key holds one report whatever
+// directory the build compiled in (#2453); the functions and frames are
+// as they were.
+func TestPortable(t *testing.T) {
+	su := filepath.Join(t.TempDir(), "u.su")
+	in := "/tmp/deox-build-123/u4.c:12:5:dxe_f\t48\tstatic\n" +
+		"deox-build-123/u7.c:75:dxe_g\t8\tstatic\n" +
+		"C:\\Users\\x\\AppData\\Local\\Temp\\deox-build-9\\u0.c:3:1:dxe_h\t16\tdynamic,bounded\n" +
+		"u1.c:9:dxe_k\t24\tstatic\n" +
+		"/tmp/deox-build-5/u.ll:ll_dxe_m\t312\tstatic\n"
+	want := "u4.c:12:5:dxe_f\t48\tstatic\n" +
+		"u7.c:75:dxe_g\t8\tstatic\n" +
+		"u0.c:3:1:dxe_h\t16\tdynamic,bounded\n" +
+		"u1.c:9:dxe_k\t24\tstatic\n" +
+		"u.ll:ll_dxe_m\t312\tstatic\n"
+	if err := os.WriteFile(su, []byte(in), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Portable(su); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(su)
+	if string(got) != want {
+		t.Errorf("Portable gave\n%s\nwant\n%s", got, want)
+	}
+	before, _ := Parse([]byte(in))
+	after, _ := Parse(got)
+	for i := range before {
+		if before[i].Func != after[i].Func || before[i].Bytes != after[i].Bytes || before[i].Dynamic != after[i].Dynamic || before[i].Bounded != after[i].Bounded {
+			t.Errorf("frame %d: %+v, was %+v", i, after[i], before[i])
+		}
+	}
+}
