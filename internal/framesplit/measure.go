@@ -56,7 +56,8 @@ func Portable(su string) error {
 	changed := false
 	for i, l := range lines {
 		// The file is the line up to its first ":", "u4.c:12:5:f" or
-		// IR's "u.ll:f", but a drive's ("C:\", "C:/").
+		// IR's "u.ll:f", but a drive's ("C:\", "C:/"). A directory whose
+		// name held a ":" would be left in; os.MkdirTemp's never does.
 		end := -1
 		for k := 0; k < len(l) && l[k] != '\t'; k++ {
 			if l[k] != ':' {

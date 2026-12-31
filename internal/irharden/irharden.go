@@ -88,7 +88,8 @@ func Probe(cc []string, flags []string, saved string) (attrs, modFlags []string)
 		// From standard input, named "-": a file of the temporary
 		// directory would name it in the IR (ModuleID, source_filename),
 		// and the IR kept in the cache under one key would differ from
-		// one build to the next (#2453).
+		// one build to the next (#2453; TestDebugObjectsOneContent's llvm
+		// rows compare it).
 		out := filepath.Join(dir, "probe.ll")
 		cmd := exec.Command(cc[0], append(append([]string{}, args...), "-o", out, "-x", "c", "-")...)
 		cmd.Stdin = strings.NewReader(Source)
