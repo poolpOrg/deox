@@ -78,8 +78,8 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string) (string, 
 		r.obj = cached
 		return r.obj, nil
 	}
-	// Renamed into place, so that another process never links half of
-	// one.
+	// Put into place whole, so that another process never links half of
+	// one, and never over another's (target.PlaceCached).
 	tmp := fmt.Sprintf("%s.%d.o", cached, os.Getpid())
 	args := append(append([]string{}, flags...), "-c", "-I", srcDir, "-o", tmp, filepath.Join(srcDir, "deox.c"))
 	if msg, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
@@ -87,7 +87,7 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string) (string, 
 		r.err = fmt.Errorf("the runtime: %s", firstLine(msg, err))
 		return "", r.err
 	}
-	if err := os.Rename(tmp, cached); err != nil {
+	if err := target.PlaceCached(tmp, cached); err != nil {
 		os.Remove(tmp)
 		r.err = err
 		return "", err

@@ -199,6 +199,8 @@ func shimRuns(xcrun, tool string) string {
 	}
 	shimFound[key] = p
 	// Not kept when xcrun found nothing: an Xcode installed later answers.
+	// Renamed over what is there, not placed by PlaceCached: a saved path
+	// that no longer exists is found again and rewritten here.
 	if p != "" && file != "" {
 		tmp := fmt.Sprintf("%s.%d", file, os.Getpid())
 		if os.WriteFile(tmp, []byte(p+"\n"), 0o644) == nil {

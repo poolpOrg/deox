@@ -727,7 +727,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				os.Remove(tmp)
 				return
 			}
-			os.Rename(tmp, obj)
+			if target.PlaceCached(tmp, obj) != nil {
+				os.Remove(tmp)
+			}
 		}
 	}
 	for i := range units {
@@ -799,7 +801,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				os.Remove(tmp)
 				return
 			}
-			os.Rename(tmp, irObj)
+			if target.PlaceCached(tmp, irObj) != nil {
+				os.Remove(tmp)
+			}
 		})
 	}
 	wg.Wait()
@@ -890,7 +894,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		if _, err := os.Stat(cached); err == nil {
 			return cached
 		}
-	} else if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
+	} else if data, err := os.ReadFile(cached); err == nil && writeOutput(out, data, 0o755) == nil {
 		debugBundle(tc, out, cache, debug)
 		return out
 	}
@@ -928,10 +932,13 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	}
 	debugBundle(tc, out, cache, debug)
 	if inPlace {
-		// out is in the cache's directory, so this is a rename. It
-		// fails on Windows while another run executes the cached file,
-		// and that run's file stays: this one runs its own.
-		if os.Rename(out, cached) == nil {
+		// out is in the cache's directory, so this is a link on one
+		// file system. A program another build put there first stays,
+		// and is the one run; where it cannot be placed (on Windows
+		// while another run executes it, before), this one runs its own.
+		// A macOS debug build's bundle is out's, named by out, which
+		// the cached program's name never was, before as now.
+		if target.PlaceCached(out, cached) == nil {
 			return cached
 		}
 		return out
@@ -939,7 +946,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if data, err := os.ReadFile(out); err == nil {
 		tmp := fmt.Sprintf("%s.%d", cached, os.Getpid())
 		if os.WriteFile(tmp, data, 0o755) == nil {
-			os.Rename(tmp, cached)
+			target.PlaceCached(tmp, cached)
 		}
 	}
 	return out
@@ -1190,9 +1197,11 @@ func runtimeObject(tc toolchain, cflags []string, dir, h, rt string) (string, st
 		return "", out, err
 	}
 	if cached != "" {
-		// Rename into place so a concurrent build never sees a partial file.
+		// Put into place whole, and never over another build's entry,
+		// so that a concurrent build never sees a partial or a changed
+		// file (target.PlaceCached).
 		tmp := cached + fmt.Sprintf(".%d", os.Getpid())
-		if data, err := os.ReadFile(obj); err == nil && os.WriteFile(tmp, data, 0o644) == nil && os.Rename(tmp, cached) == nil {
+		if data, err := os.ReadFile(obj); err == nil && os.WriteFile(tmp, data, 0o644) == nil && target.PlaceCached(tmp, cached) == nil {
 			return cached, out, nil
 		}
 	}
@@ -1339,7 +1348,7 @@ func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string) string {
 		os.Remove(tmp)
 		return ""
 	}
-	if os.Rename(tmp, bc) != nil {
+	if target.PlaceCached(tmp, bc) != nil {
 		return ""
 	}
 	return bc
@@ -1420,7 +1429,7 @@ func tccRuntime(tc toolchain, tcc string, flags []string, dir, h, rt string) (st
 		}
 		return "", fmt.Errorf("the runtime: %w", err)
 	}
-	if err := os.Rename(tmp, cached); err != nil {
+	if err := target.PlaceCached(tmp, cached); err != nil {
 		return "", err
 	}
 	return cached, nil
@@ -1438,7 +1447,7 @@ func tccCompile(tcc string, flags []string, dir string, i int, text, obj string)
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, obj)
+	return target.PlaceCached(tmp, obj)
 }
 
 // runQuiet runs a compiler and returns its first line of complaint as

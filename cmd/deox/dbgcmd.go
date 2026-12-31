@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/poolpOrg/deox/internal/debugger"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // scriptCommand is `deox gdb-script` and `deox lldb-script`: it writes
@@ -54,7 +55,7 @@ func debuggerObject(tc toolchain, cflags []string, dir, cache string) (string, e
 	if err := tc.run("compile", "", args); err != nil {
 		return "", fmt.Errorf("compiling the debugger's script into the program failed")
 	}
-	if err := os.Rename(tmp, obj); err != nil {
+	if err := target.PlaceCached(tmp, obj); err != nil {
 		return "", fmt.Errorf("the debugger's script: %w", err)
 	}
 	return obj, nil

@@ -111,7 +111,30 @@ func writeLibrary(tc toolchain, info *checker.Info, out string, objects, libs []
 		os.Remove(tmp)
 		return err
 	}
-	return os.WriteFile(filepath.Join(filepath.Dir(out), base+".h"), []byte(hdr), 0o644)
+	return writeOutput(filepath.Join(filepath.Dir(out), base+".h"), []byte(hdr), 0o644)
+}
+
+// writeOutput writes data to name whole, under a name of its own
+// beside it that is renamed into place, as the archive and the linked
+// libraries are: a reader of name sees the file before or after, never
+// one cut short, and a failure leaves name as it was (#2415). A name
+// that is a symbolic link stays one: the file it names is replaced.
+func writeOutput(name string, data []byte, mode os.FileMode) error {
+	if st, err := os.Lstat(name); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		if dest, err := filepath.EvalSymlinks(name); err == nil {
+			name = dest
+		}
+	}
+	tmp := fmt.Sprintf("%s.%d.tmp", name, os.Getpid())
+	if err := os.WriteFile(tmp, data, mode); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, name); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // writeShared links the objects into the shared library out and writes
@@ -196,7 +219,7 @@ func writeShared(tc toolchain, info *checker.Info, out string, link, objects, li
 	if linkErr != nil {
 		return fmt.Errorf("linking the shared library failed")
 	}
-	return os.WriteFile(filepath.Join(filepath.Dir(out), base+".h"), []byte(hdr), 0o644)
+	return writeOutput(filepath.Join(filepath.Dir(out), base+".h"), []byte(hdr), 0o644)
 }
 
 // archiver is the program that writes the target's archives: $AR, else
