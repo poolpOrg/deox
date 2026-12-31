@@ -363,7 +363,18 @@ func writeShadow(t *testing.T, dir string, v int) {
 //   - cpath-change: $CPATH set to another directory, whose stdint.h
 //     says another value, the first unchanged;
 //   - response-file: DEOX_CFLAGS=@flags.rsp, the file edited to
-//     -include another header.
+//     -include another header;
+//   - cpath-relative: $CPATH relative, "near:far", and an -include'd
+//     header that includes <deep/a/b/c/y.h>, four names deep, found in
+//     far; then a y.h put ahead of it in near. The directories are
+//     taken absolute (target.DepCache.Dirs), or the names along them
+//     were not held past the last three (rename's review of #2493,
+//     #2497);
+//   - cpath-empty: $CPATH ":b", whose empty element is the directory
+//     the compiler runs in, where deox runs: DepCache takes it as that
+//     directory, absolute. b is under it, so a header found in b is
+//     under both; one put ahead of it in that directory itself is seen
+//     (the leader's review of #2493, #2497).
 //
 // Each build into one cache must hold every object of the header as it
 // is (headerEvery's bits), the units' as well as the runtime's.
@@ -373,7 +384,7 @@ func TestHeaderEnvRebuilds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range []string{"cpath-edit", "cpath-change", "response-file"} {
+	for _, row := range []string{"cpath-edit", "cpath-change", "response-file", "cpath-relative", "cpath-empty"} {
 		t.Run(row, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -397,6 +408,32 @@ func TestHeaderEnvRebuilds(t *testing.T) {
 					d := map[int]string{1: a, 2: b}[v]
 					writeShadow(t, d, v)
 					return []string{"CPATH=" + d}
+				case "cpath-relative":
+					// a is near, b far, both relative to where deox runs.
+					top := filepath.Join(root, "top.h")
+					if err := os.WriteFile(top, []byte("#include <deep/a/b/c/y.h>\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					d := map[int]string{1: b, 2: a}[v]
+					y := filepath.Join(d, "deep", "a", "b", "c", "y.h")
+					if err := os.MkdirAll(filepath.Dir(y), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					writeHeader(t, y, v)
+					return []string{"CPATH=a:b", "DEOX_CFLAGS=-include " + top}
+				case "cpath-empty":
+					// The empty element first: root, where deox runs.
+					top := filepath.Join(root, "top.h")
+					if err := os.WriteFile(top, []byte("#include <shallow/y.h>\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					d := map[int]string{1: b, 2: root}[v]
+					y := filepath.Join(d, "shallow", "y.h")
+					if err := os.MkdirAll(filepath.Dir(y), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					writeHeader(t, y, v)
+					return []string{"CPATH=:b", "DEOX_CFLAGS=-include " + top}
 				}
 				hdr := filepath.Join(root, fmt.Sprintf("x%d.h", v))
 				writeHeader(t, hdr, v)

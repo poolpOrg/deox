@@ -5840,15 +5840,14 @@ binding, its macros as constants and its structs with their layout, so
 an edit of the header, or of one it includes, that changes them changes
 the unit's text and so its key, and one that does not changes no object
 (TestOwnHeaderRebuilds, #2426). That holds from one `deox build`, `run`
-or `test` to the next, each of which binds a header once. A gap, as of
-31 December 2026 (#2426): a `deox repl` session and the language server
-keep a header's binding by the header's own path, size and time, below:
-the REPL builds each input with it, and the language server's
-diagnostics, hovers and completions come from it, so an edit of a
-header it includes, or one that keeps the header's size and time, is
-not seen until the session or the server starts again. A binding is kept for as
-long as the process runs, by the header's path, size and time, so a
-language server reads each header once. Where the declarations need
+or `test` to the next, each of which binds a header once. A `deox
+repl` session and the language server keep a binding for as long as
+they run, by the files clang read for it, the header and each one it
+includes, with what each was then: an edit of one, one that keeps its
+size and time included, or a header put ahead of one along the include
+path, binds it again at the next input or request, with no restart
+(TestBoundHeaderFollowsIncludes, TestSessionHeaderEdited,
+TestHeaderEditedOnDisk, #2426). Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
 struct that should be opaque), `deox bind` writes them to a file to
 edit instead. A C function keeps no checked effect (§6.1) unless its
@@ -6136,7 +6135,11 @@ docs/mobile.md's later steps.
   build too. `$CPATH` and `$C_INCLUDE_PATH`, which the compiler reads as
   more directories to search, after the `-I` and the `-isystem` ones,
   key objects so as well, set alone, and their values are in every
-  list's digest. A word `@FILE` of `$DEOX_CFLAGS` is a response file,
+  list's digest. A relative directory among the ones searched, and
+  those variables' empty element, which the compiler reads as the
+  directory it runs in, are taken against the directory `deox` runs
+  in; a header found under two of them, one inside the other, holds
+  the names it would have under each (#2497). A word `@FILE` of `$DEOX_CFLAGS` is a response file,
   read by `deox` as the compiler reads one, so that the keys hold the
   flags it holds (#2426). Which
   compiler compiled is in every key by its file, its links followed,
