@@ -174,6 +174,13 @@ func (e *effectsPass) dynamicCall(ef *effectFunc, x *ast.CallExpr, ci *CallInfo)
 	if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
 		name = sel.Sel
 	}
+	if ci.Recv == nil {
+		e.indirectTrap(ef, x, name+" through an interface")
+	} else if _, onParam := e.c.info.Types[ci.Recv].(*types.TypeParam); !onParam {
+		// On a type parameter the call is made per instance, of the
+		// type's own method: not through a pointer.
+		e.indirectTrap(ef, x, name+" through an interface")
+	}
 	var kept Effect
 	if ci.Recv != nil {
 		kept = methodEffects(e.c.info.Types[ci.Recv], name, false)
@@ -615,4 +622,19 @@ func derefNamed(t types.Type) (*types.Named, bool) {
 	}
 	n, ok := t.(*types.Named)
 	return n, ok
+}
+
+// indirectTrap refuses, under @nopanic and so @realtime, a method
+// called through an interface value: the vtable reaches the method's
+// own prologue, whose stack check can panic, and the caller's bound,
+// counted from the calls it names, does not hold the method's tree
+// (#2418). The same call through a type parameter's bound is made per
+// instance, of the type's own method, and is not refused. A function
+// value is not refused either, though the same holds for it: a
+// borrowed fn parameter is transparent (docs/effects.md) and the
+// real-time callbacks are built on it, and the function it is given is
+// to join the tree at the call that names it (#2418's next step).
+func (e *effectsPass) indirectTrap(ef *effectFunc, x *ast.CallExpr, what string) {
+	ef.trap(x.At, "calls "+what+", whose stack it does not bound and whose method checks the stack, which can panic",
+		"take the value as a type parameter bounded by the interface, [T: I](v: mut T), so that the call is the type's own method")
 }
