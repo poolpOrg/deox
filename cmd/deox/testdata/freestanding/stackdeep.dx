@@ -1,0 +1,57 @@
+// A deep recursion of small frames on a board (TestCortexMBlink,
+// TestRV32VirtBlink; #2358): it must end in "panic: stack overflow" with
+// the pattern under the stack's bottom intact, as stackbig.dx checks for a
+// frame larger than the margin.
+import "ffi"
+
+fn stack_bottom() -> int {
+    let mut p: u32
+    unsafe {
+        asm {
+            arm {
+                "ldr {p}, =_stack_bottom"
+                p = out(reg) p
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv32 {
+                "la {p}, _stack_bottom"
+                p = out(reg) p
+                options(nomem, nostack)
+            }
+        }
+    }
+    return p as int
+}
+
+let mut bottom = 0
+
+fn fill() {
+    for i in 0..256 { unsafe { *ffi.ptr_at[u32](bottom - 1024 + 4 * i) = 0xA5A5A5A5 } }
+}
+
+fn intact() -> bool {
+    for i in 0..256 {
+        unsafe {
+            if *ffi.ptr_at[u32](bottom - 1024 + 4 * i) != 0xA5A5A5A5 { return false }
+        }
+    }
+    return true
+}
+
+fn down(n: int) -> int {
+    let r = n & 3
+    if !intact() {
+        println("SILENT WRITE below the stack")
+        return 0
+    }
+    if n == 0 { return r }
+    return down(n - 1) + (r & 1)
+}
+
+fn main() {
+    bottom = stack_bottom()
+    fill()
+    println("start")
+    discard down(100000)
+    println("no overflow")
+}

@@ -140,6 +140,15 @@ on with whatever else is yours.
   and the reviewers confirm the new head. The leader's merge check reads
   that line, and merges the trees by hand only when main moved again,
   after the ready run, on a file the pull request changes.
+- **A PR that touches a workflow file** (anything under
+  `.github/workflows` or `.github/actions`). A workflow file GitHub
+  will not load makes no run at all, so there is no red check to see:
+  #2435's 6648f0632 had run 52903915184, "a workflow file issue", with
+  no job. ci-quick-test catches the cheap part: a file that does not
+  load as YAML, and a `${{ }}` not closed in its value or on its line.
+  Before merging such a PR, the leader checks that the ready run on its
+  head exists and has jobs, not only that no check is red. The author
+  checks that its draft lint ran on each head.
 - **GitHub's API budget** (lanes.md rule 27). Every session shares the
   user's token and its hourly limit, which the sessions ran out of on
   30 December. Never run `gh run watch` or `gh pr checks --watch`

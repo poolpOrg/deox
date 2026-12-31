@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/irharden"
 	"github.com/poolpOrg/deox/internal/target"
 )
@@ -104,9 +105,27 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string, deps bool
 		r.err = fmt.Errorf("the runtime: %s", firstLine(msg, err))
 		return "", r.err
 	}
+	measured := false
+	for _, f := range flags {
+		measured = measured || f == "-fstack-usage"
+	}
+	if measured {
+		// Every frame of the runtime within the prologue check's half of
+		// the margin (#2358): it is never split. The report is kept
+		// beside the object, placed before it, as the object is
+		// (target.PlaceCached): a build that finds the object reads it.
+		if err := framesplit.CheckObject(tmp, framesplit.HostedMargin/2); err != nil {
+			os.Remove(tmp)
+			os.Remove(tmp + ".d")
+			os.Remove(framesplit.SU(tmp))
+			r.err = err
+			return "", err
+		}
+	}
 	if dc != nil {
 		placed, err := dc.Place(dir, key, ".o", tmp, tmp+".d", "", compile)
 		if err != nil {
+			os.Remove(framesplit.SU(tmp))
 			r.err = err
 			return "", err
 		}
@@ -114,10 +133,25 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string, deps bool
 			// Its list unread: not cached, and the caller compiles
 			// deox.c with the rest, as with no cache.
 			os.Remove(tmp)
+			os.Remove(framesplit.SU(tmp))
 			return "", nil
+		}
+		if measured {
+			// Its name known once the object is placed.
+			if target.PlaceCached(framesplit.SU(tmp), framesplit.SU(placed)) != nil {
+				os.Remove(framesplit.SU(tmp))
+			}
 		}
 		r.obj = placed
 		return r.obj, nil
+	}
+	if measured {
+		if err := target.PlaceCached(framesplit.SU(tmp), framesplit.SU(cached)); err != nil {
+			os.Remove(tmp)
+			os.Remove(framesplit.SU(tmp))
+			r.err = err
+			return "", err
+		}
 	}
 	if err := target.PlaceCached(tmp, cached); err != nil {
 		os.Remove(tmp)

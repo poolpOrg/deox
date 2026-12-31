@@ -60,6 +60,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,6 +77,7 @@ import (
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/cover"
 	"github.com/poolpOrg/deox/internal/doc"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/irharden"
 	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/lsp"
@@ -668,7 +670,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// tcc writes no dependency list: under flags that name a file
 	// (depCache), what it would compile is cc's (#2426).
 	if fast && !library && !profile && cov == nil && sysroot == "" && cpuLevel == "" && !tc.cross && depCache == nil && target.TCCTarget(tc.target) {
-		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" {
+		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" && !framesplit.TCCMeasured {
+			warnTCC(errors.New(framesplit.TCCNotMeasured))
+		} else if tcc != "" {
 			tflags := target.TCCFlags(cflags)
 			if obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt); err != nil {
 				warnTCC(err)
@@ -700,11 +704,17 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if tccRT != "" {
 		rtObj = tccRT
 	} else {
+		rflags := cflags
+		if !tc.target.FreeRuntime() {
+			// Every frame of the runtime measured (#2358): it is never
+			// split, so each is within half the margin or the build stops.
+			rflags = append(append([]string{}, cflags...), "-fstack-usage")
+		}
 		// A debug build compiles the runtime where its sources are kept
 		// (sourceDebugDir): the directory the compiler runs in is in the
 		// debug information, and the one the user stood in would make
 		// the object of one key differ between two builds (#2417).
-		spawn(func() { rtObj, rtOut, rtErr = runtimeObject(tc, cflags, dir, rtSrc, h, rt) })
+		spawn(func() { rtObj, rtOut, rtErr = runtimeObject(tc, rflags, dir, rtSrc, h, rt) })
 	}
 	unitObjs := make([]string, len(units))
 	unitOuts := make([]string, len(units))
@@ -750,6 +760,47 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					warnTCC(fmt.Errorf("package %s: %w", u.Pkg.Path, err))
 					obj = filepath.Join(cache, "obj", objectKey(tc.target, cc, cflags, h, u.C)+".o")
 				}
+			}
+			viaTCC := ucc != cc && !asm && obj == filepath.Join(cache, "obj", objectKey(tc.target, ucc, uflags, h, u.C)+".o")
+			if !viaTCC && !tc.target.FreeRuntime() {
+				// Every frame measured, and a function too large for the
+				// prologue check split (#2358, internal/framesplit).
+				mflags := append(append([]string{}, cflags...), "-fstack-usage")
+				write := framesplit.WriteTo(filepath.Join(dir, fmt.Sprintf("u%d.c", i)))
+				if debug {
+					// Each text, the unit as generated and each the split
+					// makes of it, in a directory of the cache named by
+					// that text (sourceDebugDir), where its object's debug
+					// information finds it and nothing writes another
+					// text: a split text written over the unit's, in the
+					// program's directory, was written back by the next
+					// build, and the split object cached under its key
+					// then named a file of the other text, or a build at
+					// once compiled the other text under that key (#2396,
+					// syntax's review).
+					write = func(c string) (string, error) {
+						udir, err := sourceDebugDir(cache, "u-", [][2]string{{"deox.h", h}, {u.File, c}})
+						return filepath.Join(udir, u.File), err
+					}
+				}
+				unitObjs[i], unitOuts[i], unitErrs[i] = framesplit.Measure(func(c string) string {
+					return filepath.Join(cache, "obj", objectKey(tc.target, cc, mflags, h, c)+".o")
+				}, write, u.C, framesplit.HostedMargin, framesplit.Compiler{CC: cc, Args: mflags, Target: tc.target.String()}, func(tmp, src string) (string, error) {
+					incDir, cmdDir, unitMap := dir, "", []string(nil)
+					if debug {
+						// Named as its #line directives name it, relative
+						// to its directory, compiled in.
+						incDir = filepath.Dir(src)
+						src, cmdDir = u.File, incDir
+						if trimPath {
+							unitMap = []string{"-fdebug-prefix-map=" + incDir + "=" + trimmedDebugDir}
+						}
+					}
+					args := append(append(append([]string{cc}, mflags...), unitMap...), "-c", "-I", incDir, "-o", tmp, src)
+					unitArgs[i], unitDirs[i] = args, cmdDir
+					return tc.runBuffered("compile", cmdDir, args)
+				}, framesplit.SplitC)
+				return
 			}
 			unitObjs[i] = obj
 			if _, err := os.Stat(obj); err == nil {
@@ -821,8 +872,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					irFlags = append(irFlags, f)
 				}
 			}
+			var bcFlags []string
 			if whole {
-				bcFlags := append(append([]string{}, irOwn...), cgen.AsmFlags(tc.target, units[0].C)...)
+				bcFlags = append(append([]string{}, irOwn...), cgen.AsmFlags(tc.target, units[0].C)...)
 				if wholeBC = unitBitcode(tc, bcFlags, dir, cache, h, units[0].C, !debug); wholeBC == "" {
 					compileUnit(0)
 				} else {
@@ -845,12 +897,98 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				attrs = append(attrs, builtinAttrs(irOwn)...)
 			}
 			text := cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)
+			// Where a module's text is written for the compiler: the
+			// build's own directory, or in a debug build the directory of
+			// the cache named by that text (sourceDebugDir), so that a
+			// module the split makes is never written over another in the
+			// program's debug directory, which two builds of the program
+			// at once share (#2396, syntax's review).
+			irWrite := framesplit.WriteTo(filepath.Join(dir, "u.ll"))
+			if debug {
+				irWrite = func(c string) (string, error) {
+					d, err := sourceDebugDir(cache, "ir-", [][2]string{{"u.ll", c}})
+					return filepath.Join(d, "u.ll"), err
+				}
+			}
+			if !tc.target.FreeRuntime() {
+				// Every frame measured, the IR's and on the whole path the
+				// C unit's linked in, and an IR function too large for the
+				// prologue check split (#2358, internal/framesplit).
+				mflags := append(append([]string{}, irFlags...), "-fstack-usage")
+				ip := fmt.Sprintf("i%d", tc.target.PointerBits())
+				// The C unit linked in as bitcode, where a @nopanic
+				// body the module's report names may be defined.
+				var linkedC []string
+				if wholeBC != "" {
+					linkedC = []string{units[0].C}
+				}
+				irObj, irOut, irErr = framesplit.Measure(func(c string) string {
+					return filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), mflags...), "", c)+".o")
+				}, irWrite, text, framesplit.HostedMargin, framesplit.Compiler{CC: tc.ir[0], Args: append(append([]string{}, tc.ir[1:]...), mflags...), Target: tc.target.String()}, func(tmp, src string) (string, error) {
+					args := append(append(append([]string{}, tc.ir...), mflags...), "-c", "-Wno-override-module", "-o", tmp, src)
+					return tc.runBuffered("compile", "", args)
+				}, func(c string, fns map[string]int64) (string, map[string]int64, error) {
+					// A function of the C unit linked in as bitcode is split
+					// in the C, whose bitcode is made again.
+					irFns, cFns := map[string]int64{}, map[string]int64{}
+					for name, need := range fns {
+						if framesplit.DefinesIR(c, name) {
+							irFns[name] = need
+						} else {
+							cFns[name] = need
+						}
+					}
+					made := map[string]int64{}
+					var linked map[string]bool
+					if len(cFns) > 0 {
+						if wholeBC == "" {
+							return "", nil, fmt.Errorf("no definition of @%s in the module", slices.Sorted(maps.Keys(cFns))[0])
+						}
+						// From the unit as generated, as the IR is (Measure).
+						newC, bodies, copies, err := framesplit.SplitCLinked(units[0].C, cFns)
+						if err != nil {
+							return "", nil, err
+						}
+						bc := unitBitcode(tc, bcFlags, dir, cache, h, newC, !debug)
+						if bc == "" {
+							return "", nil, fmt.Errorf("the C unit's bitcode, split, did not compile")
+						}
+						for i, f := range mflags {
+							if f == wholeBC {
+								mflags[i] = bc
+							}
+						}
+						wholeBC = bc
+						maps.Copy(made, bodies)
+						linked = copies
+					}
+					c, bodies, err := framesplit.SplitIRWith(c, irFns, ip, framesplit.HostedMargin, false, linked)
+					if err != nil {
+						return "", nil, err
+					}
+					maps.Copy(made, bodies)
+					return c, made, nil
+				}, linkedC...)
+				if irErr == nil && wholeBC != "" {
+					// The C unit's copies the module inlined are
+					// definitions of their own there: none may still be
+					// called (framesplit.CopiesCalled).
+					if name, err := framesplit.CopiesCalled(irObj); err != nil {
+						irErr = fmt.Errorf("internal: frame estimate: %v", err)
+						irOut += irErr.Error() + "\n"
+					} else if name != "" {
+						irErr = fmt.Errorf("internal: frame estimate: %s, a split function's inline copy, is called and not inlined", name)
+						irOut += irErr.Error() + "\n"
+					}
+				}
+				return
+			}
 			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", text)+".o")
 			if _, err := os.Stat(irObj); err == nil {
 				return
 			}
-			src := filepath.Join(dir, "u.ll")
-			if irErr = os.WriteFile(src, []byte(text), 0o644); irErr != nil {
+			src, err := irWrite(text)
+			if irErr = err; irErr != nil {
 				irOut = irErr.Error() + "\n"
 				return
 			}
@@ -1317,10 +1455,26 @@ func runtimeObject(tc toolchain, cflags []string, dir, srcDir, h, rt string) (st
 	if err != nil {
 		return "", out, err
 	}
+	measured := slices.Contains(cflags, "-fstack-usage")
+	if measured {
+		if err := framesplit.CheckObject(obj, framesplit.HostedMargin/2); err != nil {
+			return "", out + err.Error() + "\n", err
+		}
+	}
 	if cached != "" && depCache != nil {
 		tmp := cached + fmt.Sprintf(".%d", os.Getpid())
 		if data, err := os.ReadFile(obj); err == nil && os.WriteFile(tmp, data, 0o644) == nil {
 			if placed, err := depCache.Place(rtDir, key, ".o", tmp, depfile, cmdDir, compile); err == nil && placed != tmp {
+				if measured {
+					// The report beside the object, as below; its name
+					// is known once the object is placed.
+					su := framesplit.SU(placed) + fmt.Sprintf(".%d", os.Getpid())
+					if data, err := os.ReadFile(framesplit.SU(obj)); err == nil && os.WriteFile(su, data, 0o644) == nil {
+						if target.PlaceCached(su, framesplit.SU(placed)) != nil {
+							os.Remove(su)
+						}
+					}
+				}
 				return placed, out, nil
 			}
 			os.Remove(tmp)
@@ -1332,8 +1486,17 @@ func runtimeObject(tc toolchain, cflags []string, dir, srcDir, h, rt string) (st
 		// so that a concurrent build never sees a partial or a changed
 		// file (target.PlaceCached).
 		tmp := cached + fmt.Sprintf(".%d", os.Getpid())
-		if data, err := os.ReadFile(obj); err == nil && os.WriteFile(tmp, data, 0o644) == nil && target.PlaceCached(tmp, cached) == nil {
-			return cached, out, nil
+		if data, err := os.ReadFile(obj); err == nil && os.WriteFile(tmp, data, 0o644) == nil {
+			if measured {
+				// The report first, then the object: a build that finds
+				// the object reads the report beside it.
+				if su, err := os.ReadFile(framesplit.SU(obj)); err == nil && os.WriteFile(framesplit.SU(tmp), su, 0o644) == nil {
+					target.PlaceCached(framesplit.SU(tmp), framesplit.SU(cached))
+				}
+			}
+			if target.PlaceCached(tmp, cached) == nil {
+				return cached, out, nil
+			}
 		}
 	}
 	return obj, out, nil
