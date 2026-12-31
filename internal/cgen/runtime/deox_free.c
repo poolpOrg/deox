@@ -440,11 +440,19 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(msg, (size_t)len);
 	dx_note_panic(msg, (size_t)len);
+	/* The state -DDX_PANIC_NO_CLEANUP leaves (dx_unwind), for a host
+	 * that goes on (main's review): the mutexes the context holds
+	 * poisoned and released (#2105; dx_held_walk is a tasks runtime's,
+	 * NULL here), the lists abandoned, and a collection over (#2112),
+	 * though one runs with interrupts masked and an interrupt does not
+	 * land in it (DX_COLLECT_ENTER). */
+	if (dx_held_walk != NULL) dx_held_walk(msg, (size_t)len);
 	dx_panic_low = DX_SP();
 	dx_panic_limit = dx_limit_set();
 	dx_scrub_low = 0;
 	dx_drop_abandoned();
 	dx_cells_abandoned();
+	dx_collect_unwound(NULL);
 	dx_panic_unwinding_len = 0;
 	dx_host_panic(msg, (size_t)len);
 }
