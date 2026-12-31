@@ -225,9 +225,67 @@ fn resets_bound[F: Filter](f: mut F) {
 
 // Through a handle to a bound's type the call is the type's own method
 // too, and not refused as a call through an interface value (rename's
-// review). It is refused all the same, as on main: the bound's
-// declared effect is not read through the handle, a separate gap.
+// review), and the bound's declared effect is read through the handle
+// (#2474): what is left is the handle's own borrow count, which panics.
 @nopanic
 fn resets_shared[F: Filter](f: shared F) {
-    f.reset()                                       // ERROR "resets_shared is @nopanic, but it calls reset through an interface or a bound, which does not declare it"
+    f.reset()                                       // ERROR "resets_shared is @nopanic, but it calls a method through the shared handle f, whose borrow count panics on a conflict"
+}
+
+// Function values in the tree (#2418). What a call of a value is passed
+// to call is checked as what a function's call passes is: doubles may
+// overflow, and passing it to f, which hof calls, reaches it.
+fn doubles(x: int) -> int => x * 2                  // ERROR "hof is @nopanic, but it passes doubles, which it calls (line 241), which computes x * 2, which may overflow"
+
+@nopanic
+fn hof(f: fn(fn(int) -> int) -> int) -> int => f(doubles)
+
+@nopanic
+fn takes(f: fn(int) -> int) -> int => f(1)
+
+struct Holds { f: fn(int) -> int }
+
+// A value whose function is not known where it is passed is named.
+@nopanic
+fn via_field(h: Holds) -> int => takes(h.f)         // ERROR "via_field is @nopanic, but it passes h.f, a function value, which it calls, whose effects are not known"
+
+// A recursion through the argument is bounded or refused: through a
+// function of the tree under @bound(n), each level counts the callee's
+// chain; through a value, the levels are not known.
+@nopanic @bound(4)
+fn sinks(x: int) -> int {
+    if x <= 0 { return 0 }
+    return takes(sinks)
+}
+
+@nopanic
+fn sinks_free(x: int) -> int {
+    if x <= 0 { return 0 }
+    return takes(sinks_free)                         // ERROR "sinks_free is @nopanic, but it calls itself, and recursion needs a stack check, which can panic"
+}
+
+@nopanic
+fn feeds(f: fn(int) -> int) -> int => f(2)
+
+@nopanic
+fn feed(k: fn(fn(fn(int) -> int) -> int) -> int) -> int => k(feeds)
+
+@nopanic @bound(4)
+fn sinks_value(x: int) -> int {
+    if x <= 0 { return 0 }
+    return feed(fn(g: fn(fn(int) -> int) -> int) -> int => g(sinks_value)) // ERROR "sinks_value is @nopanic, but it passes itself to g, a function value"
+}
+
+// A length truncated to a signed width wraps, i8.truncate(200) being
+// -56: it is not at least zero, so its conversion to u64 may trap, and
+// a @nopanic function holding it is refused (#2489); the saturated one
+// keeps the sign and is not.
+@nopanic
+fn trunc_conv(xs: []u8) -> u64 {
+    return i8.truncate(xs.len()) as u64             // ERROR "trunc_conv is @nopanic, but it converts the operand to u64, which traps when it does not fit"
+}
+
+@nopanic
+fn sat_conv(xs: []u8) -> u64 {
+    return i8.saturate(xs.len()) as u64
 }

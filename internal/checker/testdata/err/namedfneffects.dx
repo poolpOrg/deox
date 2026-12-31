@@ -33,7 +33,7 @@ fn through() -> int => forward(fn(x: int) -> int => f"{x}".len())  // ERROR "thr
 @noalloc
 fn local() -> int {
     let g: Step = fn(x: int) -> int => x
-    return apply(g, 1)  // ERROR "local is @noalloc, but it passes a function value, which it calls, whose effects are not known"
+    return apply(g, 1)  // ERROR "local is @noalloc, but it passes g, a function value, which it calls, whose effects are not known"
 }
 
 fn main() => println(f"{allocs()} {sleeps()} {through()} {local()}")

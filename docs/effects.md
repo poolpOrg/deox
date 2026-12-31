@@ -196,19 +196,38 @@ Its calls form a tree whose frames have a bound, computed as `leaf.go`
 bounds an unchecked function's: twice every parameter and local, four
 times every aggregate an expression makes, 32 bytes an expression.
 
-A gap, as of 31 December 2026 (#2418): two calls are not yet in the
-tree's bound. A function value, a borrowed `fn` parameter or a value of
-a type parameter bounded by a `fn` type, reaches its function's entry,
-whose stack check can panic, and its stack is not counted. A method
-called through a bound is the type's own method, entered at its own
-prologue check: a program the checker accepts, calling so a method that
-is not a leaf, stops at build with an internal error ("frame estimate: …
-reaches …, which checks the stack"), where the checker should refuse it
-or the bound count the method's tree. Until that is fixed, a method that
-is not a leaf has no path in a `@nopanic` or `@realtime` function:
-through an interface value the checker refuses it, and through a bound
-the build stops (#2418). Both are to join the tree at the call that
-names the function or the type.
+A method called through a bound in a generic `@nopanic` or
+`@realtime` function is the instance's type's own: the checker puts it
+in the tree at each instantiation, with what it calls, so that the
+instance calls its body without a check and its stack is in the bound,
+the largest over the instances (#2418). Through a handle to the type,
+`shared F`, the bound's declared effect is read as well (#2474).
+
+A function value a `@nopanic` function passes to a function of the
+tree, for a borrowed `fn` parameter or a type parameter bounded by a
+`fn` type, or to a function value it calls, runs during that call
+(#2418). The caller's bound counts its stack on top of the callee's,
+summed over what the call passes, since one may run inside another.
+
+- **A face.** A function, or a closure written at the call, is passed
+  as a face, which calls its body without a check, where the callee
+  does nothing with the parameter but call it, or pass it on to a
+  callee that keeps the same rule. A face reaches no builtin, no C
+  function and no closure, so the runtime never calls one.
+- **The ordinary value.** Anywhere else, when the callee calls the
+  parameter in a closure for one, or when the function holds a secret,
+  it is the ordinary value. Its entry checks the stack, and the check
+  cannot fail: the stack it checks is in the bound.
+- **Refused.** A value whose function is not known where it is passed,
+  `h.f`, is refused, and the message names it. A parameter passed on
+  is counted by the caller that passed it.
+- **Recursion through the argument.** `apply(down, x)` in `down`
+  needs `@bound(n)`, and each level counts apply's chain. Through a
+  function value, the stack on each level is not known, and it is
+  refused.
+
+A function without the effect passes the ordinary value: its entry
+checks its own stack, as any call from such a function does.
 
 The check moves to the caller. A function without the effect checks,
 before it calls a `@nopanic` one, that the bound fits below the stack

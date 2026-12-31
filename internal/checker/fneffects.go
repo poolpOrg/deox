@@ -89,6 +89,15 @@ func (c *Checker) typeEffects(attrs []*ast.Attr) Effect {
 // methodEffects is what the interface or the bounds behind recv declare
 // of the method name; 0 when nothing does.
 func methodEffects(recv types.Type, name string, static bool) Effect {
+	// Through a handle to the receiver, shared F among them, the bound
+	// or the interface is the handle's object's (#2474).
+	for {
+		if r, ok := recv.(*types.Ref); ok {
+			recv = r.Elem
+			continue
+		}
+		break
+	}
 	look := func(it *types.Interface) *types.Method {
 		if static {
 			return it.Static(name)
@@ -250,7 +259,12 @@ func (e *effectsPass) fnArg(ef *effectFunc, a ast.Expr, verb string) {
 			return
 		}
 	}
-	ef.add(a.Pos(), allChecked, fmt.Sprintf(verb, "a function value")+", whose effects are not known", "pass a named function, or a closure written here")
+	// The value by its name, h.f, where it has one.
+	what := "a function value"
+	if name := operandText(a); name != "the operand" {
+		what = name + ", a function value"
+	}
+	ef.add(a.Pos(), allChecked, fmt.Sprintf(verb, what)+", whose effects are not known", "pass a named function, or a closure written here")
 }
 
 // compares adds a comparison of two values of a type parameter, which
@@ -648,5 +662,5 @@ func derefNamed(t types.Type) (*types.Named, bool) {
 // to join the tree at the call that names it (#2418's next step).
 func (e *effectsPass) indirectTrap(ef *effectFunc, x *ast.CallExpr, what string) {
 	ef.trap(x.At, "calls "+what+", whose stack it does not bound and whose method checks the stack, which can panic",
-		"take the value as a type parameter bounded by the interface, [T: I](v: mut T), so that the call is the type's own method; until #2418's next change, a method that is not a leaf has no @nopanic path: called so, the build stops with an internal error")
+		"take the value as a type parameter bounded by the interface, [T: I](v: mut T), so that the call is the type's own method, which joins the tree")
 }

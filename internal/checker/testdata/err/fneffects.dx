@@ -185,3 +185,15 @@ fn binds_it(ch: chan int) -> Later {
 fn fields_it(ch: chan int) -> Later {
     return Later{ f: fn() => <-ch or 0 }            // ERROR "fields_it is @noblock, but it receives from a channel"
 }
+
+// A bound's declared effect is read through a handle to the type
+// (#2474): on main grows was refused, "calls grow through an interface
+// or a bound, which does not declare it", though Grow declares it.
+interface Grow {
+    @noalloc fn grow(mut)
+}
+
+@noalloc
+fn grows[G: Grow](g: shared G) {
+    g.grow()
+}

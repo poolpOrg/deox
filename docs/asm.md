@@ -1231,7 +1231,9 @@ runtime:
 - **The red zone.** A function called normally owns the zone below
   its own stack pointer. An interrupt entry needs the code it
   interrupts to have been built without one, which is the
-  freestanding targets' flag, not this function's.
+  freestanding targets' doing, not this function's: `-mno-red-zone`
+  for the C units, and `noredzone` on every function of the LLVM
+  backend's IR, which a flag of clang's does not reach (#2479).
 - **No debug information.** No `#line`, `.loc` or `.cfi` reaches a
   top-level assembly; a debugger sees the symbol and no source lines
   unless the template writes the directives.

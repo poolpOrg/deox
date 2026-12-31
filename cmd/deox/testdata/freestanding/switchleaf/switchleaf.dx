@@ -1,0 +1,113 @@
+// An interrupt that lands while a leaf is deep in its budget on a
+// context's stack (#2447's second box): the context goes down in
+// checked frames until less than 512 bytes are left above the
+// runtime's margin, and calls probe, which paints the stack under its
+// locals and calls a leaf, which no check stops, whose frame lies
+// inside that margin. The leaf spins while the timer's interrupts
+// come, each switching to main and back, and probe then says how deep
+// under its locals anything was written. main calls the same probe
+// before the switch runs, where no interrupt comes: what is written
+// there is the leaf's own, and the rest, on the context, is what an
+// interrupt costs the stack it interrupts. Its handler runs on the
+// interrupt stack (TestSwitchLeafInterrupt).
+
+import "ffi"
+import "runtime"
+import "runtime/switch"
+import "volatile"
+
+/// The context's stack: 32 KiB, of which its frames take all but the
+/// margin and under 512 bytes.
+@align(16) let mut stack1: [8192]u32 = [8192]u32{}
+
+/// The paint of the stack under probe's locals.
+const paint: u32 = 0x5A5A_C3C3
+
+/// What the context saw: how deep under probe's locals anything was
+/// written, the interrupts taken meanwhile, how far probe's locals lay
+/// above the stack's low end, and that it is done.
+@export("under") let mut under: u32 = 0
+@export("ticks") let mut ticks: u32 = 0
+@export("above") let mut above: u32 = 0
+@export("done") let mut done: u32 = 0
+
+/// The address of the deepest frame, kept where any call may read it,
+/// so that each level has its frame.
+let mut down_at: int = 0
+
+/// Paints the stack from 2 KiB to 256 bytes under its locals, where the
+/// leaf's frame, and what an interrupt saves under it, will lie; calls
+/// the leaf; and returns how deep under its locals the lowest word that
+/// is no longer the paint lies (0 for none) and the leaf's sum. The 256
+/// bytes left are this function's own locals and spills.
+@noinline
+fn probe(spin: u32, at: mut int) -> (u32, u32) {
+    let mut mark = [4]u32{}
+    mark[0] = 1
+    let mut top: int = 0
+    unsafe { top = ffi.address(&mark[0]) }
+    let mut p = top - 2048
+    while p < top - 256 {
+        unsafe { volatile.write(ffi.ptr_at[u32](p), paint) }
+        p += 4
+    }
+    let sum = leaf(spin)
+    let mut lowest = top
+    p = top - 2048
+    while p < top - 256 {
+        let mut v: u32 = 0
+        unsafe { v = volatile.read(ffi.ptr_at[u32](p)) }
+        if v != paint {
+            lowest = p
+            break
+        }
+        p += 4
+    }
+    at = top
+    return ((top - lowest) as u32, sum + mark[1])
+}
+
+@noinline
+fn down(low: int, depth: u32) -> u32 {
+    let mut pad = [64]u32{}
+    pad[0] = depth
+    unsafe { down_at = ffi.address(&pad[0]) }
+    if down_at - low > runtime.stack_margin() + 512 {
+        return down(low, depth + 1) + pad[1]
+    }
+    let mut at: int = 0
+    let start = switch.interrupts()
+    let (u, _) = probe(1500000, &at)
+    unsafe {
+        volatile.write(&ticks, switch.interrupts() - start)
+        volatile.write(&under, u)
+        volatile.write(&above, (at - low) as u32)
+    }
+    return pad[1]
+}
+
+/// The context's entry.
+@export("deep") fn deep() {
+    unsafe {
+        discard down(ffi.address(&stack1[0]), 0)
+        volatile.write(&done, 1)
+    }
+    loop { }
+}
+
+fn main() {
+    // The leaf on main's stack, before the switch runs: its own writes.
+    let mut at: int = 0
+    let (alone, _) = probe(1000, &at)
+    unsafe { discard switch.start(ffi.address(&stack1[0]), 8192 * 4, deep) }
+    switch.run(period, 0)
+    unsafe {
+        while volatile.read(&done) == 0 { }
+    }
+    switch.stop()
+    unsafe {
+        let u = volatile.read(&under)
+        println(f"leaf: {alone} bytes under the probe's locals with no interrupt, {u} with {volatile.read(&ticks)}, the probe's locals {volatile.read(&above)} bytes above the stack's low end")
+    }
+    println(f"the interrupt stack: {switch.interrupt_stack_used()} of {switch.interrupt_stack_bytes} bytes used")
+}
