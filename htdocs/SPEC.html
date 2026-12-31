@@ -5755,8 +5755,17 @@ A gap, as of 31 December 2026 (#2426): only the runtime's object,
 gdb's script's and <code>deox test</code>'s runtime are kept so yet. A
 package's units, the IR module and the C unit's bitcode are keyed by
 the flags alone, and can still be the objects of a header before its
-edit under flags that name a path, until #2426's second part. The
-runtime knows when it is built that way: it tells AddressSanitizer of every move from
+edit under flags that name a path, until #2426's second part. Which
+compiler compiled is in every key by its file, its links followed,
+with its size and time, and for a shim of macOS (<code>xcrun</code>, or
+<code>/usr/bin</code>'s <code>cc</code> and <code>clang</code>) the clang <code>xcrun --find</code> names. The
+SDK the system's headers come from is chosen apart from both, and is
+in the keys too: <code>$SDKROOT</code>'s, and on macOS, for any compiler, each
+SDK of the Xcode a shim runs from (<code>$DEVELOPER_DIR</code>, else
+<code>xcode-select</code>'s) and of the Command Line Tools, the default sysroot
+of a clang that is no shim, each by its path, its version and the
+time of its settings, so that a build after an Xcode or SDK update
+compiles again (#2426). The runtime knows when it is built that way: it tells AddressSanitizer of every move from
 one task's stack to another, names the stacks to its leak check so
 that what a task parked at the end still holds is not a leak, gives
 tasks four times the stack, since every frame carries red zones, and
@@ -5774,8 +5783,9 @@ library's, and that embeds nothing, is recorded under a key of its
 path and bytes, the <code>deox</code> executable's hash, the target, the mode,
 the backend and the environment a build reads (<code>$CC</code>,
 <code>$DEOX_CFLAGS</code>, <code>$DEOX_CLANG</code>, <code>$DEOX_SYSROOT</code>, <code>$DEOX_TCC</code>,
-<code>$DEOX_OPENSSL_DIR</code>, <code>$PATH</code>, and <code>$DEOX_STD</code> with its tree's
-content); a later run with that key execs the cached executable
+<code>$DEOX_OPENSSL_DIR</code>, <code>$PATH</code>, macOS's <code>$SDKROOT</code>, <code>$DEVELOPER_DIR</code>
+and <code>$TOOLCHAINS</code>, and <code>$DEOX_STD</code> with its tree's content); a later
+run with that key execs the cached executable
 without parsing anything.
 <code>deox repl</code> reads a session one input at a time (docs/repl.md):
 declarations join the session's package, statements are the body of
