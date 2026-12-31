@@ -229,8 +229,8 @@ and a panic is a scope exit. A host for which that is wrong builds with
 <code>DEOX_CFLAGS=-DDX_PANIC_NO_CLEANUP</code>, and <code>dx_host_panic</code> is then called
 at once, every frame left as the panic found it, the other members of a
 cycle collection whose member's drop panicked included (#2121;
-<code>TestFreestanding</code> holds it natively alone, on the host's architecture
-(amd64 in CI), #2374). It is the
+<code>TestFreestanding</code> holds it on the host's architecture, and
+<code>TestFreestandingQemuUser</code> on arm64 and riscv64 under qemu). It is the
 host's choice, made once for the build like <code>-mgeneral-regs-only</code>, and
 not
 the program's: the same code runs either way.</p>
@@ -244,8 +244,9 @@ frames, now dead stack below the host's, keep what they held.
 the panic was (the panic records it), less the scrub's slack, and the
 registers, with cleanups run or not. A cleanup that holds a secret
 scrubs its own frames as it returns, so the depth the panic recorded is
-enough. <code>TestFreestanding</code>'s panicscan.dx holds this natively alone, on
-the host's architecture (amd64 in CI; #2374).</p>
+enough. panicscan.dx holds this on the host's architecture
+(<code>TestFreestanding</code>) and on arm64 and riscv64 under qemu
+(<code>TestFreestandingQemuUser</code>), with cleanups and without.</p>
 <p>On <code>none/arm</code> and <code>none/riscv32</code> the panic masked interrupts and does
 not unmask them (see "Masked: a cycle collection and a panic" below):
 such a host comes back with them masked (<code>TestBoardPanicReturn</code>, on the
@@ -451,8 +452,9 @@ them undefined, for a C math library or the host's own. Vector
 registers are used for floats as the ABI says; a kernel that does
 not save them adds <code>-mgeneral-regs-only</code> through <code>$DEOX_CFLAGS</code>,
 and the runtime then leaves out its floats' text and math
-(<code>DX_GENERAL_REGS_ONLY</code>, docs/simd.md step 6; held natively alone,
-on the host's architecture, amd64 in CI, #2374).</p>
+(<code>DX_GENERAL_REGS_ONLY</code>, docs/simd.md step 6; held on the host's
+architecture by <code>TestFreestanding</code>, and on arm64 under qemu by
+<code>TestFreestandingQemuUser</code>).</p>
 </li>
 <li>
 <p>**Volatile, atomics with orders, <code>@packed</code>/<code>@align</code>, <code>@section</code>,
@@ -993,8 +995,9 @@ own, as in the tests; what two contexts share they share through
 stack's <code>Context</code> and refuses one at 0, one not 16-aligned, and one
 no larger than the runtime's margin (<code>runtime.stack_margin()</code>); what
 it cannot check is that the stack that runs is that one.
-<code>TestFreestanding</code> holds the refusals natively alone, on the host's
-architecture (amd64 in CI; #2374).
+<code>TestFreestanding</code> holds the refusals on the host's architecture, and
+<code>TestFreestandingQemuUser</code> under qemu on arm64, riscv64, the
+Cortex-M4 and rv32imac.
 <code>runtime.context(low)</code> checks nothing, for a context only saved
 into.</li>
 <li>**A <code>Context</code> of another layout** is refused at the switch with a
