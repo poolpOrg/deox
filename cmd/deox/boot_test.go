@@ -38,7 +38,11 @@ import (
 // checks see (#2447), and then has the last one's handler overflow a
 // u8: the panic's message must reach the serial port, main's cleanup
 // must not run, and qemu must end with the host's status for a panic. The link must keep @section's code in .text.boot and
-// @align's tables on a page.
+// @align's tables on a page. Each kernel is built twice per backend,
+// release and -g, whose runtime is compiled at -O0: the host links no
+// compiler-rt or libgcc, and an interrupt's frame lands below the
+// stack pointer, where an unoptimized leaf keeps its locals unless the
+// IR's functions say noredzone (#2468).
 func TestBoot(t *testing.T) {
 	slow(t, "builds two kernels and boots them under qemu")
 	boot, _ := filepath.Abs("testdata/freestanding/boot")
@@ -102,143 +106,156 @@ func TestBoot(t *testing.T) {
 		// So does the virt machine's SiFive test device.
 		{"riscv64", "riscv64-unknown-elf", "qemu-system-riscv64", "boot_l1", 3},
 	} {
-		for _, backend := range []string{"c", "llvm"} {
-			t.Run(c.arch+"/"+backend, func(t *testing.T) {
-				dir := filepath.Join(dir, c.arch+"-"+backend)
-				if err := os.Mkdir(dir, 0o755); err != nil {
-					t.Fatal(err)
+		// Release, and -g, whose runtime is compiled at -O0: the host
+		// links no compiler-rt or libgcc, so a helper the runtime calls
+		// only when not optimized fails the link (#2468).
+		for _, mode := range []string{"", "-g"} {
+			for _, backend := range []string{"c", "llvm"} {
+				name := c.arch + "/" + backend
+				if mode != "" {
+					name += "/" + strings.TrimPrefix(mode, "-")
 				}
-				for _, tool := range []string{"clang", "ld.lld", c.qemu} {
-					if _, err := exec.LookPath(tool); err != nil {
-						t.Skipf("no %s to build and boot a kernel for %s", tool, c.arch)
+				t.Run(name, func(t *testing.T) {
+					dir := filepath.Join(dir, strings.ReplaceAll(name, "/", "-"))
+					if err := os.Mkdir(dir, 0o755); err != nil {
+						t.Fatal(err)
 					}
-				}
-				probe := exec.Command("clang", "--target="+c.triple, "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
-				probe.Stdin = strings.NewReader("int x;\n")
-				if probe.Run() != nil {
-					t.Skipf("this clang has no backend for %s", c.arch)
-				}
-				obj := filepath.Join(dir, c.arch+"-kernel.o")
-				if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "none/"+c.arch, "-o", obj, filepath.Join(boot, "kernel")); code != 0 {
-					t.Fatalf("deox build -backend=%s -target none/%s: exit %d\n%s%s", backend, c.arch, code, out, errs)
-				}
-				run := func(name string, args ...string) {
-					t.Helper()
-					if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
-						t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
-					}
-				}
-				// The object's ABI, which riscv64's link checks object by
-				// object; the boot code turns its floating-point unit on.
-				abi := []string{"--target=" + c.triple}
-				cflags := []string{"-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-pic", "-fno-stack-protector"}
-				switch c.arch {
-				case "amd64":
-					cflags = append(cflags, "-mgeneral-regs-only", "-mno-red-zone")
-				case "arm64":
-					cflags = append(cflags, "-mgeneral-regs-only")
-				case "riscv64":
-					abi = append(abi, target.FreeArchFlags(target.Target{OS: "none", Arch: "riscv64"})...)
-				}
-				// No assembly file: the entry is a function written in
-				// assembly in the deox half, boot_ARCH.dx (docs/asm.md,
-				// #963), and so are the early stack and the headers.
-				hostObj := filepath.Join(dir, c.arch+"-host.o")
-				run("clang", append(append(abi, cflags...), "-c", filepath.Join(boot, "host.c"), "-o", hostObj)...)
-				kernel := filepath.Join(dir, c.arch+"-kernel.elf")
-				run("ld.lld", "-nostdlib", "-static", "-T", filepath.Join(boot, "link_"+c.arch+".ld"), "-o", kernel, hostObj, obj)
-
-				checkPlacement(t, kernel, c.table)
-				checkAsm(t, kernel, c.arch)
-
-				args := []string{"-m", "128", "-display", "none", "-serial", "stdio", "-monitor", "none", "-no-reboot"}
-				switch c.arch {
-				case "amd64":
-					// qemu loads a multiboot kernel only as a 32-bit ELF; the
-					// code in it is what the 64-bit link made. llvm-objcopy
-					// writes elf32-i386 on any host; the host's binutils
-					// only where it is x86's (aarch64's has no i386 target),
-					// else x86-64's cross binutils.
-					objcopy := llvmTool("llvm-objcopy")
-					if objcopy == "" {
-						for _, name := range []string{"x86_64-linux-gnu-objcopy", "objcopy"} {
-							if name == "objcopy" && runtime.GOARCH != "amd64" && runtime.GOARCH != "386" {
-								continue
-							}
-							if p, err := exec.LookPath(name); err == nil {
-								objcopy = p
-								break
-							}
+					for _, tool := range []string{"clang", "ld.lld", c.qemu} {
+						if _, err := exec.LookPath(tool); err != nil {
+							t.Skipf("no %s to build and boot a kernel for %s", tool, c.arch)
 						}
 					}
-					if objcopy == "" {
-						t.Skip("no objcopy that writes elf32-i386 (llvm-objcopy, or x86_64-linux-gnu-objcopy off x86): the amd64 kernel is not booted on this host")
+					probe := exec.Command("clang", "--target="+c.triple, "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
+					probe.Stdin = strings.NewReader("int x;\n")
+					if probe.Run() != nil {
+						t.Skipf("this clang has no backend for %s", c.arch)
 					}
-					k32 := filepath.Join(dir, "kernel32.elf")
-					run(objcopy, "-O", "elf32-i386", kernel, k32)
-					args = append(args, "-kernel", k32, "-initrd", initrd, "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04")
-				case "arm64", "riscv64":
-					// The generic loader puts the initrd in RAM after its
-					// length, where the host looks.
-					data, err := os.ReadFile(initrd)
-					if err != nil {
-						t.Fatal(err)
+					obj := filepath.Join(dir, c.arch+"-kernel.o")
+					bargs := []string{"build", "-backend=" + backend, "-target", "none/" + c.arch, "-o", obj, filepath.Join(boot, "kernel")}
+					if mode != "" {
+						bargs = append([]string{"build", mode}, bargs[1:]...)
 					}
-					blob := binary.LittleEndian.AppendUint64(nil, uint64(len(data)))
-					blobPath := filepath.Join(dir, "initrd.bin")
-					if err := os.WriteFile(blobPath, append(blob, data...), 0o644); err != nil {
-						t.Fatal(err)
+					if out, errs, code := cli(t, cache, dir, "", bargs...); code != 0 {
+						t.Fatalf("deox %s: exit %d\n%s%s", strings.Join(bargs, " "), code, out, errs)
 					}
-					if c.arch == "arm64" {
-						args = append(args, "-M", "virt", "-cpu", "cortex-a57", "-semihosting-config", "enable=on,target=native",
-							"-kernel", kernel, "-device", "loader,file="+blobPath+",addr=0x44000000,force-raw=on")
+					run := func(name string, args ...string) {
+						t.Helper()
+						if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+							t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+						}
+					}
+					// The object's ABI, which riscv64's link checks object by
+					// object; the boot code turns its floating-point unit on.
+					abi := []string{"--target=" + c.triple}
+					cflags := []string{"-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-pic", "-fno-stack-protector"}
+					switch c.arch {
+					case "amd64":
+						cflags = append(cflags, "-mgeneral-regs-only", "-mno-red-zone")
+					case "arm64":
+						cflags = append(cflags, "-mgeneral-regs-only")
+					case "riscv64":
+						abi = append(abi, target.FreeArchFlags(target.Target{OS: "none", Arch: "riscv64"})...)
+					}
+					// No assembly file: the entry is a function written in
+					// assembly in the deox half, boot_ARCH.dx (docs/asm.md,
+					// #963), and so are the early stack and the headers.
+					hostObj := filepath.Join(dir, c.arch+"-host.o")
+					run("clang", append(append(abi, cflags...), "-c", filepath.Join(boot, "host.c"), "-o", hostObj)...)
+					kernel := filepath.Join(dir, c.arch+"-kernel.elf")
+					run("ld.lld", "-nostdlib", "-static", "-T", filepath.Join(boot, "link_"+c.arch+".ld"), "-o", kernel, hostObj, obj)
+
+					checkPlacement(t, kernel, c.table)
+					checkAsm(t, kernel, c.arch)
+
+					args := []string{"-m", "128", "-display", "none", "-serial", "stdio", "-monitor", "none", "-no-reboot"}
+					switch c.arch {
+					case "amd64":
+						// qemu loads a multiboot kernel only as a 32-bit ELF; the
+						// code in it is what the 64-bit link made. llvm-objcopy
+						// writes elf32-i386 on any host; the host's binutils
+						// only where it is x86's (aarch64's has no i386 target),
+						// else x86-64's cross binutils.
+						objcopy := llvmTool("llvm-objcopy")
+						if objcopy == "" {
+							for _, name := range []string{"x86_64-linux-gnu-objcopy", "objcopy"} {
+								if name == "objcopy" && runtime.GOARCH != "amd64" && runtime.GOARCH != "386" {
+									continue
+								}
+								if p, err := exec.LookPath(name); err == nil {
+									objcopy = p
+									break
+								}
+							}
+						}
+						if objcopy == "" {
+							t.Skip("no objcopy that writes elf32-i386 (llvm-objcopy, or x86_64-linux-gnu-objcopy off x86): the amd64 kernel is not booted on this host")
+						}
+						k32 := filepath.Join(dir, "kernel32.elf")
+						run(objcopy, "-O", "elf32-i386", kernel, k32)
+						args = append(args, "-kernel", k32, "-initrd", initrd, "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04")
+					case "arm64", "riscv64":
+						// The generic loader puts the initrd in RAM after its
+						// length, where the host looks.
+						data, err := os.ReadFile(initrd)
+						if err != nil {
+							t.Fatal(err)
+						}
+						blob := binary.LittleEndian.AppendUint64(nil, uint64(len(data)))
+						blobPath := filepath.Join(dir, "initrd.bin")
+						if err := os.WriteFile(blobPath, append(blob, data...), 0o644); err != nil {
+							t.Fatal(err)
+						}
+						if c.arch == "arm64" {
+							args = append(args, "-M", "virt", "-cpu", "cortex-a57", "-semihosting-config", "enable=on,target=native",
+								"-kernel", kernel, "-device", "loader,file="+blobPath+",addr=0x44000000,force-raw=on")
+						} else {
+							args = append(args, "-M", "virt", "-bios", "default",
+								"-kernel", kernel, "-device", "loader,file="+blobPath+",addr=0x84000000,force-raw=on")
+						}
+					}
+					// A kernel that hangs rather than ending is the failure a
+					// timeout catches; a booted one takes a second or two.
+					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+					defer cancel()
+					var stdout, stderr bytes.Buffer
+					cmd := exec.CommandContext(ctx, c.qemu, args...)
+					cmd.Stdout, cmd.Stderr = &stdout, &stderr
+					err := cmd.Run()
+					if ctx.Err() != nil {
+						t.Fatalf("the kernel did not end in two minutes; the serial port said:\n%s", stdout.String())
+					}
+					if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != c.status {
+						t.Errorf("qemu ended with %v, want status %d for the host's panic\n%s", err, c.status, stderr.String())
+					}
+					got := stdout.String()
+					if c.arch == "riscv64" {
+						// OpenSBI's banner comes first, on the same port.
+						if i := strings.Index(got, "initrd: "); i > 0 {
+							got = got[i:]
+						}
+					}
+					if m := irqUsed.FindStringSubmatch(got); m == nil {
+						t.Errorf("the kernel did not say how much of the interrupt stack it used:\n%s", got)
 					} else {
-						args = append(args, "-M", "virt", "-bios", "default",
-							"-kernel", kernel, "-device", "loader,file="+blobPath+",addr=0x84000000,force-raw=on")
+						used, _ := strconv.Atoi(m[1])
+						size, _ := strconv.Atoi(m[2])
+						margin := int(framesplit.FreeMargin(nil))
+						t.Logf("%s: the interrupt stack: %d of %d bytes used, the margin %d under them", name, used, size, margin)
+						if used == 0 || used+margin > size {
+							t.Errorf("the interrupt stack: %d of %d bytes used, want some, and the margin, %d, left under them", used, size, margin)
+						}
+						got = irqUsed.ReplaceAllString(got, "")
 					}
-				}
-				// A kernel that hangs rather than ending is the failure a
-				// timeout catches; a booted one takes a second or two.
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-				defer cancel()
-				var stdout, stderr bytes.Buffer
-				cmd := exec.CommandContext(ctx, c.qemu, args...)
-				cmd.Stdout, cmd.Stderr = &stdout, &stderr
-				err := cmd.Run()
-				if ctx.Err() != nil {
-					t.Fatalf("the kernel did not end in two minutes; the serial port said:\n%s", stdout.String())
-				}
-				if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != c.status {
-					t.Errorf("qemu ended with %v, want status %d for the host's panic\n%s", err, c.status, stderr.String())
-				}
-				got := stdout.String()
-				if c.arch == "riscv64" {
-					// OpenSBI's banner comes first, on the same port.
-					if i := strings.Index(got, "initrd: "); i > 0 {
-						got = got[i:]
+					// A panic in the handler does not unwind the code it
+					// interrupted (#2447): main's cleanup does not run.
+					if strings.Contains(got, "cleanup ran") {
+						t.Errorf("the handler's panic unwound main, whose cleanup ran:\n%s", got)
 					}
-				}
-				if m := irqUsed.FindStringSubmatch(got); m == nil {
-					t.Errorf("the kernel did not say how much of the interrupt stack it used:\n%s", got)
-				} else {
-					used, _ := strconv.Atoi(m[1])
-					size, _ := strconv.Atoi(m[2])
-					margin := int(framesplit.FreeMargin(nil))
-					t.Logf("%s/%s: the interrupt stack: %d of %d bytes used, the margin %d under them", c.arch, backend, used, size, margin)
-					if used == 0 || used+margin > size {
-						t.Errorf("the interrupt stack: %d of %d bytes used, want some, and the margin, %d, left under them", used, size, margin)
+					if got != want {
+						t.Errorf("the serial port said:\n%s\nwant:\n%s", got, want)
 					}
-					got = irqUsed.ReplaceAllString(got, "")
-				}
-				// A panic in the handler does not unwind the code it
-				// interrupted (#2447): main's cleanup does not run.
-				if strings.Contains(got, "cleanup ran") {
-					t.Errorf("the handler's panic unwound main, whose cleanup ran:\n%s", got)
-				}
-				if got != want {
-					t.Errorf("the serial port said:\n%s\nwant:\n%s", got, want)
-				}
-			})
+				})
+			}
 		}
 	}
 }

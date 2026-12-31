@@ -373,19 +373,26 @@ void dx_sb_push_int(dx_sb *sb, dx_int v) {
 }
 
 /* A digit at a time. A division by the constant 10 is a multiplication
- * with __int128, where a wider divisor would call __udivti3, which a
- * freestanding host may not link; without it, the four 32-bit limbs
- * are divided in turn. */
+ * with __int128 when the compiler optimizes, where a wider divisor
+ * would call __udivti3, which a freestanding host may not link. Without
+ * __int128, and in a build that does not optimize (-g's, at -O0, where
+ * gcc and clang for arm64 call __udivti3 and __umodti3 for the constant
+ * too: #2468), the four 32-bit limbs are divided in turn. An optimized
+ * build's code is the same as before. */
 void dx_sb_push_u128(dx_sb *sb, dx_u128 v) {
 	char tmp[40];
 	int i = sizeof tmp;
-#if defined(DX_HAS_INT128)
+#if defined(DX_HAS_INT128) && defined(__OPTIMIZE__)
 	do {
 		tmp[--i] = (char)('0' + (int)(v % 10));
 		v /= 10;
 	} while (v != 0);
 #else
+#if defined(DX_HAS_INT128)
+	uint32_t l[4] = { (uint32_t)(v >> 96), (uint32_t)(v >> 64), (uint32_t)(v >> 32), (uint32_t)v };
+#else
 	uint32_t l[4] = { (uint32_t)(v.hi >> 32), (uint32_t)v.hi, (uint32_t)(v.lo >> 32), (uint32_t)v.lo };
+#endif
 	do {
 		uint64_t r = 0;
 		for (int k = 0; k < 4; k++) {

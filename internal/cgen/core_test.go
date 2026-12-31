@@ -13,14 +13,16 @@ import (
 
 // coreUndefined are the symbols the core may leave to whatever it is
 // linked with: its hooks, which the hosted half defines, and what a C
-// compiler emits calls to on its own, the mem* functions and the
-// helpers of 128-bit division.
+// compiler emits calls to on its own, the mem* functions. Not the
+// helpers of 128-bit division (__udivti3 and the others, compiler-rt's
+// or libgcc's), at -O0 as well as optimized: a freestanding host that
+// links neither, as the boot kernels do, could not link a -g build of
+// a core that called them (#2468).
 var coreUndefined = map[string]bool{
 	// The hooks.
 	"dx_malloc": true, "dx_calloc": true, "dx_realloc": true, "dx_free": true, "dx_panic_cstr": true, "dx_current_roots": true, "dx_rt_wipe": true, "dx_cpu_probe": true, "dx_scrub_floor": true, "dx_scrub_slot": true, "dx_pad_push": true, "dx_pad_pop": true,
 	// The compiler's.
 	"memcpy": true, "memmove": true, "memset": true, "memcmp": true, "memchr": true, "strlen": true,
-	"__udivti3": true, "__umodti3": true, "__divti3": true, "__modti3": true,
 }
 
 // TestCoreIsFreestanding compiles the core of the runtime, deox_core.h
@@ -55,21 +57,34 @@ func TestCoreIsFreestanding(t *testing.T) {
 		no128      bool
 		// outline: -moutline-atomics before the none target's flags.
 		outline bool
+		// opt: -O1, or -O0, as a -g build compiles (#2468).
+		opt string
 	}
 	var builds []build
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err == nil {
-			builds = append(builds, build{cc, "", false, false}, build{cc, "", true, false})
+			builds = append(builds, build{cc, "", false, false, ""}, build{cc, "", true, false, ""})
 		}
 	}
 	if _, err := exec.LookPath("clang"); err == nil {
-		builds = append(builds, build{"clang", "aarch64-unknown-none", false, false}, build{"clang", "x86_64-unknown-none", false, false},
-			build{"clang", "aarch64-linux-gnu", false, true})
+		builds = append(builds, build{"clang", "aarch64-unknown-none", false, false, ""}, build{"clang", "x86_64-unknown-none", false, false, ""},
+			build{"clang", "aarch64-linux-gnu", false, true, ""})
 	}
 	if len(builds) == 0 {
 		t.Skip("no C compiler")
 	}
+	// Each again at -O0: a constant divisor is a multiplication only
+	// when the compiler optimizes, and a -g build does not (#2468).
+	for _, b := range builds[:len(builds):len(builds)] {
+		if !b.outline {
+			b.opt = "-O0"
+			builds = append(builds, b)
+		}
+	}
 	for _, b := range builds {
+		if b.opt == "" {
+			b.opt = "-O1"
+		}
 		name := b.cc
 		if b.target != "" {
 			name += "/" + b.target
@@ -79,6 +94,9 @@ func TestCoreIsFreestanding(t *testing.T) {
 		}
 		if b.outline {
 			name += "/outline-atomics"
+		}
+		if b.opt == "-O0" {
+			name += "/O0"
 		}
 		arch := runtime.GOARCH
 		switch {
@@ -113,7 +131,7 @@ func TestCoreIsFreestanding(t *testing.T) {
 			bare := append([]string{}, args...)
 			args = append(args, target.Target{OS: "none", Arch: arch}.ArchFlags()...)
 			obj := filepath.Join(dir, strings.NewReplacer("/", "_").Replace(name)+".o")
-			common := []string{"-std=gnu11", "-O1", "-ffreestanding", "-fno-stack-protector", "-nostdinc",
+			common := []string{"-std=gnu11", b.opt, "-ffreestanding", "-fno-stack-protector", "-nostdinc",
 				"-isystem", strings.TrimSpace(string(inc)), "-Wall", "-Wno-unused-function", "-Werror",
 				"-c", "-x", "c", "-include", filepath.Join(dir, "deox_core.h"), filepath.Join(dir, "deox_core.c")}
 			args = append(append(args, common...), "-o", obj)

@@ -65,6 +65,31 @@ saves vector state), and the result is an object, not an executable:
 As built (`target.FreestandingFlags`), `-mno-red-zone` is x86-64's
 alone, and `-mgeneral-regs-only` is the host's to add through
 `$DEOX_CFLAGS` (below, "Decided").
+The LLVM backend's IR gets the same as function attributes, since a
+flag of clang's does not reach IR: `nounwind` everywhere, and
+`noredzone` on x86-64. Without it, a leaf function at `-g` kept its
+locals below the stack pointer, where an interrupt's frame is pushed:
+TestBoot's amd64 llvm `-g` kernel lost its float sums to the timer
+(#2468).
+
+What a host links beside the object, by mode:
+- **amd64, arm64 and riscv64:** the runtime calls no helper of the C
+  compiler's library (compiler-rt or libgcc) in any mode. The boot
+  kernels link with `ld.lld -nostdlib` and nothing else, and TestBoot
+  builds, links and boots each in release and `-g`, on both backends;
+  `-fast` optimizes as release does. `TestCoreIsFreestanding` holds the core to this at
+  `-O1` and at `-O0`, as `-g` compiles it: a 128-bit number's digits
+  are divided by 10 in 32-bit limbs when the compiler does not
+  optimize, since gcc, and clang for arm64, call `__udivti3` and
+  `__umodti3` there even for the constant (#2468).
+- **arm and riscv32:** libgcc's 64-bit divisions and soft-float calls
+  (`__udivdi3`, `__aeabi_dadd`, ...), as below (docs/targets.md,
+  step 7).
+- **A program's own code** may call the helpers on any target. A
+  `u128` or `i128` division or remainder by a value the compiler cannot
+  see is `__udivmodti4` optimized, and `__udivti3` and `__umodti3` at
+  `-g` (and their signed forms), on both backends. A host that links
+  neither library provides those, or the program does not divide so.
 
 On arm64, `-mno-outline-atomics` as well: the runtime's read-modify-writes,
 a shared count's increment and decrement, the mark of a dead box and the
@@ -381,8 +406,9 @@ In order, each step shipping on its own:
    so a hosted build is the same code. `TestCoreIsFreestanding` compiles
    it alone with `-ffreestanding -nostdinc` under gcc and clang, and
    clang for bare x86-64 and arm64, and allows no undefined symbol but
-   the hooks and what the compiler calls itself (`memcpy` and the rest,
-   128-bit division). Each build has its architecture's none-target
+   the hooks and what the compiler calls itself (`memcpy` and the rest;
+   128-bit division too, until #2468 held the core to none at `-O0` as
+   well as `-O1`). Each build has its architecture's none-target
    machine flags, and clang for arm64 Linux with `-moutline-atomics`
    checks on any machine that `-mno-outline-atomics` keeps libgcc's
    helpers out (#1930). Left out of the core at first: floats, formatted
@@ -1332,14 +1358,14 @@ switch's panics. TestBoot ticks with main's stack all but used, under
 900 bytes left above the margin, under the handler's own 1 KiB, and
 its last tick's handler panics while main holds a cleanup that does not
 run. The interrupts wrote 1,432 to 1,680 bytes of the 12,288 on the
-three kernels, both backends, release and `-fast`, leaving the margin
+three kernels, both backends, release and `-fast`, and 2,768 to 3,120
+at `-g` (TestBoot's `-g` rows, #2468), leaving the margin
 unwritten under them. TestBootIrqSum holds the sums from each kernel's
 object, every mode, `-g` included: the entry's saves, the handler's
 deepest chain and the margin within the 12 KiB (9,928 to 11,680
 bytes), and the leaf budget with what the entry leaves on the
 interrupted stack within that stack's margin (7,952 to 7,992 of
-8,192). Its `-g` rows bound the frames of an unlinked object: a `-g`
-kernel does not link on amd64 or arm64 today (#2468). A handler that
+8,192). A handler that
 lets interrupts in again nests, each level calling the pair, and its
 stack holds the margin and every level's use at once; TestFreestanding's
 interruptnest.dx holds the limits coming back innermost first, and a

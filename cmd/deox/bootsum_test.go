@@ -29,8 +29,7 @@ import (
 //
 // A call to a function the object does not define, the host's, counts
 // nothing: the host's frames are the host's to budget. The object is
-// not linked, so -g's build, whose link wants the compiler's division
-// helpers, is summed too.
+// not linked; TestBoot links and boots release and -g (#2468).
 func TestBootIrqSum(t *testing.T) {
 	tools := map[string]string{}
 	for _, tool := range []string{"clang", "llvm-readobj", "llvm-objdump"} {
