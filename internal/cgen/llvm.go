@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"math"
 	"math/big"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -1632,10 +1631,15 @@ func (l *llGen) privatize(c, ll string) (string, string) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	// The words of c, counted once: a name is called from C when c
+	// holds it more often than its thunk does. A regexp per name over
+	// all of c was quadratic in the program's functions: 105 s of IR
+	// generation for 15,000 of them (TestConstConversions).
+	counts := wordCounts(c)
 	for _, name := range names {
 		t := l.thunks[name]
-		ident := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
-		if len(ident.FindAllStringIndex(c, -1)) != len(ident.FindAllStringIndex(t[0]+t[1], -1)) {
+		own := wordCounts(t[0] + t[1])
+		if counts[name] != own[name] {
 			continue // called from C
 		}
 		at := strings.Index(ll, " @ll_"+name+"(")
@@ -1647,9 +1651,35 @@ func (l *llGen) privatize(c, ll string) (string, string) {
 			continue
 		}
 		c = strings.Replace(strings.Replace(c, t[0], "", 1), t[1], "", 1)
+		// The thunk's words leave the counts with it. That is a fresh
+		// count of the new c because the prototype and the definition
+		// are whole lines (cThunkFor): taking them out joins no word to
+		// another (rename's review).
+		for w, n := range own {
+			counts[w] -= n
+		}
 		ll = ll[:line] + "define internal " + ll[line+len("define "):]
 	}
 	return c, ll
+}
+
+// wordCounts counts the words of s, the maximal runs of letters, digits
+// and underscores, as \b delimits them: \bNAME\b matches s as often as
+// NAME is one of its words.
+func wordCounts(s string) map[string]int {
+	counts := map[string]int{}
+	start := -1
+	for i := 0; i <= len(s); i++ {
+		word := i < len(s) && (s[i] == '_' || s[i] >= '0' && s[i] <= '9' || s[i] >= 'a' && s[i] <= 'z' || s[i] >= 'A' && s[i] <= 'Z')
+		switch {
+		case word && start < 0:
+			start = i
+		case !word && start >= 0:
+			counts[s[start:i]]++
+			start = -1
+		}
+	}
+	return counts
 }
 
 func isNeverT(t types.Type) bool {
