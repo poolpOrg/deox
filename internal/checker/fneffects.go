@@ -259,7 +259,12 @@ func (e *effectsPass) fnArg(ef *effectFunc, a ast.Expr, verb string) {
 			return
 		}
 	}
-	ef.add(a.Pos(), allChecked, fmt.Sprintf(verb, "a function value")+", whose effects are not known", "pass a named function, or a closure written here")
+	// The value by its name, h.f, where it has one.
+	what := "a function value"
+	if name := operandText(a); name != "the operand" {
+		what = name + ", a function value"
+	}
+	ef.add(a.Pos(), allChecked, fmt.Sprintf(verb, what)+", whose effects are not known", "pass a named function, or a closure written here")
 }
 
 // compares adds a comparison of two values of a type parameter, which

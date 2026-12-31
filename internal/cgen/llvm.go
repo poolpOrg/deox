@@ -1589,6 +1589,15 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 		}
 		body = "\n" + sb.String()
 	}
+	if l.g.noPanicFn(inst.fn) && !scrub {
+		// What a face would call (nopanic.go): the entry without the
+		// check, which the bound of the face's caller counts. Written
+		// by faceThunk, for a function some face calls.
+		if l.g.npBodies == nil {
+			l.g.npBodies = map[*fnInst][2]string{}
+		}
+		l.g.npBodies[inst] = [2]string{bodyHeader(l.g.signatureC(inst), inst, "_np"), body}
+	}
 	if l.g.noPanicFn(inst.fn) {
 		// The entry of a @nopanic body checks its bound (nopanic.go).
 		body = fmt.Sprintf("DX_STACK_NEED(%d); %s", l.g.noPanicNeed(inst.fn, inst.binds), body)
