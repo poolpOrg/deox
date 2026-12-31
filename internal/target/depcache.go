@@ -38,6 +38,7 @@ type DepCache struct {
 	skip  string   // a directory whose files are never a dependency: the build's own
 	named []string // the files the flags name, known before a compile reads them
 	dirs  []string // the directories the flags search, in their order (Dirs)
+	env   string   // the compiler's include variables, as set (IncludeEnv)
 
 	mu     sync.Mutex
 	hashes map[string]string // path to sha256, "" for a file that cannot be read
@@ -58,9 +59,27 @@ const manifestHead = "deox deps 1"
 // whose source is already in key1). named are the files the compiler's
 // flags name (-include x.h, a profile), which a compile is checked
 // against by their bytes before and after it (Begin).
+//
+// The compiler's include variables (IncludeEnv), as this process has
+// them, are in every set's digest: a set recorded under other values is
+// a miss, since the same files found again say nothing of a header the
+// directories they add now put ahead of one.
 func NewDepCache(cache, skip string, named ...string) *DepCache {
-	return &DepCache{dir: filepath.Join(cache, "deps"), skip: skip, named: named, hashes: map[string]string{}, used: map[string]bool{}}
+	var env strings.Builder
+	for _, v := range IncludeEnv {
+		if val := os.Getenv(v); val != "" {
+			fmt.Fprintf(&env, "%s=%s\x00", v, val)
+		}
+	}
+	return &DepCache{dir: filepath.Join(cache, "deps"), skip: skip, named: named, env: env.String(), hashes: map[string]string{}, used: map[string]bool{}}
 }
+
+// IncludeEnv are the variables gcc and clang read, for C, as more
+// directories to search for a header: CPATH's as -I's after the flags'
+// own, C_INCLUDE_PATH's as -isystem's after theirs. Either set is a
+// reason to key objects by what their compiles read (#2426): their
+// values are in no key of the cache's.
+var IncludeEnv = []string{"CPATH", "C_INCLUDE_PATH"}
 
 // changeSlack is how long before a compile's start a file's change
 // still counts as during it: a system stamps a file's times from a
@@ -316,6 +335,9 @@ type depSet struct {
 // match.
 func (d *DepCache) digest(files []string) (string, bool) {
 	h := sha256.New()
+	if d.env != "" {
+		fmt.Fprintf(h, "env %s\x00", d.env)
+	}
 	for _, f := range files {
 		sum := d.hash(f)
 		if sum == "" {

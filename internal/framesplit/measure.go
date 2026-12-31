@@ -90,8 +90,16 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 	var frames []Frame
 	for round := 0; ; round++ {
 		obj = cacheObj(c)
+		// Under tool.Deps, obj's name is the object's first key, and the
+		// object of it is the one whose files read as they are now
+		// (target.DepCache): never the plain name, which a build before
+		// #2426 placed under these flags from the files as they were then.
+		key1 := obj
+		if tool.Deps != nil {
+			obj = tool.Deps.Object(filepath.Dir(key1), strings.TrimSuffix(filepath.Base(key1), ".o"), ".o")
+		}
 		su := SU(obj)
-		if _, e1 := os.Stat(obj); e1 == nil {
+		if _, e1 := os.Stat(obj); obj != "" && e1 == nil {
 			if data, e2 := os.ReadFile(su); e2 == nil {
 				if frames, err = Parse(data); err != nil {
 					return "", "", fmt.Errorf("internal: frame estimate: %s: %v", su, err)
@@ -104,20 +112,32 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 			if e != nil {
 				return "", e.Error() + "\n", e
 			}
-			tmp := obj + fmt.Sprintf(".%d.o", os.Getpid())
+			tmp := key1 + fmt.Sprintf(".%d.o", os.Getpid())
+			var begun target.Compile
+			if tool.Deps != nil {
+				begun = tool.Deps.Begin()
+			}
 			o, e := compile(tmp, src)
 			out += o
 			if e != nil {
 				os.Remove(tmp)
+				os.Remove(DepFile(tmp))
 				return "", out, e
 			}
 			data, e := os.ReadFile(SU(tmp))
 			if e != nil {
 				os.Remove(tmp)
+				os.Remove(DepFile(tmp))
 				return "", out, fmt.Errorf("internal: frame estimate: the compiler wrote no stack usage report (-fstack-usage) for %s: %v", src, e)
 			}
 			if frames, err = Parse(data); err != nil {
 				return "", out, fmt.Errorf("internal: frame estimate: %s: %v", SU(tmp), err)
+			}
+			if tool.Deps != nil {
+				if obj, e = placeDeps(tool, key1, tmp, src, begun); e != nil {
+					return "", out, e
+				}
+				goto check
 			}
 			// The report first, then the object, each put in place whole
 			// and never over an entry already there (target.PlaceCached,
@@ -220,6 +240,53 @@ type Compiler struct {
 	CC     string
 	Args   []string
 	Target string
+	// Deps, when not nil, keys each object by what its compile read as
+	// well (target.DepCache, #2426): cacheObj's name is then the
+	// object's first key, and compile must have the compiler write the
+	// compile's dependency list to DepFile(tmp) (target.DepFlags). It
+	// is not in the memo's key: a split started from is measured and
+	// checked as on a miss, and an object is named by the digest.
+	Deps *target.DepCache
+	// CompiledIn is where the compile of src runs, which a relative name
+	// of its dependency list is read against; nil, or "", the process's
+	// own directory.
+	CompiledIn func(src string) string
+}
+
+// DepFile is where the compile into tmp writes its dependency list,
+// under Compiler.Deps.
+func DepFile(tmp string) string { return tmp + ".d" }
+
+// placeDeps puts tmp, compiled from src, into the cache under key1 and
+// the digest of what its compile read (target.DepCache.Place), its
+// report beside it, and returns the object to link. One that Place
+// leaves out, its list unread or a file of it changed during the
+// compile, goes with its report to the build's own directory
+// (DepCache.Uncached): linked from there and compiled again next time.
+// The report is placed after the object, whose name holds the digest:
+// a build that finds the object first finds no report and compiles
+// again, placing over neither.
+func placeDeps(tool Compiler, key1, tmp, src string, begun target.Compile) (string, error) {
+	cmdDir := ""
+	if tool.CompiledIn != nil {
+		cmdDir = tool.CompiledIn(src)
+	}
+	placed, err := tool.Deps.Place(filepath.Dir(key1), strings.TrimSuffix(filepath.Base(key1), ".o"), ".o", tmp, DepFile(tmp), cmdDir, begun)
+	if err != nil {
+		os.Remove(SU(tmp))
+		return "", err
+	}
+	if placed == tmp {
+		own := tool.Deps.Uncached(tmp)
+		if own != tmp && os.Rename(SU(tmp), SU(own)) != nil {
+			os.Remove(SU(tmp))
+		}
+		return own, nil
+	}
+	if target.PlaceCached(SU(tmp), SU(placed)) != nil {
+		os.Remove(SU(tmp))
+	}
+	return placed, nil
 }
 
 // key is the memo's key for text measured with margin.
