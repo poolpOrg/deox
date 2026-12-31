@@ -1032,6 +1032,16 @@ It cannot read instructions. It checks what the declaration says:
   target with none, as for a block.
 - **`sym`**: the name is a function or a package-level value with a C
   symbol; a function named so is one with C's representation.
+  `sym(f.unchecked)` names a second entry of an `@export @nopanic`
+  function, `NAME_unchecked`, that calls its body without the check
+  that its bound is there below the stack pointer: for assembly that
+  runs it on a stack it accounts for itself, as an interrupt's own
+  stack is (#2447). It is for a freestanding target: on one with tasks
+  a call from assembly is entered as a C callback is, which may move it
+  onto a task's stack, the one stack whose check it would skip, so it
+  is refused there. Any other function, or another name after the dot,
+  is refused too (internal/checker's and cmd/deox's
+  `TestAsmUnchecked`).
   **`const`**: the expression is a constant of an integer type.
   Every placeholder in a template is one of them, and each is used.
 - **Clobbers against the convention.** A block may state

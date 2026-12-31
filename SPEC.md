@@ -501,7 +501,12 @@ written in assembly: `extern "c" fn f(...) asm { blocks }`, or
 nothing else, so the function owns its stack and its registers, and
 the checker holds the declaration to what it says: the convention, a
 block for the target, no operands, the names its template takes
-(`sym`, a symbol of the program; `const`, an integer the build knows),
+(`sym`, a symbol of the program; `const`, an integer the build knows;
+`sym(f.unchecked)`, on a freestanding target, the entry of an
+`@export @nopanic` function that does not check that its bound is
+there, for assembly that runs it on a stack it accounts for itself,
+such as an interrupt's own; refused on a target with tasks, where a
+call from assembly may be moved onto a task's stack),
 and the registers it lists as changed, which under C's convention are
 those a function may change unless the block says `switches`. An
 interrupt entry has no parameters and no result, and nothing calls
