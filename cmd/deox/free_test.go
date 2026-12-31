@@ -947,13 +947,17 @@ func TestFreeAsm(t *testing.T) {
 		// The widest integers printed, release and -g (#2468's review),
 		// linked with no library (nolib), as a host that links none: the
 		// core's digits call no libgcc helper on a 32-bit target in
-		// either mode (fmtwide.dx says why). The M0+, which has no divide
-		// instruction, links libgcc in every mode.
+		// either mode, whatever the clang (fmtwide.dx says why). Not on
+		// the M0+, which has no divide instruction and links libgcc in
+		// every mode: it has no fmtwide rows.
 		type prog struct {
 			name, src, want, mode string
 			nolib                 bool
 		}
-		progs := []prog{{"asm", asm, freeAsmWant, "", false}, {"fmtwide", fmtWide, fmtWideWant, "", true}, {"fmtwide-g", fmtWide, fmtWideWant, "-g", true}}
+		progs := []prog{{"asm", asm, freeAsmWant, "", false}}
+		if c.name != "cortexm0p" {
+			progs = append(progs, prog{"fmtwide", fmtWide, fmtWideWant, "", true}, prog{"fmtwide-g", fmtWide, fmtWideWant, "-g", true})
+		}
 		if c.fpu {
 			progs = append(progs, prog{"asmfpu", asmfpu, "asmfpu true true\n", "", false})
 		}
@@ -973,9 +977,7 @@ func TestFreeAsm(t *testing.T) {
 					link := []string{"-static", "--gc-sections", "-e", "_start", "-o", bin, host, obj}
 					lib := ""
 					if p.nolib {
-						if c.name == "cortexm0p" {
-							t.Skip("the M0+ links libgcc in every mode, for its divisions")
-						}
+						// No library: what the link must do without one.
 					} else if lib = freestandingLibgcc(tg); lib != "" {
 						link = append(link, lib)
 					} else if c.name == "cortexm0p" {

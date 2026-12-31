@@ -1,12 +1,12 @@
 // The widest integers printed (TestFreeAsm's fmtwide rows, #2468's
 // review): u64's and u128's most and i64's and i128's least, built as
 // release and as -g and linked with no library. On a 32-bit target the
-// core's digits are a 64-bit division by 10, which clang, the compiler
-// these targets build with, expands inline at every level, -O0
-// included: no libgcc call, unlike __int128 by 10 at -O0 on a 64-bit
-// target (#2468). A gcc given as $CC is not measured here. A division of the program's own by a value it cannot see,
-// or the runtime's by a base (dx_fmt_base), is libgcc's call in every
-// mode.
+// core takes the digits from 16-bit limbs in 32-bit arithmetic
+// (DX_DIGITS16), so no 64-bit division by 10 is left for the compiler
+// to call libgcc for: CI's clang 18 called __aeabi_uldivmod for it at
+// -O2 on Thumb, where clang 23 expands it (#2483's ready run). A
+// division of the program's own by a value it cannot see, or the
+// runtime's by a base (dx_fmt_base), is libgcc's call in every mode.
 
 /// Its argument read where the compiler cannot fold it.
 @export("fmt_wide")

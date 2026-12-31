@@ -86,7 +86,14 @@ What a host links beside the object, by mode:
   `-Os` both keep the division a call (`__udivmodti4`, `__udivti3`).
 - **arm and riscv32:** libgcc's 64-bit divisions and soft-float calls
   (`__udivdi3`, `__aeabi_dadd`, ...), as below (docs/targets.md,
-  step 7).
+  step 7), for what uses them. Printing an integer does not: the core
+  takes a 64-bit or 128-bit number's digits from 16-bit limbs in
+  32-bit arithmetic, which whether a compiler expands a 64-bit division
+  by 10 or calls `__aeabi_uldivmod` for it does not change (CI's clang
+  18 calls it at `-O2` on Thumb, clang 23 does not). TestFreeAsm's
+  `fmtwide` rows link such a program with no library, release and `-g`,
+  on every 32-bit core that divides in hardware; the M0+, which does
+  not, links libgcc in every mode.
 - **A program's own code** may call the helpers on any target. A
   `u128` or `i128` division or remainder by a value the compiler cannot
   see is `__udivmodti4` optimized, and `__udivti3` and `__umodti3` at

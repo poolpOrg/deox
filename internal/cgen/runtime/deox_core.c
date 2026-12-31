@@ -352,13 +352,50 @@ void dx_sb_push_bytes(dx_sb *sb, const char *data, dx_size len) {
 /* Decimal conversion by hand: snprintf parses its format and goes
  * through the locale for every call, several times the cost of the
  * digits themselves. */
+/* On a 32-bit target, a 64-bit division by the constant 10 is the
+ * compiler's to expand or to call libgcc for (__aeabi_uldivmod on arm,
+ * __udivdi3 and __umoddi3 on riscv32), and which it does turns on the
+ * compiler: CI's clang 18 calls __aeabi_uldivmod at -O2 on Thumb, where
+ * clang 23 expands it (#2483's ready run, TestFreeAsm's fmtwide rows).
+ * A host that links no libgcc could not link a program that prints a
+ * u64 there. The digits are taken from 16-bit limbs instead, in 32-bit
+ * arithmetic, which the cores divide themselves (the M0+, which cannot,
+ * links libgcc in every mode). Not on wasm32, whose 64-bit division is
+ * an instruction. */
+#if UINTPTR_MAX <= 0xFFFFFFFFu && !defined(__wasm__)
+#define DX_DIGITS16 1
+/* The n limbs of l, most significant first, divided by 10 until none is
+ * left: the digits written backward into tmp before i, the first's
+ * index returned. */
+static int dx_digits16(char *tmp, int i, uint16_t *l, int n) {
+	uint32_t any;
+	do {
+		uint32_t r = 0;
+		any = 0;
+		for (int k = 0; k < n; k++) {
+			uint32_t cur = (r << 16) | l[k];
+			l[k] = (uint16_t)(cur / 10);
+			r = cur % 10;
+			any |= l[k];
+		}
+		tmp[--i] = (char)('0' + (int)r);
+	} while (any != 0);
+	return i;
+}
+#endif
+
 void dx_sb_push_uint(dx_sb *sb, dx_uint v) {
 	char tmp[20];
 	int i = sizeof tmp;
+#if defined(DX_DIGITS16)
+	uint16_t l[4] = { (uint16_t)(v >> 48), (uint16_t)(v >> 32), (uint16_t)(v >> 16), (uint16_t)v };
+	i = dx_digits16(tmp, i, l, 4);
+#else
 	do {
 		tmp[--i] = (char)('0' + v % 10);
 		v /= 10;
 	} while (v != 0);
+#endif
 	dx_sb_push_bytes(sb, tmp + i, (dx_size)(sizeof tmp - (dx_size)i));
 }
 
@@ -389,6 +426,10 @@ void dx_sb_push_u128(dx_sb *sb, dx_u128 v) {
 		tmp[--i] = (char)('0' + (int)(v % 10));
 		v /= 10;
 	} while (v != 0);
+#elif defined(DX_DIGITS16) && !defined(DX_HAS_INT128)
+	uint16_t l[8] = { (uint16_t)(v.hi >> 48), (uint16_t)(v.hi >> 32), (uint16_t)(v.hi >> 16), (uint16_t)v.hi,
+		(uint16_t)(v.lo >> 48), (uint16_t)(v.lo >> 32), (uint16_t)(v.lo >> 16), (uint16_t)v.lo };
+	i = dx_digits16(tmp, i, l, 8);
 #else
 #if defined(DX_HAS_INT128)
 	uint32_t l[4] = { (uint32_t)(v >> 96), (uint32_t)(v >> 64), (uint32_t)(v >> 32), (uint32_t)v };
