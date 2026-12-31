@@ -24,6 +24,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,6 +42,49 @@ const WrapperMax = 512
 // -O0 the compiler may keep a slot for and pass on in an area of its
 // own.
 func WrapperAllowance(n int) int64 { return WrapperMax + 16*int64(n) }
+
+// SanitizedWrappers is bodies with each wrapper's allowance raised to
+// threshold when args compile with AddressSanitizer (-fsanitize=address,
+// kernel-address, hwaddress or kernel-hwaddress, unless a later
+// -fno-sanitize= takes it out). Its body takes the wrapper's by-value
+// parameters by address, and ASan gives each such parameter a copy in
+// the wrapper's frame, between redzones: std/net/quic's client_machine,
+// a ClientConfig and a function taken by value, had a wrapper of 832
+// bytes against the 592 of its five parameters (#2439). The allowance
+// keeps the split cheap (TestStackUse), which an instrumented build
+// does not measure; what keeps it sound is that the wrapper's frame,
+// taken before its check, fits in the margin below the check as any
+// function's that is not split does, and the threshold holds that.
+// Without such a sanitizer it is bodies itself.
+func SanitizedWrappers(bodies map[string]int64, args []string, threshold int64) map[string]int64 {
+	asan := false
+	for _, a := range args {
+		v, on := strings.CutPrefix(a, "-fsanitize=")
+		if !on {
+			if v, on = strings.CutPrefix(a, "-fno-sanitize="); on {
+				on = false
+			} else {
+				continue
+			}
+		}
+		for _, s := range strings.Split(v, ",") {
+			switch s {
+			case "address", "kernel-address", "hwaddress", "kernel-hwaddress", "all":
+				asan = on
+			}
+		}
+	}
+	if !asan {
+		return bodies
+	}
+	out := maps.Clone(bodies)
+	for name := range bodies {
+		if fn, ok := strings.CutSuffix(name, BodySuffix); ok {
+			out[fn+allowanceKey] = threshold
+		}
+	}
+	return out
+}
 
 // allowanceKey marks, in a split's map of bodies, a wrapper's allowance
 // (WrapperAllowance) under the function's name: a key no C or IR name

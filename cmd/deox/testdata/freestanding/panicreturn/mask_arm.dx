@@ -1,0 +1,25 @@
+// panicreturn on a Cortex-M: PRIMASK, which the runtime's mask sets.
+
+@build(arch == "arm")
+
+extern "c" fn irq_on() asm {
+    arm {
+        "cpsie i"
+        "bx lr"
+    }
+}
+
+extern "c" fn primask() -> u32 asm {
+    arm {
+        "mrs r0, primask"
+        "bx lr"
+    }
+}
+
+fn unmask() {
+    unsafe { irq_on() }
+}
+
+fn masked() -> bool {
+    unsafe { return primask() & 1 == 1 }
+}

@@ -140,7 +140,7 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 			// A build for TestStackUse's comparison only (deox_unsplit).
 			return obj, out, nil
 		}
-		over := Check(frames, threshold, margin, bodies)
+		over := Check(frames, threshold, margin, SanitizedWrappers(bodies, tool.Args, threshold))
 		var kept []Over
 		for _, o := range over {
 			fn := Source(o.Func)

@@ -73,6 +73,49 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// TestSanitizedWrappers: under AddressSanitizer a wrapper may take as
+// much as a function that is not split, the threshold, since ASan copies
+// the parameters its body takes by address into its frame (#2439,
+// std/net/quic's client_machine: 832 bytes against 592); without it,
+// or with ASan taken out again, the allowance stays. A body's limit
+// does not move, and a wrapper over the threshold is still refused.
+func TestSanitizedWrappers(t *testing.T) {
+	frames := []Frame{
+		{Func: "quic", Bytes: 832},
+		{Func: "quic" + BodySuffix, Bytes: 40000},
+		{Func: "huge", Bytes: 40000},
+		{Func: "grew" + BodySuffix, Bytes: 300000},
+	}
+	bodies := map[string]int64{
+		"quic" + BodySuffix: 36912, "quic" + allowanceKey: WrapperAllowance(5),
+		"huge" + BodySuffix: 36912, "grew" + BodySuffix: 131072,
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "grew" + BodySuffix + " huge quic"},
+		{[]string{"-O0", "-fsanitize=undefined"}, "grew" + BodySuffix + " huge quic"},
+		{[]string{"-fsanitize=address"}, "grew" + BodySuffix + " huge"},
+		{[]string{"-fsanitize=address,undefined", "-g"}, "grew" + BodySuffix + " huge"},
+		{[]string{"-fsanitize=hwaddress"}, "grew" + BodySuffix + " huge"},
+		{[]string{"-fsanitize=address", "-fno-sanitize=address"}, "grew" + BodySuffix + " huge quic"},
+		{[]string{"-fsanitize=address", "-fno-sanitize=all"}, "grew" + BodySuffix + " huge quic"},
+		{[]string{"-fsanitize-coverage=trace-pc"}, "grew" + BodySuffix + " huge quic"},
+	} {
+		var names []string
+		for _, o := range Check(frames, 32768, 65536, SanitizedWrappers(bodies, c.args, 32768)) {
+			names = append(names, o.Func)
+		}
+		if got := strings.Join(names, " "); got != c.want {
+			t.Errorf("%q: over %q, want %q", c.args, got, c.want)
+		}
+	}
+	if bodies["quic"+allowanceKey] != WrapperAllowance(5) {
+		t.Errorf("SanitizedWrappers changed the split's own map")
+	}
+}
+
 const unit = `#include <stdint.h>
 typedef int64_t dx_int;
 typedef struct { dx_int a[4096]; } dxt_arr4096_int;

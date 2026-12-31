@@ -1,0 +1,36 @@
+// The freestanding runtime's allocations refused in turn, on the boards
+// whose integers print only through libgcc's helpers (the micro:bit's
+// Cortex-M0+, which has no divide) as on the others (TestBoardAllocFail,
+// beside board.dx on the Cortex-M33): board.dx's box, chain of cells
+// and string, its answer said without a digit.
+
+struct Node {
+    v: int
+}
+
+enum Chain {
+    End
+    Link(v: int, rest: Chain)
+}
+
+fn sum(c: Chain) -> int {
+    let mut s = 0
+    let mut at = c
+    loop {
+        match own at {
+            End           => return s
+            Link(v, rest) => {
+                s += v
+                at = rest
+            }
+        }
+    }
+}
+
+fn main() {
+    let b = ref Node{ v: 1 }
+    let mut c = Chain.End
+    for i in 0..20 { c = Chain.Link(v: i, rest: c) }
+    let s = "made " + "boxes"
+    println(f"{s}, the sum right: {sum(c) == 190 && b.v == 1}")
+}

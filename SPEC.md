@@ -2691,7 +2691,21 @@ copying, which is what a tracing collector would be needed for.
   is written (#2358). A `@nopanic` function is never split: it runs
   without a check of its own, its entry checking the stack its whole
   tree of calls needs before entering it, and a wrapper's check could
-  panic where it promises none. A compiler that reports no frames compiles
+  panic where it promises none.
+  A gap, as of 31 December 2026 (#2418): a `@nopanic` function's entry
+  checks a bound that cgen estimates from the source. A callee that the
+  C compiler or LLVM inlines into a recursive `@bound(n)` body is
+  counted in it once but paid at every level. A `@bound(100)` function
+  calling an `@inline` callee with a 16 KB local overran a 512 KiB task
+  stack that passed the check, ending in SIGSEGV with no panic message:
+  built with the C backend in release, and with LLVM in fast and
+  release; the C backend's fast build did not inline it. On a none
+  target, which has no guard page, such an overrun would write below the
+  stack (not run). Whether a non-recursive tree's estimate covers its
+  measured frames is not checked yet. A frame over half the margin
+  outside a `@nopanic` tree has been split and checked whole since
+  #2396.
+  A compiler that reports no frames compiles
   nothing: a `-fast` build that finds tcc compiles with cc at `-O0`
   instead (§10). A stack of
   the default size is aligned to its size, and the check is exact. A
@@ -2981,7 +2995,14 @@ recurse, but for a function that calls itself under `@bound(n)`
 bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
-`@nopanic` caller does not repeat. The builtins that cannot panic are
+`@nopanic` caller does not repeat.
+A gap, as of 31 December 2026 (#2418): that bound is estimated from the
+source, and a callee the C compiler or LLVM inlines into a recursive
+`@bound(n)` body is counted in it once but paid at every level, so such
+a tree can overrun a stack that passed the check; a non-recursive tree's
+estimate is not yet checked against its measured frames (above, in this
+section).
+The builtins that cannot panic are
 declared `@nopanic`. What the checker trusts, a builtin's or another
 package's declaration, `deox test -effects` checks at run time (§10).
 
@@ -3017,7 +3038,12 @@ label, it promises at most `n` rounds:
 Written before a function, it promises at most `n` calls of the
 function under one another, so that it may call itself, and its
 stack's bound counts `n` frames; two functions that call each other
-are still refused. `@bound` is the only attribute a statement takes.
+are still refused.
+A gap, as of 31 December 2026 (#2418): those `n` frames are the
+function's own as cgen estimates them, and a callee the C compiler or
+LLVM inlines into it is counted once but paid at every level (above, in
+this section).
+`@bound` is the only attribute a statement takes.
 Like a builtin's declared effects, the promise is trusted: the checker
 does not prove it, and `deox test -effects` aborts when a loop runs a
 round past its bound or a function calls itself deeper than its own
@@ -5827,7 +5853,13 @@ host calls and reads (docs/freestanding.md). An exported `@nopanic`
 function checks no stack on the way down (§6.1), so a freestanding
 `deox build` reports on standard error the stack it and its calls use
 at most below its caller, for the host to give it: an interrupt's
-handler runs on the stack it interrupts. `deox build
+handler runs on the stack it interrupts.
+A gap, as of 31 December 2026 (#2418): that bound is estimated from the
+source, and a callee the C compiler or LLVM inlines into a recursive
+`@bound(n)` body is counted in it once but paid at every level, so such
+a tree can overrun the stack the report asks for; a non-recursive tree's
+estimate is not yet checked against its measured frames (§6.1).
+`deox build
 -buildmode=c-archive -o libNAME.a` writes a static library of the
 program's objects and the runtime's, with `libNAME.h` beside it, which
 declares each export with C's standard types (`int32_t`, `double`, the

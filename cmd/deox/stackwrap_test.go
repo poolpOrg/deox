@@ -28,7 +28,9 @@ import (
 // scenarios: a task just above a victim task in a slab of stacks, which
 // has no guard page between them, calls a 256, 300 or 512 KiB local; the
 // first task of a slab calls the 300 KiB one; the main task calls a
-// 9 MiB one on its 8 MiB. The check masked the stack pointer to find the
+// 9 MiB one on its 8 MiB; a task calls a 300 KiB one whose wrapper
+// passes on a resource and a function by value, which ASan copies into
+// the wrapper's frame (params300, #2439). The check masked the stack pointer to find the
 // stack's base, and a frame that took it into the neighbouring stack,
 // above that stack's margin, passed and wrote over the neighbour. Under
 // both backends, and under ASan, whose frames the C backend's check read
@@ -43,7 +45,7 @@ func TestStackWrap(t *testing.T) {
 	}
 	std, _ := filepath.Abs("../../std")
 	src, _ := filepath.Abs("testdata/stackwrap/stackwrap.dx")
-	scenarios := []string{"victim256", "victim300", "victim512", "lowest300", "main9m"}
+	scenarios := []string{"victim256", "victim300", "victim512", "lowest300", "main9m", "params300"}
 	for _, backend := range []string{"c", "llvm"} {
 		for _, variant := range []string{"plain", "asan", "debug"} {
 			t.Run(backend+"/"+variant, func(t *testing.T) {

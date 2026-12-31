@@ -1,0 +1,80 @@
+// std/runtime/switch's choice of the next context (docs/freestanding.md,
+// "A ready-made switch", #2374): a context whose entry returns is ready
+// no more and never runs again, and an empty mask, or one with only the
+// running context, keeps the running one. Three contexts: main, one
+// whose entry returns at once, and a spinner that counts for ever.
+// Main reads the interrupts' count over and over and keeps the most it
+// moved between two of its reads, less one: the contexts main gave way
+// to in a row. With the spinner ready and the other ended, one; were
+// the ended one picked again, two, and at the empty mask, where it
+// would be the only one ready, a hang that qemu's limit ends. With
+// nothing ready, or main alone, none, and the spinner not moved. Then the
+// spinner ready again gives one: what shows the count sees a switch.
+// On the Cortex-M33 and riscv32's virt (TestSwitchReturnAndEmptyMask).
+
+import "ffi"
+import "runtime/switch"
+import "volatile"
+
+/// The two contexts' stacks, above the runtime's margin.
+@align(16) let mut stack1: [4096]u32 = [4096]u32{}
+@align(16) let mut stack2: [4096]u32 = [4096]u32{}
+
+/// The times the returning context's entry began, and the spinner's
+/// count.
+@export("entered") let mut entered: u32 = 0
+@export("spun") let mut spun: u32 = 0
+
+/// The entry that returns: its context ends.
+@export("once") fn once() {
+    unsafe { volatile.write(&entered, volatile.read(&entered) + 1) }
+}
+
+/// The entry that never returns or yields.
+@export("spinner") fn spinner() {
+    loop {
+        unsafe { volatile.write(&spun, volatile.read(&spun) + 1) }
+    }
+}
+
+/// The most contexts main gave way to in a row while n interrupts were
+/// taken.
+fn gave_way(n: u32) -> u32 {
+    let start = switch.interrupts()
+    let mut last = start
+    let mut most: u32 = 1
+    while last - start < n {
+        let now = switch.interrupts()
+        if now - last > most { most = now - last }
+        last = now
+    }
+    return most - 1
+}
+
+fn spun_now() -> u32 {
+    unsafe { return volatile.read(&spun) }
+}
+
+fn main() {
+    unsafe {
+        discard switch.start(ffi.address(&stack1[0]), 4096 * 4, once)
+        discard switch.start(ffi.address(&stack2[0]), 4096 * 4, spinner)
+    }
+    switch.run(period, 0)
+    while switch.interrupts() < 20 { }
+    let after = gave_way(200)
+    unsafe { println(f"the entry that returns ran {volatile.read(&entered)} time; then main gave way to {after} in a row at most") }
+    switch.ready(2, false)
+    switch.ready(0, false)
+    let s0 = spun_now()
+    let empty = gave_way(100)
+    println(f"an empty mask: main gave way to {empty}, the spinner moved {spun_now() != s0}")
+    switch.ready(0, true)
+    let s1 = spun_now()
+    let alone = gave_way(100)
+    println(f"main alone: main gave way to {alone}, the spinner moved {spun_now() != s1}")
+    switch.ready(2, true)
+    let back = gave_way(100)
+    switch.stop()
+    println(f"the spinner ready again: main gave way to {back}, the spinner moved {spun_now() != s1}")
+}
