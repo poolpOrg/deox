@@ -934,7 +934,7 @@ missing_tools() {
 			}
 			next
 		}
-		/^--- FAIL: / { failed[$3] = 1 }
+		/^ *--- FAIL: / { n = $3; sub(/\/.*/, "", n); failed[n] = 1 }
 		END { for (t in tools) if ((t in failed) || index(running, " " t " ")) print t, tools[t] }
 	' "$1" | sort
 }
@@ -1012,7 +1012,9 @@ go_test() {
 	# Its output to standard error: the edited part's standard output
 	# is for ci.yml ($GITHUB_OUTPUT).
 	local rc=0
-	ALLOW_SKIPS=$allow CI_TEST_LOG=$log "${wrap[@]}" "$ci_test" "$@" < /dev/null >&2 || rc=$?
+	local json=''
+	[ -z "${go_test_cap:-}" ] || json=$log.json
+	ALLOW_SKIPS=$allow CI_TEST_LOG=$log CI_TEST_JSON=$json "${wrap[@]}" "$ci_test" "$@" < /dev/null >&2 || rc=$?
 	skipped=$(awk '
 		/^=== (RUN|NAME|CONT) / { cur = $3; next }
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
@@ -1031,17 +1033,22 @@ go_test() {
 		# A draft's look ahead (draft_first) under its cap: what did not
 		# finish is not checked here, never a failure; the ready run's
 		# first pass runs it whole. A test that failed before the cap
-		# still fails: a --- FAIL at any depth, and a test the cap cut
-		# whose output says a tool was not found (its subtests' FAIL
-		# lines never print: missing_tools' RUNNING).
-		local late capmiss rest_late
+		# still fails: go test -json's fail events (a subtest's, though
+		# the cap cut its parent), and a test the cap cut whose output
+		# says a tool was not found, named as the first pass names it.
+		local late capmiss rest_late capfailed=''
 		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
 		capmiss=''
 		[ "$kind" = "edited by this change, before any install" ] && capmiss=$(missing_tools "$log" "$late")
 		[ -z "$capmiss" ] || fail_run "$kind: go test $1: $(missing_line "$capmiss")"
 		rest_late=$(tr ' ' '\n' <<< "$late" | grep -vxF -f <(cut -d' ' -f1 <<< "${capmiss:-^}") | paste -sd' ')
 		[ -z "$rest_late" ] || echo "::notice title=not checked here::$rest_late did not finish in this draft check's $go_test_cap: not checked here; the ready run's first pass runs it whole"
-		grep -qE '^ *--- FAIL: ' "$log" || rc=0
+		if [ -s "$json" ]; then
+			capfailed=$(jq -r 'select(.Action == "fail" and .Test != null) | .Test' "$json" 2> /dev/null | sort -u | paste -sd' ')
+		else
+			capfailed=$(awk '/^ *--- FAIL: / { print $3 }' "$log" | sort -u | paste -sd' ')
+		fi
+		[ -n "$capfailed" ] || rc=0
 	fi
 	if [ -n "${go_test_cap:-}" ] && [ "$rc" -eq 0 ]; then
 		:
@@ -1059,6 +1066,13 @@ go_test() {
 			grep -qxF -- "${t%%/*}" <<< "${late// /$'\n'}" || after+="${after:+ }$t"
 		done
 		fail_run "$kind: go test $1: $which ran out of time ($(grep -m1 -o 'timed out after [0-9a-z.]*' "$log" | sed 's/timed out after //')): ${late:-one of them} did not finish${after:+, and $(wc -w <<< "$after") did not start: $after}. A pull request's quick tier runs an edited test whole: one test this long is main's to run (scripts/ci-slow-tests.txt), so leave its file's change to main's run or split the change; many that add up to it are the CI lane's to share out (edited_spread)"
+		# A test it cut whose output says a tool was not found: its
+		# subtest's FAIL never printed (the parent did not end), and the
+		# line above names only the cut. Before any install, the first
+		# pass's line too.
+		local cutmiss=''
+		[ "$kind" = "edited by this change, before any install" ] && cutmiss=$(missing_tools "$log" "$late")
+		[ -z "$cutmiss" ] || fail_run "$kind: go test $1: $(missing_line "$cutmiss")"
 	elif [ "$rc" -ne 0 ]; then
 		# Before any install, a test that fails for a tool it cannot find
 		# is told so, once: the tools pass would have run it, had it

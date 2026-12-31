@@ -13,6 +13,12 @@
 #                         "TestName: reason" line matches it is expected
 #   CI_TEST_LOG=FILE      keep the full output there (CI uploads it
 #                         when the job fails)
+#   CI_TEST_JSON=FILE     run go test -json, keep its events there, and
+#                         print and keep their output as the log: a
+#                         subtest's result is an event when it ends,
+#                         where -v prints it only when its parent does
+#                         (ci-quick.sh's draft check, whose cap can cut
+#                         a parent; asm's probe on #2469)
 #   scripts/ci-test.sh ./internal/cgen -run TestLLVMBackend
 #
 # The full output goes to standard output as the tests run, so the CI
@@ -32,7 +38,15 @@ else
 fi
 
 status=0
-go test -v "$@" 2>&1 | tee "$log" || status=$?
+if [ -n "${CI_TEST_JSON:-}" ]; then
+	# A line that is not an event (go's own message) is kept as it is.
+	# shellcheck disable=SC2016 # $l is jq's
+	go test -json "$@" 2>&1 | tee "$CI_TEST_JSON" |
+		jq -R -j --unbuffered '. as $l | try (fromjson | if type == "object" then (.Output // "") else ($l + "\n") end) catch ($l + "\n")' |
+		tee "$log" || status=$?
+else
+	go test -v "$@" 2>&1 | tee "$log" || status=$?
+fi
 
 # With -v a test's log lines are printed as they are written, under the
 # "=== RUN", "=== NAME" or "=== CONT" line that names the test, and its

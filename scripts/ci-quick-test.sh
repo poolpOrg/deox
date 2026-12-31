@@ -688,6 +688,52 @@ got=$(go_test_cap=3m mt "edited by this change, before any install")
 printf '=== RUN   TestRows\n=== RUN   TestRows/a\n    a_test.go:3: wrong\n    --- FAIL: TestRows/a (0.10s)\n=== RUN   TestRows/long\npanic: test timed out after 3m0s\n\trunning tests:\n\t\tTestRows (3m0s)\n\n' > "$tmp/mt.log"
 got=$(go_test_cap=3m mt "edited by this change, before any install")
 grep -q '^FAIL_RUN' <<< "$got" || { echo "FAIL: a draft check cut by its cap hides a subtest's printed failure: $got" >&2; status=1; }
+# asm's probe on #2469, run for real: go test through ci-test.sh under
+# a 3 s cap, a parent whose subtest Fatalfs on a tool not found and
+# another's Errorf, beside one that sleeps past the cap. -v prints
+# neither subtest's FAIL (the parent never ends); the draft check's
+# -json events do, and the run fails, naming the tool. The same run
+# with no cap, as the ready run's first pass, fails as ran out of time
+# and names the tool too.
+pj=$tmp/probe-json
+mkdir -p "$pj"
+printf 'module probe\n\ngo 1.22\n' > "$pj/go.mod"
+cat > "$pj/rows_test.go" <<'EOF'
+package probe
+
+import (
+	"os/exec"
+	"testing"
+	"time"
+)
+
+func TestRows(t *testing.T) {
+	t.Run("needs-tool", func(t *testing.T) {
+		if _, err := exec.LookPath("no-such-ld.lld"); err != nil {
+			t.Fatalf("%v", err)
+		}
+	})
+	t.Run("other", func(t *testing.T) { t.Errorf("wrong") })
+	t.Run("long", func(t *testing.T) { time.Sleep(10 * time.Second) })
+}
+EOF
+# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stub is called by them
+pr() { (eval "$(sed -n '/^ere_quote()/,/^}/p; /^missing_tools()/,/^}/p; /^missing_line()/,/^}/p; /^test_failure()/,/^}/p; /^go_test()/,/^}/p' scripts/ci-quick.sh)"
+	ci_test=$PWD/scripts/ci-test.sh edited_state=$tmp/pj-state
+	mkdir -p "$edited_state"
+	fail_run() { echo "FAIL_RUN: $*"; }
+	cd "$pj" && GOFLAGS='' go_test_expect='' go_test "edited by this change, before any install" . . -timeout 3s -run '^(TestRows)$' 2> /dev/null); }
+if command -v go > /dev/null && command -v jq > /dev/null; then
+	got=$(go_test_cap=3s pr)
+	{ grep -qF 'TestRows failed with a tool not found (no-such-ld.lld)' <<< "$got" && grep -q '^FAIL_RUN: .*failed: .*TestRows/other' <<< "$got"; } ||
+		{ echo "FAIL: the draft check, cut by its cap, loses a subtest that failed before it (asm's probe): $got" >&2; status=1; }
+	got=$(pr)
+	{ grep -qF 'ran out of time (3s): TestRows did not finish' <<< "$got" && grep -qF 'TestRows failed with a tool not found (no-such-ld.lld)' <<< "$got"; } ||
+		{ echo "FAIL: the first pass, cut by its timeout, does not name the tool a subtest did not find: $got" >&2; status=1; }
+else
+	echo "no go or jq here: the probe of a cut parent is not run" >&2
+	[ -z "${GITHUB_ACTIONS:-}" ] || { echo "FAIL: CI's lint runner has no go or jq for the probe of a cut parent" >&2; status=1; }
+fi
 # shellcheck disable=SC2016 # $PATH is go test's text
 printf '=== RUN   TestLLD\n    lld_test.go:20: exec: "ld.lld": executable file not found in $PATH\n--- FAIL: TestLLD (0.01s)\nFAIL\n' > "$tmp/mt.log"
 got=$(go_test_cap=3m mt "edited by this change, before any install")
