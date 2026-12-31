@@ -1308,6 +1308,24 @@ want its bound, 6,384 bytes, above the margin on the interrupt stack, a
 sum's. A host writing a handler in deox takes the first; assembly over
 `@nopanic` code whose measured chain it holds takes the second.
 
+The first is the boot kernels' (TestBoot's kernel, #2447). Each
+`timer_entry` puts on the interrupted stack only what it needs to
+move off it: x0 and x1 on arm64, 16 bytes; t0 to t2 on riscv64, 32;
+rax and rcx on amd64, 16, after the CPU's 40. Everything else goes on
+the kernel's 12 KiB `irq_stack`. Around `on_timer`, the entry calls
+`runtime.dx_interrupt_enter(low)`, which makes the interrupt stack's
+lowest address the limit and returns the one it replaced, and then
+`runtime.dx_interrupt_leave(limit)`, which puts it back. Between the
+two a panic, a failed check's or the stack overflow's, goes to
+`dx_panic_interrupt`: the host is told at once and the interrupted
+code is not unwound. Its cleanups, drops, cells and held mutexes are
+its own, on its own stack, and are left as they are, as for the
+switch's panics. TestBoot ticks with main's stack all but used, under
+512 bytes left above the margin, and its last tick's handler panics
+while main holds a cleanup that does not run. The interrupts used
+1,432 to 1,680 bytes of the 12,288 on the three kernels, both
+backends, release and `-fast`, leaving the margin unwritten under them.
+
 **What it does not do.**
 - **A policy of the program's own.** Priorities, or a task that sleeps
   until an event, mean writing an entry of the program's own, as

@@ -105,3 +105,18 @@ pub extern "c" fn dx_context_switch_irq(save: *mut Context, load: *Context)
 /// for the handler alone. Its name is its C symbol, the runtime's
 /// (deox_free.c).
 pub extern "c" fn dx_panic_interrupt(msg: *ffi.c_void, len: u32)
+
+/// For an interrupt's entry that runs a handler written in deox on a
+/// stack of its own (#2447): makes low, that stack's lowest address, the
+/// limit the handler's checks see, and returns the limit it replaced,
+/// which dx_interrupt_leave puts back after the handler. In between a
+/// panic tells the host at once and does not unwind the interrupted
+/// code (dx_panic_interrupt). The stack holds the margin
+/// (stack_margin) and what the handler uses. A u64 is one register on
+/// a 64-bit core and a pair on a 32-bit one. Its name is its C symbol,
+/// the runtime's (deox_free.c).
+pub extern "c" fn dx_interrupt_enter(low: u64) -> u64
+
+/// Puts back the limit dx_interrupt_enter returned, once the handler
+/// has returned.
+pub extern "c" fn dx_interrupt_leave(limit: u64)

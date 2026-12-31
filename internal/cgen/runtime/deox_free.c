@@ -409,7 +409,38 @@ static void dx_note_panic(const char *msg, size_t len) {
 #define DX_PANIC_SAY(msg, len) ((void)0)
 #endif
 
+/* How many handlers an interrupt's entry is running on a stack of its
+ * own, between dx_interrupt_enter and dx_interrupt_leave (#2447): a
+ * handler written in deox, whose checks then see that stack's limit.
+ * While it is above 0, a panic tells the host at once and does not
+ * unwind (dx_panic_interrupt): the interrupted code's cleanups, drops,
+ * cells and held mutexes are on its own stack and in its own state, not
+ * the handler's. */
+static volatile uint32_t dx_interrupt_depth;
+
+/* For an interrupt's entry, on the stack of its own whose lowest
+ * address is low, sized for the margin and the handler: makes low the
+ * limit the handler's checks see, and returns the limit it replaced,
+ * for dx_interrupt_leave. A u64 each, one register on a 64-bit core,
+ * a pair (r0 and r1, a0 and a1) on a 32-bit one. */
+uint64_t dx_interrupt_enter(uint64_t low);
+uint64_t dx_interrupt_enter(uint64_t low) {
+	uint64_t limit = (uint64_t)dx_stack_limit;
+	dx_stack_limit = (uintptr_t)low;
+	dx_interrupt_depth++;
+	return limit;
+}
+
+/* The handler has returned: the interrupted code's limit, as
+ * dx_interrupt_enter returned it, is put back. */
+void dx_interrupt_leave(uint64_t limit);
+void dx_interrupt_leave(uint64_t limit) {
+	dx_interrupt_depth--;
+	dx_stack_limit = (uintptr_t)limit;
+}
+
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
+	if (dx_interrupt_depth != 0) dx_panic_interrupt(dx_str_data(msg), (uint32_t)msg.len);
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(dx_str_data(msg), msg.len);
 	dx_note_panic(dx_str_data(msg), msg.len);
@@ -419,6 +450,7 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 }
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
+	if (dx_interrupt_depth != 0) dx_panic_interrupt(msg, (uint32_t)__builtin_strlen(msg));
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(msg, __builtin_strlen(msg));
 	dx_note_panic(msg, __builtin_strlen(msg));
