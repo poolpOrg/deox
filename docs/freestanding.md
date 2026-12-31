@@ -1255,7 +1255,15 @@ board hosts do not call, and which a host that goes on and calls
 `dx_panic_scrub` runs over the interrupt stack, where the panic was,
 not over the context's (`TestSwitchPanicInInterrupt`, a context
 holding a cleanup that would print, a secret whose wipe would, and a
-chain 2,000 links deep). `pick`'s bound, which the build prints, is
+chain 2,000 links deep). A host that goes on after it finds the
+runtime's lists let go, as after `-DDX_PANIC_NO_CLEANUP`'s panic, and
+its next panic told with no cleanup of the abandoned frames run
+(`TestFreestanding`'s irqpanicpads.dx). What the interrupt cut in the
+middle is not mended, though: a panic at a call leaves no root's push,
+no reference count's update and no block of the allocator half done,
+and an interrupt can. A host that goes on after an interrupt's panic
+starts its program afresh rather than going on in the interrupted
+context. `pick`'s bound, which the build prints, is
 6,384 bytes (`TestSwitchPickBound`): an estimate from the source, which
 no longer has to fit any margin.
 

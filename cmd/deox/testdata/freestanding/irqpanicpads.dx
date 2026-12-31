@@ -1,0 +1,32 @@
+// A panic taken in an interrupt (runtime.dx_panic_interrupt, #2447) on
+// a host that goes on after it: main holds a value whose drop prints, so
+// a cleanup of main's frame is on the runtime's chain when the panic
+// comes. The interrupt's panic runs no cleanup and leaves the frames as
+// they are, the chain's head too, which pointed into main's. The host
+// then calls after_panic, whose frames take that stack over, and which
+// panics as code does: that panic runs after_panic's own cleanup, and
+// none of main's abandoned frame, whose drop would print "main's" or
+// read a frame after_panic has written over (TestFreestanding).
+
+import "ffi"
+import "runtime"
+
+struct Loud {
+    who: string
+}
+
+fn (l: own Loud) drop() => println(f"the drop of {l.who}")
+
+fn main() {
+    let l = Loud{ who: "main's" }
+    let msg = "an interrupt panics"
+    unsafe { runtime.dx_panic_interrupt(ffi.string_data(msg), 19) }
+    println(f"not reached: {l.who}")
+}
+
+/// What the host calls once the panic has reached it.
+@export("after_panic")
+fn after_panic() {
+    let l = Loud{ who: "after_panic's" }
+    panic(f"after the panic, with {l.who} held")
+}
