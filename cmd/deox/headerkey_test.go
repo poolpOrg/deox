@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,21 @@ extern "c" fn deox_hdr_seen() -> ffi.c_int
     let mut seen: ffi.c_int = 0
     unsafe { seen = deox_hdr_seen() }
     assert(seen as int == 4, f"the values the objects were compiled with, as bits: {seen as int}")
+}
+`
+
+// headerEvery is a program that prints the values its objects were
+// compiled with, as bits (the header's deox_hdr_seen): one object of the
+// header before, a unit's as much as the runtime's, sets another bit
+// (#2426, part 2: a unit's copy is the one that counts).
+const headerEvery = `import "ffi"
+
+extern "c" fn deox_hdr_seen() -> ffi.c_int
+
+fn main() {
+    let mut seen: ffi.c_int = 0
+    unsafe { seen = deox_hdr_seen() }
+    println(f"{seen as int}")
 }
 `
 
@@ -92,14 +108,19 @@ func TestEditedHeaderRebuilds(t *testing.T) {
 				}
 			}
 			root := t.TempDir()
-			pkg := filepath.Join(root, "prog")
-			if err := os.MkdirAll(pkg, 0o755); err != nil {
-				t.Fatal(err)
+			pkg, every := filepath.Join(root, "prog"), filepath.Join(root, "every")
+			for _, d := range []string{pkg, every} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
 			}
 			for name, text := range map[string]string{"main.dx": headerProgram, "main_test.dx": headerTest} {
 				if err := os.WriteFile(filepath.Join(pkg, name), []byte(text), 0o644); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if err := os.WriteFile(filepath.Join(every, "main.dx"), []byte(headerEvery), 0o644); err != nil {
+				t.Fatal(err)
 			}
 			hdr := filepath.Join(root, "x.h")
 			env := append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS=-include "+hdr)
@@ -120,6 +141,24 @@ func TestEditedHeaderRebuilds(t *testing.T) {
 				out, err := exec.Command(bin).CombinedOutput()
 				if want := string(rune('0'+v)) + "\n"; err != nil || string(out) != want {
 					t.Errorf("with the header edited to return %d, the program printed %q (%v), want %q: the cache gave the objects of the header before", v, out, err, want)
+				}
+				// Every object of a build of the header as it is, the
+				// units' (through the frame measure, and on the LLVM
+				// backend the C unit's bitcode) as well as the runtime's,
+				// in a release build and a debug one, whose units are
+				// compiled in directories of their own.
+				for _, mode := range []string{"release", "debug"} {
+					args := []string{"build", "-backend=" + backend, "-o", bin + "-every", every}
+					if mode == "debug" {
+						args = append(args[:1], append([]string{"-g"}, args[1:]...)...)
+					}
+					if out, err := run(args...); err != nil {
+						t.Fatalf("%s build of every with the header at %d: %v\n%s", mode, v, err, out)
+					}
+					out, err := exec.Command(bin + "-every").CombinedOutput()
+					if want := fmt.Sprintf("%d\n", 1<<v); err != nil || string(out) != want {
+						t.Errorf("%s build with the header at %d: its objects were compiled with the values %q as bits (%v), want %q: the cache gave a unit's object of the header before", mode, v, out, err, want)
+					}
 				}
 				// deox test: the test passes with the header at 2 in every
 				// object of the test program, its cached runtime's too.
@@ -279,5 +318,99 @@ func shadowRow(t *testing.T, std, order, backend string) {
 		if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != want {
 			t.Errorf("build %d printed %q (%v), want %q: with a/x.h put ahead of b/x.h, the cache gave the object of b's", i+1, out, err, want)
 		}
+	}
+}
+
+// writeShadow writes dir/stdint.h at v: the system's stdint.h, through
+// #include_next, and the header's lines of writeHeader, once a unit. In
+// a directory of $CPATH it is the stdint.h every compile of a build
+// includes, with nothing among $DEOX_CFLAGS to name it. Its size is the
+// same for every v, and its time is kept as writeHeader keeps it.
+func writeShadow(t *testing.T, dir string, v int) {
+	t.Helper()
+	path := filepath.Join(dir, "stdint.h")
+	writeHeader(t, path, v)
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := "#include_next <stdint.h>\n#ifndef DEOX_SHADOW_H\n#define DEOX_SHADOW_H\n" + string(body) + "#endif\n"
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestHeaderEnvRebuilds: what the compiler reads by its environment, or
+// by a response file, is keyed as what $DEOX_CFLAGS names is (#2426):
+//   - cpath-edit: a stdint.h in a directory of $CPATH, which every
+//     compile includes ahead of the system's, edited in place;
+//   - cpath-change: $CPATH set to another directory, whose stdint.h
+//     says another value, the first unchanged;
+//   - response-file: DEOX_CFLAGS=@flags.rsp, the file edited to
+//     -include another header.
+//
+// Each build into one cache must hold every object of the header as it
+// is (headerEvery's bits), the units' as well as the runtime's.
+func TestHeaderEnvRebuilds(t *testing.T) {
+	t.Parallel()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []string{"cpath-edit", "cpath-change", "response-file"} {
+		t.Run(row, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			every, a, b := filepath.Join(root, "every"), filepath.Join(root, "a"), filepath.Join(root, "b")
+			for _, d := range []string{every, a, b} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(every, "main.dx"), []byte(headerEvery), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			rsp := filepath.Join(root, "flags.rsp")
+			// What each build reads: step v's environment and files.
+			step := func(v int) []string {
+				switch row {
+				case "cpath-edit":
+					writeShadow(t, a, v)
+					return []string{"CPATH=" + a}
+				case "cpath-change":
+					d := map[int]string{1: a, 2: b}[v]
+					writeShadow(t, d, v)
+					return []string{"CPATH=" + d}
+				}
+				hdr := filepath.Join(root, fmt.Sprintf("x%d.h", v))
+				writeHeader(t, hdr, v)
+				if err := os.WriteFile(rsp, []byte("-include "+hdr+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return []string{"DEOX_CFLAGS=@" + rsp}
+			}
+			bin := filepath.Join(root, "every.bin")
+			for _, v := range []int{1, 2} {
+				extra := step(v)
+				settle()
+				cmd := exec.Command(driver(t), "build", "-backend=c", "-o", bin, every)
+				cmd.Dir = root
+				cmd.Env = append(append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS=", "CPATH=", "C_INCLUDE_PATH="), extra...)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("build %d: %v\n%s", v, err, out)
+				}
+				out, err := exec.Command(bin).CombinedOutput()
+				if want := fmt.Sprintf("%d\n", 1<<v); err != nil || string(out) != want {
+					t.Errorf("build %d: its objects were compiled with the values %q as bits (%v), want %q: the cache gave an object of what the compiler read before", v, out, err, want)
+				}
+			}
+		})
 	}
 }
