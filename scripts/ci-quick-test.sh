@@ -757,13 +757,47 @@ if [ "$(sed -n '/^  quick:/,/^    steps:/p' .github/workflows/ci.yml | grep -cE 
 	echo "FAIL: ci.yml does not carry quick's weights_1 to 8 outputs to all checks" >&2
 	status=1
 fi
-# A workflow value that is a bare ${{ }} holding " #": YAML reads the
-# " #" as a comment's start and cuts the expression, which GitHub then
-# refuses as a workflow file issue, with no job run (#2435's first
-# outputs push, run 52903915184). Such a value is quoted.
-# shellcheck disable=SC2016 # the pattern is the workflows' text
-bad=$(grep -nE '^[^#]*: \$\{\{[^}]* #' .github/workflows/*.yml || true)
-[ -z "$bad" ] || { echo "FAIL: a workflow's unquoted \${{ }} holds \" #\", a YAML comment that cuts it; quote the value: $bad" >&2; status=1; }
+# A workflow file GitHub will not load is no run at all, not a red one
+# (#2435's 6648f0632: run 52903915184, "a workflow file issue", no job).
+# The cheap part of that class, with what the runners have:
+# - every .github workflow and action file loads as YAML;
+# - each ${{ }} in a loaded string is closed in that string, which
+#   catches an expression YAML cut short (an unquoted " #" begins a
+#   comment: that run's WEIGHTS value);
+# - each ${{ }} is closed on its own line.
+# What GitHub's own checker adds (its schema, an expression's names and
+# functions, a job's needs) is actionlint's, which no runner here has;
+# a pull request touching these files shows it by its run having jobs.
+gh_yml=$(git ls-files .github | grep -E '\.ya?ml$')
+# shellcheck disable=SC2086 # the files, one word each
+bad=$(awk '{ o = gsub(/\$\{\{/, "&"); c = gsub(/\}\}/, "&"); if (o != c) print FILENAME ":" FNR ": " $0 }' $gh_yml)
+[ -z "$bad" ] || { echo "FAIL: a .github file's \${{ }} is not closed on its line: $bad" >&2; status=1; }
+if python3 -c 'import yaml' 2> /dev/null; then
+	# shellcheck disable=SC2086 # the files, one word each
+	bad=$(python3 - $gh_yml <<'PY'
+import re, sys, yaml
+whole = re.compile(r"\$\{\{.*?\}\}", re.S)
+def walk(x, f, path):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            walk(k, f, path)
+            walk(v, f, path + [str(k)])
+    elif isinstance(x, list):
+        for i, v in enumerate(x):
+            walk(v, f, path + [str(i)])
+    elif isinstance(x, str) and "${{" in whole.sub("", x):
+        print(f"{f}: {'.'.join(path)}: an expression not closed in its value: {x[:80]!r}")
+for f in sys.argv[1:]:
+    try:
+        walk(yaml.safe_load(open(f)), f, [])
+    except yaml.YAMLError as e:
+        print(f"{f}: does not load as YAML: {str(e).splitlines()[0]}")
+PY
+)
+	[ -z "$bad" ] || { echo "FAIL: a .github file GitHub would not load: $bad" >&2; status=1; }
+else
+	echo "ci-quick-test: python3 has no yaml module here: the .github files' YAML load is not checked (the line check above ran)" >&2
+fi
 # The shard's pace: every test half again as slow, and one at 2.05
 # times its weight raw (0886093eb's TestUIFocusBrowser, 76 s against 37
 # on a shard at 1.46), passes; the same test with the shard at pace 1
