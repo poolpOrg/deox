@@ -24,6 +24,8 @@ library cmd/deox/audit_test.go TestAuditWeb
 library cmd/deox/branchenv_test.go TestBranchEnv
 library cmd/deox/browser_test.go TestWebBrowser
 library cmd/deox/cacheplace_test.go TestCacheEntryStaysUnderAnArchiver
+library cmd/deox/cachewhy_test.go TestCacheLs
+library cmd/deox/cachewhy_test.go TestCacheWhy
 library cmd/deox/carchive_test.go greetHost
 library cmd/deox/carchive_test.go TestCArchiveCTypes
 library cmd/deox/carchive_test.go TestCArchiveMainThread

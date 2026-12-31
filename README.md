@@ -260,6 +260,7 @@ deox gdb-script                  print the path of the script that makes gdb sho
 deox lldb-script                 the same for lldb
 deox version                     print the version, the commit and date it was built from, and the toolchain it will use
 deox env [NAME]                  print the cache directory, the standard library, the target and the C compiler in use
+deox cache ls|why PATH           list what the build cache holds, or say why a build of the program at PATH would take its objects or not
 deox clean                       empty the build cache; -modcache also removes the fetched dependencies
 deox completion SHELL            print a completion script for bash, zsh or fish
 deox help [COMMAND]              print this list, or the flags of one command

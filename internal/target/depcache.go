@@ -635,3 +635,76 @@ func (d *DepCache) record(key1 string, set depSet) {
 		os.Remove(tmp)
 	}
 }
+
+// A SetWhy is what one set a manifest records for an object's first key
+// says now (DepCache.Why), for `deox cache why` (#2506).
+type SetWhy struct {
+	// Object is the set's object, "" when it is gone from the cache.
+	Object string
+	// Holds is whether the set's files read as they did, so that its
+	// object is the one a build takes.
+	Holds bool
+	// Files is how many files the set holds, absent names included.
+	Files int
+	// Appeared are the names that were absent, a header a later one
+	// along the search directories would be shadowed by, and are there
+	// now; Gone the files that were read and are not.
+	Appeared, Gone []string
+	// Changed are the files whose time of last write or change time is
+	// after the set's object was written: the manifest keeps one digest
+	// a set, not one a file, so which file differs is told by the times
+	// (an edit that keeps a file's size and time of last write still
+	// sets its change time).
+	Changed []string
+}
+
+// Why says what each set recorded for key1 says now, reading the set's
+// files as a build's lookup does and writing nothing, not even the
+// in-use marks Object sets: whether it holds, and when not, which of
+// its files appeared, went, or changed after the object was written
+// (#2506). None when key1 has no manifest.
+func (d *DepCache) Why(objDir, key1, ext string) []SetWhy {
+	data, err := os.ReadFile(filepath.Join(d.dir, key1))
+	if err != nil {
+		return nil
+	}
+	var out []SetWhy
+	for _, set := range parseManifest(data) {
+		w := SetWhy{Files: len(set.files)}
+		var objTime time.Time
+		obj := filepath.Join(objDir, key1+"-"+set.digest+ext)
+		if st, err := os.Stat(obj); err == nil && st.Size() > 0 {
+			w.Object, objTime = obj, st.ModTime()
+		}
+		if digest, ok := d.digest(set.files); ok && digest == set.digest && w.Object != "" {
+			w.Holds = true
+			out = append(out, w)
+			continue
+		}
+		for _, f := range set.files {
+			if p, absent := strings.CutPrefix(f, absentPrefix); absent {
+				if _, err := os.Lstat(p); err == nil {
+					w.Appeared = append(w.Appeared, p)
+				}
+				continue
+			}
+			st, err := os.Stat(f)
+			if err != nil {
+				w.Gone = append(w.Gone, f)
+				continue
+			}
+			if objTime.IsZero() {
+				continue
+			}
+			changed := st.ModTime().After(objTime)
+			if ct, ok := changeTimeOf(st); ok && ct.After(objTime) {
+				changed = true
+			}
+			if changed {
+				w.Changed = append(w.Changed, f)
+			}
+		}
+		out = append(out, w)
+	}
+	return out
+}

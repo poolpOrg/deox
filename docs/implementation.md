@@ -225,7 +225,11 @@ The full list of commands is in the [README](../README.md#commands), and
 compiler it will run, `deox env` what it resolved from the environment
 (the cache, the standard library, the target), `deox run FILE ARGS`
 builds into the cache and runs (and `deox FILE.dx ARGS` is the same, so
-a file whose first line is `#!/usr/bin/env deox` is a script), and `deox clean` empties the cache.
+a file whose first line is `#!/usr/bin/env deox` is a script), `deox
+cache ls` lists what the cache holds and `deox cache why PATH` says, of
+each key a build of PATH looks up, whether it is there and why not,
+reading the cache and writing nothing (#2506), and `deox clean` empties
+the cache.
 `deox fmt -l` (or `-check`) lists the files that are not formatted and
 `-d` prints the diff, both with status 1 when there are any; `deox fmt
 -` formats standard input, for an editor. `deox fix PATH` makes the
