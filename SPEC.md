@@ -5792,7 +5792,12 @@ not include the header: what it declares reaches each unit as the
 binding, its macros as constants and its structs with their layout, so
 an edit of the header, or of one it includes, that changes them changes
 the unit's text and so its key, and one that does not changes no object
-(TestOwnHeaderRebuilds, #2426). A binding is kept for as
+(TestOwnHeaderRebuilds, #2426). That holds from one `deox build`, `run`
+or `test` to the next, each of which binds a header once. A gap, as of
+31 December 2026 (#2426): a `deox repl` session keeps a header's binding
+by the header's own path, size and time, below, and builds each input
+with it, so an edit of a header it includes, or one that keeps the
+header's size and time, is not seen until the session starts again. A binding is kept for as
 long as the process runs, by the header's path, size and time, so a
 language server reads each header once. Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
