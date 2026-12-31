@@ -36,9 +36,19 @@ func TestSwitchIrqSum(t *testing.T) {
 			t.Skipf("no %s", tool)
 		}
 	}
-	// The core's frame with the FPU registers and the entry's saves on the
-	// Cortex-M33; the entry's 128 bytes on riscv32.
-	saves := map[string]int{"arm": 104 + 64 + 40, "riscv32": 128}
+	// What stays on a context's stack for an interrupt, constants of the
+	// cores and of the entries' own code: on the Cortex-M33 the core's
+	// frame with the FPU registers (104, architectural) and PendSV's
+	// stores (s16-s31, 64; r4-r11 and lr and a word of padding, 40); on
+	// riscv32 the entry's 128.
+	type save struct {
+		total int
+		what  string
+	}
+	saves := map[string]save{
+		"arm":     {104 + 64 + 40, "the core's FPU frame 104 + PendSV's stores 64 + 40"},
+		"riscv32": {128, "the trap entry's stores 128"},
+	}
 	boardRigs(t, []string{"cortexm33", "virt"}, func(r *boardRig) {
 		obj := filepath.Join(r.dir, "switchdeep-sum.o")
 		src, _ := filepath.Abs("testdata/freestanding/switchdeep")
@@ -58,10 +68,12 @@ func TestSwitchIrqSum(t *testing.T) {
 				irq, irqPath = d, p
 			}
 		}
+		// The package's 2 KiB (switch.interrupt_stack_bytes, a constant),
+		// less the 1 KiB kept for a host's handlers and nesting.
 		own := 2048 - 1024
-		r.t.Logf("%s, %s: the interrupt stack's deepest chain %d bytes, of the package's %d: %s", r.chip.Machine, r.backend, irq, own, irqPath)
+		r.t.Logf("%s, %s: the interrupt stack: its deepest chain, measured from this build's frames, %d bytes, of the package's own share %d (2,048 less the host's 1,024, constants): room %d; the chain: %s", r.chip.Machine, r.backend, irq, own, own-irq, irqPath)
 		if irq > own {
-			r.t.Errorf("%s: the interrupt's chain is %d bytes, over the %d the package keeps of its interrupt stack: %s", r.chip.Machine, irq, own, irqPath)
+			r.t.Errorf("%s: the interrupt's chain, measured, grew to %d bytes, %d over the package's own share of its interrupt stack, %d: %s", r.chip.Machine, irq, irq-own, own, irqPath)
 		}
 		deepC, cPath := 0, ""
 		for f := range g.calls {
@@ -73,10 +85,15 @@ func TestSwitchIrqSum(t *testing.T) {
 		}
 		margin := int(framesplit.FreeMargin(nil))
 		leaf := cgen.FreeLeafBudget
-		used := max(leaf, deepC) + saves[r.tg.Arch]
-		r.t.Logf("%s, %s: the margin's use %d = max(leaf budget %d, the runtime's deepest C chain %d: %s) + the entry's saves %d, of %d", r.chip.Machine, r.backend, used, leaf, deepC, cPath, saves[r.tg.Arch], margin)
+		sv := saves[r.tg.Arch]
+		used := max(leaf, deepC) + sv.total
+		r.t.Logf("%s, %s: a context's margin: max(the leaf budget %d, cgen's constant; the runtime's deepest C chain %d, measured: %s) + the saves %d, constants (%s) = %d, of the margin %d (deox_free.h's DX_STACK_MARGIN, a constant): room %d", r.chip.Machine, r.backend, leaf, deepC, cPath, sv.total, sv.what, used, margin, margin-used)
 		if used > margin {
-			r.t.Errorf("%s: what may run in a context's margin, %d bytes, is over it, %d", r.chip.Machine, used, margin)
+			grew := "the leaf budget or the saves, constants, grew, or the margin shrank"
+			if deepC > leaf {
+				grew = "the runtime's deepest C chain, measured, grew past the leaf budget"
+			}
+			r.t.Errorf("%s: what may run in a context's margin, %d bytes, is %d over it, %d: %s", r.chip.Machine, used, used-margin, margin, grew)
 		}
 	})
 }
