@@ -1369,6 +1369,18 @@ if 'ci-test.sh ./internal/target -timeout' not in runs:
 for t in ('TestEditedHeaderRebuilds', 'TestSDKRootRebuilds', 'TestScriptCache', 'TestObjectKey', 'TestDebugObjectsOneContent'):
     if not any('ci-test.sh ./cmd/deox' in st.get('run', '') and t in st.get('run', '') for st in jobs['macos']['steps']):
         bad.append("the macos job does not run cmd/deox's " + t)
+# Each allowed skip of the cache step is a skip its test has.
+import re, subprocess
+for st in jobs['macos']['steps']:
+    if 'the build cache and its keys' in st.get('name', ''):
+        for alt in st.get('env', {}).get('ALLOW_SKIPS', '').split('|'):
+            m = re.match(r'\^(Test\w+): (.*)\$$', alt)
+            if not m:
+                bad.append('the cache step allows a skip not of the form ^TestX: reason$: ' + alt)
+                continue
+            src = subprocess.run(['git', 'grep', '-hF', m.group(2), '--', 'cmd/deox/*_test.go'], capture_output=True, text=True).stdout
+            if 't.Skip' not in src:
+                bad.append('the cache step allows a skip no cmd/deox test has: ' + alt)
 on = w.get('on', w.get(True))
 if 'tests' not in on['workflow_dispatch']['inputs']:
     bad.append('apple.yml has no tests input')

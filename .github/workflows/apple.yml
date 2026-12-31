@@ -258,6 +258,9 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CI_TEST_LOG: test-macos-cache.log
+          # TestCacheIsPerTarget's stand-in cross compiler is the system
+          # one, whose headers pass for linux only (gpu's review of #2486).
+          ALLOW_SKIPS: '^TestCacheIsPerTarget: the stand-in cross compiler is the system compiler, whose headers pass for linux only$'
         run: scripts/ci-test.sh ./cmd/deox -timeout 20m -run '^(TestStaticArchive[A-Za-z0-9_]*|TestDefaultLinkIsKept|TestLinkInputs[A-Za-z0-9_]*|TestOwnHeaderRebuilds|TestHeader[A-Za-z0-9_]*|TestEditedHeaderRebuilds|TestSDKRootRebuilds|TestScriptCache[A-Za-z0-9_]*|TestScriptEnv[A-Za-z0-9_]*|TestDebugObjectsOneContent|TestObjectKey[A-Za-z0-9_]*|TestCache[A-Za-z0-9_]*|TestFastCache|TestDebugCache)$'
       - name: Kernels on MoltenVK
         # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
