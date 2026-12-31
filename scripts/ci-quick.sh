@@ -925,9 +925,12 @@ ere_quote() {
 # found in $PATH"), a line "TestX tool…" each: a test that wants a host
 # tool and fails without it, where it should skip (t.Skipf("no %s")),
 # so that the tools pass runs it (#2388, #2396, #2446). go test -v
-# prints a test's output under its === RUN, NAME or CONT line.
+# prints a test's output under its === RUN, NAME or CONT line. RUNNING,
+# a second argument, names tests a timeout cut, which count as failed:
+# go test -v prints a subtest's --- FAIL only when its parent ends, and
+# a parent the timeout cut never does (asm's probe on #2469).
 missing_tools() {
-	awk '
+	awk -v running=" ${2:-} " '
 		/^=== (RUN|NAME|CONT) / { cur = $3; sub(/\/.*/, "", cur); next }
 		/executable file not found in \$PATH/ {
 			tool = $0
@@ -941,9 +944,15 @@ missing_tools() {
 			}
 			next
 		}
-		/^--- FAIL: / { failed[$3] = 1 }
-		END { for (t in tools) if (t in failed) print t, tools[t] }
+		/^ *--- FAIL: / { n = $3; sub(/\/.*/, "", n); failed[n] = 1 }
+		END { for (t in tools) if ((t in failed) || index(running, " " t " ")) print t, tools[t] }
 	' "$1" | sort
+}
+
+# missing_line MISSING: the line for missing_tools' tests.
+missing_line() {
+	awk '{ t = $1; $1 = ""; sub(/^ /, ""); printf "%s%s failed with a tool not found (%s)", (NR > 1 ? "; " : ""), t, $0 }' <<< "$1"
+	printf '%s' ": a test that needs a tool skips without it, t.Skipf(\"no %s\", tool) when exec.LookPath finds none, and the pass with its job's tools will run it; if the tool is not why it failed, its log says what is"
 }
 test_failure() {
 	local rc=$1 allow=$2 log=$3 skipped=$4 why=() names
@@ -1013,7 +1022,9 @@ go_test() {
 	# Its output to standard error: the edited part's standard output
 	# is for ci.yml ($GITHUB_OUTPUT).
 	local rc=0
-	ALLOW_SKIPS=$allow CI_TEST_LOG=$log "${wrap[@]}" "$ci_test" "$@" < /dev/null >&2 || rc=$?
+	local json=''
+	[ -z "${go_test_cap:-}" ] || json=$log.json
+	ALLOW_SKIPS=$allow CI_TEST_LOG=$log CI_TEST_JSON=$json "${wrap[@]}" "$ci_test" "$@" < /dev/null >&2 || rc=$?
 	skipped=$(awk '
 		/^=== (RUN|NAME|CONT) / { cur = $3; next }
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
@@ -1028,7 +1039,30 @@ go_test() {
 	# said "did not pass here" of each test after the cut, one line
 	# each, and the cause was in none of them).
 	local t q cut=
-	if [[ $kind == edited* ]] && grep -q '^panic: test timed out after' "$log"; then
+	if [ -n "${go_test_cap:-}" ] && grep -q '^panic: test timed out after' "$log"; then
+		# A draft's look ahead (draft_first) under its cap: what did not
+		# finish is not checked here, never a failure; the ready run's
+		# first pass runs it whole. A test that failed before the cap
+		# still fails: go test -json's fail events (a subtest's, though
+		# the cap cut its parent), and a test the cap cut whose output
+		# says a tool was not found, named as the first pass names it.
+		local late capmiss rest_late capfailed=''
+		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
+		capmiss=''
+		[ "$kind" = "edited by this change, before any install" ] && capmiss=$(missing_tools "$log" "$late")
+		[ -z "$capmiss" ] || fail_run "$kind: go test $1: $(missing_line "$capmiss")"
+		rest_late=$(tr ' ' '\n' <<< "$late" | grep -vxF -f <(cut -d' ' -f1 <<< "${capmiss:-^}") | paste -sd' ')
+		[ -z "$rest_late" ] || echo "::notice title=not checked here::$rest_late did not finish in this draft check's $go_test_cap: not checked here; the ready run's first pass runs it whole"
+		if [ -s "$json" ]; then
+			capfailed=$(jq -r 'select(.Action == "fail" and .Test != null) | .Test' "$json" 2> /dev/null | sort -u | paste -sd' ')
+		else
+			capfailed=$(awk '/^ *--- FAIL: / { print $3 }' "$log" | sort -u | paste -sd' ')
+		fi
+		[ -n "$capfailed" ] || rc=0
+	fi
+	if [ -n "${go_test_cap:-}" ] && [ "$rc" -eq 0 ]; then
+		:
+	elif [ -z "${go_test_cap:-}" ] && [[ $kind == edited* ]] && grep -q '^panic: test timed out after' "$log"; then
 		local late after='' which="the edited tests"
 		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
 		[[ $kind == *"with its job's tools"* ]] && which="the edited tests' retry, with their job's tools,"
@@ -1042,6 +1076,35 @@ go_test() {
 			grep -qxF -- "${t%%/*}" <<< "${late// /$'\n'}" || after+="${after:+ }$t"
 		done
 		fail_run "$kind: go test $1: $which ran out of time ($(grep -m1 -o 'timed out after [0-9a-z.]*' "$log" | sed 's/timed out after //')): ${late:-one of them} did not finish${after:+, and $(wc -w <<< "$after") did not start: $after}. A pull request's quick tier runs an edited test whole: one test this long is main's to run (scripts/ci-slow-tests.txt), so leave its file's change to main's run or split the change; many that add up to it are the CI lane's to share out (edited_spread)"
+		# A test it cut whose output says a tool was not found: its
+		# subtest's FAIL never printed (the parent did not end), and the
+		# line above names only the cut. Before any install, the first
+		# pass's line too.
+		local cutmiss=''
+		[ "$kind" = "edited by this change, before any install" ] && cutmiss=$(missing_tools "$log" "$late")
+		[ -z "$cutmiss" ] || fail_run "$kind: go test $1: $(missing_line "$cutmiss")"
+	elif [ -n "${go_test_cap:-}" ]; then
+		# The draft check's failure: its tool line once (the cap's branch
+		# may have said it), then test_failure's line less its "timed
+		# out" part, which is the cap's and a notice, with every failed
+		# test named, a subtest's too (the cap's fail events).
+		local missing=${capmiss:-} part rest='' generic seen=0
+		if [ -z "$missing" ] && [ "$kind" = "edited by this change, before any install" ]; then
+			missing=$(missing_tools "$log")
+			[ -z "$missing" ] || fail_run "$kind: go test $1: $(missing_line "$missing")"
+		fi
+		generic=$(test_failure "$rc" "$allow" "$log" "$skipped")
+		while IFS= read -r part; do
+			[ -n "$part" ] || continue
+			[[ $part == "timed out after "* ]] && continue
+			if [[ $part == "failed: "* ]] && [ -n "${capfailed:-}" ]; then
+				part="failed: $capfailed"
+				seen=1
+			fi
+			rest+=${rest:+; }$part
+		done <<< "${generic//; /$'\n'}"
+		[ "$seen" = 1 ] || [ -z "${capfailed:-}" ] || rest="failed: $capfailed${rest:+; }$rest"
+		[ -z "$rest" ] || fail_run "$kind: go test $1: $rest"
 	elif [ "$rc" -ne 0 ]; then
 		# Before any install, a test that fails for a tool it cannot find
 		# is told so, once: the tools pass would have run it, had it
@@ -1049,7 +1112,7 @@ go_test() {
 		local missing=''
 		[ "$kind" = "edited by this change, before any install" ] && missing=$(missing_tools "$log")
 		if [ -n "$missing" ]; then
-			fail_run "$kind: go test $1: $(awk '{ t = $1; $1 = ""; sub(/^ /, ""); printf "%s%s failed with a tool not found (%s)", (NR > 1 ? "; " : ""), t, $0 }' <<< "$missing"): a test that needs a tool skips without it, t.Skipf(\"no %s\", tool) when exec.LookPath finds none, and the pass with its job's tools will run it; if the tool is not why it failed, its log says what is"
+			fail_run "$kind: go test $1: $(missing_line "$missing")"
 			# The rest of test_failure's line stays: another test's
 			# failure, a build failure, a timeout, a skip not allowed.
 			local part rest='' generic
@@ -1078,8 +1141,9 @@ go_test() {
 		grep -qE -- "^ *--- SKIP: $q " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$q: " <<< "$skipped")" && continue
 		fail_run "$kind: $t did not pass here: it failed, skipped, or did not run"
 	done
-	# A weightless driver test this long (weights_note).
-	if [[ $kind == edited* ]] && [ "$1" = ./cmd/deox ]; then
+	# A weightless driver test this long (weights_note); not from a
+	# draft's capped look ahead, whose ready run says it.
+	if [[ $kind == edited* ]] && [ "$1" = ./cmd/deox ] && [ -z "${go_test_cap:-}" ]; then
 		weights_note "$log"
 	fi
 	# The log, for arm64_fixtures to read each subtest's line in.
@@ -2045,6 +2109,35 @@ editors_part() {
 	rm -f -- "$list"
 }
 
+# draft_first: on a draft (ci.yml's quick-lint, before its ready run),
+# the edited tests of cmd/deox as the ready run's first pass runs them:
+# on the runner image's PATH, before any install, so that a test that
+# fails there (a missing tool it should skip for: missing_tools) shows
+# on the draft, not on the ready run (#2388, #2396, #2446, #2454). Under
+# a cap of draft_cap: a test past it is not checked here, a notice, and
+# never a failure. Only when the change edits a cmd/deox test file.
+draft_cap=3m
+draft_first() {
+	local names
+	if ! grep -qE '^cmd/deox/[^/]+_test\.go$' <<< "$changed"; then
+		echo "no cmd/deox test file changed: no draft look at its edited tests" >&2
+		return
+	fi
+	names=$(edited ./cmd/deox | paste -sd'|')
+	if [ -z "$names" ]; then
+		echo "no cmd/deox test is edited: no draft look at its edited tests" >&2
+		return
+	fi
+	# Which source the cap reads, said: jq on the runner (GitHub's
+	# ubuntu-24.04 has it) or, without, -v's FAIL lines (ci-test.sh).
+	if command -v jq > /dev/null 2>&1; then
+		echo "draft check: what failed before the cap is read from go test -json's events"
+	else
+		echo "draft check: no jq here: what failed before the cap is read from go test -v's FAIL lines, which do not show a subtest's failure inside a parent the cap cut, but for a tool not found"
+	fi
+	go_test_cap=$draft_cap go_test_expect='' go_test "edited by this change, before any install" . ./cmd/deox -timeout "$draft_cap" -run "^($names)\$"
+}
+
 fixtures() {
 	if frontend_changed; then
 		run go test -timeout 5m ./internal/checker -run "^$1\$"
@@ -2056,7 +2149,7 @@ fixtures() {
 # The testdata readers, once (testdata_readers: git grep and go run):
 # for the parts that run tests.
 readers=
-case "$part" in unit | edited | heavy | all) readers=$(testdata_readers) ;; esac
+case "$part" in unit | edited | draft-first | heavy | all) readers=$(testdata_readers) ;; esac
 
 case "$part" in
 lint) lint ;;
@@ -2066,11 +2159,12 @@ heavy-any) heavy_any ;;
 editors-any) editors_any ;;
 editors) editors_part ;;
 edited) edited_first; cp -- "$reasons" "$edited_state/reasons" 2> /dev/null ;;
+draft-first) draft_first ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
 all) lint; unit; fixtures TestOK; fixtures TestErrors; editors_part ;;
 *)
-	echo "the part is lint, edited, unit, heavy, heavy-any, editors, editors-any, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, edited, draft-first, unit, heavy, heavy-any, editors, editors-any, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac

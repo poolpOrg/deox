@@ -274,6 +274,10 @@ func TestDebugFlagsKeepRelativePaths(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, "inc", "pre.h"), []byte("#define DX_TEST_PRE 1\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
+			// A header written just before a compile leaves its object,
+			// the bitcode looked for below, out of the cache (#2426's
+			// changeSlack).
+			settle()
 			cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", filepath.Join(root, "prog"), prog)
 			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS=-g -include inc/pre.h")

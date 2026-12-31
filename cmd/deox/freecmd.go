@@ -253,7 +253,7 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 		clang = "clang"
 	}
 	args := append([]string{"--target=" + tgt.Triple(), level, "-Wno-override-module"}, tgt.ArchFlags()...)
-	for _, f := range strings.Fields(os.Getenv("DEOX_CFLAGS")) {
+	for _, f := range userCFlags() {
 		if strings.HasPrefix(f, "-m") {
 			args = append(args, f)
 		}

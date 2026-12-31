@@ -629,6 +629,16 @@ jobs:
         with:
           name: quick
       - run: scripts/ci-quick.sh lint - < "$RUNNER_TEMP/changed.txt"
+      # On a draft, the edited tests of cmd/deox as its ready run's first
+      # pass will run them, on this image's PATH before any install
+      # (scripts/ci-quick.sh draft-first): a test that fails for a tool
+      # it should skip for shows here, not on the ready run. Under a
+      # 3-minute cap; past it, a notice and never a failure. Not on a
+      # quick dispatch, which the changes job calls ready (it has no pull
+      # request) and which runs the whole quick tier.
+      - name: The edited driver tests, as the ready run's first pass runs them
+        if: ${{ !cancelled() && needs.changes.outputs.ready != 'true' }}
+        run: scripts/ci-quick.sh draft-first - < "$RUNNER_TEMP/changed.txt"
       # The grammar under editors/ against the change (scripts/ci-quick.sh
       # editors): ./editors whole when editors/ changed (#2160's grammar
       # reached the merge with no pull-request job running it), else
