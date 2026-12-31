@@ -1,9 +1,11 @@
 package testrun
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -32,7 +34,9 @@ func TestMain(m *testing.M) {
 // of $DEOX_FRAMES_MASKS, each with DEOX_CPU set to the mask and within
 // $DEOX_FRAMES_MASK_LIMIT, the rest of its environment its own less
 // those two. Each run's output is between a MASKRUN line and a MASKEND
-// line, which names the mask and says "ok" or how the run ended. It is
+// line, which names the mask and says "ok" or how the run ended, a
+// corpus's with the input it failed on (Run keeps a fuzz process's last
+// "input" line alone, which would be the last mask's). It is
 // 1 when a run did not end well, 2 when it was given nothing to run.
 func maskRunner(argv []string) int {
 	var masks []string
@@ -62,10 +66,12 @@ func maskRunner(argv []string) int {
 		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 		cmd.Env = append(env[:len(env):len(env)], "DEOX_CPU="+m)
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stdout
+		w := &inputLine{w: os.Stdout}
+		cmd.Stdout, cmd.Stderr = w, w
 		cmd.WaitDelay = time.Second
 		err := cmd.Run()
 		cancel()
+		w.end()
 		how := "ok"
 		switch {
 		case ctx.Err() == context.DeadlineExceeded:
@@ -75,12 +81,49 @@ func maskRunner(argv []string) int {
 		}
 		if how != "ok" {
 			status = 1
+			if w.last != "" {
+				how += "; " + w.last
+			}
 		}
 		// After a newline of its own: the run's last line may have had
 		// none, and Run drops the empty line this leaves.
 		fmt.Printf("\nMASKEND %s %s\n", strconv.Quote(m), how)
 	}
 	return status
+}
+
+// inputLine passes what a run writes on to w and keeps the last line
+// that names a fuzz input, "input FILE", as the corpus engine writes it
+// before each input.
+type inputLine struct {
+	w    io.Writer
+	part []byte
+	last string
+}
+
+func (l *inputLine) Write(p []byte) (int, error) {
+	l.part = append(l.part, p...)
+	for {
+		i := bytes.IndexByte(l.part, '\n')
+		if i < 0 {
+			break
+		}
+		l.line(string(l.part[:i]))
+		l.part = l.part[i+1:]
+	}
+	return l.w.Write(p)
+}
+
+// end takes a last line with no newline.
+func (l *inputLine) end() {
+	l.line(string(l.part))
+	l.part = nil
+}
+
+func (l *inputLine) line(s string) {
+	if strings.HasPrefix(s, "input ") {
+		l.last = s
+	}
 }
 
 // maskRun is what the runs under one DEOX_CPU mask wrote, and how those
@@ -220,9 +263,15 @@ fn mask() -> string {
 }
 
 @fuzz fn fuzz_fails_under_none(data: string) {
-    assert(mask() != "none", f"fuzz under none, {data.len()} bytes")
+    assert(!(mask() == "none" && data == "bad"), "bad under none")
 }
 `,
+		// The input that fails is not the corpus's last, and its mask
+		// not the last mask: its "input" line is the one to keep
+		// (rename's review).
+		"testdata/fuzz/fuzz_fails_under_none/a_good": "good",
+		"testdata/fuzz/fuzz_fails_under_none/b_bad":  "bad",
+		"testdata/fuzz/fuzz_fails_under_none/c_good": "good",
 	})
 	masks := []string{"", "none", "-aes"}
 	runs, res, out, err := runMasks(t, Options{StdRoot: "../../std", Timeout: 3 * time.Second}, dir, masks)
@@ -270,14 +319,19 @@ fn mask() -> string {
 			}
 		}
 	}
+	// The corpus's failure names the input it failed on, which Run,
+	// keeping a fuzz process's last input line alone, would take from
+	// the last mask's runs.
+	if f := runs["none"]; f != nil && len(f.failed) == 2 && !strings.HasSuffix(f.failed[1], "; input testdata/fuzz/fuzz_fails_under_none/b_bad") {
+		t.Errorf("the corpus's failure under none: %q, want it to end with the input that failed, b_bad", f.failed[1])
+	}
 	if f := runs["-aes"]; f != nil && len(f.failed) == 1 && !strings.Contains(f.failed[0], "timed out after 3s") {
 		t.Errorf("the hang under -aes: %q, want its mask's limit, 3s", f.failed[0])
 	}
 }
 
-// outsideMasks is how many of res's failures are not a test's under a
-// mask of runs: a fuzz function's corpus, which Run runs once, outside
-// Options.Exec.
+// outsideMasks is how many of res's failures are not a test's or a
+// corpus's under a mask of runs: a failure of the runner itself.
 func outsideMasks(runs map[string]*maskRun, res *Result) int {
 	failed := map[string]bool{}
 	for _, r := range runs {
