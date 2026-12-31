@@ -1222,18 +1222,61 @@ number out of range to handle, since the package chooses. For another
 context, the entry calls `runtime.dx_context_switch` (the stack's
 limit, the cleanups, the cell and drop lists, the secret scrub's mark
 follow the stack), takes the other's stack pointer, and returns into
-it. The interrupt runs on the interrupted context's stack, inside the
-runtime's margin under it: `pick`'s bound, which the build prints, is
-6,384 bytes, below the 8 KiB margin, on the M33 and riscv32 and with
-both backends (`TestSwitchPickBound`, #2374). A gap, as of 31
-December 2026 (#2447): on a none target the 8 KiB margin is the whole
-budget of the unchecked code under a checked frame (internal/cgen's
-leaf budget), so it leaves an interrupt no room of its own; and the
-entries call `pick` through its checked entry, which wants its bound
-free above the margin, so a tick that comes while the context has
-less than 14,576 bytes above its limit is a stack-overflow panic in
-the handler. A context needs that much above what its own code uses:
-the tests' 16 KiB contexts leave their code about 1.8 KiB.
+it.
+
+**The interrupt's stack.** What the core and the entry save for an
+interrupt stays on the interrupted context's stack, since it is that
+context's state: 208 bytes on the M33 (the core's frame with the FPU's
+registers, and the entry's saves), 128 on riscv32. The rest runs on a
+stack of the package's own (#2447). On the M33 the contexts run in
+thread mode on the process stack (PSP) and the interrupt on the main
+one (MSP); on riscv32 the entry moves its stack pointer there once the
+registers are saved. It calls `pick` there through
+`sym(pick.unchecked)`, the entry that does not check its bound: a check
+there would hold the interrupt stack's frame to the interrupted
+context's limit, another stack's. What vouches for the room instead is
+the sum of the frames the compilers report (`TestSwitchIrqSum`): what
+runs on the interrupt stack, `pick`, `runtime.dx_context_switch` and
+the overrun's panic, is at most 464 bytes on the M33 and 560 on
+riscv32, and the deepest an interrupt was seen to write is 40 and 56
+(`TestSwitchDeepContext`). `pick`'s bound, which the build prints, is
+6,384 bytes (`TestSwitchPickBound`): an estimate from the source, which
+no longer has to fit any margin.
+
+The package's interrupt stack is 2 KiB (`switch.interrupt_stack_bytes`):
+its own use within 1 KiB, and 1 KiB for the host's own handlers. On the
+M33 those run on the main stack too and may nest over PendSV, which has
+the lowest priority; a level costs the core's frame, 32 bytes, 104 with
+the FPU, and the handler's own use, and the host budgets its nesting
+against the interrupt stack. A program short of RAM, or with deeper
+handlers, gives another with `switch.interrupt_stack(low, size)` before
+`run`, of 1 KiB at the least; `switch.interrupt_stack_used()` is the
+deepest any interrupt wrote, from its paint. Its lowest word is a
+canary that every switch checks: gone, the switch panics, naming the
+interrupt stack (`TestSwitchCanary`). On riscv32 the trap leaves MIE
+off and the entry never sets it, so nothing nests on the interrupt
+stack, and `mtvec` points at the package's entry while it runs: a
+program that wants traps of its own writes its own entry.
+
+So a tick that lands deep in a context takes none of that context's
+room (`TestSwitchDeepContext`, a context under 4 KiB above the margin).
+The margin under a checked frame holds what may run below it there: on
+a freestanding target the leaf budget, 7,936 bytes, 256 under the
+hosted one for the saves above, or the runtime's deepest C chain,
+3,552 bytes, with the saves: 8,144 bytes on the M33, of 8,192.
+
+**An interrupt's stack, for a host's own handler.** Two shapes, on
+purpose. A handler of compiled deox code, checked as any is, runs on an
+interrupt stack with `dx_stack_limit` set to that stack's for the call
+and set back after it, so that its prologues' checks are real checks:
+the stack needs the margin and the handler's use (the boot kernels'
+timer, #2447). `runtime/switch` instead runs `pick` unchecked with the
+limit left the context's: the runtime's switch loads the next context's
+limit in the middle of the handler, and `pick`'s checked entry would
+want its bound, 6,384 bytes, above the margin on the interrupt stack, a
+15 KiB stack for some 500 bytes of use. Its room is the measured
+sum's. A host writing a handler in deox takes the first; assembly over
+`@nopanic` code whose measured chain it holds takes the second.
 
 **What it does not do.**
 - **A policy of the program's own.** Priorities, or a task that sleeps

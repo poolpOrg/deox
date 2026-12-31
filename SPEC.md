@@ -2760,7 +2760,11 @@ copying, which is what a tracing collector would be needed for.
   from the source at twice the size of every parameter and local, four
   times that of every aggregate an expression makes and 32 bytes per
   expression, add up to no more than 8 KiB: an eighth of the margin,
-  the rest being what it was for. Everything else is checked,
+  the rest being what it was for. On a freestanding target, whose
+  margin is 8 KiB, the bound is 7,936 bytes: the margin also holds what
+  an interrupt's entry saves on the stack it interrupts (std's
+  runtime/switch runs the rest of an interrupt on a stack of its own,
+  #2447). Everything else is checked,
   including every closure and every function reached indirectly. Both
   backends decide by this one rule; the LLVM backend, whose frames
   hold every aggregate in memory, checks a leaf after all when its
