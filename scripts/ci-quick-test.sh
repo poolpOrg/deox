@@ -895,6 +895,27 @@ printf -- '--- PASS: TestHost (35.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: Tes
 got=$(sw push '' 'TestHost=80 TestQ1=40 TestQ2=40 TestQ3=40')
 grep -q 'TestHost took 35 s, weighted 80 (80 s at this shard.s pace of 1.00)$' <<< "$got" || { echo "FAIL: stale_weights passes a serial test at 2.3 times off: $got" >&2; status=1; }
 
+# scripts/ci-changes.sh's build_path (#2396's three main reds): the
+# runtime's C, internal/framesplit's and cmd/deox's own Go run asan,
+# windows-cross and the driver's five shards on a ready run; their tests,
+# testdata and the rest of internal/cgen do not. ci.yml gates those
+# three jobs on it, and windows-cross runs on it whatever windows_cross
+# says (internal/framesplit is not in the shared list).
+for row in 'internal/cgen/runtime/deox.c true' 'internal/framesplit/framesplit.go true' 'cmd/deox/main.go true' \
+	'cmd/deox/stackwrap_test.go false' 'internal/framesplit/framesplit_test.go false' 'cmd/deox/testdata/stackwrap/wide.dx false' 'internal/cgen/llvm.go false'; do
+	got=$(printf '%s\n' "${row% *}" | scripts/ci-changes.sh --jobs - 2> /dev/null | grep '^build_path=')
+	[ "$got" = "build_path=${row##* }" ] || { echo "FAIL: ci-changes.sh --jobs for ${row% *} says '$got', not build_path=${row##* }" >&2; status=1; }
+done
+# shellcheck disable=SC2016 # the text grepped for is the workflow's
+for job in '  driver:' '  asan:' '  windows-cross:'; do
+	sed -n "/^$job\$/,/^    if:/p" .github/workflows/ci.yml | tail -n 1 | grep -qF "needs.changes.outputs.build_path == 'true'" ||
+		{ echo "FAIL: ci.yml's ${job//[ :]/} job does not run on build_path" >&2; status=1; }
+done
+# shellcheck disable=SC2016 # the text grepped for is the workflow's
+grep -qxF '      build_path: ${{ steps.jobs.outputs.build_path }}' .github/workflows/ci.yml || { echo "FAIL: ci.yml's changes job has no build_path output" >&2; status=1; }
+sed -n '/^  windows-cross:$/,/^    if:/p' .github/workflows/ci.yml | tail -n 1 | grep -qF "needs.changes.outputs.full == 'true' || needs.changes.outputs.build_path == 'true')" ||
+	{ echo "FAIL: ci.yml's windows-cross does not run on build_path whatever windows_cross says" >&2; status=1; }
+
 # scripts/ci-stale-base.sh: a run whose merge is on main's tip passes; one
 # behind it passes with a warning when no file is in common, and fails
 # naming the files and what to do when one is; one it cannot compare

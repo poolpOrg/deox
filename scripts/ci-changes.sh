@@ -31,7 +31,7 @@
 # tests what differs from one platform or architecture to another:
 # `android=`, `ios=`, `arm64=`, `windows_cross=`, `blas=`, `ct_msan=`,
 # `cpu_masks=`, `tsan=`, and the quick tier's exceptions `crypto=`,
-# `secret=` and `runtime=`, each
+# `secret=`, `runtime=` and `build_path=`, each
 # `true` when a path it tests changed and `false` when none did, and all
 # `true` when what changed is not known. ci.yml runs every job on a push
 # to main and in the merge queue, where a change that breaks one is
@@ -221,8 +221,19 @@ job_runs() {
 	# times on quick-arm64 (#2239's two main reds). tsan_pr: the
 	# packages tsan-tasks runs, the runtime under them and the
 	# scheduler's C (std/task, std/sync, std/context, std/runtime,
-	# deox.c): tsan-tasks.
+	# deox.c): tsan-tasks. build_path: what every build goes through, the
+	# runtime's C, the frame splitter and the driver's own code, not its
+	# tests: the jobs only main ran that build every std package or every
+	# target, asan (the whole of std under the sanitizers), windows-cross
+	# and the driver's five shards (#2396 broke all three on main: a
+	# 64 KiB frame of the Windows runtime over framesplit's limit, a
+	# split wrapper's frame under ASan in std/net/quic, TestBuildCover).
 	case "$1" in
+	build_path)
+		[[ $path == internal/cgen/runtime/* ]] && return 0
+		[[ $path =~ ^(internal/framesplit|cmd/deox)/[^/]+\.go$ && $path != *_test.go ]]
+		return
+		;;
 	crypto)
 		[[ $path == std/crypto/* || $path == std/internal/ct/* || $path == std/internal/frames/* || $path == std/net/quic/* || $path == std/net/http/* || $path == std/net/http2/* || $path == std/net/http3/* || $path == std/net/https/* ]] && return 0
 		[[ $path == internal/testrun/testdata/connection_lifetimes/* ]] && return 0
@@ -396,7 +407,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi testrun_device tsan_pr cross_check android_tests'
+heavy_jobs='android ios arm64 arm64_edited windows_cross blas ct_msan cpu_masks tsan crypto secret runtime build_path wasm_web wasm_ui ui_features wasi testrun_device tsan_pr cross_check android_tests'
 
 frontend=0
 jobs=0
