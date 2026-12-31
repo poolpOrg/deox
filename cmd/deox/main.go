@@ -877,12 +877,24 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				attrs = append(attrs, builtinAttrs(irOwn)...)
 			}
 			text := cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)
+			// Where a module's text is written for the compiler: the
+			// build's own directory, or in a debug build the directory of
+			// the cache named by that text (sourceDebugDir), so that a
+			// module the split makes is never written over another in the
+			// program's debug directory, which two builds of the program
+			// at once share (#2396, syntax's review).
+			irWrite := framesplit.WriteTo(filepath.Join(dir, "u.ll"))
+			if debug {
+				irWrite = func(c string) (string, error) {
+					d, err := sourceDebugDir(cache, "ir-", [][2]string{{"u.ll", c}})
+					return filepath.Join(d, "u.ll"), err
+				}
+			}
 			if !tc.target.FreeRuntime() {
 				// Every frame measured, the IR's and on the whole path the
 				// C unit's linked in, and an IR function too large for the
 				// prologue check split (#2358, internal/framesplit).
 				mflags := append(append([]string{}, irFlags...), "-fstack-usage")
-				src := filepath.Join(dir, "u.ll")
 				ip := fmt.Sprintf("i%d", tc.target.PointerBits())
 				// The C unit linked in as bitcode, where a @nopanic
 				// body the module's report names may be defined.
@@ -892,7 +904,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				}
 				irObj, irOut, irErr = framesplit.Measure(func(c string) string {
 					return filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), mflags...), "", c)+".o")
-				}, framesplit.WriteTo(src), text, framesplit.HostedMargin, func(tmp, _ string) (string, error) {
+				}, irWrite, text, framesplit.HostedMargin, func(tmp, src string) (string, error) {
 					args := append(append(append([]string{}, tc.ir...), mflags...), "-c", "-Wno-override-module", "-o", tmp, src)
 					return tc.runBuffered("compile", "", args)
 				}, func(c string, fns map[string]int64) (string, map[string]int64, error) {
@@ -955,8 +967,8 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			if _, err := os.Stat(irObj); err == nil {
 				return
 			}
-			src := filepath.Join(dir, "u.ll")
-			if irErr = os.WriteFile(src, []byte(text), 0o644); irErr != nil {
+			src, err := irWrite(text)
+			if irErr = err; irErr != nil {
 				irOut = irErr.Error() + "\n"
 				return
 			}

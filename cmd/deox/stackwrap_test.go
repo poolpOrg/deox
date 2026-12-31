@@ -370,8 +370,10 @@ func TestStackTrace(t *testing.T) {
 // backends (#2396, syntax's review). Every C object of the cache names,
 // in its debug information, a file that holds the text it was compiled
 // from: a split unit's object a text with the split's bodies, an
-// unsplit one's a text without. The split object has the wrapper and
-// the body; and each program's trace has its line. The split text was
+// unsplit one's a text without; under LLVM each module, the split's
+// and the one generated, is in a directory of its own named by it. The
+// split object has the wrapper and the body; and each program's trace
+// has its line. The split text was
 // once written over the unit's in the program's debug directory: the
 // next build wrote the unit's text back, and the split object, cached
 // under the split text's key and never replaced (target.PlaceCached),
@@ -461,6 +463,34 @@ func TestStackDebugCache(t *testing.T) {
 				}
 				if !found {
 					t.Errorf("no object in the cache has calm's wrapper and body")
+				}
+			}
+			if backend == "llvm" {
+				// The IR's modules, the one generated and the one the split
+				// made of it, each in a directory named by the text it
+				// holds: the split module was once written over the other
+				// in the program's directory, which builds at once share.
+				dirs, _ := filepath.Glob(filepath.Join(cache, "debug", "ir-*"))
+				with, without := 0, 0
+				for _, d := range dirs {
+					data, err := os.ReadFile(filepath.Join(d, "u.ll"))
+					if err != nil {
+						t.Errorf("%s holds no module: %v", d, err)
+						continue
+					}
+					sum := sha256.New()
+					fmt.Fprintf(sum, "%s\x00%d\x00%s", "u.ll", len(data), data)
+					if want := "ir-" + hex.EncodeToString(sum.Sum(nil)[:16]); filepath.Base(d) != want {
+						t.Errorf("%s holds the module of %s", filepath.Base(d), want)
+					}
+					if strings.Contains(string(data), framesplit.BodySuffix) {
+						with++
+					} else {
+						without++
+					}
+				}
+				if with == 0 || without == 0 {
+					t.Errorf("the cache's IR modules: %d split, %d not; want both, each in its own directory", with, without)
 				}
 			}
 		})
