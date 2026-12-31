@@ -43,7 +43,7 @@ import (
 // (#2395). Each row now counts the Cipher's own bytes too.
 func TestAesGcmFrames(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds std/crypto/aesgcm's tests eight times")
+		t.Skip("builds std/crypto/aesgcm's tests four times, each run under each CPU mask")
 	}
 	if (runtime.GOOS != "linux" && runtime.GOOS != "darwin") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
 		t.Skip("the scan reads the stack below a call on Linux or macOS on amd64 or arm64")
@@ -87,44 +87,59 @@ func TestAesGcmFrames(t *testing.T) {
 	// whether its backend was C or LLVM could not be told from it
 	// (run 52821526163).
 	var left []string
-	for _, mask := range masks {
-		for _, backend := range []string{"c", "llvm"} {
-			for _, mode := range []string{"fast", "release"} {
-				name := fmt.Sprintf("%s/%s/DEOX_CPU=%s", backend, mode, mask)
-				t.Run(name, func(t *testing.T) {
-					t.Setenv("DEOX_CPU", mask)
-					var out strings.Builder
-					res, err := Run(Options{StdRoot: std, Timeout: 5 * time.Minute, Verbose: true, Mode: mode, Backend: backend, Run: regexp.MustCompile(`^the_stack_below_a_call_is_scanned$`)}, filepath.Join(std, "crypto/aesgcm"), &out)
-					if err != nil {
-						t.Fatalf("%v\n%s", err, out.String())
-					}
-					// The package's fuzz functions run their corpora too, whatever
-					// the run asks for.
-					if res.Failed != 0 || res.Passed == 0 {
-						t.Fatalf("%d passed, %d failed:\n%s", res.Passed, res.Failed, out.String())
-					}
-					rows := row.FindAllStringSubmatch(out.String(), -1)
-					if len(rows) != 10 {
-						t.Fatalf("%d rows, want 10:\n%s", len(rows), out.String())
-					}
-					for _, r := range rows {
-						if reach, _ := strconv.Atoi(r[7]); reach < 0 || reach > 32768 {
-							t.Errorf("the read does not cover the call's own calls (#2395): %s", r[0])
+	// Each run's mask is runMasks's; this is the build's, which does not
+	// read it.
+	t.Setenv("DEOX_CPU", "")
+	for _, backend := range []string{"c", "llvm"} {
+		for _, mode := range []string{"fast", "release"} {
+			// Built once and run under each mask, a subtest each, of the
+			// name it had when each mask built it again (#2436).
+			t.Run(fmt.Sprintf("%s/%s", backend, mode), func(t *testing.T) {
+				runs, res, out, err := runMasks(t, Options{StdRoot: std, Timeout: 5 * time.Minute, Mode: mode, Backend: backend, Run: regexp.MustCompile(`^the_stack_below_a_call_is_scanned$`)}, filepath.Join(std, "crypto/aesgcm"), masks)
+				if err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				// The package's fuzz functions run their corpora too, whatever
+				// the run asks for, under each mask as the tests are.
+				if res.Passed+res.Failed == 0 {
+					t.Fatalf("no test ran:\n%s", out)
+				}
+				if n := outsideMasks(runs, res); n != 0 {
+					t.Errorf("%d failed outside the masks' runs:\n%s", n, out)
+				}
+				for _, mask := range masks {
+					name := fmt.Sprintf("%s/%s/DEOX_CPU=%s", backend, mode, mask)
+					t.Run("DEOX_CPU="+mask, func(t *testing.T) {
+						r := runs[mask]
+						if r == nil || r.runs == 0 {
+							t.Fatalf("did not run:\n%s", out)
 						}
-					}
-					for _, r := range rows {
-						k, _ := strconv.Atoi(r[3])
-						p, _ := strconv.Atoi(r[4])
-						x, _ := strconv.Atoi(r[5])
-						w, _ := strconv.Atoi(r[6])
-						if k+p+x+w == 0 {
-							continue
+						if len(r.failed) != 0 {
+							t.Fatalf("%s:\n%s", strings.Join(r.failed, "; "), r.out)
 						}
-						t.Errorf("left below the call: %s", r[0])
-						left = append(left, name+" HELD "+strings.TrimPrefix(r[0], "FRAMES "))
-					}
-				})
-			}
+						rows := row.FindAllStringSubmatch(r.out, -1)
+						if len(rows) != 10 {
+							t.Fatalf("%d rows, want 10:\n%s", len(rows), r.out)
+						}
+						for _, w := range rows {
+							if reach, _ := strconv.Atoi(w[7]); reach < 0 || reach > 32768 {
+								t.Errorf("the read does not cover the call's own calls (#2395): %s", w[0])
+							}
+						}
+						for _, w := range rows {
+							k, _ := strconv.Atoi(w[3])
+							p, _ := strconv.Atoi(w[4])
+							x, _ := strconv.Atoi(w[5])
+							c, _ := strconv.Atoi(w[6])
+							if k+p+x+c == 0 {
+								continue
+							}
+							t.Errorf("left below the call: %s", w[0])
+							left = append(left, name+" HELD "+strings.TrimPrefix(w[0], "FRAMES "))
+						}
+					})
+				}
+			})
 		}
 	}
 	if len(left) > 0 {
