@@ -57,6 +57,7 @@ library cmd/deox/errno_test.go buildFile
 library cmd/deox/fast_test.go TestFastTCC
 library cmd/deox/fmtfloat_test.go TestFloatTextInBounds
 library cmd/deox/fmtrunes_test.go TestStringSpecCountsRunes
+library cmd/deox/framesclear_test.go TestFramesClearProvesRoom
 library cmd/deox/free_test.go TestWasmSim
 library cmd/deox/globalatomic_test.go TestGlobalsAtomic
 data cmd/deox/grade_test.go TestGradeAClass
@@ -220,6 +221,7 @@ library internal/cgen/kernelsecret_test.go TestKernelNoSecretAsserts
 library internal/cgen/kernelsecret_test.go TestKernelSecretArgumentRefused
 library internal/cgen/layout_order_test.go TestLayoutOutputStable
 library internal/cgen/leaf_test.go TestLeafFrames
+library internal/cgen/leaf_test.go TestLeafFramesCompilers
 library internal/cgen/letinplace_test.go TestLetInPlace
 library internal/cgen/lines_test.go TestDebugLineOfStatement
 library internal/cgen/lines_test.go TestDebugLines
