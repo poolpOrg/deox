@@ -1346,7 +1346,7 @@ The first is the boot kernels' (TestBoot's kernel, #2447). Each
 `timer_entry` puts on the interrupted stack only what it needs to
 move off it: x0 and x1 on arm64, 16 bytes; t0 to t2 on riscv64, 32;
 rax and rcx on amd64, 16, after the CPU's 40. Everything else goes on
-the kernel's 12 KiB `irq_stack`. Around `on_timer`, the entry calls
+the kernel's 16 KiB `irq_stack`. Around `on_timer`, the entry calls
 `runtime.dx_interrupt_enter(low)`, which makes the interrupt stack's
 lowest address the limit and returns the one it replaced, and then
 `runtime.dx_interrupt_leave(limit)`, which puts it back. Between the
@@ -1357,15 +1357,23 @@ its own, on its own stack, and are left as they are, as for the
 switch's panics. TestBoot ticks with main's stack all but used, under
 900 bytes left above the margin, under the handler's own 1 KiB, and
 its last tick's handler panics while main holds a cleanup that does not
-run. The interrupts wrote 1,432 to 1,680 bytes of the 12,288 on the
+run. The interrupts wrote 1,432 to 1,680 bytes of the 16,384 on the
 three kernels, both backends, release and `-fast`, and 2,768 to 3,120
 at `-g` (TestBoot's `-g` rows, #2468), leaving the margin
 unwritten under them. TestBootIrqSum holds the sums from each kernel's
-object, every mode, `-g` included: the entry's saves, the handler's
-deepest chain and the margin within the 12 KiB (9,928 to 11,680
-bytes), and the leaf budget with what the entry leaves on the
-interrupted stack within that stack's margin (7,952 to 7,992 of
-8,192). A handler that
+object, every mode, `-g` included, with the graph read from the
+object's relocations (llvm-readelf), an address taken counted as a
+call: the entry's saves, the handler's deepest chain and the margin
+within the 16 KiB (10,272 to 10,528 bytes in release and `-fast`,
+11,856 to 12,336 at `-g`), and the leaf budget with what the entry
+leaves on the interrupted stack within that stack's margin (7,952 to
+7,992 of 8,192). The deepest chains are a static bound: they run
+through a panic's unwinding (`dx_panic_cstr` to `dx_unwind`), which a
+handler's panic never reaches, since it goes to `dx_panic_interrupt`
+first. The stack was 12 KiB until the relocations showed arm64's `-g`
+chain 48 bytes over it, where a reader of llvm-objdump's call
+relocations had missed that path and the float formatting's
+`dx_fmt_f` (#2470's review). A handler that
 lets interrupts in again nests, each level calling the pair, and its
 stack holds the margin and every level's use at once; TestFreestanding's
 interruptnest.dx holds the limits coming back innermost first, and a

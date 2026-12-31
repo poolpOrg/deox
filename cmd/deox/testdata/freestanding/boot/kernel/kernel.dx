@@ -78,9 +78,13 @@ let mut panic_in_handler: u32 = 0
 /// the interrupted code left. The margin, which every checked frame
 /// keeps under it, and what the handler uses: its 1 KiB of scratch,
 /// float_noise, the entry's saves and a panic's way to the host.
-const irq_stack_bytes: int = 12288
+/// The entries add it to irq_stack's address, which must keep the top
+/// 16-aligned (@align(16) and a multiple of 16), and arm64's
+/// `add x1, x1, #{irq_bytes}` takes it as an immediate: under 4096, or
+/// a multiple of 4096 (#2470's review).
+const irq_stack_bytes: int = 16384
 
-@align(16) @export("irq_stack") let mut irq_stack: [12288]u8 = [12288]u8{}
+@align(16) @export("irq_stack") let mut irq_stack: [16384]u8 = [16384]u8{}
 
 const irq_paint: u8 = 0xA5
 
