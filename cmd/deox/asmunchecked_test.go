@@ -1,45 +1,31 @@
 package main
 
 import (
-	"os/exec"
-	"path/filepath"
-	"runtime"
-	"strings"
+	"regexp"
+	"strconv"
 	"testing"
 )
 
-// TestAsmUnchecked builds testdata/asmunchecked.dx under both backends
-// and runs it twice (#2447). sym(f.unchecked) names the entry of an
-// @export @nopanic function that calls its body without checking that
-// its bound is there: in a task with about 2 KiB of room left, less than
-// the function's bound but more than its frame, a function written in
-// assembly calls it through that entry and gets its result. Through
-// its usual entry, sym(f), the same call is a stack overflow.
+// TestAsmUnchecked builds testdata/freestanding/asmunchecked for the
+// Cortex-M33 and riscv32's virt under both backends and runs it (#2447).
+// sym(f.unchecked) names the entry of an @export @nopanic function that
+// calls its body without checking that its bound is there: with about
+// 1 KiB left above the margin, less than the function's bound and more
+// than its frame, a function written in assembly calls it through that
+// entry and gets its result; through its usual entry, sym(f), the same
+// call is a stack overflow. Hosted targets refuse sym(f.unchecked)
+// (internal/checker's TestAsmUnchecked).
 func TestAsmUnchecked(t *testing.T) {
-	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
-		t.Skipf("a function written in assembly is compiled for amd64 and arm64, not %s", runtime.GOARCH)
-	}
-	if runtime.GOOS == "windows" {
-		t.Skip("the program's assembly reads its arguments where the System V convention puts them")
-	}
-	t.Parallel()
-	cache, dir := sharedCache(t), t.TempDir()
-	for _, backend := range []string{"c", "llvm"} {
-		bin := filepath.Join(dir, "unchecked-"+backend)
-		if out, err := deox(t, cache, nil, "build", "-backend="+backend, "-o", bin, "testdata/asmunchecked.dx"); err != nil {
-			t.Fatalf("build (%s backend): %v\n%s", backend, err, out)
+	want := regexp.MustCompile(`^room ([0-9]+)\nunchecked 41\npanic: stack overflow\n`)
+	boardRigs(t, []string{"cortexm33", "virt"}, func(r *boardRig) {
+		out, code := r.boot(r.build("testdata/freestanding/asmunchecked", "asmunchecked", "", false), "-icount", "shift=0")
+		m := want.FindStringSubmatch(out)
+		if m == nil || code == 0 {
+			r.t.Errorf("asmunchecked on %s: exit %d\n%s\nwant the unchecked entry's 41, then a stack overflow through the usual one", r.chip.Machine, code, out)
+			return
 		}
-		cmd := exec.Command(bin)
-		cmd.Dir = dir // a core, if one is written, not in the package
-		out, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "\nresult 41\n") {
-			t.Errorf("%s backend, through sym(bounded.unchecked): %v\n%s\nwant the result, 41", backend, err, out)
+		if room, _ := strconv.Atoi(m[1]); room > 1200 {
+			r.t.Errorf("asmunchecked on %s: %d bytes above the margin, want under 1200", r.chip.Machine, room)
 		}
-		cmd = exec.Command(bin, "checked")
-		cmd.Dir = dir
-		out, err = cmd.CombinedOutput()
-		if err == nil || !strings.Contains(string(out), "panic: stack overflow") {
-			t.Errorf("%s backend, through sym(bounded): %v\n%s\nwant a stack overflow: the usual entry checks the bound", backend, err, out)
-		}
-	}
+	})
 }
