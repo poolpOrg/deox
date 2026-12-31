@@ -947,8 +947,13 @@ mkdir -p "$tmp/frames/repo/scripts" "$tmp/frames/bin"
 cp scripts/ci-macos-frames.sh "$tmp/frames/repo/scripts/"
 cat > "$tmp/frames/bin/go" <<'GO'
 #!/usr/bin/env bash
-case "$*" in
-*'^(TestCryptoFrames)$'*)
+case "${FRAMES_STUB:-crypto} $*" in
+'three '*TestAesGcmFrames*)
+	printf -- '--- PASS: TestConnectionTaskFrames (1.00s)\n=== RUN   TestAesGcmFrames\npanic: test timed out after 25m0s\n\trunning tests:\n\t\tTestAesGcmFrames (24m59s)\n\ngoroutine 1 [running]:\nFAIL\tdeox/internal/testrun\t1500.123s\nFAIL\n'
+	exit 1
+	;;
+'three '*TestCryptoFrames*) printf -- '--- PASS: TestCryptoFrames (1.00s)\nPASS\n' ;;
+'crypto '*'^(TestCryptoFrames)$'*)
 	printf '=== RUN   TestCryptoFrames\n=== RUN   TestCryptoFrames/blake2\npanic: test timed out after 25m0s\n\trunning tests:\n\t\tTestCryptoFrames (25m0s)\n\t\tTestCryptoFrames/blake2 (3m1s)\n\ngoroutine 1 [running]:\nFAIL\tdeox/internal/testrun\t1500.123s\nFAIL\n'
 	exit 1
 	;;
@@ -971,6 +976,22 @@ grep -qF "**A go test timed out after 25m0s** (frames-1-testrun.log, -run '^(Tes
 if grep -qE 'did not run|TestAesGcmFrames is required|TestStackScrub is required' "$tmp/frames/out"; then
 	cat "$tmp/frames/out" >&2
 	fail "ci-macos-frames.sh reports a timeout as not run, or a passing test as failed"
+fi
+# The three-test run cut in TestAesGcmFrames: it "did not finish", and
+# TestConnectionLifetimeFrames, matched by that run but never begun,
+# "did not start"; TestConnectionTaskFrames passed before the cut.
+frames_code=0
+FRAMES_STUB=three PATH="$tmp/frames/bin:$PATH" GITHUB_STEP_SUMMARY="$tmp/frames/summary3" MACOS_FRAMES_REQUIRED='TestAesGcmFrames#1822 TestConnectionLifetimeFrames#1828 TestConnectionTaskFrames#1828 TestCryptoFrames#1836' \
+	bash "$tmp/frames/repo/scripts/ci-macos-frames.sh" > "$tmp/frames/out3" 2>&1 || frames_code=$?
+for frames_want in '::error title=macOS frames::TestAesGcmFrames is required here (#1822) and did not finish: its go test timed out after 25m0s (frames-2-testrun.log;' \
+	'::error title=macOS frames::TestConnectionLifetimeFrames is required here (#1828) and did not start: its go test timed out after 25m0s first (frames-2-testrun.log;' \
+	'frame tests: 3 passed, 0 failed, 0 skipped'; do
+	grep -qF -- "$frames_want" "$tmp/frames/out3" || { cat "$tmp/frames/out3" >&2; fail "ci-macos-frames.sh's cut-run output lacks '$frames_want'"; }
+done
+[ "$frames_code" = 1 ] || fail "ci-macos-frames.sh exits $frames_code, not 1, when the three-test run times out"
+if grep -qE 'did not run|(TestConnectionTaskFrames|TestCryptoFrames) is required' "$tmp/frames/out3"; then
+	cat "$tmp/frames/out3" >&2
+	fail "ci-macos-frames.sh reports a cut run's tests as not run, or a passing test as failed"
 fi
 
 # apple.yml's report on a push to main: red from macOS and frames by

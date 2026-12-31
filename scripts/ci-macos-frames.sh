@@ -36,7 +36,7 @@ issue() {
 # is t.Parallel, so the split costs nothing), each with its own 25
 # minutes: together they took the step from about 16 minutes to 24, and
 # one run of all four sat at its 20-minute limit (#2396's 52891285583).
-# The job's timeout-minutes covers 25 + 25 + 20 and the setup.
+# The job's timeout-minutes covers 25 + 25 + 20, the setup and the upload.
 runs=(
 	"internal/testrun 25m ^(TestCryptoFrames)\$"
 	"internal/testrun 25m ^(TestAesGcmFrames|TestConnectionTaskFrames|TestConnectionLifetimeFrames)\$"
