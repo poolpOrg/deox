@@ -1,0 +1,6 @@
+// switchreturn on the Cortex-M33: the timer's period, in the core's
+// ticks.
+
+@build(arch == "arm")
+
+const period: u32 = 5000
