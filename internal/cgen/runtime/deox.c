@@ -5187,7 +5187,10 @@ dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *)) 
 	if (c == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(&c->hdr);
 	if (cap > 0) {
-		c->buf = malloc(elem_size * cap);
+		/* A byte at least: a channel of a zero-sized value (a [0]T,
+		 * #2492) has cap slots of 0 bytes, and malloc(0) may return
+		 * NULL. */
+		c->buf = malloc(elem_size * cap > 0 ? elem_size * cap : 1);
 		if (c->buf == NULL) dx_panic_cstr("out of memory");
 	}
 	c->elem = elem_size;

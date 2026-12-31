@@ -6985,6 +6985,10 @@ implementation's (§11.20).
 | `type T = U` | a distinct type over `U` (§3.3) | that of `U` | that of `U` |
 | `Secret[T]` | an integer `T` that only constant-time code may touch (§4.6) | that of `T` | that of `T` |
 
+A `[0]T` is 0 bytes, as C's zero-length array is: a list, map, channel
+or option holds any number of its values, and an `@c` struct ending in
+one is laid out as C lays out that struct (§11.20, #2492).
+
 There is no type of one element in parentheses: `(T)` is `T`. There is
 no anonymous struct, no union, no directional channel type and no
 pointer to a borrow. C's types are in the `ffi` package (§9).
