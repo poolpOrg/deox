@@ -1,0 +1,6 @@
+// switchcanary on riscv32's virt: the timer's period, in its 10 MHz
+// ticks.
+
+@build(arch == "riscv32")
+
+const period: u32 = 50
