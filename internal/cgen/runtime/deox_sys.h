@@ -109,6 +109,7 @@ int dx_rt_listen(dx_string addr, int *fd_out);
  * ECANCELED. */
 int dx_rt_accept(int lfd, int *fd_out, dx_chan *stop);
 bool dx_rt_errno_temporary(int e);
+bool dx_rt_errno_addr_in_use(int e);
 bool dx_sleep_or(int64_t ns, dx_chan *stop); /* true when the time passed, false when stop fired */
 /* A timer that sends a unit on ch after ns, then every period when not
  * 0, with no task behind it (time.after, Timer, Ticker). An owned one is

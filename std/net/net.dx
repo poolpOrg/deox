@@ -224,6 +224,19 @@ pub struct Udp { }
 /// Binds a UDP socket to "host:port" or "[v6]:port"; port 0 picks a
 /// free one.
 @builtin pub fn bind_udp(addr: string) -> Result[Udp, io.Error]
+
+/// Whether e says another socket holds the address: a bind or a listen
+/// that may succeed on another port, where an error of any other kind
+/// would fail there too.
+pub fn addr_in_use(e: io.Error) -> bool {
+    return match e.kind {
+        io.Kind.Other(code) => errno_addr_in_use(code)
+        _                   => false
+    }
+}
+
+// Whether an errno value of this system is EADDRINUSE.
+@builtin fn errno_addr_in_use(code: int) -> bool
 /// The address the socket is bound to, as "ip:port" with the real port
 /// when 0 was asked for and an IPv6 address in brackets; "" if the
 /// system cannot tell.
