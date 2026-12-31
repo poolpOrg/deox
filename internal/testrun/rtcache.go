@@ -115,7 +115,12 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string, deps bool
 		// beside the object, placed as the object is (target.PlaceCached):
 		// before it, or under DepKeyed after it, once the object's name,
 		// which holds the digest, is known (rename's review of #2430).
-		if err := framesplit.CheckObject(tmp, framesplit.HostedMargin/2); err != nil {
+		err := framesplit.CheckObject(tmp, framesplit.HostedMargin/2)
+		if err == nil {
+			// Kept in the cache, without the run's directory (#2453).
+			err = framesplit.Portable(framesplit.SU(tmp))
+		}
+		if err != nil {
 			os.Remove(tmp)
 			os.Remove(tmp + ".d")
 			os.Remove(framesplit.SU(tmp))

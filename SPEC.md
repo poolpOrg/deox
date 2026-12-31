@@ -2764,7 +2764,11 @@ copying, which is what a tracing collector would be needed for.
   margin is 8 KiB, the bound is 7,936 bytes: the margin also holds what
   an interrupt's entry saves on the stack it interrupts (std's
   runtime/switch runs the rest of an interrupt on a stack of its own,
-  #2447). Everything else is checked,
+  #2447; an entry that runs a handler written in deox on a stack of its
+  own calls it between runtime.dx_interrupt_enter and
+  dx_interrupt_leave, which give the handler's checks that stack's limit,
+  and a panic between them tells the host at once and does not unwind the
+  code interrupted). Everything else is checked,
   including every closure and every function reached indirectly. Both
   backends decide by this one rule; the LLVM backend, whose frames
   hold every aggregate in memory, checks a leaf after all when its
@@ -3004,7 +3008,19 @@ recurse, but for a function that calls itself under `@bound(n)`
 bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
-`@nopanic` caller does not repeat.
+`@nopanic` caller does not repeat. A method called through an
+interface value is refused: the vtable reaches the method's own
+prologue check, which can panic, and its stack is not in the caller's
+bound; one the interface declares `@nopanic` must be called through a
+bound, which is the type's own method, per instance (§3.1, #2418).
+A method called through a bound in a generic `@nopanic` function is
+the instance's type's own: it is in the tree, its body called without
+a check and its stack in the bound, per instance (#2418).
+A gap, as of 31 December 2026 (#2418): a function value called in a
+`@nopanic` function, a borrowed `fn` parameter or a value of a type
+parameter bounded by a `fn` type, reaches its function's entry, whose
+stack check can panic, and its stack is not counted. It is to join the
+tree at the call that names the function.
 A gap, as of 31 December 2026 (#2418): that bound is estimated from the
 source, and a callee the C compiler or LLVM inlines into a recursive
 `@bound(n)` body is counted in it once but paid at every level, so such
@@ -5893,7 +5909,8 @@ host calls and reads (docs/freestanding.md). An exported `@nopanic`
 function checks no stack on the way down (§6.1), so a freestanding
 `deox build` reports on standard error the stack it and its calls use
 at most below its caller, for the host to give it: an interrupt's
-handler runs on the stack it interrupts.
+handler runs on the stack it interrupts, unless its entry moves it to
+one of its own.
 A gap, as of 31 December 2026 (#2418): that bound is estimated from the
 source, and a callee the C compiler or LLVM inlines into a recursive
 `@bound(n)` body is counted in it once but paid at every level, so such
@@ -6383,9 +6400,13 @@ docs/mobile.md's later steps.
   a debug one names the build's own directory `deox-build` and the
   working directory `.`: the generated C it was compiled from is not
   kept. However debug information is asked for (`-g`, `-g -trimpath`,
-  `-g` in `$DEOX_CFLAGS`), one key of the cache holds one content: two
-  builds that compile an object of one key write the same bytes
-  (TestDebugObjectsOneContent, #2417). On macOS the linker signs a
+  `-g` in `$DEOX_CFLAGS`), and in a build that asks for none, one key of
+  the cache holds one content: two builds that compile an object of one
+  key write the same bytes (TestDebugObjectsOneContent, #2417). That
+  holds for what is kept beside the objects too: the LLVM backend's
+  bitcode of the C unit and its hardening probe's IR are compiled from
+  standard input, which names no directory, and a frame report names
+  its source without the directory it was compiled in (#2453). On macOS the linker signs a
   program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and
   the comparison holds there too (docs/macos.md).

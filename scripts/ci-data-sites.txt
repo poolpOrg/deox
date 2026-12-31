@@ -112,6 +112,7 @@ library cmd/deox/sim_test.go TestSimStdTime
 library cmd/deox/stack_test.go buildStack
 library cmd/deox/stackwrap_test.go TestStackDebugCache
 library cmd/deox/stackwrap_test.go TestStackNoPanic
+library cmd/deox/stackwrap_test.go TestNopanicBoundCall
 library cmd/deox/stackwrap_test.go TestStackTrace
 library cmd/deox/stackwrap_test.go TestStackUse
 library cmd/deox/stackwrap_test.go TestStackWide
@@ -322,6 +323,7 @@ library internal/cgen/staticbox_test.go TestStaticBoxIdentity
 library internal/cgen/staticbox_test.go TestStaticBoxSites
 library internal/cgen/stmtblock_test.go TestEscapesRawPointers
 library internal/cgen/tlslink_test.go TestTLSLinkedOnlyWhenImported
+library internal/cgen/trunccheck_test.go TestTruncatedConstantsKeepChecks
 library internal/cgen/umbrella_test.go TestUmbrellaHeader
 library internal/cgen/units_test.go TestUnitDebug
 library internal/cgen/units_test.go TestUnitParams

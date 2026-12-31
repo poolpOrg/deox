@@ -170,7 +170,15 @@ func TestCCIdentityBehindTheShim(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	shim := t.TempDir()
+	// The shims' directory by its real path, as /usr/bin is: CCIdentity
+	// follows a link to a shim to the shim's real path, and compares its
+	// directory with shimDir; a temporary directory reached through a
+	// link (macOS's /var, to /private/var) would not be the same string,
+	// and the linked cc below not a shim (#2494).
+	shim, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	fakeXcrun(t, shim, clang16)
 	sel("Xcode16.app")
 	t.Setenv("PATH", shim)

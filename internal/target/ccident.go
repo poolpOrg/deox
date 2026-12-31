@@ -242,18 +242,22 @@ func xcodeSDKs() []string {
 	if ok && dirsStamp(list.dirs) == list.stamp {
 		return list.sdks
 	}
+	// Each directory's time is taken before it is read: an SDK put
+	// there between the two costs a read again, never a list without
+	// it (syntax's review).
 	var dirs, found []string
+	var stamp strings.Builder
+	read := func(dir, pattern string) []string {
+		dirs = append(dirs, dir)
+		stamp.WriteString(dirsStamp([]string{dir}))
+		m, _ := filepath.Glob(filepath.Join(dir, pattern))
+		return m
+	}
 	for _, dev := range devs {
-		dirs = append(dirs, filepath.Join(dev, "Platforms"), filepath.Join(dev, "SDKs"))
-		platforms, _ := filepath.Glob(filepath.Join(dev, "Platforms", "*.platform"))
-		for _, p := range platforms {
-			sdks := filepath.Join(p, "Developer", "SDKs")
-			dirs = append(dirs, sdks)
-			m, _ := filepath.Glob(filepath.Join(sdks, "*.sdk"))
-			found = append(found, m...)
+		for _, p := range read(filepath.Join(dev, "Platforms"), "*.platform") {
+			found = append(found, read(filepath.Join(p, "Developer", "SDKs"), "*.sdk")...)
 		}
-		m, _ := filepath.Glob(filepath.Join(dev, "SDKs", "*.sdk"))
-		found = append(found, m...)
+		found = append(found, read(filepath.Join(dev, "SDKs"), "*.sdk")...)
 	}
 	seen := map[string]bool{}
 	var out []string
@@ -269,7 +273,7 @@ func xcodeSDKs() []string {
 	}
 	sort.Strings(out)
 	sdkMu.Lock()
-	sdkLists[key] = sdkList{dirs: dirs, stamp: dirsStamp(dirs), sdks: out}
+	sdkLists[key] = sdkList{dirs: dirs, stamp: stamp.String(), sdks: out}
 	sdkMu.Unlock()
 	return out
 }

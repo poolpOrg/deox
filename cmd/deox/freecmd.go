@@ -90,17 +90,24 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		flags = append(flags, "-g")
 	}
 	flags = append(flags, tgt.CFlags()...)
-	if firmware {
-		// A section for each function and datum, so that the link
-		// keeps only what the program reaches.
-		flags = append(flags, "-ffunction-sections", "-fdata-sections")
-	}
+	// A section for each function and datum: so that a firmware's link
+	// keeps only what the program reaches, and so that every call,
+	// a static function's too, has a relocation the interrupt stack's
+	// check reads (checkIrqStack, #2447).
+	flags = append(flags, "-ffunction-sections", "-fdata-sections")
 	flags = append(flags, userCFlags()...)
 	// Every frame measured: a function whose frame is over half the
 	// margin split, its check made before its frame exists, and the
 	// runtime's frames within that half (#2358, internal/framesplit).
 	margin := framesplit.FreeMargin(flags)
 	flags = append(flags, "-fstack-usage")
+	if freeIsClang(cc) {
+		// Each function's frame in the object too, which the interrupt
+		// stack's check reads for a function the report leaves out:
+		// clang 18 writes no report line for one with no frame (#2478's
+		// dispatches). gcc has no such flag, and its report is whole.
+		flags = append(flags, "-fstack-size-section")
+	}
 	var objs []string
 	for _, unit := range []string{"prog", "deox_rt"} {
 		obj := filepath.Join(tmp, unit+".o")
@@ -135,6 +142,10 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	}
 	if ll != "" {
 		objs = append(objs, freestandingIR(ll, tmp, level, debug, margin))
+	}
+	if err := checkIrqStack(objs); err != nil {
+		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
+		quit(1)
 	}
 	joiner := append(append([]string{cc[0]}, cc[1:]...), "-r", "-nostdlib", "-o", out)
 	if len(cc) > 1 && strings.HasPrefix(cc[1], "--target=") {
@@ -261,14 +272,22 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 	if debug {
 		args = append(args, "-g")
 	}
-	if firmware {
-		args = append(args, "-ffunction-sections", "-fdata-sections")
-	}
+	// As the C units' (checkIrqStack).
+	args = append(args, "-ffunction-sections", "-fdata-sections", "-fstack-size-section")
 	src := filepath.Join(tmp, "prog.ll")
 	// nounwind, as the C units' functions are without exceptions: a
 	// panic unwinds by the pad stack, never by tables, and arm's EHABI
 	// would otherwise name a personality routine no host links.
-	text := cgen.FunctionAttrs(cgen.FramePointers(ll), []string{"nounwind"})
+	attrs := []string{"nounwind"}
+	if tgt.Resolve().Arch == "amd64" {
+		// And no red zone, as -mno-red-zone gives the C units: an
+		// interrupt's frame is pushed below the stack pointer, where a
+		// leaf function would keep its locals. A flag of clang's does not
+		// reach IR, whose functions carry it as an attribute (#2479,
+		// TestFreeIRNoRedZone).
+		attrs = append(attrs, "noredzone")
+	}
+	text := cgen.FunctionAttrs(cgen.FramePointers(ll), attrs)
 	// Measured and split as the C is (#2358).
 	args = append(args, "-fstack-usage")
 	ip := fmt.Sprintf("i%d", tgt.PointerBits())
@@ -298,6 +317,22 @@ func freestandingCCHint(out []byte) string {
 	}
 	return ""
 }
+
+// freeIsClang says whether cc, a freestanding build's compiler, is
+// clang, which takes -fstack-size-section: from its --version, once a
+// process.
+func freeIsClang(cc []string) bool {
+	key := strings.Join(cc, "\x00")
+	if v, ok := freeClang[key]; ok {
+		return v
+	}
+	out, _ := exec.Command(cc[0], append(append([]string{}, cc[1:]...), "--version")...).Output()
+	v := bytes.Contains(out, []byte("clang"))
+	freeClang[key] = v
+	return v
+}
+
+var freeClang = map[string]bool{}
 
 // freestandingCC is the compiler of a freestanding build: $CC when it is
 // set, the system's when the target is this machine's architecture,
@@ -380,4 +415,57 @@ func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool
 		quit(1)
 	}
 	return cgen.JSFiles(info)
+}
+
+// switchIrqOwn is the share of std/runtime/switch's interrupt stack
+// (interrupt_stack_bytes, 2 KiB) the package keeps for what it runs
+// there itself; the other 1 KiB is for a host's handlers and their
+// nesting (docs/freestanding.md, "The interrupt's stack").
+const switchIrqOwn = 2048 - 1024
+
+// checkIrqStack refuses a build that uses std/runtime/switch whose
+// interrupt does more than the interrupt stack holds (#2447): the
+// deepest of the chains the entries run there, pick's unchecked
+// entry, the runtime's switch for an interrupt and the interrupt's
+// panic (dx_context_switch_irq, dx_panic_interrupt), measured from the
+// frames the compiler reported and the calls the objects make, must be
+// within switchIrqOwn. A flag that grows frames, -O0 or a sanitizer,
+// or an edit of the package or the runtime, can take it past. A build
+// whose objects do not define pick's unchecked entry does not use the
+// switch, and is not read.
+func checkIrqStack(objs []string) error {
+	g, err := framesplit.ObjectGraph(objs...)
+	if err != nil {
+		return fmt.Errorf("the interrupt stack's chains: %v", err)
+	}
+	if _, ok := g.Calls["runtime_switch_pick_unchecked"]; !ok {
+		return nil
+	}
+	var deepest int64
+	var through []string
+	for _, root := range []string{"runtime_switch_pick_unchecked", "dx_context_switch_irq", "dx_panic_interrupt"} {
+		if _, ok := g.Calls[root]; !ok {
+			return fmt.Errorf("runtime/switch's interrupt stack: the objects define runtime_switch_pick_unchecked and not %s, which its entries call", root)
+		}
+		d, path, err := g.Deepest(root)
+		if err != nil {
+			return fmt.Errorf("runtime/switch's interrupt stack: %v", err)
+		}
+		if root == "runtime_switch_pick_unchecked" && !g.Reaches(root, "dxe_runtime_switch_f_pick") {
+			// The face calls pick's body: a reading that does not see
+			// it would bound the stack by the face alone (#2478's
+			// dispatch).
+			return fmt.Errorf("runtime/switch's interrupt stack: the objects' relocations show no call from runtime_switch_pick_unchecked to pick's body, which it calls: the chain cannot be read")
+		}
+		if d > deepest {
+			deepest, through = d, path
+		}
+	}
+	if deepest > switchIrqOwn {
+		return fmt.Errorf("runtime/switch's interrupt runs %d bytes deep on its stack, over the %d the package keeps of its 2 KiB for itself, by %d, through %s (each function's frame in bytes, from the compiler's -fstack-usage): the frames of the package's interrupt or of the runtime grew past its share, through $DEOX_CFLAGS (a sanitizer, -O0) or an edit of std/runtime/switch or the runtime; a larger switch.interrupt_stack does not change the share, which is the package's own (docs/freestanding.md, \"The interrupt's stack\")", deepest, switchIrqOwn, deepest-switchIrqOwn, strings.Join(through, " > "))
+	}
+	// As the build says a @nopanic export's bound: what the host, and
+	// cmd/deox's TestSwitchIrqSum, read.
+	fmt.Fprintf(os.Stderr, "deox: runtime/switch's interrupt runs at most %d bytes deep on its interrupt stack, of the %d it keeps for itself, room %d: %s\n", deepest, switchIrqOwn, switchIrqOwn-deepest, strings.Join(through, " > "))
+	return nil
 }

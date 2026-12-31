@@ -186,10 +186,28 @@ The prologue check of §6.1 panics, so a `@nopanic` function may not
 recurse, but into itself under `@bound(n)`, which its bound counts as
 `n` frames ("Bounded time" below), and may call only what the checker
 can see: no function
-value without a bound, no interface method without a declared effect.
+value without a bound, no interface method without a declared effect,
+and no method through an interface value at all: the vtable reaches
+the method's own prologue check, which can panic, and its stack is not
+in the caller's bound. A method the interface declares the effect on
+is called through a bound, `[F: Filter](f: mut F)`, which is the
+type's own method, per instance (#2418).
 Its calls form a tree whose frames have a bound, computed as `leaf.go`
 bounds an unchecked function's: twice every parameter and local, four
 times every aggregate an expression makes, 32 bytes an expression.
+
+A method called through a bound in a generic `@nopanic` or
+`@realtime` function is the instance's type's own: the checker puts it
+in the tree at each instantiation, with what it calls, so that the
+instance calls its body without a check and its stack is in the bound,
+the largest over the instances (#2418). Through a handle to the type,
+`shared F`, the bound's declared effect is read as well (#2474).
+
+A gap, as of 31 December 2026 (#2418): a function value, a borrowed
+`fn` parameter or a value of a type parameter bounded by a `fn` type,
+reaches its function's entry, whose stack check can panic, and its
+stack is not counted. It is to join the tree at the call that names
+the function.
 
 The check moves to the caller. A function without the effect checks,
 before it calls a `@nopanic` one, that the bound fits below the stack
@@ -243,7 +261,9 @@ keep:
   declares it on the method: `interface Filter { @realtime fn
   run(mut, buf: mut []f32) }`. A type satisfies the interface only if
   its method keeps it, checked where the type is converted to the
-  interface or claims it (`struct Biquad : Filter`).
+  interface or claims it (`struct Biquad : Filter`). Under `@nopanic`
+  and `@realtime` such a method is called through the bound, not an
+  interface value, whose call is refused there ("Stacks" above).
 - An effect is also a marker bound: `T: copyable + noalloc` says that
   copying, dropping, and the equality, order, hash and formatting the
   other markers give keep `@noalloc` for `T`. `int` satisfies every
@@ -1150,7 +1170,7 @@ most `n` rounds:
 
 ```
 @realtime
-fn settle(state: mut Filter) -> f32 {
+fn settle[S: Solver](state: mut S) -> f32 {
     let mut err = state.error()
     @bound(16) while err > eps {
         err = state.refine()
