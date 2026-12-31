@@ -14,6 +14,8 @@ import (
 // and what is refused gives exactly the one error, whose message says
 // why and what to write instead.
 func TestSecrets(t *testing.T) {
+	// In parallel (#2352): a Check shares no state (TestConcurrent), and it sets none.
+	t.Parallel()
 	const head = `import "ffi"
 struct Fe { v: [5]Secret[u64] }
 extern "c" fn c_fill(p: *mut Secret[u8], n: int)

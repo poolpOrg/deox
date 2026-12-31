@@ -28,6 +28,8 @@ import (
 // DEOX_CLOSURE_DEFERRED=head rewrites the head column from this
 // checker, =main the main column (run in a tree with the old checker).
 func TestClosureDeferredCells(t *testing.T) {
+	// In parallel (#2352): its golden is its own file, written once at its end; a Check shares no state (TestConcurrent).
+	t.Parallel()
 	const golden = "testdata/closuredeferred.golden"
 	type cell struct{ form, kind, op string }
 	var cells []cell

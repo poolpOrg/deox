@@ -119,6 +119,8 @@ func plainJoinOutcome(t *testing.T, src string) string {
 }
 
 func TestPlainJoin(t *testing.T) {
+	// In parallel (#2352): its golden is its own file, written once at its end; a Check shares no state (TestConcurrent).
+	t.Parallel()
 	cells := plainJoinCells()
 	if os.Getenv("DEOX_UPDATE_PLAINJOIN") != "" {
 		var b strings.Builder

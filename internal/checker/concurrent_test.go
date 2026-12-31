@@ -70,6 +70,8 @@ func fingerprint(info *Info, errs []*Error) string {
 // from many goroutines at once, several times over, and each result
 // must be the one the same check gave alone. Run it under -race.
 func TestConcurrent(t *testing.T) {
+	// In parallel (#2352): a Check shares no state (TestConcurrent), and it sets none.
+	t.Parallel()
 	var subjects []subject
 	// A sample of the passing programs and of the examples keeps the
 	// run short under the race detector; the failing programs are few.

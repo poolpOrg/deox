@@ -153,6 +153,8 @@ func capsName(fn *types.Func) string {
 // -update-caps rewrites it. A change to the list is a change to what
 // a grant must say for a program that calls the function.
 func TestStdCaps(t *testing.T) {
+	// In parallel (#2352): its golden is its own file, written once at its end; a Check shares no state (TestConcurrent).
+	t.Parallel()
 	info, _ := stdCaps(t)
 	sets := map[string]Cap{}
 	fns := map[string]*types.Func{}

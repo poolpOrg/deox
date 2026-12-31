@@ -133,6 +133,8 @@ fn main() {
 // part 3 removes the word, the two exist side by side and must say the
 // same.
 func TestLiesAgreeWithWritten(t *testing.T) {
+	// In parallel (#2352): a Check shares no state (TestConcurrent), and it sets none.
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("checks all of std")
 	}

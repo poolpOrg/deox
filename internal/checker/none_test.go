@@ -39,6 +39,8 @@ var hostedStd = []string{
 // refused as a whole, and the refused ones are those of hostedStd:
 // nothing in between, no package that half builds.
 func TestStdSortsForNone(t *testing.T) {
+	// In parallel (#2352): a Check shares no state (TestConcurrent), and it sets none.
+	t.Parallel()
 	pkgs := stdDirs(t, stdRoot)
 	// WASI has files, clocks, randomness and tasks on one thread, so the
 	// system's packages that need no more than those build there. So do
@@ -60,32 +62,37 @@ func TestStdSortsForNone(t *testing.T) {
 	wasiStd = append(wasiStd, "runtime/switch")
 	sort.Strings(wasiStd)
 	for _, tg := range []target.Target{{OS: "none", Arch: "amd64"}, {OS: "none", Arch: "arm64"}, {OS: "none", Arch: "riscv64"}, {OS: "none", Arch: "arm"}, {OS: "none", Arch: "riscv32"}, {OS: "wasi", Arch: "wasm32"}} {
-		hosted := hostedStd
-		if tg.IsWasm() {
-			hosted = wasiStd
-		} else if tg.Arch != "arm" && tg.Arch != "riscv32" {
-			hosted = append(append([]string{}, hostedStd...), "runtime/switch")
-			sort.Strings(hosted)
-		}
-		var refused []string
-		for _, name := range pkgs {
-			if name == "prelude" {
-				continue
+		// Each target in parallel (#2352): pkgs, hostedStd and wasiStd are
+		// read and never changed, and a Check shares no state.
+		t.Run(tg.String(), func(t *testing.T) {
+			t.Parallel()
+			hosted := hostedStd
+			if tg.IsWasm() {
+				hosted = wasiStd
+			} else if tg.Arch != "arm" && tg.Arch != "riscv32" {
+				hosted = append(append([]string{}, hostedStd...), "runtime/switch")
+				sort.Strings(hosted)
 			}
-			dir := filepath.Join(stdRoot, filepath.FromSlash(name))
-			_, errs := CheckDir(Config{StdRoot: stdRoot, Target: tg}, dir)
-			switch {
-			case len(errs) == 0:
-			case len(errs) == 1 && strings.Contains(errs[0].Msg, "no .dx files in") && strings.HasSuffix(errs[0].Msg, "for "+tg.String()):
-				refused = append(refused, name)
-			default:
-				t.Errorf("%s: %s half builds: %v", tg, name, errs[0])
+			var refused []string
+			for _, name := range pkgs {
+				if name == "prelude" {
+					continue
+				}
+				dir := filepath.Join(stdRoot, filepath.FromSlash(name))
+				_, errs := CheckDir(Config{StdRoot: stdRoot, Target: tg}, dir)
+				switch {
+				case len(errs) == 0:
+				case len(errs) == 1 && strings.Contains(errs[0].Msg, "no .dx files in") && strings.HasSuffix(errs[0].Msg, "for "+tg.String()):
+					refused = append(refused, name)
+				default:
+					t.Errorf("%s: %s half builds: %v", tg, name, errs[0])
+				}
 			}
-		}
-		sort.Strings(refused)
-		if strings.Join(refused, " ") != strings.Join(hosted, " ") {
-			t.Errorf("%s refuses %v, want %v", tg, refused, hosted)
-		}
+			sort.Strings(refused)
+			if strings.Join(refused, " ") != strings.Join(hosted, " ") {
+				t.Errorf("%s refuses %v, want %v", tg, refused, hosted)
+			}
+		})
 	}
 }
 
