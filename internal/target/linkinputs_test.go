@@ -313,4 +313,16 @@ func TestLinkInputsScriptBareMember(t *testing.T) {
 	if _, complete := LinkInputs(args, nil, "linux"); complete {
 		t.Errorf("a member -l found nowhere leaves the inputs complete")
 	}
+	// Only GROUP, INPUT and AS_NEEDED name members: OUTPUT_FORMAT's three
+	// names, ENTRY's symbol, SEARCH_DIR's directory and TARGET's format
+	// are none, and the inputs stay complete (rename's review of #2480).
+	so1 := filepath.Join(dir, "libq.so.1")
+	write("libq.so", "/* GNU ld script */\nOUTPUT_FORMAT(elf32-littlearm, elf32-bigarm, elf32-littlearm)\nOUTPUT_ARCH(arm)\nENTRY(_start)\nSEARCH_DIR(\"=/nowhere/lib\")\nTARGET(binary)\nGROUP ( libq.so.1 )\n")
+	got, complete = LinkInputs(args, nil, "linux")
+	if !complete {
+		t.Fatalf("a script with OUTPUT_FORMAT's three names and ENTRY leaves the inputs incomplete: %q", got)
+	}
+	if !strings.Contains(got, so1) || strings.Contains(got, "nowhere") || strings.Contains(got, "_start") || strings.Contains(got, "bigarm") {
+		t.Errorf("the script's members are not libq.so.1 alone: %q", got)
+	}
 }

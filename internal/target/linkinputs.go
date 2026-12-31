@@ -268,15 +268,20 @@ func archiveIdentity(p string) string {
 	return id
 }
 
-// scriptWords are the words of a GNU ld script that name no file.
-var scriptWords = map[string]bool{"GROUP": true, "INPUT": true, "AS_NEEDED": true, "OUTPUT_FORMAT": true, "SEARCH_DIR": true, "OUTPUT_ARCH": true}
+// memberCommands are the GNU ld script commands whose arguments name
+// files; every other command's (OUTPUT_FORMAT's three names, ENTRY's
+// symbol, SEARCH_DIR's directory, TARGET's format) names none.
+var memberCommands = map[string]bool{"GROUP": true, "INPUT": true, "AS_NEEDED": true}
 
 // scriptMembers are the files a shared library that is a GNU ld script
-// names (GROUP, INPUT, AS_NEEDED): a path as written, -lNAME found along
-// dirs, and a bare file name found as ld finds it, in the script's own
-// directory and then along dirs; none for a library that is no script,
-// which is a binary. placed is false when a member -lNAME or bare name
-// is found nowhere, which ld may still find: the caller fails safe.
+// names inside GROUP, INPUT and AS_NEEDED: a path as written, -lNAME
+// found along dirs, and a bare file name found as ld finds it, in the
+// script's own directory and then along dirs; none for a library that is
+// no script, which is a binary. The arguments of any other command are
+// not read (rename's review of #2480): taken as members, they would be
+// found nowhere and keep every link on such a host out of the cache.
+// placed is false when a member -lNAME or bare name is found nowhere,
+// which ld may still find: the caller fails safe.
 func scriptMembers(path string, dirs []string, goos string) (members []string, placed bool) {
 	st, err := os.Stat(path)
 	if err != nil || st.Size() > 64<<10 {
@@ -287,15 +292,32 @@ func scriptMembers(path string, dirs []string, goos string) (members []string, p
 		return nil, true
 	}
 	text := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(data), " ")
-	text = strings.NewReplacer("(", " ", ")", " ", ",", " ").Replace(text)
+	text = strings.NewReplacer("(", " ( ", ")", " ) ", ",", " ").Replace(text)
 	var out []string
 	placed = true
 	fields := strings.Fields(text)
+	// stack holds, for each open parenthesis, whether its command's
+	// arguments are members; inside is whether the innermost one's are.
+	var stack []bool
 	for i, w := range fields {
+		inside := len(stack) > 0 && stack[len(stack)-1]
+		next := ""
+		if i+1 < len(fields) {
+			next = fields[i+1]
+		}
 		switch {
-		case scriptWords[w]:
-		case i > 0 && fields[i-1] == "OUTPUT_FORMAT", i > 0 && fields[i-1] == "OUTPUT_ARCH":
-			// The format's or the architecture's name, not a file.
+		case w == "(":
+			cmd := ""
+			if i > 0 {
+				cmd = fields[i-1]
+			}
+			stack = append(stack, memberCommands[cmd])
+		case w == ")":
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		case next == "(", !inside:
+			// A command's name, or an argument of a command naming no file.
 		case strings.HasPrefix(w, "-l"):
 			if f := findLibrary(w[2:], dirs, false, goos); f != "" {
 				out = append(out, f)
