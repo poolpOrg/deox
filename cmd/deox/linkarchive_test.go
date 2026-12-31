@@ -148,3 +148,34 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 		}
 	}
 }
+
+// TestDefaultLinkIsKept: the driver's own link of a program with no
+// link line, its -lm and the target's libraries, finds every library it
+// names, so its executable is kept in the cache: the fail-safe for a
+// library the search does not find (LinkInputs' complete) must never
+// hold the default link out, or every build of every program would
+// link again (rename's review of #2480). On each runner: ubuntu's gcc
+// and clang, and macOS's ld64, whose libraries are the SDK's.
+func TestDefaultLinkIsKept(t *testing.T) {
+	t.Parallel()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	prog := filepath.Join(root, "hello.dx")
+	if err := os.WriteFile(prog, []byte("fn main() {\n    println(\"hello\")\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(root, "cache")
+	cmd := exec.Command(driver(t), "build", "-o", filepath.Join(root, "hello"), prog)
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "DEOX_CFLAGS=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	bins, _ := os.ReadDir(filepath.Join(cache, "bin"))
+	if len(bins) != 1 {
+		t.Errorf("the default link of a program with no link line kept %d executables, want 1: a library it names was not found, and it would link again every build", len(bins))
+	}
+}
