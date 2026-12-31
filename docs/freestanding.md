@@ -72,6 +72,42 @@ below the stack pointer, where an interrupt's frame is pushed (#2479;
 TestFreeIRNoRedZone reads every IR file a none/amd64 build gives
 clang, release and `-g`, and wants it on every function defined).
 
+What a host links beside the object, by mode:
+- **amd64, arm64 and riscv64:** the runtime calls no helper of the C
+  compiler's library (compiler-rt or libgcc) in any mode, nor under a
+  `$DEOX_CFLAGS` of `-Os`. The boot kernels link with `ld.lld
+  -nostdlib` and nothing else, and TestBoot builds, links and boots
+  each in release and `-g`, on both backends; `-fast` optimizes as
+  release does. `TestCoreIsFreestanding` holds the core to this at
+  `-O1`, at `-O0`, as `-g` compiles it, and at `-Os`. A 128-bit
+  number's digits are divided by 10 in 32-bit limbs unless the compiler
+  optimizes for speed: at `-O0` gcc, and clang for arm64, call
+  `__udivti3` and `__umodti3` even for the constant (#2468), and at
+  `-Os` both keep the division a call (`__udivmodti4`, `__udivti3`).
+- **arm and riscv32:** the runtime divides 64 bits through libgcc
+  (`__aeabi_uldivmod`, `__udivdi3`, ...) only in a float's digits,
+  where the soft-float arithmetic beside them (`__aeabi_dadd`, ...) is
+  libgcc's already, as below (docs/targets.md, step 7). Printing an
+  integer, in any base and with any spec, a check's panic message,
+  `strings.parse_int` and its base form, and a list's growth call none.
+  A 64-bit division by a constant is done in 32-bit arithmetic there
+  (16-bit limbs, `DX_DIGITS16`), and an overflow test is a checked
+  multiplication, so the answer does not turn on the compiler. Whether
+  a compiler expands a 64-bit division by 10 itself does turn on it:
+  CI's clang 18 calls `__aeabi_uldivmod` at `-O2` on Thumb, clang 23
+  does not. TestFreeRuntimeNoWideDivision reads every runtime function
+  of a build for each 32-bit core and chip, both backends, release and
+  `-g`, and fails on any that calls a 64-bit division helper but the
+  float's. TestFreeAsm's `fmtwide` rows link a program that prints the
+  widest integers, indexes and parses with no library, on every 32-bit
+  core that divides in hardware. The M0+, which does not, links libgcc
+  in every mode for its 32-bit divisions.
+- **A program's own code** may call the helpers on any target. A
+  `u128` or `i128` division or remainder by a value the compiler cannot
+  see is `__udivmodti4` optimized, and `__udivti3` and `__umodti3` at
+  `-g` (and their signed forms), on both backends. A host that links
+  neither library provides those, or the program does not divide so.
+
 On arm64, `-mno-outline-atomics` as well: the runtime's read-modify-writes,
 a shared count's increment and decrement, the mark of a dead box and the
 runtime's own counters (`dx_live_boxes`, `dx_drop_grew`), and a
@@ -387,8 +423,9 @@ In order, each step shipping on its own:
    so a hosted build is the same code. `TestCoreIsFreestanding` compiles
    it alone with `-ffreestanding -nostdinc` under gcc and clang, and
    clang for bare x86-64 and arm64, and allows no undefined symbol but
-   the hooks and what the compiler calls itself (`memcpy` and the rest,
-   128-bit division). Each build has its architecture's none-target
+   the hooks and what the compiler calls itself (`memcpy` and the rest;
+   128-bit division too, until #2468 held the core to none at `-O0` as
+   well as `-O1`). Each build has its architecture's none-target
    machine flags, and clang for arm64 Linux with `-moutline-atomics`
    checks on any machine that `-mno-outline-atomics` keeps libgcc's
    helpers out (#1930). Left out of the core at first: floats, formatted
@@ -1357,7 +1394,8 @@ switch's panics. TestBoot ticks with main's stack all but used, under
 900 bytes left above the margin, under the handler's own 1 KiB, and
 its last tick's handler panics while main holds a cleanup that does not
 run. The interrupts wrote 1,432 to 1,680 bytes of the 16,384 on the
-three kernels, both backends, release and `-fast`, leaving the margin
+three kernels, both backends, release and `-fast`, and 2,768 to 3,120
+at `-g` (TestBoot's `-g` rows, #2468), leaving the margin
 unwritten under them. TestBootIrqSum holds the sums from each kernel's
 object, every mode, `-g` included, with the graph read from the
 object's relocations (llvm-readelf), an address taken counted as a
@@ -1373,9 +1411,7 @@ handler's panic never reaches, since it goes to `dx_panic_interrupt`
 first. The stack was 12 KiB until the relocations showed arm64's `-g`
 chain 48 bytes over it, where a reader of llvm-objdump's call
 relocations had missed that path and the float formatting's
-`dx_fmt_f` (#2470's review). Its `-g` rows bound the frames of an
-unlinked object: a `-g` kernel does not link on amd64 or arm64 today
-(#2468). A handler that
+`dx_fmt_f` (#2470's review). A handler that
 lets interrupts in again nests, each level calling the pair, and its
 stack holds the margin and every level's use at once; TestFreestanding's
 interruptnest.dx holds the limits coming back innermost first, and a
