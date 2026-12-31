@@ -12,8 +12,8 @@ import (
 // _np in C, its entry checking the stack its whole tree of calls needs
 // (DX_STACK_NEED, cgen's nopanic.go); in IR, any function without the
 // check that cgen names ll_, a @nopanic body or a leaf, whose chain
-// cgen holds to its leaf budget. Nothing it reaches may check the stack again: that check can
-// panic, where @nopanic promises none and a leaf is not expected to.
+// cgen holds to its leaf budget. Nothing it reaches may check the
+// stack again: that check can panic, where @nopanic promises none and a leaf is not expected to.
 // The split adds such checks, a wrapper's DX_FRAME_NEED or IR's fs.over,
 // and the generated code has the prologue's (DX_STACK_CHECK, IR's
 // stack.over); cgen's own tests read its output before the split, and
@@ -24,7 +24,15 @@ import (
 // texts are the units of one compile: C, IR, or both on the
 // whole-bitcode path, a function of one called by name from the other.
 // A call of a function defined in none of them (the runtime's, another
-// unit's) is not followed: each unit is read when it is compiled.
+// unit's) is not followed: each unit is read when it is compiled. Calls
+// are read by name, so a call through a function pointer or a macro is
+// not followed either: the split calls a wrapper by its name, and a
+// @nopanic body calls no function value (the checker refuses one).
+//
+// It costs a pass over each definition's text, done once: every
+// function that checks, and every one that reaches one, is found from
+// the checks back along the calls, and a path is made only for a
+// function the check refuses.
 func CheckedReach(texts ...string) error {
 	defs := map[string]def{}
 	for _, text := range texts {
@@ -41,6 +49,30 @@ func CheckedReach(texts ...string) error {
 		}
 	}
 	sort.Strings(roots)
+	calls := map[string][]string{}
+	callers := map[string][]string{}
+	var queue []string
+	reaches := map[string]bool{}
+	for name, d := range defs {
+		calls[name] = callees(defs, name)
+		for _, c := range calls[name] {
+			callers[c] = append(callers[c], name)
+		}
+		if d.checks() {
+			reaches[name] = true
+			queue = append(queue, name)
+		}
+	}
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		for _, c := range callers[name] {
+			if !reaches[c] {
+				reaches[c] = true
+				queue = append(queue, c)
+			}
+		}
+	}
 	var why []string
 	for _, root := range roots {
 		if d := defs[root]; d.ir && strings.HasSuffix(root, BodySuffix) {
@@ -51,7 +83,10 @@ func CheckedReach(texts ...string) error {
 			why = append(why, fmt.Sprintf("%s goes without a stack check, inside a bound its caller checked, but was split, and its wrapper checks the stack and can panic", strings.TrimSuffix(root, BodySuffix)))
 			continue
 		}
-		if path := checkedPath(defs, root); len(path) == 1 {
+		if !reaches[root] {
+			continue
+		}
+		if path := checkedPath(defs, calls, root); len(path) == 1 {
 			// Its own text checks: a split's wrapper under its name.
 			why = append(why, fmt.Sprintf("%s goes without a stack check, inside a bound its caller checked, but was split, and its wrapper checks the stack and can panic", root))
 		} else if path != nil {
@@ -99,41 +134,51 @@ var (
 	irCallRe = regexp.MustCompile(`@([A-Za-z_$.][\w$.]*)\(`)
 )
 
+// callees are the functions defined in defs that name's definition
+// calls, each once, in the order of its text.
+func callees(defs map[string]def, name string) []string {
+	d := defs[name]
+	re, body := cCallRe, d.text
+	if d.ir {
+		re = irCallRe
+	}
+	if i := strings.IndexByte(body, '\n'); i >= 0 && i < len(body)-1 {
+		// The calls are below the header, which names the function
+		// itself; a C definition on one line is read whole.
+		body = body[i:]
+	}
+	var out []string
+	seen := map[string]bool{name: true}
+	for _, m := range re.FindAllStringSubmatch(body, -1) {
+		callee := m[1]
+		if _, ok := defs[callee]; ok && !seen[callee] {
+			seen[callee] = true
+			out = append(out, callee)
+		}
+	}
+	return out
+}
+
 // checkedPath is the first path of calls, breadth first, from root to a
 // function that checks the stack, or nil.
-func checkedPath(defs map[string]def, root string) []string {
+func checkedPath(defs map[string]def, calls map[string][]string, root string) []string {
 	prev := map[string]string{root: ""}
 	queue := []string{root}
 	for len(queue) > 0 {
 		name := queue[0]
 		queue = queue[1:]
-		d := defs[name]
-		if d.checks() {
+		if defs[name].checks() {
 			var path []string
 			for n := name; n != ""; n = prev[n] {
 				path = append([]string{n}, path...)
 			}
 			return path
 		}
-		re, body := cCallRe, d.text
-		if d.ir {
-			re = irCallRe
-		}
-		if i := strings.IndexByte(body, '\n'); i >= 0 && i < len(body)-1 {
-			// The calls are below the header, which names the function
-			// itself; a C definition on one line is read whole.
-			body = body[i:]
-		}
-		for _, m := range re.FindAllStringSubmatch(body, -1) {
-			callee := m[1]
-			if _, ok := defs[callee]; !ok {
-				continue
+		for _, callee := range calls[name] {
+			if _, seen := prev[callee]; !seen {
+				prev[callee] = name
+				queue = append(queue, callee)
 			}
-			if _, seen := prev[callee]; seen {
-				continue
-			}
-			prev[callee] = name
-			queue = append(queue, callee)
 		}
 	}
 	return nil
