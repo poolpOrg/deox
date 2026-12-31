@@ -899,9 +899,8 @@ grep -q 'TestHost took 35 s, weighted 80 (80 s at this shard.s pace of 1.00)$' <
 # its chromium (9.8 s) and firefox (23 s), more than twice their median
 # over the shard's later browser subtests (1.1 and 3.75), count as that
 # median, so TestFirst reads 75 - 8.7 - 19.25 = 47.05 s and its weight
-# of 29 passes; its webkitgtk (29 s, under twice 19) and its c subtest
-# (no browser) count in full, as does a browser run once (TestOnce's
-# safari). Without the rule TestFirst drifts as 75 s.
+# of 29 passes; its webkitgtk (29 s) and its c subtest count in full, as
+# does TestOnce's safari: only chromium and firefox have a start-up. Without the rule TestFirst drifts as 75 s.
 printf -- '--- PASS: TestFirst (75.00s)\n    --- PASS: TestFirst/chromium (9.80s)\n    --- PASS: TestFirst/webkitgtk (29.00s)\n    --- PASS: TestFirst/firefox (23.00s)\n    --- PASS: TestFirst/c (5.00s)\n--- PASS: TestNext (41.00s)\n    --- PASS: TestNext/chromium (0.80s)\n    --- PASS: TestNext/webkitgtk (26.00s)\n    --- PASS: TestNext/firefox (3.70s)\n--- PASS: TestLast (35.00s)\n    --- PASS: TestLast/chromium (1.40s)\n    --- PASS: TestLast/webkitgtk (12.00s)\n    --- PASS: TestLast/firefox (3.80s)\n--- PASS: TestOnce (20.00s)\n    --- PASS: TestOnce/safari (18.00s)\n--- PASS: TestQ1 (40.00s)\n--- PASS: TestQ2 (40.00s)\n--- PASS: TestQ3 (40.00s)\nok  \tx\t1s\n' > "$tmp/weights.log"
 got=$( (eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
 	WEIGHTS_PARALLEL=1 test_times "$tmp/weights.log") 2>&1)
@@ -910,6 +909,14 @@ for want in 'TestFirst 47.05' 'TestNext 41.00' 'TestLast 35.00' 'TestOnce 20.00'
 done
 got=$(WEIGHTS_PARALLEL=1 sw push '' 'TestFirst=29 TestNext=37 TestLast=36 TestQ1=40 TestQ2=40 TestQ3=40')
 grep -q 'TestFirst took' <<< "$got" && { echo "FAIL: stale_weights flags a shard's first browser test for its browsers' cold start: $got" >&2; status=1; }
+# A first test whose browser work is long keeps all but the start-up:
+# TestHeavy's chromium 30 s and firefox 28 s, against medians of 1.1 and
+# 1.9, lose at most 10 and 22 s (asm's probe on #2443), and it reads 28 s
+# of 60, not 5.
+printf -- '--- PASS: TestHeavy (60.00s)\n    --- PASS: TestHeavy/chromium (30.00s)\n    --- PASS: TestHeavy/firefox (28.00s)\n--- PASS: TestLight1 (5.00s)\n    --- PASS: TestLight1/chromium (1.00s)\n    --- PASS: TestLight1/firefox (2.00s)\n--- PASS: TestLight2 (5.00s)\n    --- PASS: TestLight2/chromium (1.20s)\n    --- PASS: TestLight2/firefox (1.80s)\nok  \tx\t1s\n' > "$tmp/weights.log"
+got=$( (eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
+	WEIGHTS_PARALLEL=1 test_times "$tmp/weights.log") 2>&1)
+grep -qx 'TestHeavy 28' <<< "$got" || { echo "FAIL: test_times takes more than the browsers' start-up from a first test whose browser work is long (TestHeavy, 60 s, wants 28): $got" >&2; status=1; }
 # A test of two parallel subtests holds its shard as long as the longer
 # of them, not their sum over the CPUs (TestCryptoStackDepth, gcc and
 # clang, 23 and 25 s side by side, read 12 s as 48 over 4 on a42b82ca1).

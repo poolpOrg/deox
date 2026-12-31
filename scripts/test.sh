@@ -215,18 +215,25 @@ shard_pattern() {
 # WEIGHTS_PARALLEL sets the number (ci-quick-test.sh).
 #
 # A browser starts cold in the shard's first test that runs it (its
-# WebDriver process is the run's, driverProc), so a subtest named for a
-# browser (browsers, below) that took more than twice that browser's
-# median over the shard's later subtests counts there as that median,
-# its test the less by as much: the start-up is the shard's, not the
-# test's (#2437: TestUIDropBrowser, first in its shard, took 75 s, its
-# chromium 9.8 s and firefox 23 s against 0.8 and 3.7 s one test on;
-# webkitgtk, 8 to 29 s in every test, is under twice its median).
+# WebDriver process is the run's, driverProc), so a subtest named for
+# chromium or firefox that took more than twice that browser's median
+# over the shard's later subtests counts there as that median, its test
+# the less by as much, but by no more than the browser's start-up
+# (starts, below): the start-up is the shard's, not the test's, and a
+# first test whose browser work is long keeps all but it. #2437:
+# TestUIDropBrowser, first in its shard, took 75 s, its chromium 9.8 s
+# and firefox 23 s against 0.8 and 3.7 s one test on; on 15 main shard
+# logs of 31 December a first test's excess was up to 8.7 s for
+# chromium and 10 to 22 s for firefox. The first is the first in the
+# log, where a test prints when it ends: the first to start, as the
+# driver's browser tests run one at a time (none is t.Parallel). The
+# others are left whole: webkitgtk takes 8 to 29 s in every test.
 test_times() {
 	local par=${WEIGHTS_PARALLEL:-${GOMAXPROCS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 1)}}
-	local browsers='chromium|chromium-asyncify|firefox|webkitgtk|safari'
+	local starts='chromium=10 firefox=22'
 	sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/T \2 \3/p; s/^[[:space:]]+--- (PASS|FAIL): (Test[A-Za-z0-9_]+\/[^ ]+) \(([0-9.]+)s\)$/S \2 \3/p' "$1" |
-		awk -v par="$par" -v browsers="^($browsers)$" '
+		awk -v par="$par" -v starts="$starts" '
+			BEGIN { c = split(starts, ss, " "); for (i = 1; i <= c; i++) { split(ss[i], kv, "="); start[kv[1]] = kv[2] } }
 			$1 == "T" { name[++n] = $2; own[$2] = $3; next }
 			{ subs[$2] = $3; order[++ns] = $2; p = $2; sub(/\/[^\/]*$/, "", p); parent[p] = 1 }
 			END {
@@ -234,7 +241,7 @@ test_times() {
 				# its later ones'\'' times.
 				for (i = 1; i <= ns; i++) {
 					s = order[i]; if (s in parent) continue
-					b = s; sub(/.*\//, "", b); if (b !~ browsers) continue
+					b = s; sub(/.*\//, "", b); if (!(b in start)) continue
 					if (!(b in first)) first[b] = s; else later[b, ++cnt[b]] = subs[s]
 				}
 				for (b in first) {
@@ -242,7 +249,7 @@ test_times() {
 					for (i = 1; i <= m; i++) r[i] = later[b, i]
 					for (i = 2; i <= m; i++) { x = r[i]; for (j = i - 1; j >= 1 && r[j] > x; j--) r[j + 1] = r[j]; r[j + 1] = x }
 					med = (m % 2) ? r[(m + 1) / 2] : (r[m / 2] + r[m / 2 + 1]) / 2
-					s = first[b]; if (subs[s] <= 2 * med) continue; ex = subs[s] - med
+					s = first[b]; if (subs[s] <= 2 * med) continue; ex = subs[s] - med; if (ex > start[b]) ex = start[b]
 					subs[s] -= ex; top = s; sub(/\/.*/, "", top); own[top] -= ex
 				}
 				for (s in subs) if (!(s in parent)) { top = s; sub(/\/.*/, "", top); leaves[top] += subs[s]; if (subs[s] > longest[top]) longest[top] = subs[s] }
