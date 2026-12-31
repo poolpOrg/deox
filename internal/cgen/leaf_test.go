@@ -97,7 +97,9 @@ func TestLeafFrames(t *testing.T) {
 // none/riscv32) with clang, on both backends. The C unit's frames are
 // -fstack-usage's, the IR's clang's own; the bound is cgen's
 // (leafSink), and an IR function that checks once its frame is known
-// is not a leaf. testdata/leafnone.dx is std's ciphers and hashes on a
+// is not a leaf. A function's frame is the largest of its copies with
+// the pieces split out of it added, as framesplit.MeasuredNeeds counts
+// it. testdata/leafnone.dx is std's ciphers and hashes on a
 // none target, the other programs needing tasks or a system there. A
 // leaf inlined whole has no frame of its own and is not read: its
 // frame is its caller's. When written, the largest frame was 0.32 of
@@ -189,23 +191,37 @@ func TestLeafFramesCompilers(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						worst, worstName, seen := 0.0, "", 0
+						// A function's frame: the largest of its copies (its
+						// name, a .constprop, an .isra), and the pieces split
+						// out of it (.part, .cold), which run under its frame,
+						// added, as framesplit.MeasuredNeeds counts them
+						// (syntax's review).
+						copies, parts := map[string]int{}, map[string]int{}
 						for _, line := range strings.Split(string(su), "\n") {
 							fields := strings.Split(line, "\t")
 							if len(fields) < 2 {
 								continue
 							}
-							name := fields[0][strings.LastIndexByte(fields[0], ':')+1:]
-							if i := strings.IndexByte(name, '.'); i > 0 {
-								name = name[:i]
+							full := fields[0][strings.LastIndexByte(fields[0], ':')+1:]
+							name, rest, _ := strings.Cut(full, ".")
+							frame, _ := strconv.Atoi(fields[1])
+							if strings.Contains("."+rest, ".part") || strings.Contains("."+rest, ".cold") {
+								parts[name] += frame
+							} else {
+								copies[name] = max(copies[name], frame)
 							}
+						}
+						for name, n := range parts {
+							copies[name] += n
+						}
+						worst, worstName, seen := 0.0, "", 0
+						for name, frame := range copies {
 							ir := strings.HasPrefix(name, "ll_")
 							need, ok := needs[strings.TrimPrefix(name, "ll_")]
 							if !ok || (ir && irChecks(text, name)) {
 								continue
 							}
 							seen++
-							frame, _ := strconv.Atoi(fields[1])
 							if r := float64(frame) / float64(need); r > worst {
 								worst, worstName = r, fmt.Sprintf("%s %d/%d", name, frame, need)
 							}
