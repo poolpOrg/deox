@@ -481,10 +481,16 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 }
 
 /* The stacks an interrupt-time panic zeroes (deox_free.h, #2447): a
- * slot whose top is 0 is free. Registered from the program's own
- * context, with the switch's timer stopped or before it runs, and read
- * by dx_panic_interrupt with interrupts masked. */
-static struct { uintptr_t low, top; } dx_wipe_stacks[DX_WIPE_STACKS];
+ * slot whose top is 0 is free. Changed from the program's own context,
+ * the switch's timer running or not (switch.release), and read by
+ * dx_panic_interrupt, which may interrupt a change at any store. So top
+ * is the slot's publish word (rename's review of #2502): a slot is
+ * filled low first, then top, and emptied top first, each store
+ * volatile with a compiler barrier between, so the interrupt, on the
+ * same core, sees either a free slot or a whole one, never top with a
+ * stale or cleared low, which would zero from address 0. */
+static volatile struct { uintptr_t low, top; } dx_wipe_stacks[DX_WIPE_STACKS];
+#define DX_WIPE_BARRIER() __asm__ volatile("" ::: "memory")
 
 int dx_stack_register(uint64_t low, uint64_t top) {
 	int free_slot = -1;
@@ -497,6 +503,7 @@ int dx_stack_register(uint64_t low, uint64_t top) {
 	}
 	if (free_slot < 0) return 0;
 	dx_wipe_stacks[free_slot].low = (uintptr_t)low;
+	DX_WIPE_BARRIER();
 	dx_wipe_stacks[free_slot].top = (uintptr_t)top;
 	return 1;
 }
@@ -504,8 +511,9 @@ int dx_stack_register(uint64_t low, uint64_t top) {
 void dx_stack_unregister(uint64_t low) {
 	for (int i = 0; i < DX_WIPE_STACKS; i++) {
 		if (dx_wipe_stacks[i].top != 0 && dx_wipe_stacks[i].low == (uintptr_t)low) {
-			dx_wipe_stacks[i].low = 0;
 			dx_wipe_stacks[i].top = 0;
+			DX_WIPE_BARRIER();
+			dx_wipe_stacks[i].low = 0;
 		}
 	}
 }
@@ -590,7 +598,12 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	for (uint32_t i = 0; i < n; i++) dx_irq_panic_msg[i] = msg[i];
 	uintptr_t sp = DX_SP();
 	for (int i = 0; i < DX_WIPE_STACKS; i++) {
-		if (dx_wipe_stacks[i].top != 0) dx_wipe_stack(dx_wipe_stacks[i].low, dx_wipe_stacks[i].top, sp);
+		/* top before low, as the slot is published (above); a slot
+		 * whose bounds are not in order is skipped. */
+		uintptr_t top = dx_wipe_stacks[i].top;
+		DX_WIPE_BARRIER();
+		uintptr_t low = dx_wipe_stacks[i].low;
+		if (top != 0 && low != 0 && low < top) dx_wipe_stack(low, top, sp);
 	}
 	uintptr_t mlow = 0, mtop = 0;
 	if (dx_host_stack_wipeable(&mlow, &mtop) && mtop > mlow) dx_wipe_stack(mlow, mtop, sp);

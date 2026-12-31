@@ -84,7 +84,9 @@ extern uintptr_t dx_panic_limit;
  * it starts, and its interrupt stack), 0 when the table, DX_WIPE_STACKS
  * of them, is full, which its caller refuses; dx_stack_unregister takes
  * it out, for a stack given back to the program (switch.release). The
- * stack the panic runs on is zeroed up to its stack pointer.
+ * stack the panic runs on is zeroed up to its stack pointer. The
+ * message is copied first to a buffer of the runtime's, as it may lie
+ * in a stack zeroed: one past its 256 bytes is told cut to them.
  *
  * dx_host_stack_wipeable is the host's, for the program's own stack,
  * which nothing registers: answering true, with that stack's bounds,

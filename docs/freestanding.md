@@ -1310,10 +1310,11 @@ stack, and do not run on the interrupt's; nor does a collection
 print, a secret whose wipe would, and a chain 2,000 links deep). So a
 heap-held secret a drop would have wiped is not. The stacks are
 zeroed instead, before the host is told: the message is copied to a
-buffer of the runtime's, 256 bytes at most, and `dx_panic_interrupt`
-zeroes every stack in the runtime's table, the interrupt stack below
-its own pointer and each other whole, then the program's own stack,
-from `_stack_bottom` to `_stack_top`, when the host's
+buffer of the runtime's, 256 bytes at most (a longer one is told cut
+to them), and `dx_panic_interrupt` zeroes every stack in the runtime's
+table, the interrupt stack below its own pointer and each other whole,
+then the program's own stack, from `_stack_bottom` to `_stack_top`,
+when the host's
 `dx_host_stack_wipeable` answers true. That answer says the host's
 `dx_host_panic` never returns into the program's frames; the board
 hosts answer true, and the runtime's own, weak, definition false, for
