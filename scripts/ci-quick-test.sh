@@ -1400,6 +1400,24 @@ for b in bad:
 sys.exit(1 if bad else 0)
 PY
 
+# macos-tests' own script, run here with its go test replaced: "PKG
+# REGEX" runs; an input with a newline is refused with one ::error line
+# and starts no other workflow command (syntax's review of #2486); a
+# bare package or one outside ./ is refused.
+python3 -c "import yaml; print(yaml.safe_load(open('.github/workflows/apple.yml'))['jobs']['macos-tests']['steps'][2]['run'])" |
+	sed -E 's|^PATH=.*scripts/ci-test\.sh .*$|echo "RUN $pkg $re"|' > "$tmp/macos-tests.sh"
+for c in $'ok\037./cmd/deox ^TestX' $'nl\037./cmd/deox ^TestX\n::warning::boom' $'cr\037./cmd/deox ^TestX\r::warning::boom' $'bare\037./cmd/deox' $'out\037../x ^T'; do
+	name=${c%%$'\037'*} inp=${c#*$'\037'}
+	got=$(TESTS=$inp bash "$tmp/macos-tests.sh" 2>&1)
+	case $name in
+	ok) [ "$got" = 'RUN ./cmd/deox ^TestX' ] || { echo "FAIL: macos-tests does not run a good tests input: $got" >&2; status=1; } ;;
+	*)
+		{ [ "$(grep -c '^::' <<< "$got")" = 1 ] && grep -q '^::error title=tests::' <<< "$got" && ! grep -q '^RUN' <<< "$got"; } ||
+			{ echo "FAIL: macos-tests' $name input is not refused on one ::error line: $got" >&2; status=1; }
+		;;
+	esac
+done
+
 # apple.yml's report on a push to main: red from macOS and frames by
 # name, never from iOS, which reports without failing the run
 # (scripts/ci-main-report.py's apple_result). One row a line: the
