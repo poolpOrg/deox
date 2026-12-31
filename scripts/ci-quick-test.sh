@@ -1354,6 +1354,71 @@ if grep -qE 'did not run|(TestConnectionTaskFrames|TestCryptoFrames) is required
 	fail "ci-macos-frames.sh reports a cut run's tests as not run, or a passing test as failed"
 fi
 
+# apple.yml's macOS job runs internal/target whole and the driver's
+# cache and key tests (#2480's dispatches ran none of them), and a
+# dispatch's tests input runs that go test in macos-tests alone: every
+# other Mac job is off when it is set, and the input reaches the shell
+# through env, never ${{ }} in a run.
+python3 - .github/workflows/apple.yml <<'PY' || status=1
+import sys, yaml
+w = yaml.safe_load(open(sys.argv[1]))
+jobs, bad = w['jobs'], []
+runs = ' '.join(st.get('run', '') for st in jobs['macos']['steps'])
+if 'ci-test.sh ./internal/target -timeout' not in runs:
+    bad.append("the macos job does not run ./internal/target")
+for t in ('TestEditedHeaderRebuilds', 'TestSDKRootRebuilds', 'TestScriptCache', 'TestObjectKey', 'TestDebugObjectsOneContent'):
+    if not any('ci-test.sh ./cmd/deox' in st.get('run', '') and t in st.get('run', '') for st in jobs['macos']['steps']):
+        bad.append("the macos job does not run cmd/deox's " + t)
+# Each allowed skip of the cache step is a skip its test has.
+import re, subprocess
+for st in jobs['macos']['steps']:
+    if 'the build cache and its keys' in st.get('name', ''):
+        for alt in st.get('env', {}).get('ALLOW_SKIPS', '').split('|'):
+            m = re.match(r'\^(Test\w+): (.*)\$$', alt)
+            if not m:
+                bad.append('the cache step allows a skip not of the form ^TestX: reason$: ' + alt)
+                continue
+            src = subprocess.run(['git', 'grep', '-hF', m.group(2), '--', 'cmd/deox/*_test.go'], capture_output=True, text=True).stdout
+            if 't.Skip' not in src:
+                bad.append('the cache step allows a skip no cmd/deox test has: ' + alt)
+on = w.get('on', w.get(True))
+if 'tests' not in on['workflow_dispatch']['inputs']:
+    bad.append('apple.yml has no tests input')
+for j in ('macos', 'macos-frames', 'ios'):
+    if '!inputs.tests' not in jobs[j]['if']:
+        bad.append(j + ' runs when a dispatch names tests')
+mt = jobs.get('macos-tests', {})
+if "inputs.tests != ''" not in mt.get('if', ''):
+    bad.append('macos-tests does not run on a dispatch with tests')
+for st in mt.get('steps', []):
+    if '${{' in st.get('run', ''):
+        bad.append('macos-tests puts an expression in a run: ' + st.get('name', ''))
+if not any(st.get('env', {}).get('TESTS') == '${{ inputs.tests }}' for st in mt.get('steps', [])):
+    bad.append('macos-tests does not take the input through env')
+for b in bad:
+    print('FAIL: ' + b, file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
+
+# macos-tests' own script, run here with its go test replaced: "PKG
+# REGEX" runs; an input with a newline is refused with one ::error line
+# and starts no other workflow command (syntax's review of #2486); a
+# bare package or one outside ./ is refused.
+# shellcheck disable=SC2016 # $pkg and $re are the step script's own
+python3 -c "import yaml; print(yaml.safe_load(open('.github/workflows/apple.yml'))['jobs']['macos-tests']['steps'][2]['run'])" |
+	sed -E 's|^PATH=.*scripts/ci-test\.sh .*$|echo "RUN $pkg $re"|' > "$tmp/macos-tests.sh"
+for c in $'ok\037./cmd/deox ^TestX' $'nl\037./cmd/deox ^TestX\n::warning::boom' $'cr\037./cmd/deox ^TestX\r::warning::boom' $'bare\037./cmd/deox' $'out\037../x ^T'; do
+	name=${c%%$'\037'*} inp=${c#*$'\037'}
+	got=$(TESTS=$inp bash "$tmp/macos-tests.sh" 2>&1)
+	case $name in
+	ok) [ "$got" = 'RUN ./cmd/deox ^TestX' ] || { echo "FAIL: macos-tests does not run a good tests input: $got" >&2; status=1; } ;;
+	*)
+		{ [ "$(grep -c '^::' <<< "$got")" = 1 ] && grep -q '^::error title=tests::' <<< "$got" && ! grep -q '^RUN' <<< "$got"; } ||
+			{ echo "FAIL: macos-tests' $name input is not refused on one ::error line: $got" >&2; status=1; }
+		;;
+	esac
+done
+
 # apple.yml's report on a push to main: red from macOS and frames by
 # name, never from iOS, which reports without failing the run
 # (scripts/ci-main-report.py's apple_result). One row a line: the

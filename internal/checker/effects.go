@@ -133,7 +133,11 @@ type effectsPass struct {
 	// to check once the effects are known (fneffects.go).
 	closures map[*ast.FuncLit]*effectFunc
 	insts    []instantiation
-	convs    []conversion
+	// generic, every call of a generic function with its type
+	// arguments: noPanicReach resolves the bound calls of the
+	// @nopanic ones to the type's own methods (#2418).
+	generic []instantiation
+	convs   []conversion
 }
 
 // body is what the function or the closure runs, as walkChildren
@@ -719,6 +723,9 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 		}
 	}
 	e.passes(ef, x, ci)
+	if ci.Fn != nil && (len(ci.Binds) > 0 || len(e.recvBinds(ci, nil)) > 0) {
+		e.generic = append(e.generic, instantiation{ef: ef, call: x, ci: ci})
+	}
 	if ci.Fn != nil && len(ci.Binds) > 0 {
 		for tp := range ci.Binds {
 			if markerEffects(tp) != 0 {
