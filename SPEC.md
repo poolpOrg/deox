@@ -5510,7 +5510,11 @@ come from and a name. `pkg-config:` asks pkg-config (`$PKG_CONFIG`, else
 `pkg-config` on `PATH`): its `--cflags` go to clang when a header is
 imported (§9) by a package that links it, and to the C compiler of each
 unit; its `--libs` go to the link. What it says is part of the build
-cache's key, so an upgraded library rebuilds. A package it does not find
+cache's key, so an upgraded library rebuilds. A gap, as of 31 December
+2026 (#2475): a library whose flags stay the same is not in the key, so
+a static archive replaced in place (`-L dir -lname`, `lib/libname.a`
+built again) gives the executable linked from the archive before, from
+the cache; a shared library, read when the program runs, is current. A package it does not find
 is an error at the line, with its message and the command that installs
 the package. `framework:` is a macOS framework: on another system it is
 an error, and the line belongs in a `_darwin.dx` file (§8.5). Another
@@ -5783,7 +5787,12 @@ the importing package's directory is on the include path. A path with
 a directory part, `import "SDL3/SDL.h"`, binds the headers of that
 directory with it, since an umbrella header declares little itself. A call into
 it is a foreign call, in `unsafe`, and the library is linked with
-`link "z"` as for declarations written by hand. A binding is kept for as
+`link "z"` as for declarations written by hand. The generated C does
+not include the header: what it declares reaches each unit as the
+binding, its macros as constants and its structs with their layout, so
+an edit of the header, or of one it includes, that changes them changes
+the unit's text and so its key, and one that does not changes no object
+(TestOwnHeaderRebuilds, #2426). A binding is kept for as
 long as the process runs, by the header's path, size and time, so a
 language server reads each header once. Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a

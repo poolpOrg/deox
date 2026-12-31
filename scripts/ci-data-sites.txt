@@ -83,6 +83,7 @@ library cmd/deox/matchtrap_test.go TestForgedTagTraps
 library cmd/deox/mobile_test.go mobileLibrary
 library cmd/deox/mobile_test.go TestMobileLibrary
 library cmd/deox/optorder_test.go TestOptionOrder
+library cmd/deox/ownheader_test.go TestOwnHeaderRebuilds
 library cmd/deox/parallel_test.go TestParallelUnits
 library cmd/deox/pathnul_test.go TestPathWithNulIsRefused
 left cmd/deox/playground_browser_test.go TestPlaygroundPage
