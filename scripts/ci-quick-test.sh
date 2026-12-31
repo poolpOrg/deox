@@ -954,7 +954,7 @@ case "${FRAMES_STUB:-crypto} $*" in
 	;;
 'three '*TestCryptoFrames*) printf -- '--- PASS: TestCryptoFrames (1.00s)\nPASS\n' ;;
 'crypto '*'^(TestCryptoFrames)$'*)
-	printf '=== RUN   TestCryptoFrames\n=== RUN   TestCryptoFrames/blake2\npanic: test timed out after 25m0s\n\trunning tests:\n\t\tTestCryptoFrames (25m0s)\n\t\tTestCryptoFrames/blake2 (3m1s)\n\ngoroutine 1 [running]:\nFAIL\tdeox/internal/testrun\t1500.123s\nFAIL\n'
+	printf '=== RUN   TestCryptoFrames\n=== RUN   TestCryptoFrames/blake2\npartial, no newlinepanic: test timed out after 25m0s\n\trunning tests:\n\t\tTestCryptoFrames (25m0s)\n\t\tTestCryptoFrames/blake2 (3m1s)\n\ngoroutine 1 [running]:\nFAIL\tdeox/internal/testrun\t1500.123s\nFAIL\n'
 	exit 1
 	;;
 *internal/testrun*) printf -- '--- PASS: TestAesGcmFrames (1.00s)\n--- PASS: TestConnectionTaskFrames (1.00s)\n--- PASS: TestConnectionLifetimeFrames (1.00s)\nPASS\n' ;;
@@ -965,13 +965,16 @@ chmod +x "$tmp/frames/bin/go"
 frames_code=0
 PATH="$tmp/frames/bin:$PATH" GITHUB_STEP_SUMMARY="$tmp/frames/summary" MACOS_FRAMES_REQUIRED='TestCryptoFrames#1836 TestAesGcmFrames#1822 TestStackScrub#1822' \
 	bash "$tmp/frames/repo/scripts/ci-macos-frames.sh" > "$tmp/frames/out" 2>&1 || frames_code=$?
-for frames_want in 'panic: test timed out after 25m0s' $'\t\tTestCryptoFrames (25m0s)' $'FAIL\tdeox/internal/testrun\t1500.123s' \
+for frames_want in $'\t\tTestCryptoFrames (25m0s)' $'FAIL\tdeox/internal/testrun\t1500.123s' \
 	"::error title=macOS frames::internal/testrun's go test timed out after 25m0s, cutting TestCryptoFrames;" \
 	'::error title=macOS frames::TestCryptoFrames is required here (#1836) and did not finish: its go test timed out after 25m0s (frames-1-testrun.log;' \
 	'frame tests: 4 passed, 0 failed, 0 skipped'; do
 	grep -qF -- "$frames_want" "$tmp/frames/out" || { cat "$tmp/frames/out" >&2; fail "ci-macos-frames.sh's timeout output lacks '$frames_want'"; }
 done
 [ "$frames_code" = 1 ] || fail "ci-macos-frames.sh exits $frames_code, not 1, when a required test's go test times out"
+# The stub's panic follows output with no newline: the step's log
+# shows it from "panic: " on, a line of its own.
+grep -qxF 'panic: test timed out after 25m0s' "$tmp/frames/out" || { cat "$tmp/frames/out" >&2; fail "ci-macos-frames.sh misses a timeout's panic that follows output with no newline"; }
 grep -qF "**A go test timed out after 25m0s** (frames-1-testrun.log, -run '^(TestCryptoFrames)\$'), cutting TestCryptoFrames" "$tmp/frames/summary" || { cat "$tmp/frames/summary" >&2; fail "ci-macos-frames.sh's summary does not name the timed-out run"; }
 if grep -qE 'did not run|TestAesGcmFrames is required|TestStackScrub is required' "$tmp/frames/out"; then
 	cat "$tmp/frames/out" >&2

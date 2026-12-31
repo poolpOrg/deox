@@ -65,11 +65,12 @@ for r in "${runs[@]}"; do
 		# artifact: a timeout's panic and the tests it cut, then the
 		# FAIL and exit lines.
 		echo "--- $log: go test exited $code; its last lines:" >&2
-		awk '/^panic: test timed out/ { p = 1 } p && /^$/ { exit } p' "$log" >&2
+		# A test's output with no newline can put the panic mid-line.
+		awk '/panic: test timed out/ { p = 1; sub(/.*panic: /, "panic: ") } p && /^$/ { exit } p' "$log" >&2
 		tail -3 "$log" >&2
-		panic=$(grep -m1 '^panic: test timed out' "$log")
+		panic=$(grep -m1 -o 'panic: test timed out.*' "$log")
 		if [ -n "$panic" ]; then
-			cut=$(awk '/^panic: test timed out/ { p = 1; next } p && /^$/ { exit } p && /^[ \t]+Test[A-Za-z0-9_]*/ { n = $1; sub(/\/.*/, "", n); print n }' "$log" | sort -u | paste -sd' ' -)
+			cut=$(awk '/panic: test timed out/ { p = 1; next } p && /^$/ { exit } p && /^[ \t]+Test[A-Za-z0-9_]*/ { n = $1; sub(/\/.*/, "", n); print n }' "$log" | sort -u | paste -sd' ' -)
 			printf '%s\t%s\t%s\t%s\n' "$log" "$pattern" "$panic" "$cut" >> "$timeouts"
 			echo "::error title=macOS frames::$pkg's go test timed out ${panic#panic: test timed out }, cutting ${cut:-no test it named}; its last lines are in the step's log ($log)"
 			status=1
