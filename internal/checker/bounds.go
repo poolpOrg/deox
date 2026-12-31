@@ -1537,7 +1537,7 @@ func readsOnly(ci *CallInfo) bool {
 // whose value may differ, i8.truncate(130) being -126, nor saturate,
 // which clamps: a[i8.truncate(130) as int] was proven in range on a
 // [200]T and read a[-126], and x / (u8.truncate(256) as u32) a
-// division by a constant other than zero (#2489).
+// division by a constant other than zero (#2490).
 func (p *boundsPass) constInt(e ast.Expr) (int64, bool) {
 	switch x := e.(type) {
 	case *ast.ParenExpr:

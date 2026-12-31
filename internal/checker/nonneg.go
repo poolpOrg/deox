@@ -24,7 +24,8 @@ import (
 // wraps), a remainder or a right shift of one, a & with one, or a
 // conversion of one that keeps its sign: the plain one, which traps
 // unless the value fits, or saturate. Not truncate, which wraps
-// (i8.truncate(200) is -56), nor bits, from_bits or any other (#2489). A local's values are its initial value, what a
+// (i8.truncate(200) is -56), nor bits, from_bits or any other
+// (#2489). A local's values are its initial value, what a
 // `for v in lo..hi` gives it from lo up, and each assignment: v = e,
 // v += e, v *= e, v /= e, v |= e and v ^= e with e at least zero,
 // v %= e, v >>= e and v &= e with anything, and v -= k, or v = v - k,
