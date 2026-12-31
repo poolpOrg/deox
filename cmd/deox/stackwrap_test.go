@@ -247,35 +247,60 @@ func TestStackNoPanic(t *testing.T) {
 		return bodies
 	}
 	for _, c := range []struct{ backend, target string }{{"c", ""}, {"llvm", ""}, {"c", "none/arm64"}, {"llvm", "none/arm64"}} {
-		name := c.backend + "/" + c.target
-		if c.backend == "llvm" || c.target != "" {
-			if _, err := exec.LookPath("clang"); err != nil {
-				t.Logf("%s: no clang", name)
-				continue
-			}
-		}
-		out := filepath.Join(t.TempDir(), "nopanic")
-		args := []string{"build", "-backend=" + c.backend, "-o", out, src}
+		name := c.backend
 		if c.target != "" {
-			args = []string{"build", "-backend=" + c.backend, "-target", c.target, "-o", out + ".o", src}
-			out += ".o"
+			name += "-" + strings.ReplaceAll(c.target, "/", "-")
 		}
-		cmd := exec.Command(driver(t), args...)
-		cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
-		if o, err := cmd.CombinedOutput(); err != nil {
-			t.Errorf("%s: build: %v\n%s", name, err, o)
-			continue
-		}
-		if runtime.GOOS == "linux" {
-			if b := split(out); len(b) > 0 {
-				t.Errorf("%s: the @nopanic function is split: %v", name, b)
+		t.Run(name, func(t *testing.T) {
+			if c.backend == "llvm" {
+				if _, err := llvmClang(); err != nil {
+					t.Skipf("no clang for the LLVM backend: %v", err)
+				}
 			}
-		}
-		if c.target == "" {
-			if o, err := exec.Command(out).CombinedOutput(); err != nil || string(o) != "1\n" {
-				t.Errorf("%s: %v, want 1:\n%s", name, err, o)
+			if c.target != "" {
+				// A freestanding build compiles with clang for the target
+				// and joins its objects with ld.lld: without either, or
+				// with a clang that does not build for the target, this
+				// skips, and quick's edited pass runs it again with the
+				// driver job's tools (TestArm64LSEAtomics's, #2396's
+				// ready run).
+				for _, tool := range []string{"clang", "ld.lld"} {
+					if _, err := exec.LookPath(tool); err != nil {
+						t.Skipf("no %s", tool)
+					}
+				}
+				tg, err := target.Parse(c.target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				probe := exec.Command("clang", "--target="+tg.Triple(), "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
+				probe.Stdin = strings.NewReader("int x;\n")
+				if probe.Run() != nil {
+					t.Skipf("no clang that builds for %s", tg.Triple())
+				}
 			}
-		}
+			out := filepath.Join(t.TempDir(), "nopanic")
+			args := []string{"build", "-backend=" + c.backend, "-o", out, src}
+			if c.target != "" {
+				args = []string{"build", "-backend=" + c.backend, "-target", c.target, "-o", out + ".o", src}
+				out += ".o"
+			}
+			cmd := exec.Command(driver(t), args...)
+			cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+			if o, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("build: %v\n%s", err, o)
+			}
+			if runtime.GOOS == "linux" {
+				if b := split(out); len(b) > 0 {
+					t.Errorf("the @nopanic function is split: %v", b)
+				}
+			}
+			if c.target == "" {
+				if o, err := exec.Command(out).CombinedOutput(); err != nil || string(o) != "1\n" {
+					t.Errorf("%v, want 1:\n%s", err, o)
+				}
+			}
+		})
 	}
 }
 

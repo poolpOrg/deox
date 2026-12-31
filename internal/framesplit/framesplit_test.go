@@ -485,27 +485,38 @@ func TestCopiesCalled(t *testing.T) {
 	}
 	dir := t.TempDir()
 	for _, triple := range []string{"x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macos11", "x86_64-apple-macos11", "x86_64-windows-msvc"} {
-		for _, c := range []struct {
-			attr string
-			want string
-		}{
-			{"__attribute__((always_inline))", ""},
-			{"__attribute__((noinline))", "fill" + InlineSuffix},
-		} {
-			src := filepath.Join(dir, "u.c")
-			unit := c.attr + " int fill" + InlineSuffix + "(int x) { return x * 3 + 1; }\nint body(int x) { return fill" + InlineSuffix + "(x); }\n"
-			if err := os.WriteFile(src, []byte(unit), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			obj := filepath.Join(dir, triple+".o")
-			if out, err := exec.Command("clang", "--target="+triple, "-ffreestanding", "-O2", "-c", "-o", obj, src).CombinedOutput(); err != nil {
-				t.Errorf("%s: %v\n%s", triple, err, out)
-				continue
-			}
-			got, err := CopiesCalled(obj)
-			if err != nil || got != c.want {
-				t.Errorf("%s, %s: CopiesCalled = %q, %v; want %q", triple, c.attr, got, err, c.want)
-			}
+		t.Run(triple, func(t *testing.T) { copiesCalledFor(t, dir, triple) })
+	}
+}
+
+// copiesCalledFor is TestCopiesCalled for one target: a clang built
+// without it skips, as a tool missing does (syntax's review of #2396).
+func copiesCalledFor(t *testing.T, dir, triple string) {
+	probe := exec.Command("clang", "--target="+triple, "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
+	probe.Stdin = strings.NewReader("int x;\n")
+	if probe.Run() != nil {
+		t.Skipf("no clang that builds for %s", triple)
+	}
+	for _, c := range []struct {
+		attr string
+		want string
+	}{
+		{"__attribute__((always_inline))", ""},
+		{"__attribute__((noinline))", "fill" + InlineSuffix},
+	} {
+		src := filepath.Join(dir, triple+".c")
+		unit := c.attr + " int fill" + InlineSuffix + "(int x) { return x * 3 + 1; }\nint body(int x) { return fill" + InlineSuffix + "(x); }\n"
+		if err := os.WriteFile(src, []byte(unit), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		obj := filepath.Join(dir, triple+".o")
+		if out, err := exec.Command("clang", "--target="+triple, "-ffreestanding", "-O2", "-c", "-o", obj, src).CombinedOutput(); err != nil {
+			t.Errorf("%v\n%s", err, out)
+			continue
+		}
+		got, err := CopiesCalled(obj)
+		if err != nil || got != c.want {
+			t.Errorf("%s: CopiesCalled = %q, %v; want %q", c.attr, got, err, c.want)
 		}
 	}
 }
