@@ -414,8 +414,16 @@ prove what <code>@nopanic</code> asks of a divisor, not zero after
 <code>if d == 0 { return }</code> and at least 1 after <code>if d &lt; 1 { return }</code>,
 and of a shift count below the width (§6.1), and that a conversion
 of an <code>int</code> at least zero to an unsigned type as wide,
-<code>xs.len() as u64</code>, fits; the checks of a division, a shift and a
-conversion stay. An index computed from the variable otherwise
+<code>xs.len() as u64</code>, fits; such a division, shift or conversion is
+compiled without its check, as a proven index is (#2473), but for a
+signed remainder, whose proof allows a divisor of -1 and whose check
+defines <code>T.min % -1</code> as 0, and for the 128-bit kinds. A build under
+<code>$DEOX_PROVEN_GUARD=1</code> keeps each of those checks, as a trap of its own
+(<code>proven-safe op failed its check</code>): a diagnostic mode, off by default,
+that shows a hole in the proofs where a build without it would compute
+a wrong value; it counts each proven operation that runs and appends
+the count to the file <code>$DEOX_PROVEN_LOG</code> names when the program exits.
+An index computed from the variable otherwise
 (<code>a[i - 1]</code>, <code>a[2 * i]</code>), a bound that is another variable, a test on
 another collection: each keeps its check.</p>
 <p>An index the source proves out of range is an error, not a check that
@@ -5846,8 +5854,8 @@ path and bytes, the <code>deox</code> executable's hash, the target, the mode,
 the backend and the environment a build reads (<code>$CC</code>,
 <code>$DEOX_CFLAGS</code>, <code>$DEOX_CLANG</code>, <code>$DEOX_SYSROOT</code>, <code>$DEOX_TCC</code>,
 <code>$DEOX_OPENSSL_DIR</code>, <code>$PATH</code>, <code>$CPATH</code>, <code>$C_INCLUDE_PATH</code>, macOS's
-<code>$SDKROOT</code>, <code>$DEVELOPER_DIR</code> and <code>$TOOLCHAINS</code>, and <code>$DEOX_STD</code> with
-its tree's content); a later run with that key execs the cached
+<code>$SDKROOT</code>, <code>$DEVELOPER_DIR</code> and <code>$TOOLCHAINS</code>, <code>$DEOX_PROVEN_GUARD</code>,
+and <code>$DEOX_STD</code> with its tree's content); a later run with that key execs the cached
 executable
 without parsing anything.
 <code>deox repl</code> reads a session one input at a time (docs/repl.md):
