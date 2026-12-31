@@ -1,0 +1,41 @@
+// A @nopanic generic calls, through a bound, a method that is not a
+// leaf (#2418, TestNopanicBoundCall): the order shape. Counter.step,
+// which joins the tree through go_'s bound, calls g2, a generic not
+// declared @nopanic, whose own bound method Deep.inner is not a leaf.
+// Counter.step comes first, so its instantiation of g2 is met while g2
+// is outside the tree; the checker resolves until a pass joins nothing
+// (rename's review of #2482), and one pass stopped the build at
+// Deep.inner's prologue check.
+interface Step {
+    @nopanic fn step(mut) -> int
+}
+
+interface Inner {
+    @nopanic fn inner(mut) -> int
+}
+
+struct Deep { n: int }
+
+fn (d: mut Deep) inner() -> int {
+    let mut a: [2000]int = [2000]int{}
+    for i in 0..a.len() { a[i] = int.wrapping_add(d.n, i) }
+    d.n = a[1999]
+    return d.n
+}
+
+// Not declared @nopanic: it joins the set only through Counter.step.
+fn g2[T: Inner](t: mut T) -> int => t.inner()
+
+struct Counter { d: Deep }
+
+// Walked before go_'s instantiation: its call of g2 is met while g2 is
+// outside the set.
+fn (c: mut Counter) step() -> int => g2(&c.d)
+
+@nopanic
+fn go_[S: Step](s: mut S) -> int => s.step()
+
+fn main() {
+    let mut c = Counter{ d: Deep{ n: 0 } }
+    println(f"{go_(&c)}")
+}

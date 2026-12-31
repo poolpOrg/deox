@@ -416,8 +416,16 @@ prove what `@nopanic` asks of a divisor, not zero after
 `if d == 0 { return }` and at least 1 after `if d < 1 { return }`,
 and of a shift count below the width (§6.1), and that a conversion
 of an `int` at least zero to an unsigned type as wide,
-`xs.len() as u64`, fits; the checks of a division, a shift and a
-conversion stay. An index computed from the variable otherwise
+`xs.len() as u64`, fits; such a division, shift or conversion is
+compiled without its check, as a proven index is (#2473), but for a
+signed remainder, whose proof allows a divisor of -1 and whose check
+defines `T.min % -1` as 0, and for the 128-bit kinds. A build under
+`$DEOX_PROVEN_GUARD=1` keeps each of those checks, as a trap of its own
+(`proven-safe op failed its check`): a diagnostic mode, off by default,
+that shows a hole in the proofs where a build without it would compute
+a wrong value; it counts each proven operation that runs and appends
+the count to the file `$DEOX_PROVEN_LOG` names when the program exits.
+An index computed from the variable otherwise
 (`a[i - 1]`, `a[2 * i]`), a bound that is another variable, a test on
 another collection: each keeps its check.
 
@@ -501,7 +509,12 @@ written in assembly: `extern "c" fn f(...) asm { blocks }`, or
 nothing else, so the function owns its stack and its registers, and
 the checker holds the declaration to what it says: the convention, a
 block for the target, no operands, the names its template takes
-(`sym`, a symbol of the program; `const`, an integer the build knows),
+(`sym`, a symbol of the program; `const`, an integer the build knows;
+`sym(f.unchecked)`, on a freestanding target, the entry of an
+`@export @nopanic` function that does not check that its bound is
+there, for assembly that runs it on a stack it accounts for itself,
+such as an interrupt's own; refused on a target with tasks, where a
+call from assembly may be moved onto a task's stack),
 and the registers it lists as changed, which under C's convention are
 those a function may change unless the block says `switches`. An
 interrupt entry has no parameters and no result, and nothing calls
@@ -2638,7 +2651,13 @@ copying, which is what a tracing collector would be needed for.
   never below 128 KiB). The last 64 KiB are the margin of the check
   below, so a task's frames have the 192 KiB above it, and a function
   with trivial frames recurses four to six thousand deep in the
-  default, by backend, and three in a debug build.
+  default, by backend, and three in a debug build. No frame may reach
+  into the margin, and a chain of frames that would ends in the `stack
+  overflow` panic. Before #2358 a large frame was checked at its top
+  and could run into the margin, so a chain that used 192 to 256 KiB of
+  a 256 KiB stack ran; it now panics, and `DEOX_STACK` or
+  `runtime.with_stack` gives it the room. Nothing in std, the examples
+  or the benches comes within the margin of a default task.
 - **The main task reserves 8 MiB**, what a C program's main thread
   has, since a program that starts no task does all its work there,
   recursion included. `DEOX_MAIN_STACK` (in bytes) sets it, up or down
@@ -2672,14 +2691,36 @@ copying, which is what a tracing collector would be needed for.
   thousand mappings, so a hundred thousand guarded stacks cannot exist.
   Without guard pages, stacks come from large slabs in a handful of
   mappings, and overflow is a clean panic with a message rather than a
-  segmentation fault, on a stack of any size (under WASI, see below)
-  (as of 2026-12-30, not yet so in full: it holds for a recursion
-  however deep, not for every frame larger than the margin, which can
-  overlie the neighbouring task's stack, or write below the main
-  task's, with no panic; §11.16's status says which, #2358).
-  The check masks the stack pointer with the default size and compares
-  what is left with a margin of 64 KiB, so it reads one global and no
-  per-task state. A stack of
+  segmentation fault, on a stack of any size (under WASI, see below).
+  The check masks the stack pointer, read once the function's frame is
+  made, with the default size and compares what is left with a margin
+  of 64 KiB, so it reads one global and no per-task state. No frame is
+  larger than half the margin: the C compiler reports each function's
+  frame (`-fstack-usage`), and the driver splits a function whose frame
+  is larger into a wrapper of its name and a body that is never
+  inlined. The wrapper checks that the body's whole frame fits above
+  the margin of the stack it runs on before the body exists, so a frame
+  larger than a stride, or than the stack, is refused before anything
+  is written (#2358). A `@nopanic` function is never split: it runs
+  without a check of its own, its entry checking the stack its whole
+  tree of calls needs before entering it, and a wrapper's check could
+  panic where it promises none.
+  A gap, as of 31 December 2026 (#2418): a `@nopanic` function's entry
+  checks a bound that cgen estimates from the source. A callee that the
+  C compiler or LLVM inlines into a recursive `@bound(n)` body is
+  counted in it once but paid at every level. A `@bound(100)` function
+  calling an `@inline` callee with a 16 KB local overran a 512 KiB task
+  stack that passed the check, ending in SIGSEGV with no panic message:
+  built with the C backend in release, and with LLVM in fast and
+  release; the C backend's fast build did not inline it. On a none
+  target, which has no guard page, such an overrun would write below the
+  stack (not run). Whether a non-recursive tree's estimate covers its
+  measured frames is not checked yet. A frame over half the margin
+  outside a `@nopanic` tree has been split and checked whole since
+  #2396.
+  A compiler that reports no frames compiles
+  nothing: a `-fast` build that finds tcc compiles with cc at `-O0`
+  instead (§10). A stack of
   the default size is aligned to its size, and the check is exact. A
   larger stack is a whole number of default-sized strides, and in it
   the same check also fires in the lowest 64 KiB of every stride; the
@@ -2704,7 +2745,12 @@ copying, which is what a tracing collector would be needed for.
   "panic: stack overflow" on both backends: on the LLVM backend the
   check fires first there and the cleanups run; on the C backend the
   host turns the engine's error into the same panic and says that no
-  cleanup ran (docs/chapters/web.md, #1431).
+  cleanup ran (docs/chapters/web.md, #1431). A large frame is measured
+  and split there as elsewhere (#2358): a task's stack is linear memory
+  beside the heap, and a frame larger than it ends in the panic. The
+  main stack is the first thing in linear memory, with no limit to
+  check: a frame past its bottom wraps below address 0, and the engine
+  traps on the access before anything else is written.
 - **A leaf goes unchecked.** A function that passes its check is
   entered with at least the margin below it, 64 KiB, in which its own
   frame and the runtime's C functions run. A small function that calls
@@ -2722,7 +2768,15 @@ copying, which is what a tracing collector would be needed for.
   from the source at twice the size of every parameter and local, four
   times that of every aggregate an expression makes and 32 bytes per
   expression, add up to no more than 8 KiB: an eighth of the margin,
-  the rest being what it was for. Everything else is checked,
+  the rest being what it was for. On a freestanding target, whose
+  margin is 8 KiB, the bound is 7,936 bytes: the margin also holds what
+  an interrupt's entry saves on the stack it interrupts (std's
+  runtime/switch runs the rest of an interrupt on a stack of its own,
+  #2447; an entry that runs a handler written in deox on a stack of its
+  own calls it between runtime.dx_interrupt_enter and
+  dx_interrupt_leave, which give the handler's checks that stack's limit,
+  and a panic between them tells the host at once and does not unwind the
+  code interrupted). Everything else is checked,
   including every closure and every function reached indirectly. Both
   backends decide by this one rule; the LLVM backend, whose frames
   hold every aggregate in memory, checks a leaf after all when its
@@ -2962,7 +3016,34 @@ recurse, but for a function that calls itself under `@bound(n)`
 bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
-`@nopanic` caller does not repeat. The builtins that cannot panic are
+`@nopanic` caller does not repeat. A method called through an
+interface value is refused: the vtable reaches the method's own
+prologue check, which can panic, and its stack is not in the caller's
+bound; one the interface declares `@nopanic` must be called through a
+bound, which is the type's own method, per instance (§3.1, #2418).
+A method called through a bound in a generic `@nopanic` function is
+the instance's type's own: it is in the tree, its body called without
+a check and its stack in the bound, per instance (#2418).
+A function value a `@nopanic` function passes to a function of the
+tree, for a borrowed `fn` parameter or a type parameter bounded by a
+`fn` type, or to a function value it calls, runs during that call, and
+the caller's bound counts its stack on top of the callee's (#2418). A
+function, or a closure written at the call, is passed as a face that
+calls its body without a check, where the callee does nothing with the
+parameter but call it or pass it on so; otherwise it is the ordinary
+value, whose entry's check cannot fail, the stack it checks being in
+the bound. A parameter passed on is counted by the caller that passed
+it. A value whose function is not known there, a field or a variable,
+is refused, named; so is a recursion through a function value, whose
+stack on each level is not known. One under `@bound(n)` through a
+function of the tree counts the callee's chain on each level.
+A gap, as of 31 December 2026 (#2418): that bound is estimated from the
+source, and a callee the C compiler or LLVM inlines into a recursive
+`@bound(n)` body is counted in it once but paid at every level, so such
+a tree can overrun a stack that passed the check; a non-recursive tree's
+estimate is not yet checked against its measured frames (above, in this
+section).
+The builtins that cannot panic are
 declared `@nopanic`. What the checker trusts, a builtin's or another
 package's declaration, `deox test -effects` checks at run time (§10).
 
@@ -2998,7 +3079,12 @@ label, it promises at most `n` rounds:
 Written before a function, it promises at most `n` calls of the
 function under one another, so that it may call itself, and its
 stack's bound counts `n` frames; two functions that call each other
-are still refused. `@bound` is the only attribute a statement takes.
+are still refused.
+A gap, as of 31 December 2026 (#2418): those `n` frames are the
+function's own as cgen estimates them, and a callee the C compiler or
+LLVM inlines into it is counted once but paid at every level (above, in
+this section).
+`@bound` is the only attribute a statement takes.
 Like a builtin's declared effects, the promise is trusted: the checker
 does not prove it, and `deox test -effects` aborts when a loop runs a
 round past its bound or a function calls itself deeper than its own
@@ -5456,7 +5542,26 @@ come from and a name. `pkg-config:` asks pkg-config (`$PKG_CONFIG`, else
 `pkg-config` on `PATH`): its `--cflags` go to clang when a header is
 imported (§9) by a package that links it, and to the C compiler of each
 unit; its `--libs` go to the link. What it says is part of the build
-cache's key, so an upgraded library rebuilds. A package it does not find
+cache's key, so an upgraded library rebuilds. So are the libraries the
+link reads, as its linker finds them: each `-l` along the `-L`
+directories, `$LIBRARY_PATH`'s, the compiler's (`-print-search-dirs`)
+and the linker's own (GNU ld's script's `SEARCH_DIR`s, ld64's search
+paths), a shared library by its path and what a linker script it is
+names, and a static archive by its path, size and times, so that an
+archive replaced in place, or one put ahead of it along the
+directories, links again, and `deox run`'s record finds them again
+before it runs a program (TestStaticArchiveRebuilds, #2475). A library
+the link takes that this search does not find keeps its executable out
+of the cache, linked every time. The libraries the compiler adds of its
+own (`-lc`, `libgcc`, and glibc's `libc_nonshared.a` behind `libc.so`)
+are not searched: those that ship with the compiler (`libgcc`) are
+replaced with it, and a compiler upgraded in place, at the same path,
+changes its identity by its file's size and time (§10). A response
+file (`@FILE`, the driver's or `-Wl,`'s) is not read for libraries,
+and its link's executable is not kept. A gap, as of 31 December 2026
+(#2426): the C library's (`libc_nonshared.a`), upgraded without the
+compiler, are in no key, and the executable linked from them before
+comes back from the cache. A package it does not find
 is an error at the line, with its message and the command that installs
 the package. `framework:` is a macOS framework: on another system it is
 an error, and the line belongs in a `_darwin.dx` file (§8.5). Another
@@ -5729,9 +5834,20 @@ the importing package's directory is on the include path. A path with
 a directory part, `import "SDL3/SDL.h"`, binds the headers of that
 directory with it, since an umbrella header declares little itself. A call into
 it is a foreign call, in `unsafe`, and the library is linked with
-`link "z"` as for declarations written by hand. A binding is kept for as
-long as the process runs, by the header's path, size and time, so a
-language server reads each header once. Where the declarations need
+`link "z"` as for declarations written by hand. The generated C does
+not include the header: what it declares reaches each unit as the
+binding, its macros as constants and its structs with their layout, so
+an edit of the header, or of one it includes, that changes them changes
+the unit's text and so its key, and one that does not changes no object
+(TestOwnHeaderRebuilds, #2426). That holds from one `deox build`, `run`
+or `test` to the next, each of which binds a header once. A `deox
+repl` session and the language server keep a binding for as long as
+they run, by the files clang read for it, the header and each one it
+includes, with what each was then: an edit of one, one that keeps its
+size and time included, or a header put ahead of one along the include
+path, binds it again at the next input or request, with no restart
+(TestBoundHeaderFollowsIncludes, TestSessionHeaderEdited,
+TestHeaderEditedOnDisk, #2426). Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
 struct that should be opaque), `deox bind` writes them to a file to
 edit instead. A C function keeps no checked effect (§6.1) unless its
@@ -5808,7 +5924,14 @@ host calls and reads (docs/freestanding.md). An exported `@nopanic`
 function checks no stack on the way down (§6.1), so a freestanding
 `deox build` reports on standard error the stack it and its calls use
 at most below its caller, for the host to give it: an interrupt's
-handler runs on the stack it interrupts. `deox build
+handler runs on the stack it interrupts, unless its entry moves it to
+one of its own.
+A gap, as of 31 December 2026 (#2418): that bound is estimated from the
+source, and a callee the C compiler or LLVM inlines into a recursive
+`@bound(n)` body is counted in it once but paid at every level, so such
+a tree can overrun the stack the report asks for; a non-recursive tree's
+estimate is not yet checked against its measured frames (§6.1).
+`deox build
 -buildmode=c-archive -o libNAME.a` writes a static library of the
 program's objects and the runtime's, with `libNAME.h` beside it, which
 declares each export with C's standard types (`int32_t`, `double`, the
@@ -5975,8 +6098,60 @@ docs/mobile.md's later steps.
   NAME` one value. `$DEOX_CFLAGS` holds more flags for the C compiler,
   put first in every compile and link of `build`, `run` and `test`
   alike: `DEOX_CFLAGS="-fsanitize=address,undefined" deox test DIR`
-  runs a package's tests under the sanitizers. The runtime knows when
-  it is built that way: it tells AddressSanitizer of every move from
+  runs a package's tests under the sanitizers. A relative path a flag
+  names (`-I`, `-isystem`, `-iquote`, `-idirafter`, `-isysroot`, `-B`,
+  `--sysroot`, `-fprofile-use=` and its kin, `-fsanitize-ignorelist=`)
+  is read from the directory `deox` is run from, whichever directory a
+  compile runs in; a file of `-include`, `-imacros`, `-include-pch`,
+  `-specs=` or `-fplugin=` is resolved there where it is there, and else
+  found as the compiler would, along the `-I` directories for an
+  include (#2420). The cache's keys, of objects and of `deox run`'s
+  programs, hold the flags so resolved. Where the flags name a file or
+  a directory, an object is keyed by what its compile read as well:
+  the compiler's own list of the files (`-MD`), from the compile that
+  made it, is kept with the cache's entry, and a build hashes those
+  files as they are now and takes the object of the list whose
+  contents it finds again, so an edit of a header the flags reach, by
+  `-include` or along `-I`, is a compile again, whatever its size and
+  time (#2426). A list a build loses to another written at once costs
+  a compile, never another's object; a file of a list that is gone, or
+  cannot be read, is a miss. A file that changed while the compile
+  ran leaves its object out of the cache: a file a flag names, by its
+  bytes before and after the compile; another, by a change time (or, on
+  Windows, a time of last write) not two seconds before the compile's
+  start. A header put ahead of one a compile read, earlier along the
+  directories the flags search (`-iquote`, then `-I`, then
+  `-isystem`, then `-idirafter`, as the compiler searches them
+  whatever the flags' order), or beside a header of the list that
+  includes it by a quoted name, is a compile again too: a list holds,
+  as absent, the name each header it read would have had in each
+  directory before the one it was found in. Every object a build keeps
+  is keyed so: each unit's, in each round of its frame measure (§6.1),
+  the runtime's, gdb's script's, `deox test`'s runtime, and the C
+  unit's bitcode, whose name the IR module's key holds. An object left
+  out of the cache is linked from the build's own directory, and the
+  executable linked from it is not kept. tcc, which writes no such
+  list, is then not used; `deox run`'s record holds the files of the
+  build too. `$CPATH` and `$C_INCLUDE_PATH`, which the compiler reads as
+  more directories to search, after the `-I` and the `-isystem` ones,
+  key objects so as well, set alone, and their values are in every
+  list's digest. A relative directory among the ones searched, and
+  those variables' empty element, which the compiler reads as the
+  directory it runs in, are taken against the directory `deox` runs
+  in; a header found under two of them, one inside the other, holds
+  the names it would have under each (#2497). A word `@FILE` of `$DEOX_CFLAGS` is a response file,
+  read by `deox` as the compiler reads one, so that the keys hold the
+  flags it holds (#2426). Which
+  compiler compiled is in every key by its file, its links followed,
+  with its size and time, and for a shim of macOS (`xcrun`, or
+  `/usr/bin`'s `cc` and `clang`) the clang `xcrun --find` names. The
+  SDK the system's headers come from is chosen apart from both, and is
+  in the keys too: `$SDKROOT`'s, and on macOS, for any compiler, each
+  SDK of the Xcode a shim runs from (`$DEVELOPER_DIR`, else
+  `xcode-select`'s) and of the Command Line Tools, the default sysroot
+  of a clang that is no shim, each by its path, its version and the
+  time of its settings, so that a build after an Xcode or SDK update
+  compiles again (#2426). The runtime knows when it is built that way: it tells AddressSanitizer of every move from
   one task's stack to another, names the stacks to its leak check so
   that what a task parked at the end still holds is not a leak, gives
   tasks four times the stack, since every frame carries red zones, and
@@ -5994,8 +6169,10 @@ docs/mobile.md's later steps.
   path and bytes, the `deox` executable's hash, the target, the mode,
   the backend and the environment a build reads (`$CC`,
   `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
-  `$DEOX_OPENSSL_DIR`, `$PATH`, and `$DEOX_STD` with its tree's
-  content); a later run with that key execs the cached executable
+  `$DEOX_OPENSSL_DIR`, `$PATH`, `$CPATH`, `$C_INCLUDE_PATH`, macOS's
+  `$SDKROOT`, `$DEVELOPER_DIR` and `$TOOLCHAINS`, `$DEOX_PROVEN_GUARD`,
+  and `$DEOX_STD` with its tree's content); a later run with that key execs the cached
+  executable
   without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):
   declarations join the session's package, statements are the body of
@@ -6052,11 +6229,13 @@ docs/mobile.md's later steps.
   not been run yet (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
-  time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
-  or when tcc is on PATH and `$CC` names no other compiler. Whatever
-  tcc cannot compile, cc compiles at `-O0`, and the build says so in a
-  line; today that is everything, since the runtime and the generated
-  code use `__int128`, which tcc lacks. `build` is a release build,
+  time (bench/RESULTS.md). It would use tcc when `$DEOX_TCC` names one,
+  or when tcc is on PATH and `$CC` names no other compiler, but tcc
+  compiles nothing: it reports no frames, and a frame over half the
+  stack's margin must be measured to be split (§6.1, #2358), so cc
+  compiles at `-O0` what tcc would have, and the build says so in a
+  line. tcc could not have compiled any of it either: the runtime and
+  the generated code use `__int128`, which tcc lacks. `build` is a release build,
   `run` and `test` fast ones; `-fast` and `-O` (or `-release`) choose,
   and `$DEOX_MODE` (`fast` or `release`) sets the default of all
   three. `test -bench` builds for release in either mode, so that the
@@ -6224,16 +6403,30 @@ docs/mobile.md's later steps.
   the generated C has no line directives, the runtime uses neither
   `__FILE__` nor `__DATE__`, and its panic trace names functions and
   no files. A debug build (`-g`) is for a debugger on the machine that
-  built it and names its sources where they are, so it is the same
-  only when built in the same place; `-g -trimpath` gives that up for
-  a debug build that is the same everywhere: sources are named
-  relative to the module's root, or to the directory of a lone file,
-  the standard library's under `deox/std`, and the directory the
-  generated C is compiled in is `.`. A debugger started at the
-  module's root finds the sources, and a panic trace names them from
-  there (`./main.dx:12`). The driver's tests build one program in two
-  directories with two caches for each backend and compare. On macOS
-  the linker signs a program under the name of the file it writes, so
+  built it and names its sources, and the cache's copy of the
+  generated C, where they are, so it is the same only when built from
+  the same place with the same cache (from any working directory: it
+  compiles each unit, the runtime and gdb's script in a directory of
+  the cache named by its own text); `-g -trimpath`
+  gives that up for a debug build that is the same everywhere: sources
+  are named relative to the module's root, or to the directory of a
+  lone file, the standard library's under `deox/std`, and the
+  directory the generated C is compiled in is `.`. A debugger started
+  at the module's root finds the sources, and a panic trace names them
+  from there (`./main.dx:12`). The driver's tests build one program in two
+  directories with two caches for each backend and compare. Debug
+  information asked for in `$DEOX_CFLAGS` (`-g`) of a build that is not
+  a debug one names the build's own directory `deox-build` and the
+  working directory `.`: the generated C it was compiled from is not
+  kept. However debug information is asked for (`-g`, `-g -trimpath`,
+  `-g` in `$DEOX_CFLAGS`), and in a build that asks for none, one key of
+  the cache holds one content: two builds that compile an object of one
+  key write the same bytes (TestDebugObjectsOneContent, #2417). That
+  holds for what is kept beside the objects too: the LLVM backend's
+  bitcode of the C unit and its hardening probe's IR are compiled from
+  standard input, which names no directory, and a frame report names
+  its source without the directory it was compiled in (#2453). On macOS the linker signs a
+  program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and
   the comparison holds there too (docs/macos.md).
 - **Hardened builds** (docs/hardening.md). A program for a hosted
@@ -6717,8 +6910,9 @@ docs/mobile.md's later steps.
   ends that wait and lets the late answer be dropped, which a call
   made on the task's own thread could not offer. Stacks are as designed: slabs without guard pages, overflow caught
   by the prologue check every generated function starts with, 64 KiB
-  below the limit kept for the runtime's own frames, for frames under
-  the margin and some above it (see #2358). The check reads no
+  below the limit kept for the runtime's own frames, for a frame of any
+  size: one over half the margin is split and checked whole before it
+  exists (§6.1, #2358). The check reads no
   thread-local: stacks are a power of two in size and aligned to the
   default size, so the base of a default stack is the stack pointer
   masked, which stays right after a task
@@ -6824,6 +7018,11 @@ implementation's (§11.20).
 | `extern "c" fn(...) -> R` | a C function pointer | one word | none |
 | `type T = U` | a distinct type over `U` (§3.3) | that of `U` | that of `U` |
 | `Secret[T]` | an integer `T` that only constant-time code may touch (§4.6) | that of `T` | that of `T` |
+
+A `[0]T` is 0 bytes, as C's zero-length array is: a list, channel or
+option holds any number of its values, and a map any number as values
+and one as a key, all of them being equal; an `@c` struct ending in one
+is laid out as C lays out that struct (§11.20, #2492).
 
 There is no type of one element in parentheses: `(T)` is `T`. There is
 no anonymous struct, no union, no directional channel type and no
@@ -7440,23 +7639,9 @@ deadlocked: a daemon that only waits for a signal says so with
 `os.notify`, which also lets it end cleanly.
 
 Implementation status: in, except that closing a closed channel does
-nothing, and that a frame larger than the check's margin (64 KiB) is
-not measured by the check: the stack-clash probes the C compiler adds
-on Linux amd64 and arm64 touch it page by page as it is made, under
-clang by writing a zero each 4 KiB, before any check runs (as of
-2026-12-30, #2358; measured on Linux amd64 by two lanes' probes, with
-256 KiB task stacks). Such a frame in a task, well under the stack's
-size, still ends in the `stack overflow` panic where it would overflow
-in a plain build, on the C backend only because the compiler places
-the local the check measures below the others; under ASan the C
-backend writes past the stack with no check. A frame of about a task's
-stack size or more (256 KiB and up), a closure's included, passes the
-check on both backends and overlies the neighbouring task's live
-stack. On the main task's 8 MiB stack a frame of 8 or 9 MiB returns,
-and the program dies at its exit after a write below the stack's
-mapping. Either way the end is not a clean fault but memory beyond the
-stack overwritten, then a segmentation fault or an abort with no
-message, from safe code.
+nothing. A frame of any size ends in the `stack overflow` panic before
+it writes below the stack: one larger than half the margin is split
+and checked before it exists (§6.1), on hosted targets and on none.
 
 ### 11.17 Initialisation inside a package
 
@@ -7595,7 +7780,7 @@ reports an error, never a crash or a hang, beyond what it accepts:
 | bits of an untyped constant during evaluation | 512 |
 | decimal exponent of a float literal | ±10000 |
 | frames printed by a panic | 64 |
-| frame of one function | any; a frame larger than the check's margin is probed (as of 2026-12-30, not yet so in full: a frame of about a task's stack size passes the check and overwrites another stack, §11.16, #2358) |
+| frame of one function | any; a frame larger than half the stack's margin is checked whole before it exists (§6.1) |
 | live borrows of one object through `shared` handles at once | 2,147,483,647 on a 64-bit target; 32,767 on a 32-bit one |
 
 The count of an object's live borrows (§2.9) is in its header. A

@@ -1,0 +1,26 @@
+// switch.interrupt_stack is given once, before the first run (#2447,
+// asm's review): the Cortex-M33's main stack is moved to it when run
+// first splits the stacks, and a stack given after would be one the
+// interrupt does not run on, though its canary is the one checked. So
+// it panics after run, stopped or not. On the Cortex-M33 and riscv32's
+// virt (TestSwitchCanary).
+
+import "ffi"
+import "runtime/switch"
+
+@align(16) let mut stack1: [4096]u32 = [4096]u32{}
+@align(16) let mut irq: [256]u32 = [256]u32{}
+
+@export("spinner") fn spinner() {
+    loop { }
+}
+
+fn main() {
+    unsafe { discard switch.start(ffi.address(&stack1[0]), 4096 * 4, spinner) }
+    switch.run(period, 0)
+    while switch.interrupts() < 20 { }
+    switch.stop()
+    println("stopped")
+    unsafe { switch.interrupt_stack(ffi.address(&irq[0]), 1024) }
+    println("given after run, and nothing said so")
+}

@@ -1719,8 +1719,14 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 		fn.retIR = ret
 	}
 	params = append(params, "ptr %env")
-	// Prologue: the stack check.
-	l.stackCheck("start", l.emit, l.block)
+	// Prologue: the stack check, but in a face, whose call's bound
+	// counts it (nopanic.go).
+	if lit != nil && !task && !l.closureScrub && l.g.faceLit(lit) {
+		fn.noPanic = true
+		l.emit("br label %%start")
+	} else {
+		l.stackCheck("start", l.emit, l.block)
+	}
 	l.block("start")
 	if l.closureScrub {
 		// A closure that holds a secret (closureScrubs): its C thunk

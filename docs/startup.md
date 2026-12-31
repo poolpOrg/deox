@@ -88,8 +88,9 @@ Three things stand out.
   of the checking is of the imports.
 - **An edit is bound by cc.** The one unit compiled is 70 to 100 ms,
   the link 13 to 31. The tcc fast path (internal/target/fast.go) is
-  there for this and compiles nothing, since the runtime and the
-  generated code use `__int128`, which tcc lacks.
+  there for this and compiles nothing: tcc reports no frames, which a
+  frame over half the stack's margin needs to be split (#2358), and the
+  runtime and the generated code use `__int128`, which tcc lacks.
 
 ## What other languages do
 
@@ -344,7 +345,10 @@ Each step is one pull request, with its own test.
    the key before it parses: the hash of the `deox` executable, the
    target, the mode, the backend, `$CC`, `$DEOX_CFLAGS`, `$DEOX_CLANG`,
    `$DEOX_SYSROOT`, `$DEOX_TCC`, `$DEOX_OPENSSL_DIR`, `$PATH` (which
-   decides the cc, tcc and clang found), `$DEOX_STD` and the hash of
+   decides the cc, tcc and clang found), `$CPATH` and
+   `$C_INCLUDE_PATH` (#2426), macOS's `$SDKROOT`, `$DEVELOPER_DIR` and
+   `$TOOLCHAINS` (which decide the SDK and the Xcode's clang),
+   `$DEOX_PROVEN_GUARD` (#2473), `$DEOX_STD` and the hash of
    its tree, the file's absolute path (a panic names it) and its
    bytes. `script/KEY` in the cache names the executable in `bin/`;
    when both are there the run execs it, and otherwise builds as

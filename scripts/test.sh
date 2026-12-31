@@ -207,19 +207,54 @@ shard_pattern() {
 # its 23 subtests held shard 2 for 185 s, 717 s of work on 4 CPUs
 # (run 52783184926). Its seconds are then its leaf subtests' sum over
 # the number go test runs at once (-parallel, GOMAXPROCS by default:
-# the CPUs), when that is more: 179 s there. A test with serial
-# subtests keeps its own time, which their sum does not pass.
+# the CPUs), when that is more: 179 s there, and no less than its
+# longest leaf, which held the shard that long whatever ran beside it
+# (TestCryptoStackDepth's gcc and clang, 23 and 25 s beside each other,
+# read 12 s as 48 over 4 on a42b82ca1). A test with serial subtests
+# keeps its own time, which their sum does not pass.
 # WEIGHTS_PARALLEL sets the number (ci-quick-test.sh).
+#
+# A browser starts cold in the shard's first test that runs it (its
+# WebDriver process is the run's, driverProc), so a subtest named for
+# chromium or firefox that took more than twice that browser's median
+# over the shard's later subtests counts there as that median, its test
+# the less by as much, but by no more than the browser's start-up
+# (starts, below): the start-up is the shard's, not the test's, and a
+# first test whose browser work is long keeps all but it. #2437:
+# TestUIDropBrowser, first in its shard, took 75 s, its chromium 9.8 s
+# and firefox 23 s against 0.8 and 3.7 s one test on; on 15 main shard
+# logs of 31 December a first test's excess was up to 8.7 s for
+# chromium and 10 to 22 s for firefox. The first is the first in the
+# log, where a test prints when it ends: the first to start, as the
+# driver's browser tests run one at a time (none is t.Parallel). The
+# others are left whole: webkitgtk takes 8 to 29 s in every test.
 test_times() {
 	local par=${WEIGHTS_PARALLEL:-${GOMAXPROCS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 1)}}
+	local starts='chromium=10 firefox=22'
 	sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/T \2 \3/p; s/^[[:space:]]+--- (PASS|FAIL): (Test[A-Za-z0-9_]+\/[^ ]+) \(([0-9.]+)s\)$/S \2 \3/p' "$1" |
-		awk -v par="$par" '
+		awk -v par="$par" -v starts="$starts" '
+			BEGIN { c = split(starts, ss, " "); for (i = 1; i <= c; i++) { split(ss[i], kv, "="); start[kv[1]] = kv[2] } }
 			$1 == "T" { name[++n] = $2; own[$2] = $3; next }
-			{ subs[$2] = $3; p = $2; sub(/\/[^\/]*$/, "", p); parent[p] = 1 }
+			{ subs[$2] = $3; order[++ns] = $2; p = $2; sub(/\/[^\/]*$/, "", p); parent[p] = 1 }
 			END {
-				for (s in subs) if (!(s in parent)) { top = s; sub(/\/.*/, "", top); leaves[top] += subs[s] }
+				# Each browser'\''s first leaf subtest, in the log'\''s order, and
+				# its later ones'\'' times.
+				for (i = 1; i <= ns; i++) {
+					s = order[i]; if (s in parent) continue
+					b = s; sub(/.*\//, "", b); if (!(b in start)) continue
+					if (!(b in first)) first[b] = s; else later[b, ++cnt[b]] = subs[s]
+				}
+				for (b in first) {
+					m = cnt[b]; if (m < 1) continue
+					for (i = 1; i <= m; i++) r[i] = later[b, i]
+					for (i = 2; i <= m; i++) { x = r[i]; for (j = i - 1; j >= 1 && r[j] > x; j--) r[j + 1] = r[j]; r[j + 1] = x }
+					med = (m % 2) ? r[(m + 1) / 2] : (r[m / 2] + r[m / 2 + 1]) / 2
+					s = first[b]; if (subs[s] <= 2 * med) continue; ex = subs[s] - med; if (ex > start[b]) ex = start[b]
+					subs[s] -= ex; top = s; sub(/\/.*/, "", top); own[top] -= ex
+				}
+				for (s in subs) if (!(s in parent)) { top = s; sub(/\/.*/, "", top); leaves[top] += subs[s]; if (subs[s] > longest[top]) longest[top] = subs[s] }
 				if (par < 1) par = 1
-				for (i = 1; i <= n; i++) { t = own[name[i]]; l = leaves[name[i]] / par; print name[i], (l > t ? l : t) }
+				for (i = 1; i <= n; i++) { t = own[name[i]]; l = leaves[name[i]] / par; if (longest[name[i]] > l) l = longest[name[i]]; print name[i], (l > t ? l : t) }
 			}'
 }
 
@@ -481,9 +516,18 @@ job_frontend() {
 # 14, TestSimStdNet 10), until then dealt at 3. These weights, unweighted
 # tests at three, deal main's tree at 6ad3f7622 into five shards of 882,
 # 882, 879, 879 and 881 s (ci.yml's driver job says why five).
-# stale_weights warns when one is off by twice or more again, and fails
-# when a shard nears driver_timeout.
-driver_weights='TestWebJSPI=263 TestFreestanding=198 TestCheckTrees=185 TestThreadSanitizerSeesTasks=180 TestBackendsAgreeOnExamples=153 TestCycleDropPhases=109 TestCrossBuildRuns=105 TestHostTargetIsIdentical=80 TestCortexMBlink=79 TestClosureSharesUnderSanitizers=73 TestWebJSPIBrowser=67 TestUIRouteBrowser=66 TestWasmExamples=64 TestWeb=55 TestUIBrowser=54 TestWebBrowser=50 TestDeadlock=48 TestDropPanicOnce=48 TestParallelUnits=48 TestUITodoServedBrowser=46 TestUIInputsBrowser=45 TestTodoBrowser=44 TestUIOpsBrowser=43 TestMutexPoison=40 TestUILinkBrowser=40 TestUIOrderBrowser=39 TestUIEventsBrowser=38 TestUIHydrateBrowser=38 TestWebSocketBrowser=38 TestUIDefaultsBrowser=37 TestUIFocusBrowser=37 TestUISVGBrowser=37 TestUIFloodBrowser=36 TestUILiveBrowser=36 TestUIBurstBrowser=35 TestCWords=32 TestCrossObjects=32 TestUIDropBrowser=29 TestWebSocket=29 TestWasmTests=27 TestWasmTasks=26 TestWasmPageNoPrintf=25 TestOptionOrder=24 TestWebPageLoadsItsJS=24 TestJupyter=23 TestUIHydrateBench=23 TestAllocFailure=22 TestBoot=22 TestLibInitCallsBack=22 TestAllocSites=21 TestUINestedBrowser=21 TestAllocSiteRows=20 TestHandoffStress=20 TestRV32VirtBlink=20 TestBackendsAgree=19 TestFreeAsm=19 TestSimQuic=19 TestUnusedTablesAreDropped=19 TestWasmSim=19 TestCacheIsPerTarget=18 TestPanicKeepsHolds=18 TestUIBench=18 TestWasmEndCollect=18 TestWebPageBudget=18 TestBuildCover=17 TestStreamNamedFields=16 TestCoverLLVMBuild=15 TestGlobalsAtomic=15 TestHTTPSender=15 TestLandingPads=15 TestSimdWasm=15 TestWasmTraceNames=14 TestReproducibleBuilds=14 TestFastCache=13 TestSchedStatsThreadSanitizer=13 TestTypedJSON=13 TestWebJSComments=13 TestAllocSiteRowsSim=12 TestCArchiveMainThread=12 TestConstHeap=12 TestVersion=12 TestBuildValues=11 TestCPUProfileTasks=11 TestDebugCache=11 TestDeepCollectWasi=11 TestParkDropNative=11 TestWebTests=11 TestAudit=10 TestCPUProfileHotFunction=10 TestSimStdNet=10'
+# TestCryptoStackDepth (#2405), added since, took 36 and 39 s on main's
+# runs 52881754628 and 52882458771 (#2427); its 38 joins without a new
+# deal, as does TestDebugObjectsOneContent's 47 (#2419: 57 and 37 s on
+# 52882458771 and 52898377699, #2432), and TestBoardAllocFail's 63 (#2374:
+# 63 s on #2434's quick dispatch 52905499702, a quick runner's figure).
+# TestFreestandingQemuUser (#2431) took 91 s on main's run 52918493622
+# and joins at 91. TestSimStdNet's 10 was test_times reading 52 s of
+# parallel subtests as 13; it is 42, the median of 39, 52 and 42 s on
+# 52918493622, 52915366028 and 52904443219 (#2437). stale_weights warns
+# when one is off by twice or more again, and fails when a shard nears
+# driver_timeout.
+driver_weights='TestWebJSPI=263 TestFreestanding=198 TestCheckTrees=185 TestThreadSanitizerSeesTasks=180 TestBackendsAgreeOnExamples=153 TestCycleDropPhases=109 TestCrossBuildRuns=105 TestFreestandingQemuUser=91 TestHostTargetIsIdentical=80 TestCortexMBlink=79 TestClosureSharesUnderSanitizers=73 TestWebJSPIBrowser=67 TestUIRouteBrowser=66 TestWasmExamples=64 TestBoardAllocFail=63 TestWeb=55 TestUIBrowser=54 TestWebBrowser=50 TestDeadlock=48 TestDropPanicOnce=48 TestParallelUnits=48 TestDebugObjectsOneContent=47 TestUITodoServedBrowser=46 TestUIInputsBrowser=45 TestTodoBrowser=44 TestUIOpsBrowser=43 TestSimStdNet=42 TestMutexPoison=40 TestUILinkBrowser=40 TestUIOrderBrowser=39 TestCryptoStackDepth=38 TestUIEventsBrowser=38 TestUIHydrateBrowser=38 TestWebSocketBrowser=38 TestUIDefaultsBrowser=37 TestUIFocusBrowser=37 TestUISVGBrowser=37 TestUIFloodBrowser=36 TestUILiveBrowser=36 TestUIBurstBrowser=35 TestCWords=32 TestCrossObjects=32 TestUIDropBrowser=29 TestWebSocket=29 TestWasmTests=27 TestWasmTasks=26 TestWasmPageNoPrintf=25 TestOptionOrder=24 TestWebPageLoadsItsJS=24 TestJupyter=23 TestUIHydrateBench=23 TestAllocFailure=22 TestBoot=22 TestLibInitCallsBack=22 TestAllocSites=21 TestUINestedBrowser=21 TestAllocSiteRows=20 TestHandoffStress=20 TestRV32VirtBlink=20 TestBackendsAgree=19 TestFreeAsm=19 TestSimQuic=19 TestUnusedTablesAreDropped=19 TestWasmSim=19 TestCacheIsPerTarget=18 TestPanicKeepsHolds=18 TestUIBench=18 TestWasmEndCollect=18 TestWebPageBudget=18 TestBuildCover=17 TestStreamNamedFields=16 TestCoverLLVMBuild=15 TestGlobalsAtomic=15 TestHTTPSender=15 TestLandingPads=15 TestSimdWasm=15 TestWasmTraceNames=14 TestReproducibleBuilds=14 TestFastCache=13 TestSchedStatsThreadSanitizer=13 TestTypedJSON=13 TestWebJSComments=13 TestAllocSiteRowsSim=12 TestCArchiveMainThread=12 TestConstHeap=12 TestVersion=12 TestBuildValues=11 TestCPUProfileTasks=11 TestDebugCache=11 TestDeepCollectWasi=11 TestParkDropNative=11 TestWebTests=11 TestAudit=10 TestCPUProfileHotFunction=10'
 # The driver's go test -timeout, which stale_weights measures each
 # shard's time against.
 driver_timeout=30m
@@ -590,7 +634,7 @@ stale_weights() {
 		echo "When the same test drifts on two main runs in a row, ci-main-report.py keeps the issue"
 		echo "\"the driver's shard weights need a refresh\". The refresh: set driver_weights to each"
 		echo "cmd/deox test's median over main's last three green runs, every test of 10 s or more,"
-		echo "heaviest first, by test_times (a parent of parallel subtests counts their share)."
+		echo "heaviest first, by test_times (a parent of parallel subtests counts their share or its longest, a browser's cold start the shard's)."
 	fi
 	# The harm: the shard's go test time, its package line's, against
 	# three quarters of TIMEOUT.

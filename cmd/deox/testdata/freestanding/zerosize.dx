@@ -1,0 +1,42 @@
+// A zero-sized element, [0]u8, on a freestanding target
+// (TestFreeZeroSize, #2492): a list's growth, its iteration and its
+// sort, with_capacity's of a list and of a map, a map whose key and
+// value are both zero-sized, and an @c struct ending in a [0]u8 laid
+// out as C lays it out. zerosize.c, the row's own C, gives C's sizeof
+// of the same struct; the stride of two of deox's is its size here.
+// 32-bit targets too, where the runtime takes no 64-bit division
+// helper (TestFreeRuntimeNoWideDivision).
+
+import "ffi"
+
+@c struct Hdr {
+    len: u32
+    data: [0]u8
+}
+
+/// C's sizeof(struct { uint32_t len; uint8_t data[0]; }) (zerosize.c).
+extern "c" fn zs_c_hdr_size() -> u64
+
+fn main() {
+    let mut xs: List[[0]u8] = []
+    for i in 0..20 { xs.push([0]u8{}) }
+    let mut n = 0
+    for x in xs { n += 1 }
+    xs.sort(fn(a: [0]u8, b: [0]u8) -> bool => a.len() < b.len())
+    discard xs.pop()
+    let mut m = [[0]u8, [0]u8]{}
+    m[[0]u8{}] = [0]u8{}
+    let mut wc = List.with_capacity[[0]u8](4)
+    wc.push([0]u8{})
+    let mut mc = Map.with_capacity[[0]u8, [0]u8](4)
+    mc[[0]u8{}] = [0]u8{}
+    println(f"list {xs.len()} {n} map {m.len()} with_capacity {wc.len()} {mc.len()}")
+    let mut hs = [2]Hdr{ Hdr{ len: 1, data: [0]u8{} }, Hdr{ len: 2, data: [0]u8{} } }
+    let mut c: u64 = 0
+    let mut stride = 0
+    unsafe {
+        c = zs_c_hdr_size()
+        stride = ffi.address[Hdr](&hs[1]) - ffi.address[Hdr](&hs[0])
+    }
+    println(f"@c struct ending in [0]u8: deox {stride}, C {c}")
+}

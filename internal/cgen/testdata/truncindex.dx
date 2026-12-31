@@ -1,0 +1,9 @@
+// A wrapping conversion of a constant is not the constant (#2490):
+// i8.truncate(130) is -126, so the index keeps its check and panics,
+// where it was taken as 130, proven in range, and read a[-126].
+fn main() {
+    let mut a = [200]u8{}
+    a[0] = 7
+    println(f"before {a[0]}")
+    println(f"{a[i8.truncate(130) as int]}")
+}

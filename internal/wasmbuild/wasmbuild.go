@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/target"
 )
 
@@ -172,26 +173,54 @@ func build(o Options) error {
 		}
 		return nil
 	}
-	for _, u := range [][2]string{{"prog.c", "prog.o"}, {"deox_rt.c", "deox_rt.o"}} {
-		if err := compile(u[0], u[1], true); err != nil {
-			return err
-		}
+	// Every frame measured: a function whose frame is over half the
+	// margin split, its check made before its frame exists, and the
+	// runtime's frames within that half (#2358, internal/framesplit), as
+	// for none: a task's stack is linear memory beside the heap.
+	margin := framesplit.FreeMargin(base)
+	// One value for every flag the compile passes, which the object's
+	// name and the memo of splits are keyed by too: a flag added to the
+	// command is in the key (#2418). The rest is where the files are.
+	// -fstack-usage on base: the runtime's compile below reads its
+	// report too (CheckObject).
+	base = append(base, "-fstack-usage")
+	cflags := append(append([]string{}, base...), "-ffreestanding", "-fno-builtin")
+	measured, out, err := framesplit.Measure(func(text string) string {
+		return framesplit.ObjectName(tmp, "prog", clang, cflags, text)
+	}, framesplit.WriteTo(filepath.Join(tmp, "prog.c")), o.C, margin, framesplit.Compiler{CC: clang, Args: cflags, Target: t.String()}, func(obj, _ string) (string, error) {
+		args := append(append([]string{}, cflags...), "-c", filepath.Join(tmp, "prog.c"), "-o", obj)
+		b, err := exec.Command(clang, args...).CombinedOutput()
+		return string(b), err
+	}, framesplit.SplitC)
+	if err != nil {
+		return fmt.Errorf("compiling prog.c for %s failed:\n%s", t, out)
 	}
-	objs := []string{filepath.Join(tmp, "prog.o"), filepath.Join(tmp, "deox_rt.o")}
+	if err := compile("deox_rt.c", "deox_rt.o", true); err != nil {
+		return err
+	}
+	if err := framesplit.CheckObject(filepath.Join(tmp, "deox_rt.o"), margin/2); err != nil {
+		return fmt.Errorf("compiling deox_rt.c for %s: %v", t, err)
+	}
+	objs := []string{measured, filepath.Join(tmp, "deox_rt.o")}
 	if o.LL != "" {
 		// The IR unit, which names no target: clang's is wasm32's.
-		if err := os.WriteFile(filepath.Join(tmp, "prog.ll"), []byte(o.LL), 0o644); err != nil {
-			return err
-		}
-		args := append([]string{"--target=" + t.Triple(), level, "-Wno-override-module"}, t.ArchFlags()...)
+		args := append([]string{"--target=" + t.Triple(), level, "-Wno-override-module", "-fstack-usage"}, t.ArchFlags()...)
 		if o.Debug {
 			args = append(args, "-g")
 		}
-		args = append(args, "-c", filepath.Join(tmp, "prog.ll"), "-o", filepath.Join(tmp, "prog_ll.o"))
-		if out, err := exec.Command(clang, args...).CombinedOutput(); err != nil {
+		src := filepath.Join(tmp, "prog.ll")
+		irObj, out, err := framesplit.Measure(func(text string) string {
+			return framesplit.ObjectName(tmp, "prog_ll", clang, args, text)
+		}, framesplit.WriteTo(src), o.LL, margin, framesplit.Compiler{CC: clang, Args: args, Target: t.String()}, func(obj, _ string) (string, error) {
+			b, err := exec.Command(clang, append(append([]string{}, args...), "-c", src, "-o", obj)...).CombinedOutput()
+			return string(b), err
+		}, func(text string, fns map[string]int64) (string, map[string]int64, error) {
+			return framesplit.SplitIR(text, fns, "i32", margin, true)
+		})
+		if err != nil {
 			return fmt.Errorf("compiling the IR unit for %s failed:\n%s", t, out)
 		}
-		objs = append(objs, filepath.Join(tmp, "prog_ll.o"))
+		objs = append(objs, irObj)
 	}
 	// The host twice: without tasks, for a program that has none, which
 	// then needs no Asyncify and no binaryen; and with them, for one

@@ -22,6 +22,7 @@ import (
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/cover"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/irharden"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/types"
@@ -31,8 +32,18 @@ import (
 // Options configures a run.
 type Options struct {
 	StdRoot string
-	CC      string        // the C compiler; the system's (target.HostCC) when empty
-	CFlags  []string      // more flags for the C compiler, first in its line ($DEOX_CFLAGS, as build)
+	CC      string   // the C compiler; the system's (target.HostCC) when empty
+	CFlags  []string // more flags for the C compiler, first in its line ($DEOX_CFLAGS, as build)
+	// DepKeyed is a run whose CFlags name a file or a directory the
+	// compiler reads: its cached runtime is keyed by what its compile
+	// read too, and tcc, which writes no list of it, is not used (#2426).
+	DepKeyed bool
+	// DepNamed are the files CFlags name (-include x.h), whose bytes a
+	// compile of the cached runtime is checked against before and after.
+	DepNamed []string
+	// DepDirs are the directories CFlags search for a header, in order:
+	// a header put ahead of one the runtime read is a compile again.
+	DepDirs []string
 	Timeout time.Duration // per test; 60s when zero, ten times that for an instrumented build
 	Verbose bool          // print each test's output even when it passes
 	Bench   bool          // run the @bench functions after the tests
@@ -421,7 +432,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		if clang == "" {
 			clang = "clang"
 		}
-		src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog.o")
+		src := filepath.Join(tmp, "prog.ll")
 		// The attributes and module flags clang writes on C compiled
 		// with the test's flags, $DEOX_CFLAGS's, on the IR's functions
 		// too, as deox build does (internal/irharden): a sanitizer's
@@ -432,14 +443,22 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		if err := irharden.Missing(clang, opts.CFlags, attrs); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(src, []byte(cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)), 0o644); err != nil {
-			return nil, err
-		}
-		irArgs := append(append([]string{optLevel(opts)}, irharden.IRFlags(opts.CFlags)...), "-c", "-Wno-override-module", "-o", obj, src)
-		if irOut, err := exec.Command(clang, irArgs...).CombinedOutput(); err != nil {
+		// Every IR frame measured and a function too large for the
+		// prologue check split (#2358, internal/framesplit).
+		irFlags := append(append([]string{optLevel(opts)}, irharden.IRFlags(opts.CFlags)...), "-fstack-usage")
+		ip := fmt.Sprintf("i%d", target.Host().PointerBits())
+		measured, irOut, err := framesplit.Measure(func(text string) string {
+			return framesplit.ObjectName(tmp, "prog", clang, irFlags, text)
+		}, framesplit.WriteTo(src), cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags), framesplit.HostedMargin, framesplit.Compiler{CC: clang, Args: irFlags}, func(out, _ string) (string, error) {
+			o, err := exec.Command(clang, append(append([]string{}, irFlags...), "-c", "-Wno-override-module", "-o", out, src)...).CombinedOutput()
+			return string(o), err
+		}, func(text string, fns map[string]int64) (string, map[string]int64, error) {
+			return framesplit.SplitIR(text, fns, ip, framesplit.HostedMargin, false)
+		})
+		if err != nil {
 			return nil, fmt.Errorf("compiling the IR failed:\n%s", irOut)
 		}
-		irObj = obj
+		irObj = measured
 	}
 	host := target.Host()
 	level := optLevel(opts)
@@ -475,18 +494,26 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			inputs = fastInputs(opts, level, args, tmp, name, h, rt, out)
 		}
 		if inputs == nil {
-			runtime := runtimeObject(cc, args, tmp, h, rt)
+			runtime, rerr := runtimeObjectErr(cc, append(append([]string{}, args...), "-fstack-usage"), tmp, h, rt, opts.DepKeyed, opts.DepNamed, opts.DepDirs)
+			if rerr != nil && strings.HasPrefix(rerr.Error(), "internal: frame estimate") {
+				return "", rerr
+			}
 			if runtime == "" {
 				runtime = filepath.Join(tmp, "deox.c")
 			}
-			prog := filepath.Join(tmp, "prog.c")
-			if flags := cgen.AsmFlags(host, c); len(flags) > 0 {
-				obj := filepath.Join(tmp, name+"-prog_asm.o")
-				cargs := append(append(append([]string{}, args...), flags...), "-c", "-I", tmp, "-o", obj, prog)
-				if ccOut, err := exec.Command(cc, cargs...).CombinedOutput(); err != nil {
-					return "", fmt.Errorf("C compilation failed:\n%s", ccOut)
-				}
-				prog = obj
+			// The program compiled on its own, every frame measured and a
+			// function too large for the prologue check split (#2358,
+			// internal/framesplit), with the flags it is linked with.
+			mflags := append(append(append([]string{}, args...), cgen.AsmFlags(host, c)...), "-fstack-usage")
+			prog, ccOut, err := framesplit.Measure(func(text string) string {
+				return framesplit.ObjectName(tmp, name+"-prog", cc, mflags, text)
+			}, framesplit.WriteTo(filepath.Join(tmp, name+"-prog.c")), c, framesplit.HostedMargin, framesplit.Compiler{CC: cc, Args: mflags}, func(obj, _ string) (string, error) {
+				cargs := append(append([]string{}, mflags...), "-c", "-I", tmp, "-o", obj, filepath.Join(tmp, name+"-prog.c"))
+				o, err := exec.Command(cc, cargs...).CombinedOutput()
+				return string(o), err
+			}, framesplit.SplitC)
+			if err != nil {
+				return "", fmt.Errorf("C compilation failed:\n%s", ccOut)
 			}
 			inputs = []string{prog, runtime}
 		}
@@ -781,11 +808,15 @@ func fastInputs(opts Options, level string, cflags []string, tmp, name, h, rt st
 		return nil
 	}
 	tcc := target.TCC(os.Getenv, target.OnPath)
-	if tcc == "" {
+	if tcc == "" || opts.DepKeyed {
+		return nil
+	}
+	if !framesplit.TCCMeasured {
+		fmt.Fprintf(out, "warning: tcc cannot compile %s; compiling with cc %s instead\n", framesplit.TCCNotMeasured, target.FastLevel)
 		return nil
 	}
 	flags := target.TCCFlags(cflags)
-	runtime, err := runtimeObjectErr(tcc, flags, tmp, h, rt)
+	runtime, err := runtimeObjectErr(tcc, flags, tmp, h, rt, false, nil, nil)
 	if err == nil {
 		prog := filepath.Join(tmp, name+"-prog.o")
 		var msg []byte
@@ -1219,6 +1250,21 @@ func fuzz(opts Options, dir string, info *checker.Info, out io.Writer) (*Result,
 	for _, u := range units {
 		obj := filepath.Join(tmp, strings.TrimSuffix(u.src, ".c")+".o")
 		args := append(append(append(append([]string{}, base...), sanitize...), u.flags...), "-c", "-o", obj, filepath.Join(tmp, u.src))
+		if u.src == "prog.c" {
+			// Measured, as in Run (#2358, internal/framesplit).
+			flags := append(append(append(append([]string{}, base...), sanitize...), u.flags...), "-fstack-usage")
+			measured, ccOut, err := framesplit.Measure(func(text string) string {
+				return framesplit.ObjectName(tmp, "prog", cc, flags, text)
+			}, framesplit.WriteTo(filepath.Join(tmp, u.src)), c, framesplit.HostedMargin, framesplit.Compiler{CC: cc, Args: flags}, func(o, _ string) (string, error) {
+				b, err := exec.Command(cc, append(append([]string{}, flags...), "-c", "-o", o, filepath.Join(tmp, u.src))...).CombinedOutput()
+				return string(b), err
+			}, framesplit.SplitC)
+			if err != nil {
+				return nil, fmt.Errorf("compiling %s for fuzzing failed:\n%s", u.src, ccOut)
+			}
+			objs = append(objs, measured)
+			continue
+		}
 		if ccOut, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("compiling %s for fuzzing failed:\n%s", u.src, ccOut)
 		}

@@ -1,0 +1,23 @@
+// A host that goes on after a panic, on a core whose interrupts the
+// runtime masks (docs/freestanding.md, "Panics", #2374): the program
+// lets interrupts in and panics, a value's drop under the panic says
+// whether they are masked there, and the host, which goes on rather
+// than end the machine (testdata/freestanding/goeson.c), says whether
+// they are masked where control comes back to it. The panic masks them
+// from its start and never unmasks them: masked both times. On the
+// Cortex-M33 and riscv32's virt (TestBoardPanicReturn).
+
+struct Guard {
+    name: string
+}
+
+fn (g: own Guard) drop() => println(f"masked during the panic's cleanup: {masked()}")
+
+fn main() {
+    unmask()
+    let g = Guard{ name: "the guard" }
+    println(f"masked before the panic: {masked()}")
+    let room: u8 = 255
+    let one: u8 = if g.name == "" { 0 } else { 1 }
+    println(f"{room + one}")
+}
