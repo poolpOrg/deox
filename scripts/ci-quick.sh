@@ -2084,6 +2084,13 @@ draft_first() {
 		echo "no cmd/deox test is edited: no draft look at its edited tests" >&2
 		return
 	fi
+	# Which source the cap reads, said: jq on the runner (GitHub's
+	# ubuntu-24.04 has it) or, without, -v's FAIL lines (ci-test.sh).
+	if command -v jq > /dev/null 2>&1; then
+		echo "draft check: what failed before the cap is read from go test -json's events"
+	else
+		echo "draft check: no jq here: what failed before the cap is read from go test -v's FAIL lines, which do not show a subtest's failure inside a parent the cap cut, but for a tool not found"
+	fi
 	go_test_cap=$draft_cap go_test_expect='' go_test "edited by this change, before any install" . ./cmd/deox -timeout "$draft_cap" -run "^($names)\$"
 }
 

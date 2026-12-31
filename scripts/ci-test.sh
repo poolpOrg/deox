@@ -38,6 +38,13 @@ else
 fi
 
 status=0
+# No jq here: -v, as without CI_TEST_JSON, said; never a red of its own
+# (asm's and syntax's review of #2469: with jq missing, the pipe failed
+# every run). The caller reads the -v log as before.
+if [ -n "${CI_TEST_JSON:-}" ] && ! command -v jq > /dev/null 2>&1; then
+	echo "ci-test.sh: no jq here: go test -v, not -json (CI_TEST_JSON): a subtest's failure inside a parent cut by -timeout is not seen" >&2
+	CI_TEST_JSON=
+fi
 if [ -n "${CI_TEST_JSON:-}" ]; then
 	# A line that is not an event (go's own message) is kept as it is.
 	# shellcheck disable=SC2016 # $l is jq's

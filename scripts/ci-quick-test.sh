@@ -734,6 +734,26 @@ else
 	echo "no go or jq here: the probe of a cut parent is not run" >&2
 	[ -z "${GITHUB_ACTIONS:-}" ] || { echo "FAIL: CI's lint runner has no go or jq for the probe of a cut parent" >&2; status=1; }
 fi
+# ci-test.sh with CI_TEST_JSON on a runner without jq: go test -v, a
+# line saying so, and a passing test passes (asm's review of #2469:
+# the pipe failed with jq missing, red on every capped draft check).
+if command -v go > /dev/null; then
+	po=$tmp/probe-ok nojq=$tmp/nojq
+	mkdir -p "$po" "$nojq"
+	printf 'module probeok\n\ngo 1.22\n' > "$po/go.mod"
+	printf 'package probeok\n\nimport "testing"\n\nfunc TestOK(t *testing.T) {}\n' > "$po/ok_test.go"
+	for c in go bash env tee awk grep sed mktemp rm cat cp cut paste sort tr wc mkdir; do ln -sf "$(command -v "$c")" "$nojq/$c"; done
+	got=$( (cd "$po" && GOFLAGS='' PATH=$nojq CI_TEST_JSON=$tmp/nojq.json CI_TEST_LOG=$tmp/nojq.log ALLOW_SKIPS=. "$OLDPWD/scripts/ci-test.sh" . 2>&1); echo "rc=$?")
+	{ grep -qx 'rc=0' <<< "$got" && grep -q 'ci-test.sh: no jq here: go test -v' <<< "$got" && grep -q '^--- PASS: TestOK' "$tmp/nojq.log"; } ||
+		{ echo "FAIL: ci-test.sh with CI_TEST_JSON and no jq does not fall back to -v: $got" >&2; status=1; }
+	# asm's probe, capped, without jq: -v shows no subtest's FAIL in the
+	# cut parent, and the tool line still fails the run (missing_tools'
+	# RUNNING); TestRows/other's Errorf is not seen, as draft_first's
+	# line says.
+	got=$(PATH=$nojq go_test_cap=3s pr)
+	grep -qF 'TestRows failed with a tool not found (no-such-ld.lld)' <<< "$got" ||
+		{ echo "FAIL: the draft check without jq loses a cut parent's tool not found: $got" >&2; status=1; }
+fi
 # shellcheck disable=SC2016 # $PATH is go test's text
 printf '=== RUN   TestLLD\n    lld_test.go:20: exec: "ld.lld": executable file not found in $PATH\n--- FAIL: TestLLD (0.01s)\nFAIL\n' > "$tmp/mt.log"
 got=$(go_test_cap=3m mt "edited by this change, before any install")
