@@ -1,0 +1,49 @@
+// The interrupt-time panic's wipe fails closed (#2447, the leader's
+// review of #2502): a slot of the runtime's table whose bounds are out
+// of order is not zeroed, and the message says so. The scanning host
+// (wipescan.c) names the shape with wipescan_mode, built with
+// -DWIPE_MODE: 1, a low of 0 whose top is above a buffer of markers;
+// 2, a low equal to its top; 3, a low above its top; 4, none, the
+// message 300 bytes long, told cut. The program calls
+// dx_panic_interrupt itself, from thread mode, as an interrupt's panic
+// would, and the host counts the buffer's markers after it: all 64,
+// which a wipe of [0, top) would have zeroed. On the Cortex-M33 and
+// riscv32's virt (TestSwitchPanicWipe).
+
+import "ffi"
+import "runtime"
+import "volatile"
+
+@align(16) let mut area: [64]u32 = [64]u32{}
+
+/// The word the host counts (wipescan.c's WIPE_MARKER).
+const marker: u32 = 0x5ec2_e7a1
+
+/// A message past the 256 bytes dx_panic_interrupt keeps.
+const long: string = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+extern "c" fn wipescan_note(low: u64, bytes: u64)
+extern "c" fn wipescan_tell(when: u32)
+extern "c" fn wipescan_mode() -> u32
+
+fn main() {
+    unsafe {
+        let mode = wipescan_mode()
+        let msg = if mode == 4 { long } else { "an odd slot in the table" }
+        for i in 0..64 {
+            volatile.write(&area[i], marker)
+        }
+        let low = ffi.address(&area[0])
+        let top = low + 64 * 4
+        wipescan_note(low as u64, 64 * 4)
+        if mode == 1 {
+            discard runtime.dx_stack_register(0, top as u64)
+        } else if mode == 2 {
+            discard runtime.dx_stack_register(low as u64, low as u64)
+        } else if mode == 3 {
+            discard runtime.dx_stack_register(top as u64, low as u64)
+        }
+        wipescan_tell(0)
+        runtime.dx_panic_interrupt(ffi.string_data(msg), msg.len() as u32)
+    }
+}

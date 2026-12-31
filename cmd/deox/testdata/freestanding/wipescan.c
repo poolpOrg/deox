@@ -9,13 +9,17 @@
  * hold its data. dx_host_panic says the message and counts them again,
  * then ends the machine as a program's return does. Its
  * dx_host_stack_wipeable answers WIPE_MAIN: 1, as the board's, or 0,
- * which leaves the program's own stack as it was. */
+ * which leaves the program's own stack as it was; wipescan_mode answers
+ * WIPE_MODE, the shape wipeodd.dx plants. */
 #undef dx_host_panic
 #undef dx_host_stack_wipeable
 #undef dx_start
 
 #ifndef WIPE_MAIN
 #define WIPE_MAIN 1
+#endif
+#ifndef WIPE_MODE
+#define WIPE_MODE 0
 #endif
 
 /* The words the programs plant (switchwipe, switchreuse). */
@@ -30,6 +34,9 @@ _Bool dx_host_stack_wipeable(uintptr_t *low, uintptr_t *top) {
 	*top = (uintptr_t)_stack_top;
 	return WIPE_MAIN;
 }
+
+/* The shape wipeodd plants, its WIPE_MODE (wipeodd.dx). */
+uint32_t wipescan_mode(void) { return WIPE_MODE; }
 
 static uintptr_t scan_low[4], scan_top[4];
 static int scan_n;

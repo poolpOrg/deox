@@ -247,8 +247,12 @@ heap-held secret a drop would have wiped is not. The stacks are zeroed
 before the host is told: every context's, the interrupt stack's below
 its pointer, and the program's own where the host says it never returns
 into it, as the board hosts do; so the frames' secret locals and the
-registers the entry saved go (`TestSwitchPanicWipe`). The boot kernels
-register no stack, and theirs are left as they were.
+registers the entry saved go (`TestSwitchPanicWipe`). What stays is
+above the stack pointer of the stack the panic runs on: the panicking
+handler's own frames and what the interrupt's entry saved there, on
+the interrupt stack, or on main's stack for an interrupt taken there
+with no `switch.run`. The boot kernels register no stack, and theirs
+are left as they were.
 
 **A panic on a page.** A recursion too deep ends a page as
 `panic: stack overflow` and status 134 on both backends. On the LLVM

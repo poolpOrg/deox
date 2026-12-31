@@ -1,8 +1,10 @@
 // A context's stack given back is the program's again (#2447): a
 // context plants a marker and returns; switch.release zeroes its stack
 // and takes it from the runtime's table; main fills the stack with its
-// own data; and an interrupt-time panic, the interrupt stack's canary
-// overwritten, leaves that data as it was, the host finds
+// own data; switch.ready makes it ready again, which a context whose
+// entry returned never is, and 20 interrupts pass; and an
+// interrupt-time panic, the interrupt stack's canary overwritten,
+// leaves that data as it was, the host finds
 // (testdata/freestanding/wipescan.c). On the Cortex-M33 and riscv32's
 // virt (TestSwitchPanicWipe).
 
@@ -54,8 +56,13 @@ fn main() {
         for w in 0..4096 {
             volatile.write(&stack1[w], data)
         }
-        volatile.write(&irq[0], 0 as u32)
     }
+    // Made ready again, the context is not run on the program's data
+    // (asm's review of #2502: before, the M33 faulted here).
+    switch.ready(i, true)
+    let again = switch.interrupts()
+    while switch.interrupts() - again < 20 { }
+    unsafe { volatile.write(&irq[0], 0 as u32) }
     let start = switch.interrupts()
     while switch.interrupts() - start < 20 { }
     println("after: the canary is gone and nothing said so")

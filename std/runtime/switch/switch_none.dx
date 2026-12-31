@@ -150,11 +150,13 @@ pub fn release(i: int) {
 /// is ready unless this says otherwise; one that is not keeps running
 /// until the next interrupt. Callable from any context, the timer
 /// running or not: the mask is one word, written at once. A number
-/// that is no context made is ignored.
+/// that is no context made is ignored, and so is a context whose entry
+/// returned, released or not: it never runs again.
 pub fn ready(i: int, on: bool) {
     unsafe {
         if i < 0 || i >= atomic.load(&made, atomic.Order.Relaxed) as int { return }
         let bit = (1 as u32) << ((i & 7) as u32)
+        if atomic.load(&done_mask, atomic.Order.Relaxed) & bit != 0 { return }
         let m = atomic.load(&ready_mask, atomic.Order.Relaxed)
         atomic.store(&ready_mask, if on { m | bit } else { m & ~bit }, atomic.Order.Relaxed)
     }
@@ -299,7 +301,12 @@ pub fn stop() => timer_off()
             atomic.store(ffi.ptr_at[u32](u32.wrapping_add(atomic.load(&trace_at, atomic.Order.Relaxed), u32.wrapping_mul(k, 4)) as int), pc, atomic.Order.Relaxed)
         }
         atomic.store(&count, u32.wrapping_add(k, 1), atomic.Order.Relaxed)
-        let mask = atomic.load(&ready_mask, atomic.Order.Relaxed)
+        // A context whose entry returned is never picked again, whatever
+        // ready says: finished sets its bit before anything else, so an
+        // interrupt that lands before its ready(c, false) cannot resume
+        // it, and release may give its stack back once the bit is set
+        // (asm's review of #2502).
+        let mask = atomic.load(&ready_mask, atomic.Order.Relaxed) & ~atomic.load(&done_mask, atomic.Order.Relaxed)
         let n = atomic.load(&made, atomic.Order.Relaxed)
         // The first ready context after c, else the first from 0, which
         // may be c itself. The mask is read a bit at a time, by a shift
