@@ -316,8 +316,15 @@ func (c *Checker) asmUnchecked(fn *types.Func, what string, x *ast.SelectorExpr)
 		c.errorf(x.At, "%s has no body for sym(%s.unchecked) to name", what, what)
 		return "", false
 	}
+	if !c.cfg.Target.NoTasks() {
+		// A hosted face is entered as C's callbacks are, which may run
+		// it on a task's stack: the one stack whose check is what the
+		// unchecked entry would skip.
+		c.errorf(x.At, "sym(%s.unchecked) is for a freestanding target's assembly, on a stack it accounts for itself, and %s has tasks: a call from assembly here is entered as a C callback is, which may move it onto a task's stack; name sym(%s)", what, c.cfg.Target, what)
+		return "", false
+	}
 	name, ok := AttrString(fn.Decl.Attrs, "export")
-	if !ok || !hasAttr(fn.Decl.Attrs, "export") || DeclaredEffects(fn.Decl.Attrs)&NoPanic == 0 {
+	if !ok || DeclaredEffects(fn.Decl.Attrs)&NoPanic == 0 {
 		c.errorf(x.At, "sym(%s.unchecked) names the entry of an @export @nopanic function that does not check its bound, and %s is not one: give it @export and @nopanic, or name its usual entry, sym(%s)", what, what, what)
 		return "", false
 	}
@@ -384,7 +391,7 @@ func (c *Checker) asmFuncArg(fd *funcDecl, it *ast.AsmItem) (string, bool) {
 		if o.Decl == nil || o.Builtin {
 			break
 		}
-		if name, ok := AttrString(o.Decl.Attrs, "export"); ok && hasAttr(o.Decl.Attrs, "export") {
+		if name, ok := AttrString(o.Decl.Attrs, "export"); ok {
 			return name, true
 		}
 		if (o.Extern == "c" || o.Extern == "interrupt") && o.Decl.Receiver == nil && o.Decl.Owner == nil {

@@ -1036,8 +1036,12 @@ It cannot read instructions. It checks what the declaration says:
   function, `NAME_unchecked`, that calls its body without the check
   that its bound is there below the stack pointer: for assembly that
   runs it on a stack it accounts for itself, as an interrupt's own
-  stack is (#2447). Any other function, or another name after the dot,
-  is refused (`TestAsmUnchecked`).
+  stack is (#2447). It is for a freestanding target: on one with tasks
+  a call from assembly is entered as a C callback is, which may move it
+  onto a task's stack, the one stack whose check it would skip, so it
+  is refused there. Any other function, or another name after the dot,
+  is refused too (internal/checker's and cmd/deox's
+  `TestAsmUnchecked`).
   **`const`**: the expression is a constant of an integer type.
   Every placeholder in a template is one of them, and each is used.
 - **Clobbers against the convention.** A block may state

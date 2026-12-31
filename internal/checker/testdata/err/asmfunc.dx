@@ -153,27 +153,6 @@ extern "c" fn names() asm {
     arm64 { "ret" }
 }
 
-// sym(f.unchecked): the entry of an @export @nopanic function that does
-// not check its bound (#2447), for no other function, and no other name.
-@export("guarded")
-@nopanic
-fn guarded() { }
-
-@nopanic
-fn quiet() { }
-
-extern "c" fn unchecked_names() asm {
-    amd64 {
-        "call {a}"
-        "ret"
-        a = sym(guarded.unchecked)
-        b = sym(shown.unchecked)  // ERROR "sym(shown.unchecked) names the entry of an @export @nopanic function that does not check its bound, and shown is not one" // ERROR "b is not in the template"
-        c = sym(quiet.unchecked)  // ERROR "sym(quiet.unchecked) names the entry of an @export @nopanic function that does not check its bound, and quiet is not one" // ERROR "c is not in the template"
-        d = sym(guarded.raw)  // ERROR "guarded.raw names nothing: of a function, sym takes the function, sym(guarded), or the entry of an @export @nopanic one that does not check its bound, sym(guarded.unchecked)" // ERROR "d is not in the template"
-    }
-    arm64 { "ret" }
-}
-
 fn in_a_block() -> u64 {
     let mut x: u64 = 0
     unsafe {

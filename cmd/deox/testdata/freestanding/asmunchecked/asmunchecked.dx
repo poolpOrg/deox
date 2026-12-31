@@ -1,0 +1,98 @@
+// sym(f.unchecked) (#2447): a function written in assembly calls an
+// @export @nopanic function through the entry that does not check its
+// bound, then through the usual one, which does. Main goes down until
+// less than its bound is left above the runtime's margin, but more
+// than its frame: through the unchecked entry the call returns its
+// result, and through the usual one it is a stack overflow. On the
+// Cortex-M33 and riscv32's virt (TestAsmUnchecked).
+
+import "ffi"
+import "runtime"
+import "volatile"
+
+/// The handler: its bound, from the source, is well above what it
+/// really uses.
+@export("bounded")
+@nopanic
+fn bounded(n: u32) -> u32 {
+    let mut pad: [64]u32 = [64]u32{}
+    pad[0] = n
+    pad[63] = u32.wrapping_add(n, 1)
+    return u32.wrapping_add(pad[0], pad[63])
+}
+
+extern "c" fn call_unchecked(n: u32) -> u32 asm {
+    arm {
+        "push {{r4, lr}}"
+        "bl {handler}"
+        "pop {{r4, pc}}"
+        handler = sym(bounded.unchecked)
+    }
+    riscv32 {
+        "addi sp, sp, -16"
+        "sw ra, 12(sp)"
+        "call {handler}"
+        "lw ra, 12(sp)"
+        "addi sp, sp, 16"
+        "ret"
+        handler = sym(bounded.unchecked)
+    }
+}
+
+extern "c" fn call_checked(n: u32) -> u32 asm {
+    arm {
+        "push {{r4, lr}}"
+        "bl {handler}"
+        "pop {{r4, pc}}"
+        handler = sym(bounded)
+    }
+    riscv32 {
+        "addi sp, sp, -16"
+        "sw ra, 12(sp)"
+        "call {handler}"
+        "lw ra, 12(sp)"
+        "addi sp, sp, 16"
+        "ret"
+        handler = sym(bounded)
+    }
+}
+
+/// The limit the board's host gave the runtime for main's stack.
+extern "c" fn stack_limit() -> u32 asm {
+    arm {
+        "movw r0, #:lower16:dx_stack_limit"
+        "movt r0, #:upper16:dx_stack_limit"
+        "ldr r0, [r0]"
+        "bx lr"
+    }
+    riscv32 {
+        "la a0, dx_stack_limit"
+        "lw a0, 0(a0)"
+        "ret"
+    }
+}
+
+/// The address of the deepest frame, kept where any call may read it,
+/// so that each level has its frame.
+let mut down_at: int = 0
+
+@noinline
+fn down(limit: int, until: int) -> u32 {
+    let mut pad = [16]u32{}
+    pad[0] = 1
+    unsafe { down_at = ffi.address(&pad[0]) }
+    let room = down_at - limit - runtime.stack_margin()
+    if room > until {
+        return down(limit, until) + pad[1]
+    }
+    unsafe {
+        println(f"room {room}")
+        println(f"unchecked {call_unchecked(20)}")
+        println(f"checked {call_checked(20)}")
+    }
+    return pad[1]
+}
+
+fn main() {
+    unsafe { discard down(stack_limit() as int, 1200) }
+}
