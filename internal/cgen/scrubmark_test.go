@@ -155,6 +155,15 @@ func TestRuntimeGlobalWidths(t *testing.T) {
 	if len(required) < 4 {
 		t.Fatalf("only %d runtime globals found in the backend's source: the scan no longer reads it", len(required))
 	}
+	// The proven-ops guard's counter (#2473) is not a runtime global: the
+	// C unit's prologue declares it (provenGuardPrologue), and only under
+	// $DEOX_PROVEN_GUARD=1, so the sweep, built without the guard, never
+	// sees it. It is held to the prologue's C type at the end, with the
+	// guard on.
+	guard := map[string]cdecl{"dx_proven_ran": {ctype: "uint64_t"}}
+	for name := range guard {
+		delete(required, name)
+	}
 	width := func(ctype string, ptrBits int) string {
 		switch ctype {
 		case "ptr":
@@ -216,6 +225,42 @@ func TestRuntimeGlobalWidths(t *testing.T) {
 	for name := range required {
 		if !seen[name] {
 			t.Errorf("no target's IR declares @%s: the test no longer sees what it checks", name)
+		}
+	}
+	// The guard's globals, with the guard on, on a 32-bit target, a
+	// 64-bit one and a freestanding one: the IR's width is the
+	// prologue's C type, which the C unit declares.
+	t.Setenv("DEOX_PROVEN_GUARD", "1")
+	const guarded = "fn shr(x: u32, n: u32) -> u32 => x >> (n & 31)\n\nfn main() {\n    println(f\"{shr(8, 1)}\")\n}\n"
+	for _, tgt := range []string{"linux/386", "linux/amd64", "none-cortexm33/arm"} {
+		tg, err := target.Parse(tgt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: tg}, "guard.dx", []byte(guarded))
+		if len(errs) > 0 {
+			t.Fatalf("%s: check: %v", tgt, errs[0])
+		}
+		c, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatalf("%s: %v", tgt, err)
+		}
+		irs := map[string]string{}
+		for _, m := range irExtern.FindAllStringSubmatch(ll, -1) {
+			irs[m[1]] = m[3]
+		}
+		for name, d := range guard {
+			if !strings.Contains(c, " "+d.ctype+" "+name+";") {
+				t.Errorf("%s: the guard's C unit does not declare %s %s", tgt, d.ctype, name)
+			}
+			ir, ok := irs[name]
+			if !ok {
+				t.Errorf("%s: under the guard the IR does not declare @%s", tgt, name)
+				continue
+			}
+			if want := width(d.ctype, tg.PointerBits()); ir != want {
+				t.Errorf("%s: @%s is %s in the IR, and %s (%s) in the guard's prologue", tgt, name, ir, d.ctype, want)
+			}
 		}
 	}
 }

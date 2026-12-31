@@ -76,6 +76,8 @@ library cmd/deox/layout32_test.go TestLayout386
 library cmd/deox/libinit_test.go TestLibInitCallsBack
 library cmd/deox/libraryboundary_test.go libraryHost
 library cmd/deox/librarysignals_test.go sigHost
+library cmd/deox/linkarchive_test.go TestDefaultLinkIsKept
+library cmd/deox/linkarchive_test.go TestStaticArchiveRebuilds
 library cmd/deox/llvmsan_test.go TestLLVMBackendIsSanitized
 library cmd/deox/main_test.go buildProgram
 library cmd/deox/main_test.go TestStdPackageInPlace
@@ -204,6 +206,7 @@ library internal/cgen/droppanicqueue_test.go TestDropQueuePanics
 library internal/cgen/droppanicqueue_test.go TestDropTestOnlyWhereNests
 data internal/cgen/emitstable_test.go TestEmitStable
 library internal/cgen/evalorder_test.go orderBuilds
+library internal/cgen/facekept_test.go TestFaceKeptCycle
 library internal/cgen/files_test.go filesTools
 library internal/cgen/floatstructs_test.go TestFloatStructs
 library internal/cgen/fpcontract_test.go TestNoFPContract
@@ -252,6 +255,7 @@ library internal/cgen/no128_test.go TestProgramsWithoutInt128
 library internal/cgen/no128_test.go TestWideOpsWithoutInt128
 library internal/cgen/noinline_test.go TestNoinline
 library internal/cgen/noinline_units_test.go TestNoinlineInUnits
+library internal/cgen/nopanicface_test.go TestNopanicFace
 library internal/cgen/onexitleaf_test.go TestOnexitLeaf
 library internal/cgen/operands_test.go TestOperandsEvaluated
 library internal/cgen/optniche_test.go TestOptionNicheHandles
@@ -262,6 +266,8 @@ data internal/cgen/ownbuiltins_test.go TestOwnBuiltinsClassified
 library internal/cgen/padasm_test.go TestPadAsmAssembles
 library internal/cgen/padmigrate_test.go TestPadMigration
 library internal/cgen/placement_test.go TestLayoutCode
+library internal/cgen/provenops_test.go TestProvenGuard
+library internal/cgen/provenops_test.go TestProvenOpsUnchecked
 library internal/cgen/pty_test.go TestOpenTakesNoTerminal
 library internal/cgen/pty_test.go TestPtyProgram
 library internal/cgen/pubkey_test.go TestLibcryptoLinkedOnlyWhenImported
@@ -366,6 +372,7 @@ library internal/modget/modget_test.go TestTidy
 library internal/modget/more_test.go builds
 data internal/parser/parser_test.go TestExamples
 data internal/refeval/refeval_test.go var stdRoot
+library internal/repl/header_test.go TestSessionHeaderEdited
 library internal/repl/packages_test.go runSessionIn
 library internal/repl/repl_test.go newSession
 library internal/repl/repl_test.go TestSave

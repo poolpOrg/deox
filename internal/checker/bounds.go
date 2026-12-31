@@ -1533,7 +1533,9 @@ func readsOnly(ci *CallInfo) bool {
 
 // constInt is the value of an integer literal, possibly negated,
 // parenthesised or converted by the plain conversion, which traps
-// unless the value fits, so that it is the literal's. Not by truncate,
+// unless the value fits, so that it is the literal's, or renamed to or
+// from a named type declared over the same integer, which keeps the
+// representation (main's review of #2491, #2473). Not by truncate,
 // whose value may differ, i8.truncate(130) being -126, nor saturate,
 // which clamps: a[i8.truncate(130) as int] was proven in range on a
 // [200]T and read a[-126], and x / (u8.truncate(256) as u32) a
@@ -1554,7 +1556,7 @@ func (p *boundsPass) constInt(e ast.Expr) (int64, bool) {
 			return v, err == nil
 		}
 	case *ast.CallExpr:
-		if ci := p.c.info.Calls[x]; ci != nil && ci.Kind == CallConversion && len(ci.Args) == 1 && ci.Conv == "" {
+		if ci := p.c.info.Calls[x]; ci != nil && ci.Kind == CallConversion && len(ci.Args) == 1 && (ci.Conv == "" || ci.Conv == "rename") {
 			return p.constInt(ci.Args[0])
 		}
 	}

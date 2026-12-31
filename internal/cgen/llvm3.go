@@ -721,7 +721,12 @@ func (l *llGen) funcRefValue(x ast.Expr, f *types.Func) llVal {
 	if sig, ok := types.Underlying(l.g.subst(l.g.typeOf(x))).(*types.Signature); ok && sig.Extern == "" && f.Extern == "" {
 		// A closure value with no environment over the C thunk of the
 		// function (plainThunk), which the IR names directly.
-		thunk := l.g.plainThunk(l.g.instance(f, nil), f, sig, false)
+		thunk := ""
+		if l.g.faceFor(x) == f {
+			thunk = l.g.faceThunk(f, sig, false) // its unchecked body (nopanic.go)
+		} else {
+			thunk = l.g.plainThunk(l.g.instance(f, nil), f, sig, false)
+		}
 		l.declare(thunk, fmt.Sprintf("declare void @%s()", thunk))
 		p := l.allocaFor(sig, "closure")
 		l.emit("store ptr null, ptr %s", p)

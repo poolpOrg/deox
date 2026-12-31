@@ -416,8 +416,16 @@ prove what `@nopanic` asks of a divisor, not zero after
 `if d == 0 { return }` and at least 1 after `if d < 1 { return }`,
 and of a shift count below the width (§6.1), and that a conversion
 of an `int` at least zero to an unsigned type as wide,
-`xs.len() as u64`, fits; the checks of a division, a shift and a
-conversion stay. An index computed from the variable otherwise
+`xs.len() as u64`, fits; such a division, shift or conversion is
+compiled without its check, as a proven index is (#2473), but for a
+signed remainder, whose proof allows a divisor of -1 and whose check
+defines `T.min % -1` as 0, and for the 128-bit kinds. A build under
+`$DEOX_PROVEN_GUARD=1` keeps each of those checks, as a trap of its own
+(`proven-safe op failed its check`): a diagnostic mode, off by default,
+that shows a hole in the proofs where a build without it would compute
+a wrong value; it counts each proven operation that runs and appends
+the count to the file `$DEOX_PROVEN_LOG` names when the program exits.
+An index computed from the variable otherwise
 (`a[i - 1]`, `a[2 * i]`), a bound that is another variable, a test on
 another collection: each keeps its check.
 
@@ -3016,11 +3024,19 @@ bound, which is the type's own method, per instance (§3.1, #2418).
 A method called through a bound in a generic `@nopanic` function is
 the instance's type's own: it is in the tree, its body called without
 a check and its stack in the bound, per instance (#2418).
-A gap, as of 31 December 2026 (#2418): a function value called in a
-`@nopanic` function, a borrowed `fn` parameter or a value of a type
-parameter bounded by a `fn` type, reaches its function's entry, whose
-stack check can panic, and its stack is not counted. It is to join the
-tree at the call that names the function.
+A function value a `@nopanic` function passes to a function of the
+tree, for a borrowed `fn` parameter or a type parameter bounded by a
+`fn` type, or to a function value it calls, runs during that call, and
+the caller's bound counts its stack on top of the callee's (#2418). A
+function, or a closure written at the call, is passed as a face that
+calls its body without a check, where the callee does nothing with the
+parameter but call it or pass it on so; otherwise it is the ordinary
+value, whose entry's check cannot fail, the stack it checks being in
+the bound. A parameter passed on is counted by the caller that passed
+it. A value whose function is not known there, a field or a variable,
+is refused, named; so is a recursion through a function value, whose
+stack on each level is not known. One under `@bound(n)` through a
+function of the tree counts the callee's chain on each level.
 A gap, as of 31 December 2026 (#2418): that bound is estimated from the
 source, and a callee the C compiler or LLVM inlines into a recursive
 `@bound(n)` body is counted in it once but paid at every level, so such
@@ -5526,11 +5542,26 @@ come from and a name. `pkg-config:` asks pkg-config (`$PKG_CONFIG`, else
 `pkg-config` on `PATH`): its `--cflags` go to clang when a header is
 imported (§9) by a package that links it, and to the C compiler of each
 unit; its `--libs` go to the link. What it says is part of the build
-cache's key, so an upgraded library rebuilds. A gap, as of 31 December
-2026 (#2475): a library whose flags stay the same is not in the key, so
-a static archive replaced in place (`-L dir -lname`, `lib/libname.a`
-built again) gives the executable linked from the archive before, from
-the cache; a shared library, read when the program runs, is current. A package it does not find
+cache's key, so an upgraded library rebuilds. So are the libraries the
+link reads, as its linker finds them: each `-l` along the `-L`
+directories, `$LIBRARY_PATH`'s, the compiler's (`-print-search-dirs`)
+and the linker's own (GNU ld's script's `SEARCH_DIR`s, ld64's search
+paths), a shared library by its path and what a linker script it is
+names, and a static archive by its path, size and times, so that an
+archive replaced in place, or one put ahead of it along the
+directories, links again, and `deox run`'s record finds them again
+before it runs a program (TestStaticArchiveRebuilds, #2475). A library
+the link takes that this search does not find keeps its executable out
+of the cache, linked every time. The libraries the compiler adds of its
+own (`-lc`, `libgcc`, and glibc's `libc_nonshared.a` behind `libc.so`)
+are not searched: those that ship with the compiler (`libgcc`) are
+replaced with it, and a compiler upgraded in place, at the same path,
+changes its identity by its file's size and time (§10). A response
+file (`@FILE`, the driver's or `-Wl,`'s) is not read for libraries,
+and its link's executable is not kept. A gap, as of 31 December 2026
+(#2426): the C library's (`libc_nonshared.a`), upgraded without the
+compiler, are in no key, and the executable linked from them before
+comes back from the cache. A package it does not find
 is an error at the line, with its message and the command that installs
 the package. `framework:` is a macOS framework: on another system it is
 an error, and the line belongs in a `_darwin.dx` file (§8.5). Another
@@ -5809,15 +5840,14 @@ binding, its macros as constants and its structs with their layout, so
 an edit of the header, or of one it includes, that changes them changes
 the unit's text and so its key, and one that does not changes no object
 (TestOwnHeaderRebuilds, #2426). That holds from one `deox build`, `run`
-or `test` to the next, each of which binds a header once. A gap, as of
-31 December 2026 (#2426): a `deox repl` session and the language server
-keep a header's binding by the header's own path, size and time, below:
-the REPL builds each input with it, and the language server's
-diagnostics, hovers and completions come from it, so an edit of a
-header it includes, or one that keeps the header's size and time, is
-not seen until the session or the server starts again. A binding is kept for as
-long as the process runs, by the header's path, size and time, so a
-language server reads each header once. Where the declarations need
+or `test` to the next, each of which binds a header once. A `deox
+repl` session and the language server keep a binding for as long as
+they run, by the files clang read for it, the header and each one it
+includes, with what each was then: an edit of one, one that keeps its
+size and time included, or a header put ahead of one along the include
+path, binds it again at the next input or request, with no restart
+(TestBoundHeaderFollowsIncludes, TestSessionHeaderEdited,
+TestHeaderEditedOnDisk, #2426). Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
 struct that should be opaque), `deox bind` writes them to a file to
 edit instead. A C function keeps no checked effect (§6.1) unless its
@@ -6105,7 +6135,11 @@ docs/mobile.md's later steps.
   build too. `$CPATH` and `$C_INCLUDE_PATH`, which the compiler reads as
   more directories to search, after the `-I` and the `-isystem` ones,
   key objects so as well, set alone, and their values are in every
-  list's digest. A word `@FILE` of `$DEOX_CFLAGS` is a response file,
+  list's digest. A relative directory among the ones searched, and
+  those variables' empty element, which the compiler reads as the
+  directory it runs in, are taken against the directory `deox` runs
+  in; a header found under two of them, one inside the other, holds
+  the names it would have under each (#2497). A word `@FILE` of `$DEOX_CFLAGS` is a response file,
   read by `deox` as the compiler reads one, so that the keys hold the
   flags it holds (#2426). Which
   compiler compiled is in every key by its file, its links followed,
@@ -6136,8 +6170,8 @@ docs/mobile.md's later steps.
   the backend and the environment a build reads (`$CC`,
   `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
   `$DEOX_OPENSSL_DIR`, `$PATH`, `$CPATH`, `$C_INCLUDE_PATH`, macOS's
-  `$SDKROOT`, `$DEVELOPER_DIR` and `$TOOLCHAINS`, and `$DEOX_STD` with
-  its tree's content); a later run with that key execs the cached
+  `$SDKROOT`, `$DEVELOPER_DIR` and `$TOOLCHAINS`, `$DEOX_PROVEN_GUARD`,
+  and `$DEOX_STD` with its tree's content); a later run with that key execs the cached
   executable
   without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):
@@ -6984,6 +7018,11 @@ implementation's (§11.20).
 | `extern "c" fn(...) -> R` | a C function pointer | one word | none |
 | `type T = U` | a distinct type over `U` (§3.3) | that of `U` | that of `U` |
 | `Secret[T]` | an integer `T` that only constant-time code may touch (§4.6) | that of `T` | that of `T` |
+
+A `[0]T` is 0 bytes, as C's zero-length array is: a list, channel or
+option holds any number of its values, and a map any number as values
+and one as a key, all of them being equal; an `@c` struct ending in one
+is laid out as C lays out that struct (§11.20, #2492).
 
 There is no type of one element in parentheses: `(T)` is `T`. There is
 no anonymous struct, no union, no directional channel type and no

@@ -218,42 +218,10 @@ func cflagsNamedFiles(flags []string) []string {
 	return files
 }
 
-// cflagsSearchDirs are the directories flags search for a header, in
-// the order the compiler searches them, whatever the order of the flags:
-// -iquote's, then -I's, then -isystem's, then -idirafter's (after the
-// system's own), each class in the flags' order, apart or joined
-// (rename's review: -isystem b -I a searches a first). A set of the
-// cache holds the names a header found later along them would have had
-// in each earlier one, absent (target.DepCache.Dirs, #2426): a header
-// put ahead of it is a compile again.
-//
-// cpath and cInclude are the directories $CPATH and $C_INCLUDE_PATH
-// add, which the compiler searches after the -I's and the -isystem's
-// respectively.
+// cflagsSearchDirs is target.CFlagsSearchDirs, where it moved so that
+// the checker's bindings search the same directories (#2426).
 func cflagsSearchDirs(flags []string, cpath, cInclude []string) []string {
-	classes := []string{"-iquote", "-I", "-isystem", "-idirafter"}
-	byClass := make([][]string, len(classes))
-	for i := 0; i < len(flags); i++ {
-		f := flags[i]
-		for c, s := range classes {
-			if f == s && i+1 < len(flags) {
-				byClass[c] = append(byClass[c], flags[i+1])
-				i++
-				break
-			}
-			if f != s && strings.HasPrefix(f, s) && (s != "-I" || !strings.HasPrefix(f, "-I-")) {
-				byClass[c] = append(byClass[c], strings.TrimPrefix(f, s))
-				break
-			}
-		}
-	}
-	byClass[1] = append(byClass[1], cpath...)
-	byClass[2] = append(byClass[2], cInclude...)
-	var dirs []string
-	for _, c := range byClass {
-		dirs = append(dirs, c...)
-	}
-	return dirs
+	return target.CFlagsSearchDirs(flags, cpath, cInclude)
 }
 
 // responseDepth is how deep response files may name one another, as
@@ -337,23 +305,8 @@ func depKeyed() bool {
 	return false
 }
 
-// includeEnvDirs are the directories the variable v of
-// target.IncludeEnv adds, in its order: an empty element is the
-// directory the compiler runs in, ".", as gcc documents it.
-func includeEnvDirs(v string) []string {
-	val := os.Getenv(v)
-	if val == "" {
-		return nil
-	}
-	var dirs []string
-	for _, d := range filepath.SplitList(val) {
-		if d == "" {
-			d = "."
-		}
-		dirs = append(dirs, d)
-	}
-	return dirs
-}
+// includeEnvDirs is target.IncludeEnvDirs.
+func includeEnvDirs(v string) []string { return target.IncludeEnvDirs(v) }
 
 // searchDirs are the directories a build's compiles search for a
 // header, in the compiler's order: cflagsSearchDirs of the flags, with

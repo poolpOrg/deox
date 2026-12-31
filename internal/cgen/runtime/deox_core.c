@@ -645,7 +645,9 @@ static inline bool dx_list_too_big(dx_size n, dx_size elem_size) {
 	return __builtin_mul_overflow((uint64_t)n, (uint64_t)elem_size, &bytes) ||
 		bytes > (uint64_t)(SIZE_MAX - DX_LIST_HDR - DX_LIST_SLACK);
 #else
-	return n > (SIZE_MAX - DX_LIST_HDR - DX_LIST_SLACK) / elem_size;
+	/* A zero-sized element (a [0]T, #2492) holds nothing, so any count
+	 * of it fits: no division by its size. */
+	return elem_size != 0 && n > (SIZE_MAX - DX_LIST_HDR - DX_LIST_SLACK) / elem_size;
 #endif
 }
 
@@ -1029,7 +1031,10 @@ void dx_list_grow_wipe(dx_list_raw *l, dx_size elem_size) {
 
 void dx_sort(void *items, dx_size n, dx_size elem_size,
 	bool (*less)(void *ctx, const void *a, const void *b), void *ctx) {
-	if (n < 2) return;
+	/* Zero-sized elements (a [0]T, #2492) are all one value, and have no
+	 * bytes to move: nothing to do, and no malloc(0), which may return
+	 * NULL and read as out of memory. */
+	if (n < 2 || elem_size == 0) return;
 	char *a = items;
 	char *tmp = malloc(n * elem_size);
 	if (tmp == NULL) dx_panic_cstr("out of memory");
