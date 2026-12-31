@@ -77,6 +77,20 @@ func listDir(t *testing.T, dir string) map[string]bool {
 	return names
 }
 
+// cacheEntries is listDir of a cache directory without the stack usage
+// reports (.su) that a measured object has beside it since #2396: the
+// entries a build made, one per object or executable.
+func cacheEntries(t *testing.T, dir string) map[string]bool {
+	t.Helper()
+	names := listDir(t, dir)
+	for name := range names {
+		if strings.HasSuffix(name, ".su") {
+			delete(names, name)
+		}
+	}
+	return names
+}
+
 // ranLines runs a coverage binary with a fresh $DEOX_COVERDIR and
 // returns, per source line, whether the block starting there ran.
 func ranLines(t *testing.T, bin, src string, args ...string) map[int]bool {
@@ -136,7 +150,7 @@ func TestBuildCover(t *testing.T) {
 		return bin
 	}
 	plain := build("plain")
-	objs, bins, rts := listDir(t, filepath.Join(cache, "obj")), listDir(t, filepath.Join(cache, "bin")), listDir(t, filepath.Join(cache, "rt"))
+	objs, bins, rts := cacheEntries(t, filepath.Join(cache, "obj")), cacheEntries(t, filepath.Join(cache, "bin")), cacheEntries(t, filepath.Join(cache, "rt"))
 	if len(objs) < 2 || len(bins) != 1 || len(rts) != 1 {
 		t.Fatalf("the plain build cached %d objects, %d executables, %d runtimes", len(objs), len(bins), len(rts))
 	}
@@ -144,14 +158,14 @@ func TestBuildCover(t *testing.T) {
 	// Only the entry package is instrumented, so the units of the
 	// standard packages have the same text in both builds: a key made of
 	// the text alone would share their objects.
-	objs2, bins2, rts2 := listDir(t, filepath.Join(cache, "obj")), listDir(t, filepath.Join(cache, "bin")), listDir(t, filepath.Join(cache, "rt"))
+	objs2, bins2, rts2 := cacheEntries(t, filepath.Join(cache, "obj")), cacheEntries(t, filepath.Join(cache, "bin")), cacheEntries(t, filepath.Join(cache, "rt"))
 	if len(objs2) != 2*len(objs) || len(bins2) != 2 || len(rts2) != 2 {
 		t.Errorf("after the coverage build the cache holds %d objects, %d executables, %d runtimes; want %d, 2, 2: nothing shared with the plain build",
 			len(objs2), len(bins2), len(rts2), 2*len(objs))
 	}
 	// A second coverage build is served from the cache.
 	build("covered2", "-cover")
-	if n := len(listDir(t, filepath.Join(cache, "obj"))); n != len(objs2) {
+	if n := len(cacheEntries(t, filepath.Join(cache, "obj"))); n != len(objs2) {
 		t.Errorf("a second coverage build compiled %d more objects", n-len(objs2))
 	}
 

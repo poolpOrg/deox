@@ -162,8 +162,9 @@ and `memcmp` are not hooks: the compiler may emit calls to them even
 under `-ffreestanding`, so the core defines them, weakly, for a host
 that has none.
 
-Out of memory is a panic, as in a hosted build (held on the M33 alone,
-by `TestCortexMBlink`'s allocfail; the other boards are #2374).
+Out of memory is a panic, as in a hosted build (held on the M33 by
+`TestCortexMBlink`'s allocfail, and on the micro:bit and riscv32's virt
+by `TestBoardAllocFail`).
 
 ## What the checker refuses
 
@@ -220,8 +221,8 @@ and a panic is a scope exit. A host for which that is wrong builds with
 `DEOX_CFLAGS=-DDX_PANIC_NO_CLEANUP`, and `dx_host_panic` is then called
 at once, every frame left as the panic found it, the other members of a
 cycle collection whose member's drop panicked included (#2121;
-`TestFreestanding` holds it natively alone, on the host's architecture
-(amd64 in CI), #2374). It is the
+`TestFreestanding` holds it on the host's architecture, and
+`TestFreestandingQemuUser` on arm64 and riscv64 under qemu). It is the
 host's choice, made once for the build like `-mgeneral-regs-only`, and
 not
 the program's: the same code runs either way.
@@ -236,12 +237,14 @@ frames, now dead stack below the host's, keep what they held.
 the panic was (the panic records it), less the scrub's slack, and the
 registers, with cleanups run or not. A cleanup that holds a secret
 scrubs its own frames as it returns, so the depth the panic recorded is
-enough. `TestFreestanding`'s panicscan.dx holds this natively alone, on
-the host's architecture (amd64 in CI; #2374).
+enough. panicscan.dx holds this on the host's architecture
+(`TestFreestanding`) and on arm64 and riscv64 under qemu
+(`TestFreestandingQemuUser`), with cleanups and without.
 
 On `none/arm` and `none/riscv32` the panic masked interrupts and does
 not unmask them (see "Masked: a cycle collection and a panic" below):
-such a host comes back with them masked (not tested, #2374). The mask
+such a host comes back with them masked (`TestBoardPanicReturn`, on the
+M33 and riscv32's virt). The mask
 they had before the panic is not kept, so a host that goes on unmasks
 them itself, once it
 is back on a sound state: PRIMASK on a Cortex-M, mstatus.MIE on a
@@ -453,8 +456,9 @@ In order, each step shipping on its own:
    registers are used for floats as the ABI says; a kernel that does
    not save them adds `-mgeneral-regs-only` through `$DEOX_CFLAGS`,
    and the runtime then leaves out its floats' text and math
-   (`DX_GENERAL_REGS_ONLY`, docs/simd.md step 6; held natively alone,
-   on the host's architecture, amd64 in CI, #2374).
+   (`DX_GENERAL_REGS_ONLY`, docs/simd.md step 6; held on the host's
+   architecture by `TestFreestanding`, and on arm64 under qemu by
+   `TestFreestandingQemuUser`).
 4. **Volatile, atomics with orders, `@packed`/`@align`, `@section`,
    `@export`.** Each with a checker test and a backend test that reads
    the generated C or IR.
@@ -981,7 +985,8 @@ of its way:
   interrupt. A panic masks them from its
   start and never unmasks them: the program ends in the host's
   `dx_host_panic`, and the other context does not run, nor panic,
-  meanwhile (held on the M33 alone, by panicmask; #2374). Its message
+  meanwhile (held by panicmask on the M33, in `TestCortexMBlink`, and
+  on riscv32's virt, in `TestRV32VirtPanicMask`). Its message
   is written into a buffer of the runtime's before the mask (a failed
   check's, an assertion's): one interrupted
   there may be garbled by the other context's, which is a message and
@@ -1013,8 +1018,9 @@ of its way:
   stack's `Context` and refuses one at 0, one not 16-aligned, and one
   no larger than the runtime's margin (`runtime.stack_margin()`); what
   it cannot check is that the stack that runs is that one.
-  `TestFreestanding` holds the refusals natively alone, on the host's
-  architecture (amd64 in CI; #2374).
+  `TestFreestanding` holds the refusals on the host's architecture, and
+  `TestFreestandingQemuUser` under qemu on arm64, riscv64, the
+  Cortex-M4 and rv32imac.
   `runtime.context(low)` checks nothing, for a context only saved
   into.
 - **A `Context` of another layout** is refused at the switch with a
@@ -1198,7 +1204,8 @@ fn main() {
 | `stop()` | stops the timer and the interrupts | any context |
 
 Context 0 is the program's own. A context whose entry returns is ready
-no more and never runs again (not tested, #2374). The package defines
+no more and never runs again (`TestSwitchReturnAndEmptyMask`, on the
+M33 and riscv32's virt). The package defines
 the entries itself: `PendSV_Handler` and `SysTick_Handler` on the M33,
 which the board's
 vector table names, and the machine timer's trap on riscv32, which
@@ -1209,8 +1216,8 @@ on its stack, the M33's s16 to s31 for code that used the FPU, and calls
 `pick`, a deox function of the package that is `@nopanic` and
 `@noalloc` and reads only the package's own words. It picks the next
 ready context after the running one, in order. An empty mask, or one
-with only the running context, keeps the running one (not
-tested, #2374): there is no
+with only the running context, keeps the running one
+(`TestSwitchReturnAndEmptyMask`): there is no
 number out of range to handle, since the package chooses. For another
 context, the entry calls `runtime.dx_context_switch` (the stack's
 limit, the cleanups, the cell and drop lists, the secret scrub's mark
