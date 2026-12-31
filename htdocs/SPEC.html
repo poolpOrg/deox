@@ -5662,7 +5662,15 @@ resolved from the environment as <code>NAME=value</code> lines, and <code>deox e
 NAME</code> one value. <code>$DEOX_CFLAGS</code> holds more flags for the C compiler,
 put first in every compile and link of <code>build</code>, <code>run</code> and <code>test</code>
 alike: <code>DEOX_CFLAGS="-fsanitize=address,undefined" deox test DIR</code>
-runs a package's tests under the sanitizers. The runtime knows when
+runs a package's tests under the sanitizers. A relative path a flag
+names (<code>-I</code>, <code>-isystem</code>, <code>-iquote</code>, <code>-idirafter</code>, <code>-isysroot</code>, <code>-B</code>,
+<code>--sysroot</code>, <code>-fprofile-use=</code> and its kin, <code>-fsanitize-ignorelist=</code>)
+is read from the directory <code>deox</code> is run from, whichever directory a
+compile runs in; a file of <code>-include</code>, <code>-imacros</code>, <code>-include-pch</code>,
+<code>-specs=</code> or <code>-fplugin=</code> is resolved there where it is there, and else
+found as the compiler would, along the <code>-I</code> directories for an
+include (#2420). The cache's keys, of objects and of <code>deox run</code>'s
+programs, hold the flags so resolved. The runtime knows when
 it is built that way: it tells AddressSanitizer of every move from
 one task's stack to another, names the stacks to its leak check so
 that what a task parked at the end still holds is not a leak, gives
