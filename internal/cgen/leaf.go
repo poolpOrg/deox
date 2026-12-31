@@ -17,7 +17,7 @@ import (
 // through unchecked ones only, the frames add up to no more than
 // leafBudget bytes (8 KiB, an eighth of the margin). The rest of the
 // margin stays what it was for. On a freestanding target, whose margin
-// is 8 KiB, it is 256 bytes less (freeLeafBudget): what an interrupt's
+// is 8 KiB, it is 256 bytes less (FreeLeafBudget): what an interrupt's
 // entry saves on the stack it interrupts.
 //
 // An unchecked function is therefore a leaf of the checked world: it
@@ -61,19 +61,20 @@ const (
 	leafPerNode = 32
 )
 
-// freeLeafBudget is a freestanding target's budget: its margin is 8 KiB
+// FreeLeafBudget is a freestanding target's budget, which cmd/deox's
+// TestSwitchIrqSum adds to the saves: its margin is 8 KiB
 // at the least, and an interrupt's entry saves the interrupted
 // context's registers on that context's stack, inside the same margin
 // (#2447): the Cortex-M33's core frame with the floating-point
 // registers and its entry's saves, 208 bytes, riscv32's 128, rounded
 // up to 256. The rest of what an interrupt uses is on a stack of its
 // own (std/runtime/switch).
-const freeLeafBudget = leafBudget - 256
+const FreeLeafBudget = leafBudget - 256
 
 // leafLimit is the budget of the target being built.
 func (g *Gen) leafLimit() int {
 	if g.info.Target.FreeRuntime() {
-		return freeLeafBudget
+		return FreeLeafBudget
 	}
 	return leafBudget
 }

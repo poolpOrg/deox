@@ -43,10 +43,10 @@ func TestFreeLeafBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := need >= 0; got != c.unchecked {
-			t.Errorf("%s: %s unchecked %v (need %d), want %v: the budget is %d there", c.tg, fn, got, need, c.unchecked, map[bool]int{true: leafBudget, false: freeLeafBudget}[c.unchecked])
+			t.Errorf("%s: %s unchecked %v (need %d), want %v: the budget is %d there", c.tg, fn, got, need, c.unchecked, map[bool]int{true: leafBudget, false: FreeLeafBudget}[c.unchecked])
 		}
-		if c.unchecked && (need <= freeLeafBudget || need > leafBudget) {
-			t.Errorf("%s: %s's need is %d, want between %d and %d for this row to hold the difference", c.tg, fn, need, freeLeafBudget, leafBudget)
+		if c.unchecked && (need <= FreeLeafBudget || need > leafBudget) {
+			t.Errorf("%s: %s's need is %d, want between %d and %d for this row to hold the difference", c.tg, fn, need, FreeLeafBudget, leafBudget)
 		}
 	}
 }
