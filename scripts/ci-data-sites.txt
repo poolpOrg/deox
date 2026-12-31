@@ -99,6 +99,7 @@ library cmd/deox/relcflags_test.go TestDebugBuildKeepsRelativePaths
 library cmd/deox/relcflags_test.go TestTrimpathKeepsUserPathsOut
 library cmd/deox/relcflags_test.go TestTrimpathMapsFileMacros
 library cmd/deox/repro_test.go TestReproducibleBuilds
+library cmd/deox/repro_test.go TestReproducibleCacheInside
 library cmd/deox/schedstats_test.go TestSchedStatsThreadSanitizer
 library cmd/deox/scopes_test.go TestScopePanicJoins
 library cmd/deox/scrubforeign_test.go TestScrubMarkKeptByForeignCall
