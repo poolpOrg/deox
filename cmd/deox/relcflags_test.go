@@ -166,3 +166,47 @@ func TestTrimpathKeepsUserPathsOut(t *testing.T) {
 		})
 	}
 }
+
+// TestScriptCacheResolvesRelativeFlags: deox run's cache of programs
+// keys $DEOX_CFLAGS as the build reads it, each relative path resolved
+// where deox runs (#2420, syntax's review). One script and one cache,
+// DEOX_CFLAGS=-include rel.h, run from two directories: from the first,
+// whose rel.h is a comment, it prints its line; from the second, whose
+// rel.h is an #error, it builds again and stops there. A key of the
+// flags as written handed the second the first one's program, which
+// printed the line.
+func TestScriptCacheResolvesRelativeFlags(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	script := filepath.Join(root, "s.dx")
+	if err := os.WriteFile(script, []byte("fn main() {\n    println(\"hi\")\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(dir, header string) (string, error) {
+		wd := filepath.Join(root, dir)
+		if err := os.MkdirAll(wd, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(wd, "rel.h"), []byte(header), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(driver(t), "run", script)
+		cmd.Dir = wd
+		var env []string
+		for _, e := range os.Environ() {
+			if k, _, _ := strings.Cut(e, "="); k != "DEOX_CFLAGS" && k != "DEOX_CACHE" {
+				env = append(env, e)
+			}
+		}
+		cmd.Env = append(env, "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_CFLAGS=-include rel.h")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run("a", "/* a's header */\n"); err != nil || out != "hi\n" {
+		t.Fatalf("deox run from a: %v\n%s", err, out)
+	}
+	out, err := run("b", "#error \"b's rel.h\"\n")
+	if err == nil || !strings.Contains(out, "b's rel.h") {
+		t.Errorf("deox run from b, its rel.h an #error, ran the program cached from a: %v\n%s", err, out)
+	}
+}

@@ -29,23 +29,37 @@ func userCFlags() []string {
 // The C compiler's flags whose value is a path, as gcc and clang spell
 // them: a flag joins this list when a build reads a file or directory it
 // names, so that a relative value is resolved where the user stands.
+// Left out on purpose: -iprefix, -iwithprefix and -iwithprefixbefore,
+// whose values are joined to one another, not to a directory, and
+// output flags (-o, -MF), which deox gives itself.
 var (
-	// The value is the next word, or joined to the flag ("-Iinc").
-	pathFlagsJoinable = []string{"-I", "-isystem", "-iquote", "-idirafter", "-isysroot"}
-	// The value is the next word only: "-includex.h" is not a form of it.
-	// A file, which the compiler looks for where it runs first and then
-	// along the include chain: resolved only where it is there, beside
-	// the user, so that -I inc -include only.h still finds inc/only.h.
-	pathFlagsSeparate = []string{"-include", "-imacros"}
-	// The value follows "=" ("-fprofile-use" alone takes none).
+	// A directory, the next word or joined to the flag ("-Iinc").
+	pathFlagsJoinable = []string{"-I", "-isystem", "-iquote", "-idirafter", "-isysroot", "-B"}
+	// A directory, the next word only.
+	pathFlagsSeparateDir = []string{"--sysroot"}
+	// A file, the next word only ("-includex.h" is not a form of it).
+	// The compiler looks for it in the directory it runs in, then along
+	// the #include "..." chain, as gcc documents for -include ("the
+	// first directory searched for file is the preprocessor's working
+	// directory ... If not found there, it is searched for in the
+	// remainder of the #include "..." search chain"): so it is resolved
+	// only where it is there, beside the user, and -I inc -include
+	// only.h still finds inc/only.h.
+	pathFlagsSeparateFile = []string{"-include", "-imacros", "-include-pch"}
+	// A path after "=" ("-fprofile-use" alone takes none).
 	pathFlagsEquals = []string{"-fprofile-use=", "-fprofile-instr-use=", "-fprofile-sample-use=", "-fsanitize-ignorelist=", "-fsanitize-blacklist=", "--sysroot="}
+	// A file after "=", which a bare name finds elsewhere (a plugin in
+	// the compiler's directory of them, a specs file along -B): resolved
+	// only where it is there, as -include's.
+	pathFlagsEqualsFile = []string{"-specs=", "-fplugin="}
 )
 
 // absPathFlags is flags with each relative path a flag of the lists
 // above names joined to wd. A value that is absolute is kept, as is one
 // that starts with "=" or "$SYSROOT", which the compiler reads against
 // the sysroot, and "-" (standard input, or -I-); a file of
-// pathFlagsSeparate is resolved only where wd holds it.
+// pathFlagsSeparateFile or pathFlagsEqualsFile is resolved only where wd
+// holds it.
 func absPathFlags(flags []string, wd string) []string {
 	abs := func(p string) string {
 		if p == "" || p == "-" || filepath.IsAbs(p) || strings.HasPrefix(p, "=") || strings.HasPrefix(p, "$SYSROOT") {
@@ -67,11 +81,13 @@ func absPathFlags(flags []string, wd string) []string {
 	for i := 0; i < len(flags); i++ {
 		f := flags[i]
 		separate, file := false, false
-		for _, s := range pathFlagsJoinable {
-			separate = separate || f == s
+		for _, l := range [][]string{pathFlagsJoinable, pathFlagsSeparateDir} {
+			for _, x := range l {
+				separate = separate || f == x
+			}
 		}
-		for _, s := range pathFlagsSeparate {
-			if f == s {
+		for _, x := range pathFlagsSeparateFile {
+			if f == x {
 				separate, file = true, true
 			}
 		}
@@ -96,6 +112,15 @@ func absPathFlags(flags []string, wd string) []string {
 			for _, s := range pathFlagsEquals {
 				if p, ok := strings.CutPrefix(f, s); ok {
 					out = append(out, s+abs(p))
+					rewritten = true
+					break
+				}
+			}
+		}
+		if !rewritten {
+			for _, s := range pathFlagsEqualsFile {
+				if p, ok := strings.CutPrefix(f, s); ok {
+					out = append(out, s+absFile(p))
 					rewritten = true
 					break
 				}

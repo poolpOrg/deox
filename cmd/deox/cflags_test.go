@@ -16,7 +16,7 @@ import (
 // holds it: elsewhere the compiler finds it along the -I chain.
 func TestAbsPathFlags(t *testing.T) {
 	wd := t.TempDir()
-	for _, name := range []string{"rel.h", "m.h"} {
+	for _, name := range []string{"rel.h", "m.h", "p.pch", "my.specs", "plug.so"} {
 		if err := os.WriteFile(filepath.Join(wd, name), nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -31,6 +31,10 @@ func TestAbsPathFlags(t *testing.T) {
 		{"-include rel.h", "-include /w/rel.h"},
 		{"-imacros m.h", "-imacros /w/m.h"},
 		{"-I inc -include only.h", "-I /w/inc -include only.h"},
+		{"-B bin -Bb2 --sysroot sr2", "-B /w/bin -B/w/b2 --sysroot /w/sr2"},
+		{"-include-pch p.pch -include-pch gone.pch", "-include-pch /w/p.pch -include-pch gone.pch"},
+		{"-specs=my.specs -specs=nosys.specs -fplugin=plug.so -fplugin=annobin", "-specs=/w/my.specs -specs=nosys.specs -fplugin=/w/plug.so -fplugin=annobin"},
+		{"-iprefix pre/ -iwithprefix inc", "-iprefix pre/ -iwithprefix inc"},
 		{"-fprofile-use=p.profdata", "-fprofile-use=/w/p.profdata"},
 		{"-fprofile-instr-use=i -fprofile-sample-use=s", "-fprofile-instr-use=/w/i -fprofile-sample-use=/w/s"},
 		{"-fsanitize-ignorelist=ig.txt -fsanitize-blacklist=b.txt", "-fsanitize-ignorelist=/w/ig.txt -fsanitize-blacklist=/w/b.txt"},
