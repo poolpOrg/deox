@@ -1,0 +1,56 @@
+// An interrupt-time panic zeroes the stacks before it tells the host
+// (#2447): two contexts and main each hold a marker in their frames,
+// which the host finds there (testdata/freestanding/wipescan.c); the
+// interrupt stack's canary is overwritten, and the host, told of the
+// panic, finds none, in any stack. On the Cortex-M33 and riscv32's
+// virt (TestSwitchPanicWipe).
+
+import "ffi"
+import "runtime/switch"
+import "volatile"
+
+@align(16) let mut stack1: [4096]u32 = [4096]u32{}
+@align(16) let mut stack2: [4096]u32 = [4096]u32{}
+@align(16) let mut irq: [512]u32 = [512]u32{}
+
+/// The word the host counts (wipescan.c's WIPE_MARKER).
+const marker: u32 = 0x5ec2_e7a1
+
+extern "c" fn wipescan_note(low: u64, bytes: u64)
+extern "c" fn wipescan_tell(when: u32)
+
+/// Plants the marker in 16 words of its own frame and stays there.
+fn hold() {
+    let mut a: [16]u32 = [16]u32{}
+    for i in 0..16 {
+        unsafe { volatile.write(&a[i], marker) }
+    }
+    loop { }
+}
+
+@export("holder1") fn holder1() => hold()
+
+@export("holder2") fn holder2() => hold()
+
+fn main() {
+    let mut a: [16]u32 = [16]u32{}
+    for i in 0..16 {
+        unsafe { volatile.write(&a[i], marker) }
+    }
+    unsafe {
+        switch.interrupt_stack(ffi.address(&irq[0]), 2048)
+        discard switch.start(ffi.address(&stack1[0]), 4096 * 4, holder1)
+        discard switch.start(ffi.address(&stack2[0]), 4096 * 4, holder2)
+        wipescan_note(ffi.address(&stack1[0]) as u64, 4096 * 4)
+        wipescan_note(ffi.address(&stack2[0]) as u64, 4096 * 4)
+    }
+    switch.run(period, 0)
+    while switch.interrupts() < 20 { }
+    unsafe {
+        wipescan_tell(0)
+        volatile.write(&irq[0], 0 as u32)
+    }
+    let start = switch.interrupts()
+    while switch.interrupts() - start < 20 { }
+    println("after: the canary is gone and nothing said so")
+}

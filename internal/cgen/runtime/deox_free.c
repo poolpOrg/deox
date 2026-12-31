@@ -480,6 +480,56 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	dx_host_panic(msg, __builtin_strlen(msg));
 }
 
+/* The stacks an interrupt-time panic zeroes (deox_free.h, #2447): a
+ * slot whose top is 0 is free. Registered from the program's own
+ * context, with the switch's timer stopped or before it runs, and read
+ * by dx_panic_interrupt with interrupts masked. */
+static struct { uintptr_t low, top; } dx_wipe_stacks[DX_WIPE_STACKS];
+
+int dx_stack_register(uint64_t low, uint64_t top) {
+	int free_slot = -1;
+	for (int i = 0; i < DX_WIPE_STACKS; i++) {
+		if (dx_wipe_stacks[i].top != 0 && dx_wipe_stacks[i].low == (uintptr_t)low) {
+			dx_wipe_stacks[i].top = (uintptr_t)top;
+			return 1;
+		}
+		if (dx_wipe_stacks[i].top == 0 && free_slot < 0) free_slot = i;
+	}
+	if (free_slot < 0) return 0;
+	dx_wipe_stacks[free_slot].low = (uintptr_t)low;
+	dx_wipe_stacks[free_slot].top = (uintptr_t)top;
+	return 1;
+}
+
+void dx_stack_unregister(uint64_t low) {
+	for (int i = 0; i < DX_WIPE_STACKS; i++) {
+		if (dx_wipe_stacks[i].top != 0 && dx_wipe_stacks[i].low == (uintptr_t)low) {
+			dx_wipe_stacks[i].low = 0;
+			dx_wipe_stacks[i].top = 0;
+		}
+	}
+}
+
+__attribute__((weak)) bool dx_host_stack_wipeable(uintptr_t *low, uintptr_t *top) {
+	(void)low;
+	(void)top;
+	return false;
+}
+
+/* Zeroes the words of [low, top), or of [low, sp) where sp, the stack
+ * pointer of the panic, lies in it: what is below sp there is no
+ * frame's. Volatile stores, a word at a time, with no call: the loop
+ * runs on the interrupt stack, under nothing but this function's
+ * caller's frame, and a call would put a frame where it writes. */
+__attribute__((always_inline)) static inline void dx_wipe_stack(uintptr_t low, uintptr_t top, uintptr_t sp) {
+	uintptr_t hi = (sp >= low && sp < top) ? (sp & ~(uintptr_t)3) : top;
+	for (uintptr_t p = (low + 3) & ~(uintptr_t)3; p + 4 <= hi; p += 4) *(volatile uint32_t *)p = 0;
+}
+
+/* The message of an interrupt-time panic, copied before the stacks are
+ * zeroed: it may lie in one of them. */
+static char dx_irq_panic_msg[256];
+
 /* A panic taken inside an interrupt's handler, on the interrupt's own
  * stack (std/runtime/switch, #2447): the frames under the interrupted
  * code are on another stack, and its cleanups, its drops and a
@@ -529,7 +579,22 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	dx_collect_over();
 	dx_pads = NULL;
 	dx_panic_unwinding_len = 0;
-	dx_host_panic(msg, (size_t)len);
+	/* No context runs again: each one's stack is zeroed, the one the
+	 * interrupt stopped and every other the switch started, their
+	 * secret locals and saved registers with them; the program's own
+	 * stack too where the host says dx_host_panic never returns into
+	 * it; and the stack this runs on up to its stack pointer. The
+	 * message first, which one of them may hold. A heap-held secret a
+	 * drop would have wiped stays: no drop runs (docs/secrets.md). */
+	uint32_t n = len < sizeof dx_irq_panic_msg ? len : (uint32_t)sizeof dx_irq_panic_msg;
+	for (uint32_t i = 0; i < n; i++) dx_irq_panic_msg[i] = msg[i];
+	uintptr_t sp = DX_SP();
+	for (int i = 0; i < DX_WIPE_STACKS; i++) {
+		if (dx_wipe_stacks[i].top != 0) dx_wipe_stack(dx_wipe_stacks[i].low, dx_wipe_stacks[i].top, sp);
+	}
+	uintptr_t mlow = 0, mtop = 0;
+	if (dx_host_stack_wipeable(&mlow, &mtop) && mtop > mlow) dx_wipe_stack(mlow, mtop, sp);
+	dx_host_panic(dx_irq_panic_msg, (size_t)n);
 }
 
 /* A frame that would reach within the margin of the limit (#2358). A

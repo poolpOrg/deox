@@ -387,8 +387,10 @@ By promise, the timing tests in the table. Beyond them, by kind:
   A gap, as of 31 December 2026 (#2447): a panic in `runtime/switch`'s
   interrupt (its stack's overrun, a `runtime.Context` of another layout)
   does not unwind the context it stopped, so that context's drops do not
-  wipe what they would, and its stack, secret locals and saved registers
-  included, is left as it was (docs/secrets.md).
+  wipe what they would: a heap-held secret stays. The stacks, secret
+  locals and saved registers included, are zeroed before the host is
+  told, the program's own where the host says it never returns into
+  it; the boot kernels' are not (docs/secrets.md).
   A build under AddressSanitizer keeps instrumented frames on
   its fake stack (`detect_stack_use_after_return`, the default), which
   the scrub does not reach: sanitizer builds are for testing, and make

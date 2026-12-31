@@ -97,6 +97,19 @@ pub extern "c" fn dx_context_switch(save: *mut Context, load: *Context)
 /// and do not unwind the context interrupted (dx_panic_interrupt).
 pub extern "c" fn dx_context_switch_irq(save: *mut Context, load: *Context)
 
+/// Adds the stack from low up to top to those an interrupt-time panic
+/// zeroes before it tells the host (dx_panic_interrupt, #2447): 1, or 0
+/// when the runtime's table of them is full, which the caller refuses.
+/// std/runtime/switch registers each context it starts and its
+/// interrupt stack. Its name is its C symbol, the runtime's
+/// (deox_free.c).
+pub extern "c" fn dx_stack_register(low: u64, top: u64) -> i32
+
+/// Takes the stack from low out of those an interrupt-time panic zeroes:
+/// for a stack given back to the program, whose memory may then hold
+/// anything (switch.release).
+pub extern "c" fn dx_stack_unregister(low: u64)
+
 /// Panics from an interrupt's handler, on the interrupt's own stack
 /// (std/runtime/switch, #2447): the host is told at once, with the
 /// len bytes from msg, and the interrupted context's frames are left

@@ -1244,6 +1244,7 @@ fn main() {
 | function | does | callable from |
 |---|---|---|
 | `start(low, size, entry)` | makes a context on a stack of the program's, ready, and returns its number | the program's own context, before `run` or with the timer stopped |
+| `release(i)` | gives back the stack of context `i`, whose entry returned: zeroed, and the program's again | the program's own context |
 | `ready(i, on)` | makes context `i` ready to run, or not | any context, the timer running or not: one word, stored atomically |
 | `current()`, `interrupts()` | the context running, the interrupts taken | any context |
 | `trace(at, n)` | records where each interrupt landed, its pc, into `n` words | the program's own context, before `run` |
@@ -1252,7 +1253,10 @@ fn main() {
 
 Context 0 is the program's own. A context whose entry returns is ready
 no more and never runs again (`TestSwitchReturnAndEmptyMask`, on the
-M33 and riscv32's virt). The package defines
+M33 and riscv32's virt). Its stack stays the runtime's, one an
+interrupt-time panic zeroes (below), until `release` gives it back,
+zeroed; `release` refuses a context whose entry has not returned, and
+one released already, whose memory may hold the program's data. The package defines
 the entries itself: `PendSV_Handler` and `SysTick_Handler` on the M33,
 which the board's
 vector table names, and the machine timer's trap on riscv32, which
@@ -1291,8 +1295,8 @@ context's limit, another stack's. What vouches for the room instead is
 the sum of the frames the compilers report (`TestSwitchIrqSum`, in
 every mode a none build is made in, both backends): what runs on the
 interrupt stack, `pick`, `runtime.dx_context_switch_irq` and an
-interrupt-time panic, is at most 160 bytes on the M33 and 176 on
-riscv32 in a release build, 240 on both in a `-g` one, and the deepest
+interrupt-time panic, is at most 168 bytes on the M33 and 192 on
+riscv32 in a release build, 312 and 304 in a `-g` one, and the deepest
 an interrupt was seen to write is 40 and 56 (`TestSwitchDeepContext`).
 
 **A panic in the interrupt** does not unwind the context it
@@ -1301,14 +1305,32 @@ for a `runtime.Context` of another layout or no memory for a context's
 first state, are told to the host at once
 (`runtime.dx_panic_interrupt`), as `-DDX_PANIC_NO_CLEANUP` tells it.
 The interrupted context's cleanups and drops are its own, on its own
-stack, and do not run on the interrupt's; nor does a collection. So
-the program ends with that context's frames as they were: a secret
-they hold is not wiped, by its drop or by the panic's scrub, which the
-board hosts do not call, and which a host that goes on and calls
-`dx_panic_scrub` runs over the interrupt stack, where the panic was,
-not over the context's (`TestSwitchPanicInInterrupt`, a context
-holding a cleanup that would print, a secret whose wipe would, and a
-chain 2,000 links deep). A host that goes on after it finds the
+stack, and do not run on the interrupt's; nor does a collection
+(`TestSwitchPanicInInterrupt`, a context holding a cleanup that would
+print, a secret whose wipe would, and a chain 2,000 links deep). So a
+heap-held secret a drop would have wiped is not. The stacks are
+zeroed instead, before the host is told: the message is copied to a
+buffer of the runtime's, 256 bytes at most, and `dx_panic_interrupt`
+zeroes every stack in the runtime's table, the interrupt stack below
+its own pointer and each other whole, then the program's own stack,
+from `_stack_bottom` to `_stack_top`, when the host's
+`dx_host_stack_wipeable` answers true. That answer says the host's
+`dx_host_panic` never returns into the program's frames; the board
+hosts answer true, and the runtime's own, weak, definition false, for
+a host that goes on in the program's stack. The table holds 16 stacks:
+`switch.start` registers each context's (`runtime.dx_stack_register`),
+`switch.run` the interrupt stack, and `switch.release` takes a stack
+out (`runtime.dx_stack_unregister`). Either panics should the table be
+full, which `start`'s eight contexts and the interrupt stack never
+fill. The zeroing is stores in a loop, with no call, inside the
+chain the build measures (above). `TestSwitchPanicWipe` holds it, on
+the M33 and riscv32's virt, both backends: two contexts and main plant
+a marker, which a host that scans the stacks finds in each, and after
+the panic finds in none; with the hook answering false, main's stay;
+and a context's stack released and filled with the program's data
+keeps it whole through the panic. As of 31 December 2026 the boot
+kernels (TestBoot's) register no stack, and their hosts do not answer
+the hook: their interrupt-time panic zeroes none (#2447). A host that goes on after it finds the
 runtime's lists let go, as after `-DDX_PANIC_NO_CLEANUP`'s panic, and
 its next panic told with no cleanup of the abandoned frames run
 (`TestFreestanding`'s irqpanicpads.dx). What the interrupt cut in the

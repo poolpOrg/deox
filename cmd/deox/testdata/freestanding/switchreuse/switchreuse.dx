@@ -1,0 +1,62 @@
+// A context's stack given back is the program's again (#2447): a
+// context plants a marker and returns; switch.release zeroes its stack
+// and takes it from the runtime's table; main fills the stack with its
+// own data; and an interrupt-time panic, the interrupt stack's canary
+// overwritten, leaves that data as it was, the host finds
+// (testdata/freestanding/wipescan.c). On the Cortex-M33 and riscv32's
+// virt (TestSwitchPanicWipe).
+
+import "atomic"
+import "ffi"
+import "runtime/switch"
+import "volatile"
+
+@align(16) let mut stack1: [4096]u32 = [4096]u32{}
+@align(16) let mut irq: [512]u32 = [512]u32{}
+let mut planted: u32 = 0
+
+/// The words the host counts (wipescan.c's WIPE_MARKER and WIPE_DATA).
+const marker: u32 = 0x5ec2_e7a1
+const data: u32 = 0xda7a_da7a
+
+extern "c" fn wipescan_note(low: u64, bytes: u64)
+extern "c" fn wipescan_tell(when: u32)
+
+/// Plants the marker in 16 words of its own frame and returns.
+@export("planter") fn planter() {
+    let mut a: [16]u32 = [16]u32{}
+    for i in 0..16 {
+        unsafe { volatile.write(&a[i], marker) }
+    }
+    unsafe { atomic.store(&planted, 1, atomic.Order.Release) }
+}
+
+fn is_planted() -> bool {
+    unsafe { return atomic.load(&planted, atomic.Order.Acquire) != 0 }
+}
+
+fn main() {
+    let mut i = 0
+    unsafe {
+        switch.interrupt_stack(ffi.address(&irq[0]), 2048)
+        i = switch.start(ffi.address(&stack1[0]), 4096 * 4, planter)
+        wipescan_note(ffi.address(&stack1[0]) as u64, 4096 * 4)
+    }
+    switch.run(period, 0)
+    while !is_planted() { }
+    // The context's return is finished's, a few instructions on.
+    let at = switch.interrupts()
+    while switch.interrupts() - at < 20 { }
+    unsafe { wipescan_tell(0) }
+    switch.release(i)
+    unsafe {
+        wipescan_tell(1)
+        for w in 0..4096 {
+            volatile.write(&stack1[w], data)
+        }
+        volatile.write(&irq[0], 0 as u32)
+    }
+    let start = switch.interrupts()
+    while switch.interrupts() - start < 20 { }
+    println("after: the canary is gone and nothing said so")
+}
