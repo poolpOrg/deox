@@ -85,12 +85,14 @@ func Probe(cc []string, flags []string, saved string) (attrs, modFlags []string)
 			return nil, nil
 		}
 		defer os.RemoveAll(dir)
-		src := filepath.Join(dir, "probe.c")
-		if os.WriteFile(src, []byte(Source), 0o644) != nil {
-			return nil, nil
-		}
+		// From standard input, named "-": a file of the temporary
+		// directory would name it in the IR (ModuleID, source_filename),
+		// and the IR kept in the cache under one key would differ from
+		// one build to the next (#2453).
 		out := filepath.Join(dir, "probe.ll")
-		if exec.Command(cc[0], append(append([]string{}, args...), "-o", out, src)...).Run() != nil {
+		cmd := exec.Command(cc[0], append(append([]string{}, args...), "-o", out, "-x", "c", "-")...)
+		cmd.Stdin = strings.NewReader(Source)
+		if cmd.Run() != nil {
 			return nil, nil
 		}
 		if ll, err = os.ReadFile(out); err != nil {

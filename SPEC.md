@@ -6333,9 +6333,13 @@ docs/mobile.md's later steps.
   a debug one names the build's own directory `deox-build` and the
   working directory `.`: the generated C it was compiled from is not
   kept. However debug information is asked for (`-g`, `-g -trimpath`,
-  `-g` in `$DEOX_CFLAGS`), one key of the cache holds one content: two
-  builds that compile an object of one key write the same bytes
-  (TestDebugObjectsOneContent, #2417). On macOS the linker signs a
+  `-g` in `$DEOX_CFLAGS`), and in a build that asks for none, one key of
+  the cache holds one content: two builds that compile an object of one
+  key write the same bytes (TestDebugObjectsOneContent, #2417). That
+  holds for what is kept beside the objects too: the LLVM backend's
+  bitcode of the C unit and its hardening probe's IR are compiled from
+  standard input, which names no directory, and a frame report names
+  its source without the directory it was compiled in (#2453). On macOS the linker signs a
   program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and
   the comparison holds there too (docs/macos.md).
