@@ -442,10 +442,12 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	dx_note_panic(msg, (size_t)len);
 	/* The state -DDX_PANIC_NO_CLEANUP leaves (dx_unwind), for a host
 	 * that goes on (main's review): the mutexes the context holds
-	 * poisoned and released (#2105; dx_held_walk is a tasks runtime's,
-	 * NULL here), the lists abandoned, and a collection over (#2112),
-	 * though one runs with interrupts masked and an interrupt does not
-	 * land in it (DX_COLLECT_ENTER). */
+	 * poisoned and released (#2105), the lists abandoned, and a
+	 * collection over (#2112). On a none target neither comes up:
+	 * std/sync is not built there, so no mutex is held and
+	 * dx_held_walk is NULL, and a collection runs with interrupts
+	 * masked (DX_COLLECT_ENTER), so none is under way when an
+	 * interrupt panics. Called all the same, as dx_unwind does. */
 	if (dx_held_walk != NULL) dx_held_walk(msg, (size_t)len);
 	dx_panic_low = DX_SP();
 	dx_panic_limit = dx_limit_set();
