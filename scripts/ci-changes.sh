@@ -222,8 +222,8 @@ job_runs() {
 	# packages tsan-tasks runs, the runtime under them and the
 	# scheduler's C (std/task, std/sync, std/context, std/runtime,
 	# deox.c): tsan-tasks. build_path: what every build goes through, the
-	# runtime's C, the frame splitter and the driver's own code, not its
-	# tests: the jobs only main ran that build every std package or every
+	# runtime's C, the frame splitter, the targets' C flags and cache keys
+	# (internal/target) and the driver's own code, not their tests: the jobs only main ran that build every std package or every
 	# target, asan (the whole of std under the sanitizers), windows-cross
 	# and the driver's five shards (#2396 broke all three on main: a
 	# 64 KiB frame of the Windows runtime over framesplit's limit, a
@@ -231,7 +231,7 @@ job_runs() {
 	case "$1" in
 	build_path)
 		[[ $path == internal/cgen/runtime/* ]] && return 0
-		[[ $path =~ ^(internal/framesplit|cmd/deox)/[^/]+\.go$ && $path != *_test.go ]]
+		[[ $path =~ ^(internal/framesplit|internal/target|cmd/deox)/[^/]+\.go$ && $path != *_test.go ]]
 		return
 		;;
 	crypto)

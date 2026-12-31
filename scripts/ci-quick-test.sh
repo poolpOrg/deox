@@ -896,13 +896,14 @@ got=$(sw push '' 'TestHost=80 TestQ1=40 TestQ2=40 TestQ3=40')
 grep -q 'TestHost took 35 s, weighted 80 (80 s at this shard.s pace of 1.00)$' <<< "$got" || { echo "FAIL: stale_weights passes a serial test at 2.3 times off: $got" >&2; status=1; }
 
 # scripts/ci-changes.sh's build_path (#2396's three main reds): the
-# runtime's C, internal/framesplit's and cmd/deox's own Go run asan,
+# runtime's C, internal/framesplit's, internal/target's and cmd/deox's
+# own Go run asan,
 # windows-cross and the driver's five shards on a ready run; their tests,
 # testdata and the rest of internal/cgen do not. ci.yml gates those
 # three jobs on it, and windows-cross runs on it whatever windows_cross
 # says (internal/framesplit is not in the shared list).
-for row in 'internal/cgen/runtime/deox.c true' 'internal/framesplit/framesplit.go true' 'cmd/deox/main.go true' \
-	'cmd/deox/stackwrap_test.go false' 'internal/framesplit/framesplit_test.go false' 'cmd/deox/testdata/stackwrap/wide.dx false' 'internal/cgen/llvm.go false'; do
+for row in 'internal/cgen/runtime/deox.c true' 'internal/framesplit/framesplit.go true' 'cmd/deox/main.go true' 'internal/target/cachedir.go true' \
+	'internal/target/cachedir_test.go false' 'cmd/deox/stackwrap_test.go false' 'internal/framesplit/framesplit_test.go false' 'cmd/deox/testdata/stackwrap/wide.dx false' 'internal/cgen/llvm.go false'; do
 	got=$(printf '%s\n' "${row% *}" | scripts/ci-changes.sh --jobs - 2> /dev/null | grep '^build_path=')
 	[ "$got" = "build_path=${row##* }" ] || { echo "FAIL: ci-changes.sh --jobs for ${row% *} says '$got', not build_path=${row##* }" >&2; status=1; }
 done

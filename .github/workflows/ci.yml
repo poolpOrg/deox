@@ -194,7 +194,8 @@ jobs:
       secret: ${{ steps.jobs.outputs.secret }}
       runtime: ${{ steps.jobs.outputs.runtime }}
       # A pull request's change to what every build goes through (the
-      # runtime's C, internal/framesplit, cmd/deox's own code): asan,
+      # runtime's C, internal/framesplit, internal/target, cmd/deox's own
+      # code): asan,
       # windows-cross and the driver's five shards, as on main (#2396).
       build_path: ${{ steps.jobs.outputs.build_path }}
       # A pull request's main-only jobs by path (scripts/ci-changes.sh):
