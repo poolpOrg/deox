@@ -18,9 +18,7 @@ struct Loud {
     n: int
 }
 
-fn (x: own Loud) drop() {
-    println(f"the interrupted context's cleanup ran ({x.n})")
-}
+fn (x: own Loud) drop() => println(f"the interrupted context's cleanup ran ({x.n})")
 
 /// A secret the interrupted context holds, whose drop, the wipe a
 /// cleanup would make, says so: an interrupt-time panic does not run it,
@@ -29,9 +27,7 @@ struct Vault {
     key: Secret[u64]
 }
 
-fn (v: own Vault) drop() {
-    println("the interrupted context's secret was wiped")
-}
+fn (v: own Vault) drop() => println("the interrupted context's secret was wiped")
 
 /// A chain 2,000 links deep, whose drop, were it run in the handler,
 /// would run on the interrupt stack.
@@ -50,7 +46,7 @@ fn deep(n: int) -> Chain {
 
 fn made(c: Chain) -> bool {
     match c {
-        End => return false
+        End        => return false
         Link(v, _) => return v == 1999
     }
 }
