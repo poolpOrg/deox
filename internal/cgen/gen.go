@@ -3309,6 +3309,18 @@ func (g *Gen) emitFunc(inst *fnInst) {
 			fmt.Fprintf(&g.protos, "%s;\n", ni)
 			g.funcs.WriteString(g.entryC(inst, ni, "_np", 0, 0, false))
 		}
+		if fs.noPanic && g.info.AsmUnchecked[inst.fn] {
+			// sym(f.unchecked): the entry assembly calls on a stack it
+			// accounts for itself, the bound not checked against the
+			// limit of the stack it runs on (checker/asmfunc.go, #2447).
+			if fs.scrub {
+				g.errorf("%s: %s holds secrets and its stack is scrubbed around its body, which sym(%s.unchecked) would step past: name its usual entry, sym(%s)", g.fileOf(inst.fn.Decl), inst.fn.Name(), inst.fn.Name(), inst.fn.Name())
+				return
+			}
+			unchecked := strings.Replace(header, inst.name+"(", inst.name+"_unchecked(", 1)
+			fmt.Fprintf(&g.protos, "%s;\n", unchecked)
+			g.funcs.WriteString(g.entryC(inst, unchecked, suffix, 0, mask, false))
+		}
 		return
 	}
 	fs.prologue = g.replSlot(inst)

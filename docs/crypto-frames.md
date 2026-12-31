@@ -22,7 +22,11 @@ row was clean for that reason alone
 
 `TestCryptoFrames` runs each probe under C and LLVM, fast and release,
 with native CPU features and with `DEOX_CPU=none`. Existing packages
-also retain their intermediate amd64 kernel masks. A clean row becomes
+also retain their intermediate amd64 kernel masks. Each package is
+built once per backend and mode, and that binary runs under each mask,
+its fuzz corpora too: the runtime reads `DEOX_CPU` when the program
+starts, and no part of a build reads it
+([#2436](https://github.com/poolpOrg/deox/issues/2436)). A clean row becomes
 an assertion after measurement; a finding remains visible in the log
 with its issue. No test treats a scanner failure as secret residue or
 as a successful control.

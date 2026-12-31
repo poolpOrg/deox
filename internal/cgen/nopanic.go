@@ -91,7 +91,7 @@ func (g *Gen) noPanicNeed(fn *types.Func, binds map[*types.TypeParam]types.Type)
 			if need, ok := g.leafNeed(callee); ok {
 				n = need
 			} else {
-				n = leafBudget // not expected; as much as a leaf may take
+				n = g.leafLimit() // not expected; as much as a leaf may take
 			}
 		}
 		deepest = max(deepest, n)
@@ -311,7 +311,7 @@ func (l *llGen) noPanicCall(fn *types.Func) string {
 		l.emit("call void @dx_stack_overflow()")
 		l.emit("unreachable")
 		l.block(ok)
-		if need > leafBudget {
+		if need > l.g.leafLimit() {
 			return " noinline"
 		}
 		return ""
@@ -337,7 +337,7 @@ func (l *llGen) noPanicCall(fn *types.Func) string {
 	l.emit("call void @dx_stack_overflow()")
 	l.emit("unreachable")
 	l.block(ok)
-	if need > leafBudget {
+	if need > l.g.leafLimit() {
 		return " noinline"
 	}
 	return ""

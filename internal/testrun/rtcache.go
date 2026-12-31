@@ -50,8 +50,12 @@ func runtimeCacheDir() string {
 // "" when it cannot be cached here: the caller then compiles deox.c with
 // the rest, as it always did. A compiler that fails is not an error
 // here either: compiling the source with the rest shows its words.
-func runtimeObject(cc string, flags []string, srcDir, h, rt string) string {
-	obj, _ := runtimeObjectErr(cc, flags, srcDir, h, rt)
+//
+// deps is a run whose $DEOX_CFLAGS name a file or a directory
+// (Options.DepKeyed): the object is then keyed by what its compile read
+// too (target.DepCache, #2426).
+func runtimeObject(cc string, flags []string, srcDir, h, rt string, deps bool, named, dirs []string) string {
+	obj, _ := runtimeObjectErr(cc, flags, srcDir, h, rt, deps, named, dirs)
 	return obj
 }
 
@@ -59,7 +63,7 @@ func runtimeObject(cc string, flags []string, srcDir, h, rt string) string {
 // returns "": the compiler's first line, for a fast build to say why
 // tcc did not compile the runtime. A failure is remembered for the run
 // as an object is.
-func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string) (string, error) {
+func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string, deps bool, named, dirs []string) (string, error) {
 	// By which compiler cc is, not its name alone (target.CCIdentity).
 	key := target.RuntimeObjectKey(cc, flags, h, rt)
 	runtimeMu.Lock()
@@ -75,7 +79,14 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string) (string, 
 		return "", r.err
 	}
 	cached := filepath.Join(dir, key+".o")
-	if st, err := os.Stat(cached); err == nil && st.Size() > 0 {
+	var dc *target.DepCache
+	if deps {
+		dc = target.NewDepCache(dir, srcDir, named...).Dirs(dirs...)
+		if hit := dc.Object(dir, key, ".o"); hit != "" {
+			r.obj = hit
+			return r.obj, nil
+		}
+	} else if st, err := os.Stat(cached); err == nil && st.Size() > 0 {
 		r.obj = cached
 		return r.obj, nil
 	}
@@ -83,24 +94,59 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string) (string, 
 	// one, and never over another's (target.PlaceCached).
 	tmp := fmt.Sprintf("%s.%d.o", cached, os.Getpid())
 	args := append(append([]string{}, flags...), "-c", "-I", srcDir, "-o", tmp, filepath.Join(srcDir, "deox.c"))
+	var compile target.Compile
+	if dc != nil {
+		args = append(args, target.DepFlags(tmp+".d")...)
+		compile = dc.Begin()
+	}
 	if msg, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 		os.Remove(tmp)
+		os.Remove(tmp + ".d")
 		r.err = fmt.Errorf("the runtime: %s", firstLine(msg, err))
 		return "", r.err
 	}
+	measured := false
 	for _, f := range flags {
-		if f != "-fstack-usage" {
-			continue
-		}
+		measured = measured || f == "-fstack-usage"
+	}
+	if measured {
 		// Every frame of the runtime within the prologue check's half of
 		// the margin (#2358): it is never split. The report is kept
 		// beside the object, placed before it, as the object is
 		// (target.PlaceCached): a build that finds the object reads it.
-		err := framesplit.CheckObject(tmp, framesplit.HostedMargin/2)
-		if err == nil {
-			err = target.PlaceCached(framesplit.SU(tmp), framesplit.SU(cached))
+		if err := framesplit.CheckObject(tmp, framesplit.HostedMargin/2); err != nil {
+			os.Remove(tmp)
+			os.Remove(tmp + ".d")
+			os.Remove(framesplit.SU(tmp))
+			r.err = err
+			return "", err
 		}
+	}
+	if dc != nil {
+		placed, err := dc.Place(dir, key, ".o", tmp, tmp+".d", "", compile)
 		if err != nil {
+			os.Remove(framesplit.SU(tmp))
+			r.err = err
+			return "", err
+		}
+		if placed == tmp {
+			// Its list unread: not cached, and the caller compiles
+			// deox.c with the rest, as with no cache.
+			os.Remove(tmp)
+			os.Remove(framesplit.SU(tmp))
+			return "", nil
+		}
+		if measured {
+			// Its name known once the object is placed.
+			if target.PlaceCached(framesplit.SU(tmp), framesplit.SU(placed)) != nil {
+				os.Remove(framesplit.SU(tmp))
+			}
+		}
+		r.obj = placed
+		return r.obj, nil
+	}
+	if measured {
+		if err := target.PlaceCached(framesplit.SU(tmp), framesplit.SU(cached)); err != nil {
 			os.Remove(tmp)
 			os.Remove(framesplit.SU(tmp))
 			r.err = err

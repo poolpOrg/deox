@@ -10,7 +10,8 @@ fn permute(a: mut [25]Simd[Secret[u64], 4]) {
     }
 }
 
-// permute_portable compiled for AVX2: the same text.
+// permute_portable compiled for AVX2: the same text, and one function
+// for the same reason (#2410).
 @cpu("avx2") fn permute_avx2(a: mut [25]Simd[Secret[u64], 4]) {
     let mut a0 = a[0]
     let mut a1 = a[1]

@@ -501,7 +501,12 @@ written in assembly: `extern "c" fn f(...) asm { blocks }`, or
 nothing else, so the function owns its stack and its registers, and
 the checker holds the declaration to what it says: the convention, a
 block for the target, no operands, the names its template takes
-(`sym`, a symbol of the program; `const`, an integer the build knows),
+(`sym`, a symbol of the program; `const`, an integer the build knows;
+`sym(f.unchecked)`, on a freestanding target, the entry of an
+`@export @nopanic` function that does not check that its bound is
+there, for assembly that runs it on a stack it accounts for itself,
+such as an interrupt's own; refused on a target with tasks, where a
+call from assembly may be moved onto a task's stack),
 and the registers it lists as changed, which under C's convention are
 those a function may change unless the block says `switches`. An
 interrupt entry has no parameters and no result, and nothing calls
@@ -2753,7 +2758,11 @@ copying, which is what a tracing collector would be needed for.
   from the source at twice the size of every parameter and local, four
   times that of every aggregate an expression makes and 32 bytes per
   expression, add up to no more than 8 KiB: an eighth of the margin,
-  the rest being what it was for. Everything else is checked,
+  the rest being what it was for. On a freestanding target, whose
+  margin is 8 KiB, the bound is 7,936 bytes: the margin also holds what
+  an interrupt's entry saves on the stack it interrupts (std's
+  runtime/switch runs the rest of an interrupt on a stack of its own,
+  #2447). Everything else is checked,
   including every closure and every function reached indirectly. Both
   backends decide by this one rule; the LLVM backend, whose frames
   hold every aggregate in memory, checks a leaf after all when its
@@ -6025,8 +6034,33 @@ docs/mobile.md's later steps.
   `-specs=` or `-fplugin=` is resolved there where it is there, and else
   found as the compiler would, along the `-I` directories for an
   include (#2420). The cache's keys, of objects and of `deox run`'s
-  programs, hold the flags so resolved. The runtime knows when
-  it is built that way: it tells AddressSanitizer of every move from
+  programs, hold the flags so resolved. Where the flags name a file or
+  a directory, an object is keyed by what its compile read as well:
+  the compiler's own list of the files (`-MD`), from the compile that
+  made it, is kept with the cache's entry, and a build hashes those
+  files as they are now and takes the object of the list whose
+  contents it finds again, so an edit of a header the flags reach, by
+  `-include` or along `-I`, is a compile again, whatever its size and
+  time (#2426). A list a build loses to another written at once costs
+  a compile, never another's object; a file of a list that is gone, or
+  cannot be read, is a miss. A file that changed while the compile
+  ran leaves its object out of the cache: a file a flag names, by its
+  bytes before and after the compile; another, by a change time (or, on
+  Windows, a time of last write) not two seconds before the compile's
+  start. A header put ahead of one a compile read, earlier along the
+  directories the flags search (`-iquote`, then `-I`, then
+  `-isystem`, then `-idirafter`, as the compiler searches them
+  whatever the flags' order), or beside a header of the list that
+  includes it by a quoted name, is a compile again too: a list holds,
+  as absent, the name each header it read would have had in each
+  directory before the one it was found in. tcc, which writes no such list, is then
+  not used; `deox run`'s record holds the files of the build too.
+  A gap, as of 31 December 2026 (#2426): only the runtime's object,
+  gdb's script's and `deox test`'s runtime are kept so yet. A
+  package's units, the IR module and the C unit's bitcode are keyed by
+  the flags alone, and can still be the objects of a header before its
+  edit under flags that name a path, until #2426's second part. The
+  runtime knows when it is built that way: it tells AddressSanitizer of every move from
   one task's stack to another, names the stacks to its leak check so
   that what a task parked at the end still holds is not a leak, gives
   tasks four times the stack, since every frame carries red zones, and
