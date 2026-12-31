@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/target"
 )
 
@@ -24,6 +26,18 @@ import (
 // beyond that is the interrupts', and it must be some and at most the
 // saves docs/freestanding.md names for each target, 208 bytes on the
 // Cortex-M33 and 128 on riscv32's virt, both backends.
+//
+// The worst point the rule allows is a leaf at its whole bound, 7,936
+// bytes (cgen.FreeLeafBudget), under a checked frame that left exactly
+// the margin, 8,192: the 256 bytes between are what the budget keeps
+// for an interrupt's saves, and the measured saves must fit them. No
+// real leaf stands there to be interrupted: the bound is taken from the
+// source, generously (each local twice, each word as 8 bytes, an
+// aggregate the code makes four times more), and this leaf, some 7 KiB
+// by it, writes some 560 bytes under the probe's locals. So the row
+// measures the saves where a leaf deep in its bound does stand, inside
+// the margin, and holds the bound's arithmetic with them: what an
+// interrupt writes under the leaf is the same wherever the leaf is.
 func TestSwitchLeafInterrupt(t *testing.T) {
 	want := regexp.MustCompile(`^leaf: ([0-9]+) bytes under the probe's locals with no interrupt, ([0-9]+) with ([0-9]+), the probe's locals ([0-9]+) bytes above the stack's low end\nthe interrupt stack: ([0-9]+) of 2048 bytes used\n$`)
 	saves := map[string]int{"mps2-an505": 208, "virt": 128}
@@ -42,6 +56,13 @@ func TestSwitchLeafInterrupt(t *testing.T) {
 		r.t.Logf("%s: the interrupts wrote %d bytes under the leaf's locals beyond its own %d, over %d interrupts, its locals %d bytes above the stack's low end; the interrupt stack used %d bytes", r.chip.Machine, cost, alone, ticks, above, used)
 		if ticks < 50 {
 			r.t.Errorf("switchleaf on %s: %d interrupts while the leaf spun, want 50 at least", r.chip.Machine, ticks)
+		}
+		// At the worst point: a leaf at its whole bound, and the saves,
+		// within the margin.
+		if margin := int(framesplit.FreeMargin(nil)); cgen.FreeLeafBudget+cost > margin {
+			r.t.Errorf("switchleaf on %s: the leaf budget %d and the interrupts' %d bytes are %d, over the margin %d: a leaf at its whole bound, interrupted, would write under the margin", r.chip.Machine, cgen.FreeLeafBudget, cost, cgen.FreeLeafBudget+cost, margin)
+		} else {
+			r.t.Logf("%s: at the worst point the rule allows, the leaf budget %d and the %d bytes the interrupts wrote are %d of the margin %d", r.chip.Machine, cgen.FreeLeafBudget, cost, cgen.FreeLeafBudget+cost, margin)
 		}
 		if bound := saves[r.chip.Machine]; cost <= 0 || cost > bound {
 			r.t.Errorf("switchleaf on %s: the interrupts wrote %d bytes under the leaf's locals beyond its own, want some and at most the entry's saves, %d: more is a handler on the interrupted stack", r.chip.Machine, cost, bound)
