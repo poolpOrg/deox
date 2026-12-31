@@ -140,6 +140,7 @@ func TestFreestanding(t *testing.T) {
 	stackAgain, _ := filepath.Abs("testdata/freestanding/stackagain.dx")
 	collectAgain, _ := filepath.Abs("testdata/freestanding/collectagain.dx")
 	holdPanic, _ := filepath.Abs("testdata/freestanding/holdpanic.dx")
+	irqPanicPads, _ := filepath.Abs("testdata/freestanding/irqpanicpads.dx")
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
 	lentShapes, _ := filepath.Abs("testdata/freestanding/lentshapes.dx")
 	ifaceCycles, _ := filepath.Abs("testdata/freestanding/ifacecycles.dx")
@@ -435,6 +436,20 @@ func TestFreestanding(t *testing.T) {
 						t.Logf("holdpanic.dx: %s", strings.TrimSpace(out))
 					case err != nil || !strings.Contains(out, "host: panic: boom") || !strings.Contains(out, "after the panic: h and p, 0 dropped\n") || strings.Contains(out, "not reached"):
 						t.Errorf("holdpanic.dx ended with %v and printed:\n%s\nwant the panic, then h and p kept by the hold it left", err, out)
+					}
+				}
+				if c.name == runtime.GOARCH {
+					// An interrupt's panic, on a host that goes on, with a
+					// cleanup of main's on the chain (#2447): it lets the
+					// chain go, so after_panic's own panic runs its cleanup
+					// alone. Before, it ran main's, of a frame written over.
+					out, err := build(irqPanicPads, c.name+"-irqpanicpads", hooks)
+					want := "host: panic: an interrupt panics\nhost: mark clear\nthe drop of after_panic's\nhost: panic: after the panic, with after_panic's held\n"
+					switch {
+					case strings.Contains(out, "host: this compiler cannot go on after a panic"):
+						t.Logf("irqpanicpads.dx: %s", strings.TrimSpace(out))
+					case err == nil || !strings.Contains(out, want) || strings.Contains(out, "main's") || strings.Contains(out, "not reached"):
+						t.Errorf("irqpanicpads.dx ended with %v and printed:\n%s\nwant %q", err, out, want)
 					}
 				}
 				if c.name == runtime.GOARCH {

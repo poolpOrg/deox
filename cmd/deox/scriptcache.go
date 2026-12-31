@@ -25,8 +25,12 @@ import (
 var lastInfo *checker.Info
 
 // scriptEnv are the variables a build of this machine reads. PATH is
-// among them: it decides which cc, tcc and clang are found.
-var scriptEnv = []string{"CC", "DEOX_CFLAGS", "DEOX_CLANG", "DEOX_SYSROOT", "DEOX_TCC", "DEOX_OPENSSL_DIR", "DEOX_STD", "PATH"}
+// among them: it decides which cc, tcc and clang are found; SDKROOT,
+// DEVELOPER_DIR and TOOLCHAINS decide, on macOS, which SDK and which
+// Xcode's clang a compile takes (#2426, syntax's review of #2458);
+// CPATH and C_INCLUDE_PATH add directories the compiler searches
+// (#2426, part 2).
+var scriptEnv = []string{"CC", "DEOX_CFLAGS", "DEOX_CLANG", "DEOX_SYSROOT", "DEOX_TCC", "DEOX_OPENSSL_DIR", "DEOX_STD", "PATH", "CPATH", "C_INCLUDE_PATH", "SDKROOT", "DEVELOPER_DIR", "TOOLCHAINS"}
 
 // scriptKey is the key of the file at abs, whose bytes are src, built
 // for t in mode by the current backend; "" when it cannot be made.
@@ -71,7 +75,7 @@ func scriptLookup(key string) string {
 		return ""
 	}
 	name, deps, _ := strings.Cut(string(data), "\n")
-	if cflagsNamePaths(userCFlags()) {
+	if depKeyed() {
 		// Under flags that name files, the record holds what the build
 		// read, which must read the same now (#2426): a record without
 		// it, or files that changed, are a build again.

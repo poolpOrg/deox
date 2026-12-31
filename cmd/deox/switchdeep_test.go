@@ -42,7 +42,7 @@ func TestSwitchDeepContext(t *testing.T) {
 // backends.
 func TestSwitchCanary(t *testing.T) {
 	const before = "before: true, the interrupt stack used true\n"
-	const panicked = "panic: switch: an interrupt overran the interrupt stack's 2048 bytes (switch.interrupt_stack gives it more)\n"
+	const panicked = "panic: switch: an interrupt overran the interrupt stack (switch.interrupt_stack gives it more)\n"
 	boardRigs(t, []string{"cortexm33", "virt"}, func(r *boardRig) {
 		out, code := r.boot(r.build("testdata/freestanding/switchcanary", "switchcanary", "", false), "-icount", "shift=0")
 		if code == 0 || !strings.HasPrefix(out, before) || !strings.Contains(out, panicked) {
@@ -54,6 +54,28 @@ func TestSwitchCanary(t *testing.T) {
 		out, code = r.boot(r.build("testdata/freestanding/switchrestack", "switchrestack", "", false), "-icount", "shift=0")
 		if code == 0 || !strings.HasPrefix(out, refused) {
 			r.t.Errorf("switchrestack on %s: exit %d\n%s\nwant %q", r.chip.Machine, code, out, refused)
+		}
+	})
+}
+
+// TestSwitchPanicInInterrupt: a panic in the switch's handler does not
+// unwind the context it interrupted (#2447): its cleanups and drops are
+// the context's, and its stack is not the interrupt's. Main holds a
+// cleanup that would print and a chain 2,000 links deep; the canary
+// overwritten (switchpanic_overrun) and a spoilt runtime.Context
+// switched to (switchpanic_refused) are each told at once, with no
+// cleanup output. On the Cortex-M33 and riscv32's virt, both backends.
+func TestSwitchPanicInInterrupt(t *testing.T) {
+	const before = "before: the chain made true, cleanup 1\n"
+	boardRigs(t, []string{"cortexm33", "virt"}, func(r *boardRig) {
+		for _, c := range []struct{ prog, panic string }{
+			{"switchpanic_overrun", "panic: switch: an interrupt overran the interrupt stack (switch.interrupt_stack gives it more)\n"},
+			{"switchpanic_refused", "panic: a runtime.Context made for another runtime: 0 words, want 5\n"},
+		} {
+			out, code := r.boot(r.build("testdata/freestanding/"+c.prog, c.prog, "", false), "-icount", "shift=0")
+			if code == 0 || out != before+c.panic {
+				r.t.Errorf("%s on %s: exit %d\n%s\nwant exit non-zero and exactly\n%s%s(the panic told at once: no cleanup run, no chain dropped)", c.prog, r.chip.Machine, code, out, before, c.panic)
+			}
 		}
 	})
 }

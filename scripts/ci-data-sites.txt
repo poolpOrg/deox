@@ -68,6 +68,7 @@ left cmd/deox/harden_test.go TestHardenedMachO
 library cmd/deox/harden_test.go TestLandingPads
 library cmd/deox/headerkey_test.go TestEditedHeaderRebuilds
 library cmd/deox/headerkey_test.go TestHeaderEditedDuringCompile
+library cmd/deox/headerkey_test.go TestHeaderEnvRebuilds
 library cmd/deox/headerkey_test.go TestShadowingHeaderRebuilds
 left cmd/deox/ios_test.go TestIOSExamples
 library cmd/deox/layout32_test.go TestLayout32
@@ -99,6 +100,7 @@ library cmd/deox/schedstats_test.go TestSchedStatsThreadSanitizer
 library cmd/deox/scopes_test.go TestScopePanicJoins
 library cmd/deox/scrubforeign_test.go TestScrubMarkKeptByForeignCall
 library cmd/deox/scrubpark_test.go TestScrubMarkFollowsTask
+library cmd/deox/sdkkey_test.go TestSDKRootRebuilds
 library cmd/deox/simd_test.go TestCPULevel
 library cmd/deox/sim_test.go buildSim
 library cmd/deox/sim_test.go TestSimSqlite
@@ -336,7 +338,7 @@ library internal/checker/checker_test.go var stdRoot
 library internal/checker/closurecopy_test.go TestCapturingClosureNotCopied
 left internal/checker/concurrent_test.go TestConcurrent
 library internal/checker/freshhint_test.go TestFreshHintOnlyWhereFresh
-library internal/checker/lent_test.go TestLentAgrees
+data internal/checker/lent_test.go TestLentAgrees
 library internal/checker/littypes_test.go TestLiteralTypes
 library internal/doc/doc_test.go TestCommand
 data internal/doc/doc_test.go TestDocAsks
@@ -369,7 +371,7 @@ library internal/testrun/batch_test.go TestBatchImportedState
 library internal/testrun/batch_test.go TestBatchPackages
 library internal/testrun/batch_test.go TestBatchProcessState
 library internal/testrun/batch_test.go TestBatchRefusal
-library internal/testrun/batch_test.go TestStdBatchState
+data internal/testrun/batch_test.go TestStdBatchState
 library internal/testrun/bindnow_test.go TestBindNow
 library internal/testrun/connectionframes_test.go TestConnectionTaskFrames
 library internal/testrun/connectionlifetimes_test.go connectionLifetimeStd
