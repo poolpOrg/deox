@@ -3012,11 +3012,19 @@ bound, which is the type's own method, per instance (§3.1, #2418).
 A method called through a bound in a generic `@nopanic` function is
 the instance's type's own: it is in the tree, its body called without
 a check and its stack in the bound, per instance (#2418).
-A gap, as of 31 December 2026 (#2418): a function value called in a
-`@nopanic` function, a borrowed `fn` parameter or a value of a type
-parameter bounded by a `fn` type, reaches its function's entry, whose
-stack check can panic, and its stack is not counted. It is to join the
-tree at the call that names the function.
+A function value a `@nopanic` function passes to a function of the
+tree, for a borrowed `fn` parameter or a type parameter bounded by a
+`fn` type, or to a function value it calls, runs during that call, and
+the caller's bound counts its stack on top of the callee's (#2418). A
+function, or a closure written at the call, is passed as a face that
+calls its body without a check, where the callee does nothing with the
+parameter but call it or pass it on so; otherwise it is the ordinary
+value, whose entry's check cannot fail, the stack it checks being in
+the bound. A parameter passed on is counted by the caller that passed
+it. A value whose function is not known there, a field or a variable,
+is refused, named; so is a recursion through a function value, whose
+stack on each level is not known. One under `@bound(n)` through a
+function of the tree counts the callee's chain on each level.
 A gap, as of 31 December 2026 (#2418): that bound is estimated from the
 source, and a callee the C compiler or LLVM inlines into a recursive
 `@bound(n)` body is counted in it once but paid at every level, so such

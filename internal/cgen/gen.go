@@ -149,8 +149,13 @@ type Gen struct {
 	fnInsts map[string]*fnInst
 	// leaves says, per function, whether it goes without a stack check
 	// (leaf.go).
-	leaves  map[*types.Func]*leafInfo
-	npNeeds map[string]int // the stack bounds of nopanic.go, by instance
+	leaves   map[*types.Func]*leafInfo
+	npNeeds  map[string]int               // the stack bounds of nopanic.go, by instance
+	faces    map[ast.Expr]*types.Func     // the functions passed as a face in a @nopanic body (nopanic.go)
+	faceOK   map[faceKey]bool             // faceable, by callee and parameter
+	npBodies map[*fnInst][2]string        // the LLVM backend: NAME_np's header and body, for a face (nopanic.go)
+	faceLits map[*ast.FuncLit]*types.Func // the closures that are faces, by writer
+	faceTh   map[*fnInst]string           // the faces written, by function
 	// scrubSet says, by instance, which hold secrets (scrub.go).
 	scrubSet map[string]bool
 	// scrubLeans are scrubLean's estimates, by instance.

@@ -231,3 +231,47 @@ fn resets_bound[F: Filter](f: mut F) {
 fn resets_shared[F: Filter](f: shared F) {
     f.reset()                                       // ERROR "resets_shared is @nopanic, but it calls a method through the shared handle f, whose borrow count panics on a conflict"
 }
+
+// Function values in the tree (#2418). What a call of a value is passed
+// to call is checked as what a function's call passes is: doubles may
+// overflow, and passing it to f, which hof calls, reaches it.
+fn doubles(x: int) -> int => x * 2                  // ERROR "hof is @nopanic, but it passes doubles, which it calls (line 241), which computes x * 2, which may overflow"
+
+@nopanic
+fn hof(f: fn(fn(int) -> int) -> int) -> int => f(doubles)
+
+@nopanic
+fn takes(f: fn(int) -> int) -> int => f(1)
+
+struct Holds { f: fn(int) -> int }
+
+// A value whose function is not known where it is passed is named.
+@nopanic
+fn via_field(h: Holds) -> int => takes(h.f)         // ERROR "via_field is @nopanic, but it passes h.f, a function value, which it calls, whose effects are not known"
+
+// A recursion through the argument is bounded or refused: through a
+// function of the tree under @bound(n), each level counts the callee's
+// chain; through a value, the levels are not known.
+@nopanic @bound(4)
+fn sinks(x: int) -> int {
+    if x <= 0 { return 0 }
+    return takes(sinks)
+}
+
+@nopanic
+fn sinks_free(x: int) -> int {
+    if x <= 0 { return 0 }
+    return takes(sinks_free)                         // ERROR "sinks_free is @nopanic, but it calls itself, and recursion needs a stack check, which can panic"
+}
+
+@nopanic
+fn feeds(f: fn(int) -> int) -> int => f(2)
+
+@nopanic
+fn feed(k: fn(fn(fn(int) -> int) -> int) -> int) -> int => k(feeds)
+
+@nopanic @bound(4)
+fn sinks_value(x: int) -> int {
+    if x <= 0 { return 0 }
+    return feed(fn(g: fn(fn(int) -> int) -> int) -> int => g(sinks_value)) // ERROR "sinks_value is @nopanic, but it passes itself to g, a function value"
+}
