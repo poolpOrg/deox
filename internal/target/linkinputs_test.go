@@ -71,6 +71,27 @@ func TestLinkInputs(t *testing.T) {
 	has(in([]string{"-L" + b, "-Xlinker", "-Bstatic", "-lx"}, "linux"), "-lx "+filepath.Join(b, "libx.a")+" 1 ")
 	obj := touch("own.o", "o")
 	has(in([]string{obj}, "linux"), "file "+obj+" 1 ")
+	// What the driver passes to the linker as it is (gpu's review): a
+	// directory as -Wl,-L,dir, -Wl,-Ldir, -Xlinker -L -Xlinker dir and
+	// --library-path=, and a -l inside a -Wl, list, its toggles in order.
+	for _, args := range [][]string{
+		{"-Wl,-L," + b, "-static", "-lx"},
+		{"-Wl,-L" + b, "-static", "-lx"},
+		{"-Xlinker", "-L", "-Xlinker", b, "-static", "-lx"},
+		{"-Wl,--library-path=" + b, "-static", "-lx"},
+	} {
+		got, complete := LinkInputs(args, []string{sys}, "linux")
+		if !complete || !strings.Contains(got, "-lx "+filepath.Join(b, "libx.a")+" 1 ") {
+			t.Errorf("LinkInputs(%q) = %q (complete %v), want b's libx.a", args, got, complete)
+		}
+	}
+	got = in([]string{"-L" + b, "-Wl,-Bstatic,-lx,-Bdynamic", "-lx"}, "linux")
+	has(got, "-lx "+filepath.Join(b, "libx.a")+" 1 ")
+	has(got, "-lx "+filepath.Join(b, "libx.so")+"\x00")
+	// A shared library by its path; a Windows object.
+	has(in([]string{filepath.Join(b, "libw.so.1")}, "linux"), "file "+filepath.Join(b, "libw.so.1")+"\x00")
+	wobj := touch("own.obj", "o")
+	has(in([]string{wobj}, "windows"), "file "+wobj+" 1 ")
 	has(in([]string{file}, "linux"), "file "+file+" 1 ")
 	// darwin's .tbd before .a in a directory; windows' import library.
 	has(in([]string{"-L" + a, "-ld"}, "darwin"), "-ld "+filepath.Join(a, "libd.tbd"))
@@ -235,7 +256,8 @@ func TestLinkInputsAgreesWithTheLinker(t *testing.T) {
 		// A linker script: lld names what it read through it, not the
 		// script, and a member under AS_NEEDED is read only when needed.
 		ok := false
-		for _, m := range scriptMembers(in.path, linkDirs(args, sys), goos) {
+		members, _ := scriptMembers(in.path, linkDirs(args, sys), goos)
+		for _, m := range members {
 			ok = ok || read[canon(m)]
 		}
 		if !ok {
@@ -250,4 +272,37 @@ func canon(p string) string {
 		return r
 	}
 	return filepath.Clean(p)
+}
+
+// TestLinkInputsScriptBareMember: a linker script's member written as a
+// bare file name is found as ld finds it, beside the script, and held
+// by its times; one found nowhere, and a member -lNAME found nowhere,
+// leave the inputs incomplete, so the executable is not kept (rename's
+// review of #2480).
+func TestLinkInputsScriptBareMember(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	nonshared := write("libq_nonshared.a", "a")
+	write("libq.so.1", "\x7fELF")
+	write("libq.so", "/* GNU ld script */\nOUTPUT_FORMAT(elf64-x86-64)\nGROUP ( libq.so.1 libq_nonshared.a )\n")
+	args := []string{"-L" + dir, "-lq"}
+	got, complete := LinkInputs(args, nil, "linux")
+	if !complete || !strings.Contains(got, nonshared+" 1 ") {
+		t.Fatalf("a bare member beside the script is not held: %q (complete %v)", got, complete)
+	}
+	os.Remove(nonshared)
+	if _, complete := LinkInputs(args, nil, "linux"); complete {
+		t.Errorf("a bare member found nowhere leaves the inputs complete")
+	}
+	write("libq_nonshared.a", "a")
+	write("libq.so", "/* GNU ld script */\nGROUP ( libq.so.1 AS_NEEDED ( -lnowhere ) )\n")
+	if _, complete := LinkInputs(args, nil, "linux"); complete {
+		t.Errorf("a member -l found nowhere leaves the inputs complete")
+	}
 }

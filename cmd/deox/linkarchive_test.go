@@ -33,12 +33,14 @@ fn main() {
 // program finds the libraries again before it runs it. Before, the key
 // held the flags alone, the same, and the program linked from the
 // archive before came back from the cache. Two more rows:
-//   - unmodelled: the archive's directory given as -Wl,-L, which the
-//     search does not read: it finds no library, and the executable is
-//     linked every time, never one of the archive before (the leader's
-//     review of #2480);
+//   - unmodelled: the archive's directory given in a linker response
+//     file, -Wl,@FILE, which the search does not read: it finds no
+//     library, and the executable is linked every time, never one of the
+//     archive before (the leader's review of #2480);
 //   - relative: the directory given as DEOX_CFLAGS=-L lib1, relative to
-//     where deox runs (rename's review).
+//     where deox runs (rename's review);
+//   - wl-list: the library named inside -Wl,-Bstatic,-ldeoxown,-Bdynamic,
+//     which the linker gets as it is (gpu's review).
 func TestStaticArchiveRebuilds(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -53,7 +55,7 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range []string{"edited", "shadowing", "unmodelled", "relative"} {
+	for _, row := range []string{"edited", "shadowing", "unmodelled", "relative", "wl-list"} {
 		for _, cmdName := range []string{"build", "run"} {
 			t.Run(row+"/"+cmdName, func(t *testing.T) {
 				t.Parallel()
@@ -68,9 +70,18 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 				libs := "-L" + lib0 + " -L" + lib1 + " -ldeoxown"
 				switch row {
 				case "unmodelled":
-					libs = "-Wl,-L" + lib1 + " -ldeoxown"
+					// A linker response file holding -L lib1: the linker
+					// reads it, the search does not.
+					rsp := filepath.Join(root, "ld.rsp")
+					if err := os.WriteFile(rsp, []byte("-L"+lib1+"\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					libs = "-Wl,@" + rsp + " -ldeoxown"
 				case "relative":
 					libs = "-ldeoxown"
+				case "wl-list":
+					// A -l inside a -Wl, list, with its toggles (gpu's review).
+					libs = "-L" + lib1 + " -Wl,-Bstatic,-ldeoxown,-Bdynamic"
 				}
 				script := "#!/bin/sh\ncase \" $* \" in *--libs*) printf '%s\\n' '" + libs + "' ;; *--cflags*) printf '\\n' ;; *) ;; esac\nexit 0\n"
 				if err := os.WriteFile(pc, []byte(script), 0o755); err != nil {
@@ -141,7 +152,7 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 					archive(lib1, 2)
 				}
 				if got := run(); got != "2\n" {
-					what := map[string]string{"edited": "replaced in place, its size and time kept", "shadowing": "put ahead of it along -L", "unmodelled": "replaced in place in a directory the search does not read", "relative": "replaced in place in a relative -L directory"}[row]
+					what := map[string]string{"edited": "replaced in place, its size and time kept", "shadowing": "put ahead of it along -L", "unmodelled": "replaced in place in a directory the search does not read", "relative": "replaced in place in a relative -L directory", "wl-list": "replaced in place, named by a -l inside -Wl,"}[row]
 					t.Errorf("after an archive was %s, deox %s printed %q, want \"2\\n\": the cache gave the program linked from the archive before", what, cmdName, got)
 				}
 			})

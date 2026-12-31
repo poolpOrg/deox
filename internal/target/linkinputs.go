@@ -45,8 +45,10 @@ func LinkInputs(args, sys []string, goos string) (inputs string, complete bool) 
 	complete = true
 	for _, in := range resolveLinks(args, sys, goos) {
 		switch {
-		case in.flag == "file":
+		case in.flag == "file" && isArchive(in.path):
 			fmt.Fprintf(&b, "file %s\x00", archiveIdentity(in.path))
+		case in.flag == "file":
+			fmt.Fprintf(&b, "file %s\x00", in.path)
 		case in.path == "":
 			fmt.Fprintf(&b, "%s not found\x00", in.flag)
 			complete = false
@@ -54,7 +56,14 @@ func LinkInputs(args, sys []string, goos string) (inputs string, complete bool) 
 			fmt.Fprintf(&b, "%s %s\x00", in.flag, archiveIdentity(in.path))
 		default:
 			fmt.Fprintf(&b, "%s %s\x00", in.flag, in.path)
-			for _, m := range scriptMembers(in.path, linkDirs(args, sys), goos) {
+			members, placed := scriptMembers(in.path, linkDirs(args, sys), goos)
+			if !placed {
+				// A member the model does not find, which ld may: fail
+				// safe, as for a -l not found (rename's review).
+				fmt.Fprintf(&b, "  in it: a member not found\x00")
+				complete = false
+			}
+			for _, m := range members {
 				if isArchive(m) {
 					fmt.Fprintf(&b, "  in it %s\x00", archiveIdentity(m))
 				} else {
@@ -72,8 +81,40 @@ type linkInput struct {
 	flag, path string
 }
 
+// linkerArgs is args as the linker gets them: each -Wl,A,B list and
+// -Xlinker A split into its words, in place, the rest as written, so that
+// a -L, a -l and a static toggle given to the linker directly are read
+// in their order with the others (gpu's review of #2480). A word the
+// driver passes on is the same flag to the linker: -L dir, -Ldir,
+// --library-path=dir, -lNAME, -l:FILE, -Bstatic.
+func linkerArgs(args []string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if words, ok := strings.CutPrefix(a, "-Wl,"); ok {
+			out = append(out, strings.Split(words, ",")...)
+			continue
+		}
+		if a == "-Xlinker" && i+1 < len(args) {
+			out = append(out, args[i+1])
+			i++
+			continue
+		}
+		out = append(out, a)
+	}
+	for i, a := range out {
+		if d, ok := strings.CutPrefix(a, "--library-path="); ok {
+			out[i] = "-L" + d
+		} else if a == "--library-path" {
+			out[i] = "-L"
+		}
+	}
+	return out
+}
+
 // linkDirs are the directories a link of args searches, in order.
 func linkDirs(args, sys []string) []string {
+	args = linkerArgs(args)
 	var dirs []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -99,26 +140,19 @@ func resolveLinks(args, sys []string, goos string) []linkInput {
 			static = true
 		}
 	}
+	args = linkerArgs(args)
 	statics := static
-	linkerWord := func(w string) {
-		switch w {
-		case "-Bstatic", "-dn", "-non_shared", "-static":
-			statics = true
-		case "-Bdynamic", "-dy", "-call_shared":
-			statics = static
-		}
-	}
 	var out []linkInput
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if words, ok := strings.CutPrefix(a, "-Wl,"); ok {
-			for _, w := range strings.Split(words, ",") {
-				linkerWord(w)
-			}
+		switch a {
+		case "-Bstatic", "-dn", "-non_shared":
+			statics = true
 			continue
-		}
-		if a == "-Xlinker" && i+1 < len(args) {
-			linkerWord(args[i+1])
+		case "-Bdynamic", "-dy", "-call_shared":
+			statics = static
+			continue
+		case "-L", "-o":
 			i++
 			continue
 		}
@@ -129,7 +163,7 @@ func resolveLinks(args, sys []string, goos string) []linkInput {
 			i++
 		case strings.HasPrefix(a, "-l") && len(a) > 2:
 			name = a[2:]
-		case !strings.HasPrefix(a, "-") && (strings.HasSuffix(a, ".a") || strings.HasSuffix(a, ".lib") || strings.HasSuffix(a, ".o")):
+		case !strings.HasPrefix(a, "-") && isLinkFile(a):
 			out = append(out, linkInput{flag: "file", path: a})
 			continue
 		default:
@@ -188,7 +222,27 @@ func findLibrary(name string, dirs []string, static bool, goos string) string {
 // static archive, an import library or an object, rather than one read
 // when the program runs.
 func isArchive(p string) bool {
-	return strings.HasSuffix(p, ".a") || strings.HasSuffix(p, ".lib") || strings.HasSuffix(p, ".o")
+	for _, ext := range []string{".a", ".lib", ".o", ".obj"} {
+		if strings.HasSuffix(p, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+// isLinkFile says whether an argument names a file the link reads by its
+// path: an archive or object (isArchive), held by its times, or a shared
+// library, by its path.
+func isLinkFile(p string) bool {
+	if isArchive(p) {
+		return true
+	}
+	for _, ext := range []string{".so", ".dylib", ".tbd", ".dll"} {
+		if strings.HasSuffix(p, ext) || strings.Contains(p, ".so.") {
+			return true
+		}
+	}
+	return false
 }
 
 // archiveIdentity is an archive by its path, size, time of last write
@@ -209,38 +263,55 @@ func archiveIdentity(p string) string {
 var scriptWords = map[string]bool{"GROUP": true, "INPUT": true, "AS_NEEDED": true, "OUTPUT_FORMAT": true, "SEARCH_DIR": true, "OUTPUT_ARCH": true}
 
 // scriptMembers are the files a shared library that is a GNU ld script
-// names (GROUP, INPUT, AS_NEEDED), -lNAME among them found along dirs;
-// none for a library that is no script, which is a binary.
-func scriptMembers(path string, dirs []string, goos string) []string {
+// names (GROUP, INPUT, AS_NEEDED): a path as written, -lNAME found along
+// dirs, and a bare file name found as ld finds it, in the script's own
+// directory and then along dirs; none for a library that is no script,
+// which is a binary. placed is false when a member -lNAME or bare name
+// is found nowhere, which ld may still find: the caller fails safe.
+func scriptMembers(path string, dirs []string, goos string) (members []string, placed bool) {
 	st, err := os.Stat(path)
 	if err != nil || st.Size() > 64<<10 {
-		return nil
+		return nil, true
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || bytes.IndexByte(data, 0) >= 0 || !bytes.Contains(data, []byte("GROUP")) && !bytes.Contains(data, []byte("INPUT")) {
-		return nil
+		return nil, true
 	}
 	text := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(data), " ")
 	text = strings.NewReplacer("(", " ", ")", " ", ",", " ").Replace(text)
 	var out []string
-	for _, w := range strings.Fields(text) {
+	placed = true
+	fields := strings.Fields(text)
+	for i, w := range fields {
 		switch {
 		case scriptWords[w]:
+		case i > 0 && fields[i-1] == "OUTPUT_FORMAT", i > 0 && fields[i-1] == "OUTPUT_ARCH":
+			// The format's or the architecture's name, not a file.
 		case strings.HasPrefix(w, "-l"):
 			if f := findLibrary(w[2:], dirs, false, goos); f != "" {
 				out = append(out, f)
+			} else {
+				placed = false
 			}
 		case strings.Contains(w, "/"):
 			out = append(out, w)
+		default:
+			if f := findLibrary(":"+w, append([]string{filepath.Dir(path)}, dirs...), false, goos); f != "" {
+				out = append(out, f)
+			} else {
+				placed = false
+			}
 		}
 	}
-	return out
+	return out, placed
 }
 
 // AbsLinkArgs is args with each relative -L directory and each file
-// named by its path made absolute against base, the directory the link
-// runs in: the key and deox run's record then name the files the link
-// read, wherever a lookup runs from.
+// named by its path made absolute against base: where deox runs, which
+// relative flags are read from, as the link reads them on every system
+// but macOS, whose link runs in the cache's directory and would not find
+// them; the key and deox run's record then name the same files wherever
+// a lookup runs from.
 func AbsLinkArgs(args []string, base string) []string {
 	abs := func(p string) string {
 		if p == "" || filepath.IsAbs(p) || strings.HasPrefix(p, "=") {
@@ -257,7 +328,7 @@ func AbsLinkArgs(args []string, base string) []string {
 			i++
 		case strings.HasPrefix(a, "-L") && len(a) > 2:
 			out = append(out, "-L"+abs(a[2:]))
-		case !strings.HasPrefix(a, "-") && (strings.HasSuffix(a, ".a") || strings.HasSuffix(a, ".lib") || strings.HasSuffix(a, ".o")):
+		case !strings.HasPrefix(a, "-") && isLinkFile(a):
 			out = append(out, abs(a))
 		default:
 			out = append(out, a)
