@@ -940,9 +940,12 @@ func TestStdBatchState(t *testing.T) {
 	}
 	// A file a -with name selects, @build(with("blas")), is built by a
 	// hosted target when a build passes the name: each file is judged
-	// with no names and with every name std's @build lines use (rename's
-	// review), so that a let mut of std/linalg/blas is not taken for a
-	// freestanding one.
+	// with no names and with every name std's @build lines use at once
+	// (rename's review), so that a let mut of std/linalg/blas is not
+	// taken for a freestanding one. That is every name at once and none:
+	// a file that wants one name without another, with("a") &&
+	// !with("b"), is true under neither, so a second name in std fails
+	// below until each subset of the names is judged here.
 	var files []string
 	withName := regexp.MustCompile(`with\("([^"]+)"\)`)
 	withSeen := map[string]bool{}
@@ -1012,6 +1015,10 @@ func TestStdBatchState(t *testing.T) {
 	}
 	if len(withs) == 0 {
 		t.Errorf("no with(\"NAME\") found in std's @build lines: the judgement under -with names is not exercised")
+	}
+	if len(withs) > 1 {
+		sort.Strings(withs)
+		t.Errorf("std's @build lines name %d -with names, %q: the judgement above tries none and all at once, and a file that wants one without another is true under neither; judge each subset of them (rename's review of #2472)", len(withs), withs)
 	}
 	sort.Strings(batched)
 	if strings.Join(batched, " ") != want {
