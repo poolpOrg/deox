@@ -501,7 +501,12 @@ written in assembly: `extern "c" fn f(...) asm { blocks }`, or
 nothing else, so the function owns its stack and its registers, and
 the checker holds the declaration to what it says: the convention, a
 block for the target, no operands, the names its template takes
-(`sym`, a symbol of the program; `const`, an integer the build knows),
+(`sym`, a symbol of the program; `const`, an integer the build knows;
+`sym(f.unchecked)`, on a freestanding target, the entry of an
+`@export @nopanic` function that does not check that its bound is
+there, for assembly that runs it on a stack it accounts for itself,
+such as an interrupt's own; refused on a target with tasks, where a
+call from assembly may be moved onto a task's stack),
 and the registers it lists as changed, which under C's convention are
 those a function may change unless the block says `switches`. An
 interrupt entry has no parameters and no result, and nothing calls
@@ -2755,7 +2760,11 @@ copying, which is what a tracing collector would be needed for.
   from the source at twice the size of every parameter and local, four
   times that of every aggregate an expression makes and 32 bytes per
   expression, add up to no more than 8 KiB: an eighth of the margin,
-  the rest being what it was for. Everything else is checked,
+  the rest being what it was for. On a freestanding target, whose
+  margin is 8 KiB, the bound is 7,936 bytes: the margin also holds what
+  an interrupt's entry saves on the stack it interrupts (std's
+  runtime/switch runs the rest of an interrupt on a stack of its own,
+  #2447). Everything else is checked,
   including every closure and every function reached indirectly. Both
   backends decide by this one rule; the LLVM backend, whose frames
   hold every aggregate in memory, checks a leaf after all when its
@@ -6065,8 +6074,17 @@ docs/mobile.md's later steps.
   key objects so as well, set alone, and their values are in every
   list's digest. A word `@FILE` of `$DEOX_CFLAGS` is a response file,
   read by `deox` as the compiler reads one, so that the keys hold the
-  flags it holds (#2426). The
-  runtime knows when it is built that way: it tells AddressSanitizer of every move from
+  flags it holds (#2426). Which
+  compiler compiled is in every key by its file, its links followed,
+  with its size and time, and for a shim of macOS (`xcrun`, or
+  `/usr/bin`'s `cc` and `clang`) the clang `xcrun --find` names. The
+  SDK the system's headers come from is chosen apart from both, and is
+  in the keys too: `$SDKROOT`'s, and on macOS, for any compiler, each
+  SDK of the Xcode a shim runs from (`$DEVELOPER_DIR`, else
+  `xcode-select`'s) and of the Command Line Tools, the default sysroot
+  of a clang that is no shim, each by its path, its version and the
+  time of its settings, so that a build after an Xcode or SDK update
+  compiles again (#2426). The runtime knows when it is built that way: it tells AddressSanitizer of every move from
   one task's stack to another, names the stacks to its leak check so
   that what a task parked at the end still holds is not a leak, gives
   tasks four times the stack, since every frame carries red zones, and
@@ -6084,9 +6102,10 @@ docs/mobile.md's later steps.
   path and bytes, the `deox` executable's hash, the target, the mode,
   the backend and the environment a build reads (`$CC`,
   `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
-  `$DEOX_OPENSSL_DIR`, `$PATH`, `$CPATH`, `$C_INCLUDE_PATH`, and
-  `$DEOX_STD` with its tree's
-  content); a later run with that key execs the cached executable
+  `$DEOX_OPENSSL_DIR`, `$PATH`, `$CPATH`, `$C_INCLUDE_PATH`, macOS's
+  `$SDKROOT`, `$DEVELOPER_DIR` and `$TOOLCHAINS`, and `$DEOX_STD` with
+  its tree's content); a later run with that key execs the cached
+  executable
   without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):
   declarations join the session's package, statements are the body of

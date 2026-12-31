@@ -384,6 +384,11 @@ By promise, the timing tests in the table. Beyond them, by kind:
   comes back (docs/freestanding.md): on 2026-12-14 a holder that
   panicked with a 32-word key in its frame left all 32 words below a
   host that did not, on both backends, with cleanups or without (#1792).
+  A gap, as of 31 December 2026 (#2447): a panic in `runtime/switch`'s
+  interrupt (its stack's overrun, a `runtime.Context` of another layout)
+  does not unwind the context it stopped, so that context's drops do not
+  wipe what they would, and its stack, secret locals and saved registers
+  included, is left as it was (docs/secrets.md).
   A build under AddressSanitizer keeps instrumented frames on
   its fake stack (`detect_stack_use_after_return`, the default), which
   the scrub does not reach: sanitizer builds are for testing, and make

@@ -140,6 +140,7 @@ func TestFreestanding(t *testing.T) {
 	stackAgain, _ := filepath.Abs("testdata/freestanding/stackagain.dx")
 	collectAgain, _ := filepath.Abs("testdata/freestanding/collectagain.dx")
 	holdPanic, _ := filepath.Abs("testdata/freestanding/holdpanic.dx")
+	irqPanicPads, _ := filepath.Abs("testdata/freestanding/irqpanicpads.dx")
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
 	lentShapes, _ := filepath.Abs("testdata/freestanding/lentshapes.dx")
 	ifaceCycles, _ := filepath.Abs("testdata/freestanding/ifacecycles.dx")
@@ -438,6 +439,20 @@ func TestFreestanding(t *testing.T) {
 					}
 				}
 				if c.name == runtime.GOARCH {
+					// An interrupt's panic, on a host that goes on, with a
+					// cleanup of main's on the chain (#2447): it lets the
+					// chain go, so after_panic's own panic runs its cleanup
+					// alone. Before, it ran main's, of a frame written over.
+					out, err := build(irqPanicPads, c.name+"-irqpanicpads", hooks)
+					want := "host: panic: an interrupt panics\nhost: mark clear\nthe drop of after_panic's\nhost: panic: after the panic, with after_panic's held\n"
+					switch {
+					case strings.Contains(out, "host: this compiler cannot go on after a panic"):
+						t.Logf("irqpanicpads.dx: %s", strings.TrimSpace(out))
+					case err == nil || !strings.Contains(out, want) || strings.Contains(out, "main's") || strings.Contains(out, "not reached"):
+						t.Errorf("irqpanicpads.dx ended with %v and printed:\n%s\nwant %q", err, out, want)
+					}
+				}
+				if c.name == runtime.GOARCH {
 					// Two overflows in turn on a host that goes on (#2358):
 					// the first lowers the limit for its panic's way to the
 					// host, the host sets its limit again, and the second
@@ -572,7 +587,7 @@ func TestFreestanding(t *testing.T) {
 	t.Run("small-margin", func(t *testing.T) {
 		t.Setenv("DEOX_CFLAGS", "-DDX_STACK_MARGIN=4096")
 		_, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+runtime.GOARCH, "-o", filepath.Join(dir, "small.o"), prog)
-		if code == 0 || !strings.Contains(errs, "below the 8 KiB an unchecked leaf may use") {
+		if code == 0 || !strings.Contains(errs, "below the 8 KiB an unchecked leaf and an interrupt's saves may use") {
 			t.Errorf("a 4 KiB margin built (exit %d):\n%s", code, errs)
 		}
 	})
@@ -1494,7 +1509,8 @@ func TestCortexMBlink(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					cut := regexp.MustCompile(`(?m)^\s*"tst lr, #0x10"\n\s*"it eq"\n\s*"vp(ush|op)eq \{\{s16-s31\}\}"\n`)
+					// On the process stack since #2447, through r0: vstmdb and vldmia.
+					cut := regexp.MustCompile(`(?m)^\s*"tst lr, #0x10"\n\s*"it eq"\n\s*"v(push|pop|stmdb|ldmia)eq (r0!, )?\{\{s16-s31\}\}"\n`)
 					if n := len(cut.FindAllIndex(text, -1)); n != 2 {
 						t.Fatalf("std/runtime/switch's entry has %d of the saving's two places, want 2", n)
 					}
