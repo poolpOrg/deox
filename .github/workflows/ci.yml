@@ -1895,7 +1895,8 @@ jobs:
   # (scripts/test.sh, job_proven): an operation the checker proves safe
   # runs unchecked (#2496), and the guard's trap and count show a proof
   # that fails for a value std's tests reach. One backend a run, by the
-  # run's number. Not on a pull request: it gates no merge.
+  # run's number. On main and in the merge queue, as asan (main) is,
+  # not on a pull request.
   proven:
     name: std tests under the proven-ops guard (main)
     needs: changes

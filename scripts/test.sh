@@ -1729,11 +1729,6 @@ job_asan_pr() {
 	scripts/ci-asan-pr.sh "$driver" "${ASAN_PR_FILES:?the changed paths, one a line}"
 }
 
-# The standard library's tests under the address and undefined
-# behaviour sanitizers, built by the backend $SANITIZER_BACKEND names
-# (c, the default, or llvm: asan-llvm.yml's daily run).
-# LeakSanitizer's limits here: deox.c, above dx_lsan_stacks (a lone
-# leak can hide; nothing is checked after a panic).
 # The standard library's tests under the proven-ops guard (#2473,
 # #2496): both backends drop the run-time check of an operation the
 # checker proves safe (Info.SafeOps: shifts, / and unsigned %, the
@@ -1741,8 +1736,12 @@ job_asan_pr() {
 # panic. DEOX_PROVEN_GUARD keeps each such check as a trap of its own,
 # counting the ops it passes into DEOX_PROVEN_LOG, a line per test
 # process. One backend a run, by the run's number (GITHUB_RUN_NUMBER):
-# C on an even one, LLVM on an odd; PROVEN_BACKEND names one. Main's
-# alone: a regression in the proofs std reaches shows at its merge.
+# C on an even one, LLVM on an odd; PROVEN_BACKEND names one. The
+# number counts every ci.yml run, a pull request's too, so main's runs
+# take both over time rather than in turn. On main and in the merge
+# queue, not on a pull request: a regression in the proofs std reaches
+# shows at its merge. 489152e20's std counted 29,894,394,802 ops on C
+# and 36,772,022,247 on LLVM, 0 fired (rename's run).
 job_proven() {
 	local driver backend=${PROVEN_BACKEND:-} log out rc=0
 	if [ -z "$backend" ]; then
@@ -1793,6 +1792,11 @@ proven_check() {
 	return "$status"
 }
 
+# The standard library's tests under the address and undefined
+# behaviour sanitizers, built by the backend $SANITIZER_BACKEND names
+# (c, the default, or llvm: asan-llvm.yml's daily run).
+# LeakSanitizer's limits here: deox.c, above dx_lsan_stacks (a lone
+# leak can hide; nothing is checked after a panic).
 job_sanitizer() {
 	local driver backend=${SANITIZER_BACKEND:-c}
 	driver=$(build_driver)
