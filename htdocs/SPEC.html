@@ -5037,7 +5037,13 @@ computes its lanes in turn. <code>deox build -target none/ARCH -o prog.o</code>
 writes one relocatable object that defines <code>dx_start</code>, which the host
 calls, and leaves undefined only the hooks the host defines
 (docs/freestanding.md has them, and the part of <code>math</code> a freestanding
-build leaves to the host: sin, exp, log, pow and the rest). The
+build leaves to the host: sin, exp, log, pow and the rest). Under
+<code>-trimpath</code> (§10) that object, and a firmware's ELF and image
+(<code>-buildmode=firmware</code>), name no directory of the machine that built
+them, <code>-g</code> or not: the build's own directory and the one deox runs in
+are <code>.</code>, and the sources are named as a hosted build names them, so
+two builds of the same sources are the same bytes
+(TestFreestandingTrimpath, #2508). The
 platform is the <strong>target</strong> of the build, not the machine the compiler
 runs on: the two differ under <code>-target</code> (§10), and every tool that
 reads a package for a target selects its files the same way.</p>
