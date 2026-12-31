@@ -1,7 +1,8 @@
 // The leaves a none target's program runs, for TestLeafFramesCompilers:
 // std's ciphers and hashes as a board would use them. aes's load and
 // store and blake2's start_b are within 256 bytes of the hosted leaf
-// budget, the nearest of std's leaves to it (#2457). Not poly1305: its
+// budget, the nearest of std's leaves to it, and over a none target's
+// (7,936, #2457), where they are checked and not leaves. Not poly1305: its
 // 128-bit integers do not yet pass between C and IR on a none target,
 // and the LLVM backend refuses it there.
 import "crypto/aes"

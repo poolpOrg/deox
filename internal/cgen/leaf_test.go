@@ -105,7 +105,8 @@ func TestLeafFrames(t *testing.T) {
 // frame is its caller's. When written, the largest frame was 0.32 of
 // its bound on the host (gcc -O0, sha512's start) and 0.28 on none
 // (arm's LLVM at -O0, chacha's wide); blake2's start_b, of bound
-// 8,176, 0.21 at -O0 and 0.04 at -O2 (#2457, the leader's box on
+// 8,176, a leaf on the host alone since a none target's budget is
+// 7,936 (#2457), 0.19 at -O0 and 0.04 at -O2 there (the leader's box on
 // #2418). Without the compiler, or a clang that builds for the target,
 // a row skips.
 func TestLeafFramesCompilers(t *testing.T) {
