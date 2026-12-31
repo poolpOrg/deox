@@ -199,18 +199,29 @@ When C calls one directly, as an interrupt does, the stack is the
 host's to give (docs/freestanding.md), and `deox build` reports each
 exported function's bound.
 
-A gap, as of 31 December 2026 (#2418): a `@nopanic` function's entry
-checks a bound that cgen estimates from the source. A callee that the C
-compiler or LLVM inlines into a recursive `@bound(n)` body is counted in
-it once but paid at every level. A `@bound(100)` function calling an
-`@inline` callee with a 16 KB local overran a 512 KiB task stack that
-passed the check, ending in SIGSEGV with no panic message: built with
-the C backend in release, and with LLVM in fast and release; the C
-backend's fast build did not inline it. On a none target, which has no
-guard page, such an overrun would write below the stack (not run).
-Whether a non-recursive tree's estimate covers its measured frames is
-not checked yet. A frame over half the margin outside a `@nopanic` tree
-has been split and checked whole since #2396.
+The bound is an estimate from the source, held to the code as compiled
+in two ways (#2418):
+
+- A function under `@bound(n)` that calls itself counts n of its own
+  frames and each callee's once. Inlined into it, a callee would be
+  paid at each of the n levels: a `@bound(100)` function calling an
+  `@inline` one with a 16 KB local took 1.6 MB under a bound of 225,728
+  bytes, and on a 512 KiB stack that passed the check ended in SIGSEGV.
+  Such a body calls the other functions of its tree out of line: in C
+  through an entry without a check, `NAME_ni`, that is `noinline`, in
+  IR by a `noinline` call. `@inline` on the callee is not followed
+  there.
+- Every build compares, for each `@nopanic` body, the frames the
+  compiler reports for its tree (`-fstack-usage`) with the bound its
+  entry checks, and refuses one under them as an internal error
+  (`framesplit.MeasuredNeeds`): the body's frame n times under
+  `@bound(n)`, and the deepest callee's tree along the calls in its
+  unit. cgen marks each body with its bound and depth for it. A builtin
+  runs in the margin below the bound, as below any checked function,
+  and is not counted. With the out-of-line calls taken away, it refuses
+  the 1.6 MB tree above in the three builds that inlined it; all of
+  std's `@nopanic` trees are within their bounds, on both backends and
+  in both modes.
 
 Nothing below a `@nopanic` function can unwind, so one that owns
 values registers no handler on the pad stack (§7.6): a push and a pop
@@ -773,12 +784,8 @@ Each step stands alone, with its own test:
    is `cgen.StackBounds`, which a freestanding `deox build` prints on
    standard error: `deox: on_tick is @nopanic and checks no stack: it
    and its calls use at most N bytes below its caller`.
-   A gap, as of 31 December 2026 (#2418): that bound is estimated from
-   the source, and a callee the C compiler or LLVM inlines into a
-   recursive `@bound(n)` body is counted in it once but paid at every
-   level, so such a tree can overrun the stack the report asks for; a
-   non-recursive tree's estimate is not yet checked against its measured
-   frames ("Stacks" above).
+   The bound printed is one the build has held to the frames the
+   compiler made ("Stacks" above).
    Tested by
    `TestFreestanding`: `prog.dx` exports `on_tick`, `@nopanic
    @noblock`, which calls sha256's `@realtime` `new` and `block_size`;
@@ -1163,8 +1170,8 @@ Before a function, it promises at most `n` calls of itself under one
 another. The function may then call itself, under `@realtime` and
 under `@nopanic`, and the bound of its stack ("Stacks" above) counts
 `n` of its own frames and the deepest chain under the innermost one.
-A gap, as of 31 December 2026 (#2418): a callee the C compiler or LLVM
-inlines into such a body is counted once but paid at every level
+Its calls of the other functions of its tree are never inlined into
+it, so each callee's frame is paid once, as the bound counts it
 ("Stacks" above).
 Two functions that call each other are still refused: one function
 under `@bound` is the form to write them in. `@bound` is the only
