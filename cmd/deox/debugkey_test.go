@@ -20,10 +20,13 @@ import (
 // same key, its bytes must be the same. The debug information names
 // paths: the build's own temporary directory, random each time, where
 // the sources of a build with DEOX_CFLAGS=-g sit, and the directory the
-// compiler ran in. Under both backends, for DEOX_CFLAGS=-g, -g, and -g
+// compiler ran in. A fourth build is of another program, which shares
+// the runtime's key and the standard library's: the same holds (asm's
+// review: a debug build compiled the runtime in the program's directory
+// of sources). Under both backends, for DEOX_CFLAGS=-g, -g, and -g
 // -trimpath.
 func TestDebugObjectsOneContent(t *testing.T) {
-	slow(t, "twenty-seven builds, each compiling every object")
+	slow(t, "thirty-six builds, each compiling every object")
 	t.Parallel()
 	std, err := filepath.Abs("../../std")
 	if err != nil {
@@ -70,7 +73,11 @@ func TestDebugObjectsOneContent(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				build := func(i int, wd string) map[string][32]byte {
+				other := filepath.Join(root, "other.dx")
+				if err := os.WriteFile(other, []byte("import \"os\"\n\nfn main() {\n    println(f\"{os.args().len()}\")\n}\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				build := func(i int, wd, prog string) map[string][32]byte {
 					// Every object compiled again: the last build's go.
 					for _, sub := range []string{"obj", "rt", "bin"} {
 						os.RemoveAll(filepath.Join(cache, sub))
@@ -102,11 +109,11 @@ func TestDebugObjectsOneContent(t *testing.T) {
 					}
 					return sums
 				}
-				first, again, elsewhere := build(0, here), build(1, here), build(2, there)
+				first, again, elsewhere, another := build(0, here, prog), build(1, here, prog), build(2, there, prog), build(3, here, other)
 				for _, pair := range []struct {
 					what string
 					b    map[string][32]byte
-				}{{"a second build from the same directory", again}, {"a build from another directory", elsewhere}} {
+				}{{"a second build from the same directory", again}, {"a build from another directory", elsewhere}, {"another program's build", another}} {
 					var differ []string
 					for key, sum := range first {
 						if other, ok := pair.b[key]; ok && other != sum {

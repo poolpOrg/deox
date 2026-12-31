@@ -6227,7 +6227,8 @@ docs/mobile.md's later steps.
   built it and names its sources, and the cache's copy of the
   generated C, where they are, so it is the same only when built from
   the same place with the same cache (from any working directory: it
-  compiles in the cache's directory of the sources); `-g -trimpath`
+  compiles each unit, the runtime and gdb's script in a directory of
+  the cache named by its own text); `-g -trimpath`
   gives that up for a debug build that is the same everywhere: sources
   are named relative to the module's root, or to the directory of a
   lone file, the standard library's under `deox/std`, and the
