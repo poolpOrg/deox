@@ -1,0 +1,22 @@
+// The widest integers printed (TestFreeAsm's fmtwide rows, #2468's
+// review): u64's and u128's most and i64's and i128's least, built as
+// release and as -g and linked with no library. On a 32-bit target the
+// core's digits are a 64-bit division by 10, which clang, the compiler
+// these targets build with, expands inline at every level, -O0
+// included: no libgcc call, unlike __int128 by 10 at -O0 on a 64-bit
+// target (#2468). A gcc given as $CC is not measured here. A division of the program's own by a value it cannot see,
+// or the runtime's by a base (dx_fmt_base), is libgcc's call in every
+// mode.
+
+/// Its argument read where the compiler cannot fold it.
+@export("fmt_wide")
+fn fmt_wide(a: u64) {
+    let b = (a as u128) * (a as u128) + (a as u128) + (a as u128)
+    // Halves by a shift: a u128 division is the runtime's
+    // dx_u128_divmod there, a division by a value, libgcc's.
+    let c = (0 - (a >> 1) as i64) - 1
+    let d = (0 - (b >> 1) as i128) - 1
+    println(f"{a} {b} {c} {d}")
+}
+
+fn main() => fmt_wide(18446744073709551615)
