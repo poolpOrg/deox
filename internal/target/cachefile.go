@@ -13,6 +13,11 @@ import "os"
 // link). A hard link puts tmp in place only where nothing is. On a file
 // system without hard links the entry is renamed into place, as it was
 // before; an empty entry, which no compiler writes, is replaced too.
+// On Windows the removal of tmp after the link fails while another
+// process holds the entry open without sharing its deletion: the file
+// is left beside the entry, unused, and the entry is as it should be.
+// What the cache rewrites on purpose, the records read whole and the
+// xcrun path found again, is renamed into place, not placed here.
 func PlaceCached(tmp, dst string) error {
 	err := linkFile(tmp, dst)
 	if err == nil {
