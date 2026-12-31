@@ -415,7 +415,12 @@ static void dx_note_panic(const char *msg, size_t len) {
  * While it is above 0, a panic tells the host at once and does not
  * unwind (dx_panic_interrupt): the interrupted code's cleanups, drops,
  * cells and held mutexes are on its own stack and in its own state, not
- * the handler's. */
+ * the handler's. The panic sets it back to 0: the handler it ends, and
+ * every one it interrupted, never reach their dx_interrupt_leave, and a
+ * host that goes on (after_panic) is out of every interrupt, where a
+ * panic unwinds again. A handler that lets interrupts in again and is
+ * interrupted nests: each enter's limit goes to its own leave, innermost
+ * first, and each interrupt stack holds the margin under its handler. */
 static volatile uint32_t dx_interrupt_depth;
 
 /* For an interrupt's entry, on the stack of its own whose lowest
@@ -440,7 +445,10 @@ void dx_interrupt_leave(uint64_t limit) {
 }
 
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
-	if (dx_interrupt_depth != 0) dx_panic_interrupt(dx_str_data(msg), (uint32_t)msg.len);
+	if (dx_interrupt_depth != 0) {
+		dx_interrupt_depth = 0;
+		dx_panic_interrupt(dx_str_data(msg), (uint32_t)msg.len);
+	}
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(dx_str_data(msg), msg.len);
 	dx_note_panic(dx_str_data(msg), msg.len);
@@ -450,7 +458,10 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 }
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
-	if (dx_interrupt_depth != 0) dx_panic_interrupt(msg, (uint32_t)__builtin_strlen(msg));
+	if (dx_interrupt_depth != 0) {
+		dx_interrupt_depth = 0;
+		dx_panic_interrupt(msg, (uint32_t)__builtin_strlen(msg));
+	}
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(msg, __builtin_strlen(msg));
 	dx_note_panic(msg, __builtin_strlen(msg));
@@ -487,6 +498,11 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	dx_drop_abandoned();
 	dx_cells_abandoned();
 	dx_collect_unwound(NULL);
+	/* The cleanups' chain too, whose pads are in the interrupted
+	 * frames: none is run, and a host that goes on (after_panic) is past
+	 * those frames, where a panic of its own would walk into them
+	 * (interruptnest.dx, #2447). */
+	dx_pads = NULL;
 	dx_panic_unwinding_len = 0;
 	dx_host_panic(msg, (size_t)len);
 }

@@ -1321,10 +1321,21 @@ two a panic, a failed check's or the stack overflow's, goes to
 code is not unwound. Its cleanups, drops, cells and held mutexes are
 its own, on its own stack, and are left as they are, as for the
 switch's panics. TestBoot ticks with main's stack all but used, under
-512 bytes left above the margin, and its last tick's handler panics
-while main holds a cleanup that does not run. The interrupts used
-1,432 to 1,680 bytes of the 12,288 on the three kernels, both
-backends, release and `-fast`, leaving the margin unwritten under them.
+900 bytes left above the margin, under the handler's own 1 KiB, and
+its last tick's handler panics while main holds a cleanup that does not
+run. The interrupts wrote 1,432 to 1,680 bytes of the 12,288 on the
+three kernels, both backends, release and `-fast`, leaving the margin
+unwritten under them. TestBootIrqSum holds the sums from each kernel's
+object, every mode, `-g` included: the entry's saves, the handler's
+deepest chain and the margin within the 12 KiB (9,928 to 11,680
+bytes), and the leaf budget with what the entry leaves on the
+interrupted stack within that stack's margin (7,952 to 7,992 of
+8,192). Its `-g` rows bound the frames of an unlinked object: a `-g`
+kernel does not link on amd64 or arm64 today (#2468). A handler that
+lets interrupts in again nests, each level calling the pair, and its
+stack holds the margin and every level's use at once; TestFreestanding's
+interruptnest.dx holds the limits coming back innermost first, and a
+host that goes on after a handler's panic being out of every interrupt.
 
 **What it does not do.**
 - **A policy of the program's own.** Priorities, or a task that sleeps

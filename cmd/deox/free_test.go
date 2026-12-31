@@ -138,6 +138,7 @@ func TestFreestanding(t *testing.T) {
 	fnValues, _ := filepath.Abs("testdata/freestanding/fnvalues.dx")
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	stackAgain, _ := filepath.Abs("testdata/freestanding/stackagain.dx")
+	interruptNest, _ := filepath.Abs("testdata/freestanding/interruptnest.dx")
 	collectAgain, _ := filepath.Abs("testdata/freestanding/collectagain.dx")
 	holdPanic, _ := filepath.Abs("testdata/freestanding/holdpanic.dx")
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
@@ -449,6 +450,21 @@ func TestFreestanding(t *testing.T) {
 						t.Logf("stackagain.dx: %s", strings.TrimSpace(out))
 					} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 || out != want {
 						t.Errorf("stackagain.dx ended with %v and printed:\n%s\nwant exit 3 and\n%s", err, out, want)
+					}
+				}
+				if c.name == runtime.GOARCH {
+					// runtime.dx_interrupt_enter and dx_interrupt_leave
+					// nested (#2447): each leave puts back its enter's
+					// limit, innermost first; a panic under the outer mark
+					// does not unwind main, whose cleanup does not run; and
+					// the host that goes on is out of every interrupt, so a
+					// panic in after_panic unwinds and its cleanup runs.
+					out, err := build(interruptNest, c.name+"-interruptnest", hooks)
+					const want = "limits back, innermost first: true\nhost: panic: in the outer handler\n"
+					if strings.Contains(out, "host: this compiler cannot go on after a panic") {
+						t.Logf("interruptnest.dx: %s", strings.TrimSpace(out))
+					} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 || !strings.HasPrefix(out, want) || !strings.Contains(out, "after the panic\nafter_panic's cleanup ran\nhost: panic: after the handler\n") || strings.Contains(out, "main's") {
+						t.Errorf("interruptnest.dx ended with %v and printed:\n%s\nwant exit 3, %q first, main's cleanup not run, and after_panic's panic unwinding its own", err, out, want)
 					}
 				}
 				if c.name == "no-cleanup" {

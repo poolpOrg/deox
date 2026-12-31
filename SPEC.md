@@ -2764,7 +2764,11 @@ copying, which is what a tracing collector would be needed for.
   margin is 8 KiB, the bound is 7,936 bytes: the margin also holds what
   an interrupt's entry saves on the stack it interrupts (std's
   runtime/switch runs the rest of an interrupt on a stack of its own,
-  #2447). Everything else is checked,
+  #2447; an entry that runs a handler written in deox on a stack of its
+  own calls it between runtime.dx_interrupt_enter and
+  dx_interrupt_leave, which give the handler's checks that stack's limit,
+  and a panic between them tells the host at once and does not unwind the
+  code interrupted). Everything else is checked,
   including every closure and every function reached indirectly. Both
   backends decide by this one rule; the LLVM backend, whose frames
   hold every aggregate in memory, checks a leaf after all when its
@@ -5862,7 +5866,8 @@ host calls and reads (docs/freestanding.md). An exported `@nopanic`
 function checks no stack on the way down (§6.1), so a freestanding
 `deox build` reports on standard error the stack it and its calls use
 at most below its caller, for the host to give it: an interrupt's
-handler runs on the stack it interrupts.
+handler runs on the stack it interrupts, unless its entry moves it to
+one of its own.
 A gap, as of 31 December 2026 (#2418): that bound is estimated from the
 source, and a callee the C compiler or LLVM inlines into a recursive
 `@bound(n)` body is counted in it once but paid at every level, so such

@@ -183,7 +183,7 @@ fn main() {
     irq_stack_paint()
     take_ticks(3)
     println("3 timer interrupts taken")
-    println(f"a tick taken with main's stack all but used: {deep_tick(512)}")
+    println(f"a tick taken with main's stack all but used: {deep_tick(900)}")
     unsafe { println(f"the handler's checks see its own stack: {handler_limit == ffi.address[u8](&irq_stack[0]) as u64}") }
     println(f"floats kept across 20 timer interrupts: {float_ticks(20)}")
     println(f"the interrupt stack: {irq_stack_used()} of {irq_stack_bytes} bytes used")
