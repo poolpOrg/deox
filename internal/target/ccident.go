@@ -104,12 +104,22 @@ func CCIdentity(cc string) string {
 			return id + "\x00xcrun: no " + tool
 		}
 		id += "\x00" + fileIdentity(behind)
+	}
+	if xcrun != "" || appleHost {
 		for _, sdk := range xcodeSDKs() {
 			id += "\x00SDK " + sdkIdentity(sdk)
 		}
 	}
 	return id
 }
+
+// appleHost says that compilers here may take an SDK of their own
+// choosing: on macOS a clang that is no shim, Homebrew's, is built with
+// the Command Line Tools' SDK as its default sysroot, which their update
+// replaces under the same compiler file. There every compiler's identity
+// holds the SDKs a shim's does, and the Command Line Tools' too, read
+// as for a shim, with no process (asm's review of #2458).
+var appleHost = runtime.GOOS == "darwin"
 
 // sdkIdentity is the SDK at dir, its links followed (MacOSX.sdk names
 // MacOSX15.2.sdk), with the version its SDKSettings.json gives and when
@@ -168,23 +178,30 @@ func developerDir() string {
 	return d
 }
 
-// xcodeSDKs are the SDKs of the developer directory a shim runs from:
-// each platform's in an Xcode, the Command Line Tools' own, each once
+// xcodeSDKs are the SDKs of the developer directory a shim runs from,
+// each platform's in an Xcode and the Command Line Tools' own, and on
+// an Apple host the Command Line Tools' wherever they are not that
+// directory, the default sysroot of a clang that is no shim: each once
 // by its real path, sorted. Every one is in the key, whichever a build
 // uses: the key is the compiler's, and the --sdk a compile passes is in
 // its flags.
 func xcodeSDKs() []string {
-	dev := developerDir()
-	if dev == "" {
-		return nil
+	var devs []string
+	if dev := developerDir(); dev != "" {
+		devs = append(devs, dev)
+	}
+	if appleHost && commandLineTools != "" {
+		devs = append(devs, commandLineTools)
 	}
 	var dirs []string
-	for _, pattern := range []string{
-		filepath.Join(dev, "Platforms", "*.platform", "Developer", "SDKs", "*.sdk"),
-		filepath.Join(dev, "SDKs", "*.sdk"),
-	} {
-		m, _ := filepath.Glob(pattern)
-		dirs = append(dirs, m...)
+	for _, dev := range devs {
+		for _, pattern := range []string{
+			filepath.Join(dev, "Platforms", "*.platform", "Developer", "SDKs", "*.sdk"),
+			filepath.Join(dev, "SDKs", "*.sdk"),
+		} {
+			m, _ := filepath.Glob(pattern)
+			dirs = append(dirs, m...)
+		}
 	}
 	seen := map[string]bool{}
 	var out []string
@@ -242,7 +259,9 @@ func shimOf(path string) (xcrun, tool string) {
 // none. xcodeDefaults are the Xcodes xcrun falls back to without either.
 var (
 	xcodeSelectLink = darwinOnly("/var/db/xcode_select_link")
-	xcodeDefaults   = []string{darwinOnly("/Applications/Xcode.app"), darwinOnly("/Library/Developer/CommandLineTools")}
+	xcodeDefaults   = []string{darwinOnly("/Applications/Xcode.app"), commandLineTools}
+	// commandLineTools is where the Command Line Tools are installed.
+	commandLineTools = darwinOnly("/Library/Developer/CommandLineTools")
 )
 
 func darwinOnly(path string) string {

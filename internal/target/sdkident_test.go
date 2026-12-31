@@ -98,10 +98,32 @@ func TestCCIdentityHoldsTheSDK(t *testing.T) {
 	if k := key(); k == v153 {
 		t.Errorf("an SDK written again in place keeps its key")
 	}
+	t.Setenv("SDKROOT", "")
+	// On an Apple host a compiler that is no shim, Homebrew's clang, has
+	// the Command Line Tools' SDK for its default sysroot: their SDK
+	// updated changes its key too. Elsewhere it is not looked for.
+	savedApple, savedCLT := appleHost, commandLineTools
+	t.Cleanup(func() { appleHost, commandLineTools = savedApple, savedCLT })
+	commandLineTools = filepath.Join(t.TempDir(), "CommandLineTools")
+	cltSDK := filepath.Join(commandLineTools, "SDKs", "MacOSX15.2.sdk")
+	sdk(cltSDK, "15.2")
+	appleHost = false
+	ForgetCCIdentities()
+	notApple := key()
+	sdk(cltSDK, "15.4")
+	if k := key(); k != notApple {
+		t.Errorf("off an Apple host the Command Line Tools' SDK is in a compiler's key")
+	}
+	appleHost = true
+	onApple := key()
+	sdk(cltSDK, "15.5")
+	if k := key(); k == onApple {
+		t.Errorf("on an Apple host the Command Line Tools' SDK updated keeps the key of a compiler that is no shim")
+	}
+	appleHost = false
 	if _, err := os.Stat(ran); err == nil {
 		t.Errorf("a compiler that is no shim was run for its key")
 	}
-	t.Setenv("SDKROOT", "")
 
 	// A shim: the SDKs of the Xcode it runs from, found by xcode-select's
 	// link, an Xcode's platforms' and the Command Line Tools' own.
@@ -110,6 +132,7 @@ func TestCCIdentityHoldsTheSDK(t *testing.T) {
 	if err := os.WriteFile(clang, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	commandLineTools = ""
 	savedLink, savedDefaults, savedDir := xcodeSelectLink, xcodeDefaults, shimDir
 	t.Cleanup(func() { xcodeSelectLink, xcodeDefaults, shimDir = savedLink, savedDefaults, savedDir })
 	xcodes := t.TempDir()
