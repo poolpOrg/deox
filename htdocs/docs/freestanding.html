@@ -1203,11 +1203,34 @@ registers are saved. It calls <code>pick</code> there through
 <code>sym(pick.unchecked)</code>, the entry that does not check its bound: a check
 there would hold the interrupt stack's frame to the interrupted
 context's limit, another stack's. What vouches for the room instead is
-the sum of the frames the compilers report (<code>TestSwitchIrqSum</code>): what
-runs on the interrupt stack, <code>pick</code>, <code>runtime.dx_context_switch</code> and
-the overrun's panic, is at most 464 bytes on the M33 and 560 on
-riscv32, and the deepest an interrupt was seen to write is 40 and 56
-(<code>TestSwitchDeepContext</code>). <code>pick</code>'s bound, which the build prints, is
+the sum of the frames the compilers report (<code>TestSwitchIrqSum</code>, in
+every mode a none build is made in, both backends): what runs on the
+interrupt stack, <code>pick</code>, <code>runtime.dx_context_switch_irq</code> and an
+interrupt-time panic, is at most 160 bytes on the M33 and 176 on
+riscv32 in a release build, 240 on both in a <code>-g</code> one, and the deepest
+an interrupt was seen to write is 40 and 56 (<code>TestSwitchDeepContext</code>).</p>
+<p><strong>A panic in the interrupt</strong> does not unwind the context it
+interrupted (#2447): the overrun's, and <code>runtime.dx_context_switch_irq</code>'s
+for a <code>runtime.Context</code> of another layout or no memory for a context's
+first state, are told to the host at once
+(<code>runtime.dx_panic_interrupt</code>), as <code>-DDX_PANIC_NO_CLEANUP</code> tells it.
+The interrupted context's cleanups and drops are its own, on its own
+stack, and do not run on the interrupt's; nor does a collection. So
+the program ends with that context's frames as they were: a secret
+they hold is not wiped, by its drop or by the panic's scrub, which the
+board hosts do not call, and which a host that goes on and calls
+<code>dx_panic_scrub</code> runs over the interrupt stack, where the panic was,
+not over the context's (<code>TestSwitchPanicInInterrupt</code>, a context
+holding a cleanup that would print, a secret whose wipe would, and a
+chain 2,000 links deep). A host that goes on after it finds the
+runtime's lists let go, as after <code>-DDX_PANIC_NO_CLEANUP</code>'s panic, and
+its next panic told with no cleanup of the abandoned frames run
+(<code>TestFreestanding</code>'s irqpanicpads.dx). What the interrupt cut in the
+middle is not mended, though: a panic at a call leaves no root's push,
+no reference count's update and no block of the allocator half done,
+and an interrupt can. A host that goes on after an interrupt's panic
+starts its program afresh rather than going on in the interrupted
+context. <code>pick</code>'s bound, which the build prints, is
 6,384 bytes (<code>TestSwitchPickBound</code>): an estimate from the source, which
 no longer has to fit any margin.</p>
 <p>The package's interrupt stack is 2 KiB (<code>switch.interrupt_stack_bytes</code>):
