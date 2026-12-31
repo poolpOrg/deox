@@ -22,10 +22,10 @@ const pickBound = 6384
 // std/runtime/switch's pick, which its interrupt entries call on the
 // interrupted context's stack, inside the runtime's margin under it
 // (docs/freestanding.md, "A ready-made switch", #2374): the figure the
-// document gives, and below the freestanding margin, 8 KiB
-// (framesplit.FreeMargin), on the Cortex-M33 and riscv32 and with both
-// backends. The bound is the build's from the source (internal/cgen,
-// leaf.go), so it is the same on each.
+// document gives, and below the freestanding margin, 8 KiB or
+// $DEOX_CFLAGS's (framesplit.FreeMargin), on the Cortex-M33 and
+// riscv32 and with both backends. The bound is the build's from the
+// source (internal/cgen, leaf.go), so it is the same on each.
 func TestSwitchPickBound(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("no clang")
@@ -34,7 +34,9 @@ func TestSwitchPickBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	margin := framesplit.FreeMargin(nil)
+	// The margin the program is built with: $DEOX_CFLAGS's, as the
+	// build reads it, else 8 KiB.
+	margin := framesplit.FreeMargin(strings.Fields(os.Getenv("DEOX_CFLAGS")))
 	line := regexp.MustCompile(`deox: runtime_switch_pick is @nopanic and checks no stack: it and its calls use at most (\d+) bytes below its caller\n`)
 	for _, tg := range []string{"none-cortexm33/arm", "none-esp32c3/riscv32"} {
 		t.Run(tg, func(t *testing.T) {
