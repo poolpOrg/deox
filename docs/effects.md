@@ -200,8 +200,11 @@ whose stack check can panic, and its stack is not counted. A method
 called through a bound is the type's own method: a method that is not
 a leaf reaches its own prologue check, and the build stops with an
 internal error ("frame estimate: … reaches …, which checks the
-stack"). Both are to join the tree at the call that names the function
-or the type.
+stack"). Until that is fixed, a method that is not a leaf has no path
+in a `@nopanic` or `@realtime` function: through an interface value
+the checker refuses it, and through a bound the build stops (#2418).
+Both are to join the tree at the call that names the function or the
+type.
 Its calls form a tree whose frames have a bound, computed as `leaf.go`
 bounds an unchecked function's: twice every parameter and local, four
 times every aggregate an expression makes, 32 bytes an expression.
@@ -1167,7 +1170,7 @@ most `n` rounds:
 
 ```
 @realtime
-fn settle(state: mut Filter) -> f32 {
+fn settle[S: Solver](state: mut S) -> f32 {
     let mut err = state.error()
     @bound(16) while err > eps {
         err = state.refine()

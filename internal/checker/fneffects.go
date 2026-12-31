@@ -636,5 +636,5 @@ func derefNamed(t types.Type) (*types.Named, bool) {
 // to join the tree at the call that names it (#2418's next step).
 func (e *effectsPass) indirectTrap(ef *effectFunc, x *ast.CallExpr, what string) {
 	ef.trap(x.At, "calls "+what+", whose stack it does not bound and whose method checks the stack, which can panic",
-		"take the value as a type parameter bounded by the interface, [T: I](v: mut T), so that the call is the type's own method")
+		"take the value as a type parameter bounded by the interface, [T: I](v: mut T), so that the call is the type's own method; until #2418's next change, a method that is not a leaf has no @nopanic path: called so, the build stops with an internal error")
 }
