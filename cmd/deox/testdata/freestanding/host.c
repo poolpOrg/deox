@@ -267,7 +267,7 @@ __attribute__((noreturn)) void host_longjmp(void **buf);
 #define HOST_FP_SAVE ""
 #define HOST_FP_LOAD ""
 #endif
-__asm__(".text\n.p2align 2\n.globl host_setjmp\n.type host_setjmp, %function\nhost_setjmp:\n"
+__asm__(".pushsection .text\n.p2align 2\n.globl host_setjmp\n.type host_setjmp, %function\nhost_setjmp:\n"
 	"\tstp x19, x20, [x0, #0]\n\tstp x21, x22, [x0, #16]\n\tstp x23, x24, [x0, #32]\n"
 	"\tstp x25, x26, [x0, #48]\n\tstp x27, x28, [x0, #64]\n\tstp x29, x30, [x0, #80]\n"
 	"\tmov x16, sp\n\tstr x16, [x0, #96]\n" HOST_FP_SAVE "\tmov w0, #0\n\tret\n"
@@ -276,7 +276,7 @@ __asm__(".text\n.p2align 2\n.globl host_setjmp\n.type host_setjmp, %function\nho
 	"\tldp x19, x20, [x0, #0]\n\tldp x21, x22, [x0, #16]\n\tldp x23, x24, [x0, #32]\n"
 	"\tldp x25, x26, [x0, #48]\n\tldp x27, x28, [x0, #64]\n\tldp x29, x30, [x0, #80]\n"
 	"\tldr x16, [x0, #96]\n\tmov sp, x16\n" HOST_FP_LOAD "\tmov w0, #1\n\tret\n"
-	".size host_longjmp, . - host_longjmp\n");
+	".size host_longjmp, . - host_longjmp\n.popsection\n");
 #else
 /* Each register in a slot of eight bytes, whatever XLEN is. */
 #if __riscv_xlen == 64
@@ -300,12 +300,12 @@ __asm__(".text\n.p2align 2\n.globl host_setjmp\n.type host_setjmp, %function\nho
 #else
 #define HOST_FREGS(X)
 #endif
-__asm__(".text\n.p2align 2\n.globl host_setjmp\n.type host_setjmp, @function\nhost_setjmp:\n"
+__asm__(".pushsection .text\n.p2align 2\n.globl host_setjmp\n.type host_setjmp, @function\nhost_setjmp:\n"
 	HOST_REGS(HOST_RS) HOST_FREGS(HOST_FS) "\tli a0, 0\n\tret\n"
 	".size host_setjmp, . - host_setjmp\n"
 	".p2align 2\n.globl host_longjmp\n.type host_longjmp, @function\nhost_longjmp:\n"
 	HOST_REGS(HOST_RL) HOST_FREGS(HOST_FL) "\tli a0, 1\n\tret\n"
-	".size host_longjmp, . - host_longjmp\n");
+	".size host_longjmp, . - host_longjmp\n.popsection\n");
 #endif
 #endif
 #ifdef HOST_GOES_ON
