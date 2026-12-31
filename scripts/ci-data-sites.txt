@@ -47,7 +47,9 @@ library cmd/deox/dbgniche_test.go TestGDBNiche
 library cmd/deox/deadlockdump_test.go TestDeadlockDumpASan
 library cmd/deox/debugger_test.go typesProgram
 library cmd/deox/debugger_test.go typesProgramLLVM
+library cmd/deox/debugkey_test.go TestDebugMapsKeepProgramsApart
 library cmd/deox/debugkey_test.go TestDebugObjectsOneContent
+library cmd/deox/debugkey_test.go TestDebugMapsNotGivenToTCC
 library cmd/deox/deepcollect_test.go TestDeepCollectWasi
 library cmd/deox/droppanic_test.go TestDropPanicOnce
 library cmd/deox/errno_test.go buildFile

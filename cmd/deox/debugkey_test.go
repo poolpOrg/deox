@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ import (
 // compiler ran in. Under both backends, for DEOX_CFLAGS=-g, -g, and -g
 // -trimpath.
 func TestDebugObjectsOneContent(t *testing.T) {
-	slow(t, "eighteen builds, each compiling every object")
+	slow(t, "twenty-seven builds, each compiling every object")
 	t.Parallel()
 	std, err := filepath.Abs("../../std")
 	if err != nil {
@@ -41,15 +42,25 @@ func TestDebugObjectsOneContent(t *testing.T) {
 		{"g", nil, []string{"-g"}},
 		{"trimpath", nil, []string{"-g", "-trimpath"}},
 	}
-	for _, backend := range []string{"c", "llvm"} {
+	// The C backend with the system's cc and with clang: the maps are
+	// read the same by both, the later one winning where two match.
+	for _, backend := range []string{"c", "c-clang", "llvm"} {
 		for _, m := range modes {
 			t.Run(backend+"/"+m.name, func(t *testing.T) {
 				t.Parallel()
-				if backend == "llvm" {
+				var ccEnv []string
+				switch backend {
+				case "llvm":
 					if _, err := llvmClang(); err != nil {
 						t.Skipf("no clang for the LLVM backend: %v", err)
 					}
+				case "c-clang":
+					if _, err := exec.LookPath("clang"); err != nil {
+						t.Skip("no clang")
+					}
+					ccEnv = []string{"CC=clang"}
 				}
+				be := strings.TrimSuffix(backend, "-clang")
 				root := t.TempDir()
 				cache := filepath.Join(root, "cache")
 				here := filepath.Join(root, "a")
@@ -64,10 +75,10 @@ func TestDebugObjectsOneContent(t *testing.T) {
 					for _, sub := range []string{"obj", "rt", "bin"} {
 						os.RemoveAll(filepath.Join(cache, sub))
 					}
-					args := append(append([]string{"build", "-backend=" + backend}, m.flags...), "-o", filepath.Join(root, "prog"+string(rune('0'+i))), prog)
+					args := append(append([]string{"build", "-backend=" + be}, m.flags...), "-o", filepath.Join(root, "prog"+string(rune('0'+i))), prog)
 					cmd := exec.Command(driver(t), args...)
 					cmd.Dir = wd
-					cmd.Env = append(append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "TMPDIR="+wd), m.env...)
+					cmd.Env = append(append(append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "TMPDIR="+wd), m.env...), ccEnv...)
 					if out, err := cmd.CombinedOutput(); err != nil {
 						t.Fatalf("%v in %s: %v\n%s", args, wd, err, out)
 					}
@@ -116,5 +127,111 @@ func TestDebugObjectsOneContent(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestDebugMapsKeepProgramsApart: mapping the directories out of the
+// debug information does not make two programs one (#2417, the leader's
+// review). Two different programs, each main.dx in a directory of its
+// own, are built from there into one cache, with every way of asking for
+// debug information: each program prints its own line.
+func TestDebugMapsKeepProgramsApart(t *testing.T) {
+	t.Parallel()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []struct {
+		name  string
+		env   []string
+		flags []string
+	}{
+		{"cflags", []string{"DEOX_CFLAGS=-g"}, nil},
+		{"g", nil, []string{"-g"}},
+		{"trimpath", nil, []string{"-g", "-trimpath"}},
+	} {
+		t.Run(m.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			cache := filepath.Join(root, "cache")
+			for _, word := range []string{"first", "second"} {
+				dir := filepath.Join(root, word)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte("fn main() {\n    println(\""+word+"\")\n}\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				bin := filepath.Join(dir, "prog")
+				args := append(append([]string{"build"}, m.flags...), "-o", bin, "main.dx")
+				cmd := exec.Command(driver(t), args...)
+				cmd.Dir = dir
+				cmd.Env = append(append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "TMPDIR="+dir), m.env...)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%v in %s: %v\n%s", args, dir, err, out)
+				}
+				out, err := exec.Command(bin).CombinedOutput()
+				if err != nil || string(out) != word+"\n" {
+					t.Errorf("the program of %s printed %q (%v), want %q: it was given another's object", dir, out, err, word+"\n")
+				}
+			}
+		})
+	}
+}
+
+// TestDebugMapsNotGivenToTCC: a fast build whose $DEOX_CFLAGS asks for
+// debug information hands tcc no path map (#2417, the leader's review).
+// tcc is given only the -D, -U and -I flags and -pthread
+// (target.TCCFlags), so its objects carry no debug information and no
+// path. A stand-in tcc that refuses -fdebug-prefix-map, and -g with it,
+// compiles what it is given with cc and logs each run; the build must
+// end well, and the log must hold neither. Where the driver does not
+// use tcc at all, the log is empty, and the test says so.
+func TestDebugMapsNotGivenToTCC(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("tcc is used for ELF hosts, and the stand-in is a shell script")
+	}
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("no cc")
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := filepath.Abs("testdata/debug.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	log := filepath.Join(root, "tcc.log")
+	tcc := filepath.Join(root, "tcc")
+	script := `#!/bin/sh
+for a in "$@"; do
+	case "$a" in
+	-print-search-dirs) exit 1 ;;
+	-fdebug-prefix-map=*|-g|-g[0-9a-z]*) echo "refused $a" >> '` + log + `'; echo "tcc: error: invalid option -- '$a'" >&2; exit 1 ;;
+	esac
+done
+echo "ran $*" >> '` + log + `'
+exec cc "$@"
+`
+	if err := os.WriteFile(tcc, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(driver(t), "build", "-fast", "-o", filepath.Join(root, "prog"), prog)
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_TCC="+tcc, "DEOX_CFLAGS=-g", "TMPDIR="+root)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the fast build: %v\n%s", err, out)
+	}
+	data, _ := os.ReadFile(log)
+	if strings.Contains(string(data), "refused ") {
+		t.Errorf("tcc was handed a path map or -g:\n%s", data)
+	}
+	if strings.Count(string(data), "ran ") == 0 {
+		t.Logf("the driver did not use tcc for this build: nothing was handed to it")
+	} else {
+		t.Logf("tcc compiled %d objects, without a path map", strings.Count(string(data), "ran "))
 	}
 }
