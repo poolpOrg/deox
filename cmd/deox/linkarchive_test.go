@@ -32,7 +32,13 @@ fn main() {
 // links again, under deox build and under deox run, whose record of the
 // program finds the libraries again before it runs it. Before, the key
 // held the flags alone, the same, and the program linked from the
-// archive before came back from the cache.
+// archive before came back from the cache. Two more rows:
+//   - unmodelled: the archive's directory given as -Wl,-L, which the
+//     search does not read: it finds no library, and the executable is
+//     linked every time, never one of the archive before (the leader's
+//     review of #2480);
+//   - relative: the directory given as DEOX_CFLAGS=-L lib1, relative to
+//     where deox runs (rename's review).
 func TestStaticArchiveRebuilds(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -47,7 +53,7 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range []string{"edited", "shadowing"} {
+	for _, row := range []string{"edited", "shadowing", "unmodelled", "relative"} {
 		for _, cmdName := range []string{"build", "run"} {
 			t.Run(row+"/"+cmdName, func(t *testing.T) {
 				t.Parallel()
@@ -59,7 +65,14 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 					}
 				}
 				pc := filepath.Join(root, "pkg-config")
-				script := "#!/bin/sh\ncase \" $* \" in *--libs*) printf '%s\\n' '-L" + lib0 + " -L" + lib1 + " -ldeoxown' ;; *--cflags*) printf '\\n' ;; *) ;; esac\nexit 0\n"
+				libs := "-L" + lib0 + " -L" + lib1 + " -ldeoxown"
+				switch row {
+				case "unmodelled":
+					libs = "-Wl,-L" + lib1 + " -ldeoxown"
+				case "relative":
+					libs = "-ldeoxown"
+				}
+				script := "#!/bin/sh\ncase \" $* \" in *--libs*) printf '%s\\n' '" + libs + "' ;; *--cflags*) printf '\\n' ;; *) ;; esac\nexit 0\n"
 				if err := os.WriteFile(pc, []byte(script), 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -90,7 +103,11 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 						keep = st.ModTime()
 					}
 				}
-				env := append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS=", "PKG_CONFIG="+pc)
+				cflags := ""
+				if row == "relative" {
+					cflags = "-L lib1"
+				}
+				env := append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS="+cflags, "PKG_CONFIG="+pc)
 				bin := filepath.Join(root, "prog.bin")
 				run := func() string {
 					t.Helper()
@@ -118,13 +135,13 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 				if got := run(); got != "1\n" {
 					t.Fatalf("the first %s printed %q, want \"1\\n\"", cmdName, got)
 				}
-				if row == "edited" {
-					archive(lib1, 2)
-				} else {
+				if row == "shadowing" {
 					archive(lib0, 2)
+				} else {
+					archive(lib1, 2)
 				}
 				if got := run(); got != "2\n" {
-					what := map[string]string{"edited": "replaced in place, its size and time kept", "shadowing": "put ahead of it along -L"}[row]
+					what := map[string]string{"edited": "replaced in place, its size and time kept", "shadowing": "put ahead of it along -L", "unmodelled": "replaced in place in a directory the search does not read", "relative": "replaced in place in a relative -L directory"}[row]
 					t.Errorf("after an archive was %s, deox %s printed %q, want \"2\\n\": the cache gave the program linked from the archive before", what, cmdName, got)
 				}
 			})

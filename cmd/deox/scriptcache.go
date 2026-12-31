@@ -115,7 +115,7 @@ func scriptLookup(key string) string {
 		}
 		return strings.Split(s, "\x1f")
 	}
-	if target.LinkInputs(split(parts[1]), split(parts[2]), parts[0]) != unhex(parts[3]) {
+	if now, complete := target.LinkInputs(split(parts[1]), split(parts[2]), parts[0]); !complete || now != unhex(parts[3]) {
 		return ""
 	}
 	bin := filepath.Join(cache, "bin", filepath.Base(strings.TrimSpace(name)))

@@ -2,6 +2,7 @@ package target
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -37,7 +38,8 @@ func TestLinkInputs(t *testing.T) {
 	file := touch("own.a", "o")
 	t.Setenv("LIBRARY_PATH", lp)
 	in := func(args []string, goos string) string {
-		return LinkInputs(args, []string{sys}, goos)
+		got, _ := LinkInputs(args, []string{sys}, goos)
+		return got
 	}
 	has := func(got, want string) {
 		t.Helper()
@@ -59,6 +61,16 @@ func TestLinkInputs(t *testing.T) {
 	// -l:FILE by its name; a library not found; an archive by its path.
 	has(in([]string{"-L" + b, "-l:libw.so.1"}, "linux"), "-l:libw.so.1 "+filepath.Join(b, "libw.so.1"))
 	has(in([]string{"-lnone"}, "linux"), "-lnone not found")
+	if _, complete := LinkInputs([]string{"-L" + b, "-lx", "-lnone"}, []string{sys}, "linux"); complete {
+		t.Errorf("a -l not found leaves the inputs complete: its executable would be kept")
+	}
+	if _, complete := LinkInputs([]string{"-L" + b, "-lx"}, []string{sys}, "linux"); !complete {
+		t.Errorf("every -l found, the inputs are not complete")
+	}
+	// -Xlinker -Bstatic as -Wl,-Bstatic; an object named by its path.
+	has(in([]string{"-L" + b, "-Xlinker", "-Bstatic", "-lx"}, "linux"), "-lx "+filepath.Join(b, "libx.a")+" 1 ")
+	obj := touch("own.o", "o")
+	has(in([]string{obj}, "linux"), "file "+obj+" 1 ")
 	has(in([]string{file}, "linux"), "file "+file+" 1 ")
 	// darwin's .tbd before .a in a directory; windows' import library.
 	has(in([]string{"-L" + a, "-ld"}, "darwin"), "-ld "+filepath.Join(a, "libd.tbd"))
@@ -92,4 +104,150 @@ func TestSearchDirs(t *testing.T) {
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("SearchDirs = %q, want %q", got, want)
 	}
+}
+
+// TestLinkInputsLinkerScript: a shared library that is a GNU ld script,
+// as glibc's libc.so and libm.so are, is held with what it names: an
+// archive it names (libc_nonshared.a) rewritten in place changes the
+// inputs, and a -l it names is found along the link's directories
+// (rename's review of #2480).
+func TestLinkInputsLinkerScript(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	nonshared := write("libq_nonshared.a", "a")
+	write("libq.so.1", "\x7fELF")
+	write("libr.so", "\x7fELF")
+	write("libq.so", "/* GNU ld script */\nOUTPUT_FORMAT(elf64-x86-64)\nGROUP ( "+filepath.Join(dir, "libq.so.1")+" "+nonshared+" AS_NEEDED ( -lr ) )\n")
+	args := []string{"-L" + dir, "-lq"}
+	before, complete := LinkInputs(args, nil, "linux")
+	if !complete || !strings.Contains(before, nonshared+" 1 ") || !strings.Contains(before, filepath.Join(dir, "libr.so")) || !strings.Contains(before, filepath.Join(dir, "libq.so.1")) {
+		t.Fatalf("a linker script's members are not held: %q", before)
+	}
+	st, _ := os.Stat(nonshared)
+	write("libq_nonshared.a", "b")
+	os.Chtimes(nonshared, st.ModTime(), st.ModTime())
+	if _, ok := changeTime(st); ok {
+		if after, _ := LinkInputs(args, nil, "linux"); after == before {
+			t.Errorf("an archive a linker script names, rewritten in place, keeps the inputs: %q", after)
+		}
+	}
+}
+
+// TestAbsLinkArgs: a relative -L directory and a file named by its path
+// are made absolute against the directory the link runs in; the rest
+// stays as written.
+func TestAbsLinkArgs(t *testing.T) {
+	got := AbsLinkArgs([]string{"-L", "lib", "-Llib2", "-L/abs", "own.a", "-lx", "-o", "out", "=sys"}, "/w")
+	want := []string{"-L", "/w/lib", "-L/w/lib2", "-L/abs", "/w/own.a", "-lx", "-o", "out", "=sys"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("AbsLinkArgs = %q, want %q", got, want)
+	}
+}
+
+// TestLinkerSearchDirs reads GNU ld's SEARCH_DIRs, a sysroot's "="
+// prefix, and ld64's -v list.
+func TestLinkerSearchDirs(t *testing.T) {
+	gnu := `SEARCH_DIR("=/usr/x86_64-pc-linux-gnu/lib64"); SEARCH_DIR("/usr/local/lib");`
+	if got := strings.Join(LinkerSearchDirs(gnu, "/sr"), " "); got != "/sr/usr/x86_64-pc-linux-gnu/lib64 /usr/local/lib" {
+		t.Errorf("GNU ld: %q", got)
+	}
+	if got := strings.Join(LinkerSearchDirs(gnu, ""), " "); got != "/usr/x86_64-pc-linux-gnu/lib64 /usr/local/lib" {
+		t.Errorf("GNU ld, no sysroot: %q", got)
+	}
+	ld64 := "@(#)PROGRAM:ld\nLibrary search paths:\n\t/usr/local/lib\n\t/sdk/usr/lib\nFramework search paths:\n\t/sdk/System/Library/Frameworks/\n"
+	if got := strings.Join(LinkerSearchDirs(ld64, ""), " "); got != "/usr/local/lib /sdk/usr/lib" {
+		t.Errorf("ld64: %q", got)
+	}
+}
+
+// TestLinkInputsAgreesWithTheLinker holds the model to the linker it
+// models, on the machine's own (each CI runner's: GNU ld, lld, ld64):
+// a link of an archive along two -L directories, the system's math
+// library and its threads, run with the linker's own trace (-Wl,-t),
+// must have read every file LinkInputs found, or what a linker script
+// it found names. A search rule that differs from the linker's is a red
+// row here, where in a build it would key the wrong file (the leader's
+// review of #2480).
+func TestLinkInputsAgreesWithTheLinker(t *testing.T) {
+	cc := HostCCEnv(OnPath)
+	if _, err := exec.LookPath(cc); err != nil {
+		t.Skipf("no %s", cc)
+	}
+	if _, err := exec.LookPath("ar"); err != nil {
+		t.Skipf("no %s", "ar")
+	}
+	dir := t.TempDir()
+	lib0, lib1 := filepath.Join(dir, "lib0"), filepath.Join(dir, "lib1")
+	for _, d := range []string{lib0, lib1} {
+		os.MkdirAll(d, 0o755)
+	}
+	run := func(name string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s %v: %v\n%s", name, args, err, out)
+		}
+	}
+	os.WriteFile(filepath.Join(dir, "own.c"), []byte("int deox_own(void) { return 1; }\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "m.c"), []byte("int deox_own(void);\nint main(void) { return deox_own() - 1; }\n"), 0o644)
+	run(cc, "-c", "-o", filepath.Join(dir, "own.o"), filepath.Join(dir, "own.c"))
+	run("ar", "rcs", filepath.Join(lib1, "libdeoxown.a"), filepath.Join(dir, "own.o"))
+	args := []string{"-L" + lib0, "-L" + lib1, "-ldeoxown", "-lm"}
+	if goos := Host().Resolve().OS; goos != "darwin" && goos != "windows" {
+		args = append(args, "-lpthread")
+	}
+	goos := Host().Resolve().OS
+	sys := LinkSearchDirs([]string{cc}, nil, goos)
+	found := resolveLinks(args, sys, goos)
+	cmd := exec.Command(cc, append(append([]string{"-o", filepath.Join(dir, "a.out"), filepath.Join(dir, "m.c")}, args...), "-Wl,-t")...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("the link: %v\n%s", err, out)
+	}
+	read := map[string]bool{}
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.TrimSpace(line)
+		// "lib.a(member.o)" and lld's "lib.a(member.o)"; ld64 "[n] path".
+		if i := strings.LastIndex(f, "("); i > 0 && strings.HasSuffix(f, ")") {
+			f = f[:i]
+		}
+		if i := strings.Index(f, "] "); strings.HasPrefix(f, "[") && i > 0 {
+			f = f[i+2:]
+		}
+		if f == "" {
+			continue
+		}
+		read[canon(f)] = true
+	}
+	for _, in := range found {
+		if in.path == "" {
+			t.Errorf("%s: the link took it and LinkInputs found none (sys %q)", in.flag, sys)
+			continue
+		}
+		if read[canon(in.path)] {
+			continue
+		}
+		// A linker script: lld names what it read through it, not the
+		// script, and a member under AS_NEEDED is read only when needed.
+		ok := false
+		for _, m := range scriptMembers(in.path, linkDirs(args, sys), goos) {
+			ok = ok || read[canon(m)]
+		}
+		if !ok {
+			t.Errorf("%s: LinkInputs found %s, which the linker did not read; it read:\n%s", in.flag, in.path, out)
+		}
+	}
+}
+
+// canon is a path as one file: cleaned, its links followed.
+func canon(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
 }

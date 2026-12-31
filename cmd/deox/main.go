@@ -1116,11 +1116,24 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if usedTCC && tccLib != "" {
 		linkWith = append(linkWith, tccLib)
 	}
-	linkSys := linkSearchDirs(tc.cc, cflags, cache)
-	inputs := target.LinkInputs(linkWith, linkSys, tc.target.Resolve().OS)
+	// Relative paths as the link reads them, from where deox runs, so
+	// that the key and deox run's record name the files wherever a lookup
+	// runs from (rename's review of #2480).
+	if wd, err := os.Getwd(); err == nil {
+		linkWith = target.AbsLinkArgs(linkWith, wd)
+	}
+	linkSys := linkSearchDirs(tc.cc, cflags, tc.target.Resolve().OS, cache)
+	inputs, linkComplete := target.LinkInputs(linkWith, linkSys, tc.target.Resolve().OS)
 	lastLink = linkRecord{args: linkWith, sys: linkSys, goos: tc.target.Resolve().OS, inputs: inputs}
 	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append(append([]string{}, cflags...), tc.link...), hardLD...), guiLD...), strings.Join(objects, " "), strings.Join(append(append(append([]string{}, libFlags...), pkgCFlags...), linkArgs...), " ")+"\x00"+inputs)+tc.target.ExeSuffix())
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
+	if !linkComplete {
+		// A library the link takes that the search did not find (its
+		// model of the linker's is short there): an executable keyed by
+		// it would not see it replaced. Linked every time, not kept
+		// (#2475, the leader's review of #2480).
+		cached = ""
+	}
 	if depCache != nil && slices.ContainsFunc(objects, func(o string) bool { return strings.HasPrefix(o, dir+string(filepath.Separator)) }) {
 		// An object left out of the cache, in the build's own directory
 		// (#2426, DepCache.Uncached): an executable keyed by its path,
@@ -1667,31 +1680,30 @@ type linkRecord struct {
 
 var lastLink linkRecord
 
-// linkSearchDirs are the library directories cc, the compiler and its
-// leading arguments, searches under flags (`-print-search-dirs`), kept
-// in cache's cc directory by the compiler's identity and the flags, as
-// ccIsClang keeps its answer: one process the first time, none after.
-// None when the compiler does not say (zig cc), and then the link's own
-// -L directories alone are searched.
-func linkSearchDirs(cc, flags []string, cache string) []string {
-	key := sha256.Sum256([]byte(target.CCIdentity(cc[0]) + "\x00" + strings.Join(cc[1:], "\x00") + "\x00\x00" + strings.Join(flags, "\x00")))
+// linkSearchDirs are the directories after the -L ones that a link by
+// cc, the compiler and its leading arguments, searches under flags
+// (target.LinkSearchDirs: the compiler's and the linker's own), kept in
+// cache's cc directory by the compiler's identity and the flags, as
+// ccIsClang keeps its answer: two processes the first time, none after.
+// None when neither says, and then not kept.
+func linkSearchDirs(cc, flags []string, goos, cache string) []string {
+	key := sha256.Sum256([]byte(target.CCIdentity(cc[0]) + "\x00" + strings.Join(cc[1:], "\x00") + "\x00\x00" + strings.Join(flags, "\x00") + "\x00\x00" + goos))
 	dir := filepath.Join(cache, "cc")
-	saved := filepath.Join(dir, hex.EncodeToString(key[:16])+".searchdirs")
+	saved := filepath.Join(dir, hex.EncodeToString(key[:16])+".linkdirs")
 	if b, err := os.ReadFile(saved); err == nil {
-		return target.SearchDirs(string(b))
+		return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	}
-	args := append(append(append([]string{}, cc[1:]...), flags...), "-print-search-dirs")
-	out, err := exec.Command(cc[0], args...).Output()
-	if err != nil || len(target.SearchDirs(string(out))) == 0 {
+	dirs := target.LinkSearchDirs(cc, flags, goos)
+	if len(dirs) == 0 {
 		// Not kept: a compiler that does not answer now may later.
 		return nil
 	}
 	os.MkdirAll(dir, 0o755)
 	tmp := fmt.Sprintf("%s.%d", saved, os.Getpid())
-	if os.WriteFile(tmp, out, 0o644) == nil {
+	if os.WriteFile(tmp, []byte(strings.Join(dirs, "\n")+"\n"), 0o644) == nil {
 		os.Rename(tmp, saved)
 	}
-	return target.SearchDirs(string(out))
+	return dirs
 }
 
 // unitBitcode returns the LLVM backend's C unit compiled to bitcode by
