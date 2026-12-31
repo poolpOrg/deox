@@ -14,7 +14,7 @@ import "os"
 // system without hard links the entry is renamed into place, as it was
 // before; an empty entry, which no compiler writes, is replaced too.
 func PlaceCached(tmp, dst string) error {
-	err := os.Link(tmp, dst)
+	err := linkFile(tmp, dst)
 	if err == nil {
 		os.Remove(tmp)
 		return nil
@@ -27,3 +27,7 @@ func PlaceCached(tmp, dst string) error {
 	}
 	return os.Rename(tmp, dst)
 }
+
+// linkFile is os.Link, and a test's stand-in for a file system without
+// hard links.
+var linkFile = os.Link

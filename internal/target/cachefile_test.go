@@ -1,6 +1,7 @@
 package target
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,7 +9,8 @@ import (
 
 // TestPlaceCached: the first entry put at a name stays, whatever a second
 // build puts after it, and the second's file goes; an empty entry is
-// replaced; a name with nothing at it takes the file (#2415).
+// replaced; a name with nothing at it takes the file (#2415). Where the
+// file system makes no hard link, the file is renamed into place.
 func TestPlaceCached(t *testing.T) {
 	dir := t.TempDir()
 	put := func(name, text string) string {
@@ -57,5 +59,25 @@ func TestPlaceCached(t *testing.T) {
 	}
 	if got := read(empty); got != "filled" {
 		t.Errorf("an empty entry was kept: it holds %q", got)
+	}
+	// No hard links (FAT, some network and FUSE file systems): renamed
+	// into place, over what is there, as before #2415.
+	linkFile = func(string, string) error { return &os.LinkError{Op: "link", Err: errors.ErrUnsupported} }
+	defer func() { linkFile = os.Link }()
+	nolink := filepath.Join(dir, "nolink.o")
+	if err := PlaceCached(put("d.tmp", "renamed"), nolink); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(nolink); got != "renamed" {
+		t.Errorf("without hard links, the entry holds %q", got)
+	}
+	if err := PlaceCached(put("e.tmp", "over it"), nolink); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(nolink); got != "over it" {
+		t.Errorf("without hard links, a second file is renamed over the first; the entry holds %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "e.tmp")); !os.IsNotExist(err) {
+		t.Errorf("the renamed file is left under its own name: %v", err)
 	}
 }
