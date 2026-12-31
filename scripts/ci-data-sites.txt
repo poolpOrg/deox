@@ -180,6 +180,7 @@ data internal/cgen/cgen_test.go TestWordcount
 library internal/cgen/complex_vector_test.go TestComplexVectorLength
 library internal/cgen/compress_test.go compressInputs
 library internal/cgen/compress_test.go TestCompressionRejects
+library internal/cgen/constconv_test.go TestConstConversions
 library internal/cgen/consts_test.go TestScalarConstants
 library internal/cgen/cover_test.go TestCoverAddsOnly
 library internal/cgen/cover_test.go TestCoverOwnership
