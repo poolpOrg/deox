@@ -1490,11 +1490,17 @@ the same way.</li>
 what they printed, with no assembly file compiled or linked.</p>
 <p><em>The last part is done:</em> each kernel takes timer interrupts through
 an entry written in deox. <code>timer_entry</code> in each boot_ARCH.dx is an
-<code>extern "interrupt"</code> function: it saves the registers a function
-under C's convention may change, the vector and floating-point ones
-among them since the handler is compiled code that may use them,
-calls the handler by <code>sym</code>, restores them and returns as the
-architecture returns from an interrupt. The handler, <code>on_timer</code> in
+<code>extern "interrupt"</code> function: it moves to a stack of its own, the
+kernel's <code>irq_stack</code>, leaving on the interrupted one only the two or
+three registers it needs for the move. There it saves the registers a
+function under C's convention may change, the vector and
+floating-point ones among them since the handler is compiled code that
+may use them. It calls the handler by <code>sym</code> between
+<code>runtime.dx_interrupt_enter</code> and <code>runtime.dx_interrupt_leave</code>, which
+give the handler's checks that stack's limit (docs/freestanding.md,
+"An interrupt's stack", #2447). Then it restores them, takes the
+interrupted stack back and returns as the architecture returns from
+an interrupt. The handler, <code>on_timer</code> in
 kernel.dx, is an exported deox function: it counts the interrupt
 and has the machine raise the next. main takes three and goes on.</p>
 <ul>
