@@ -40,15 +40,20 @@ const tempBuildDir = "deox-build"
 
 // debugInfoAsked says whether the compiler's flags ask for debug
 // information: a -g form (-g, -g3, -ggdb, -gdwarf-4,
-// -gline-tables-only), the last one's word, -g0 taking it back. -gz,
-// -gsplit-dwarf's companion forms and -gno-... options say how, not
-// whether.
+// -gline-tables-only), the last one's word, -g0 taking it back and
+// -gtoggle turning it over. -gz, -gsplit-dwarf's companion forms and
+// -gno-... options say how, not whether. A -g option it does not know
+// (-grecord-gcc-switches, -gstrict-dwarf) is read as asking: an answer
+// of yes that is wrong costs nothing, the maps then changing nothing
+// and the bitcode read from standard input as any other.
 func debugInfoAsked(flags []string) bool {
 	on := false
 	for _, f := range flags {
 		switch {
 		case f == "-g0":
 			on = false
+		case f == "-gtoggle":
+			on = !on
 		case !strings.HasPrefix(f, "-g"), strings.HasPrefix(f, "-gz"), strings.HasPrefix(f, "-gno-"), f == "-gcolumn-info", f == "-gsplit-dwarf", f == "-gpubnames", f == "-ggnu-pubnames":
 		default:
 			on = true

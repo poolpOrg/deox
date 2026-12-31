@@ -235,3 +235,49 @@ exec cc "$@"
 		t.Logf("tcc compiled %d objects, without a path map", strings.Count(string(data), "ran "))
 	}
 }
+
+// TestDebugFlagsKeepRelativePaths: a relative path in $DEOX_CFLAGS is
+// read from where the user stands in every compile of a build that asks
+// for debug information, the LLVM backend's bitcode of the C unit among
+// them, which is read from standard input for its name (#2417, rename's
+// review: compiled in the build's directory, it found no inc/pre.h, and
+// the driver compiled the unit with cc instead, saying nothing).
+func TestDebugFlagsKeepRelativePaths(t *testing.T) {
+	t.Parallel()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := filepath.Abs("testdata/debug.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
+			if backend == "llvm" {
+				if _, err := llvmClang(); err != nil {
+					t.Skipf("no clang for the LLVM backend: %v", err)
+				}
+			}
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, "inc"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "inc", "pre.h"), []byte("#define DX_TEST_PRE 1\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", filepath.Join(root, "prog"), prog)
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS=-g -include inc/pre.h")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("a build with -include inc/pre.h, relative to %s: %v\n%s", root, err, out)
+			}
+			// A bitcode compile that fails leaves the C unit to cc, with
+			// no word: the bitcode must be in the cache.
+			if bc, _ := filepath.Glob(filepath.Join(root, "cache", "obj", "*.bc")); backend == "llvm" && len(bc) == 0 {
+				t.Errorf("the C unit's bitcode was not built: its compile did not find inc/pre.h, relative to %s", root)
+			}
+		})
+	}
+}

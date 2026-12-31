@@ -6238,8 +6238,9 @@ docs/mobile.md's later steps.
   information asked for in `$DEOX_CFLAGS` (`-g`) of a build that is not
   a debug one names the build's own directory `deox-build` and the
   working directory `.`: the generated C it was compiled from is not
-  kept. Whatever the flags, one key of the cache holds one content:
-  two builds that compile an object of one key write the same bytes
+  kept. However debug information is asked for (`-g`, `-g -trimpath`,
+  `-g` in `$DEOX_CFLAGS`), one key of the cache holds one content: two
+  builds that compile an object of one key write the same bytes
   (TestDebugObjectsOneContent, #2417). On macOS the linker signs a
   program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and

@@ -1369,15 +1369,23 @@ func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string) string {
 	tmp := bc + fmt.Sprintf(".%d", os.Getpid())
 	// Bitcode keeps the name of the file it was compiled from
 	// (source_filename), which no -fdebug-prefix-map changes: with debug
-	// information asked for, the unit is compiled where it lies and named
-	// by its base, so that this build's directory, random in a build
-	// that is not a debug one, is not in the object of the key (#2417).
-	cmdDir, name := "", src
+	// information asked for, the unit is read from standard input, named
+	// "-", so that this build's directory, random in a build that is not
+	// a debug one, is not in the object of the key (#2417). The compile
+	// still runs where the user stands, which a relative path in
+	// $DEOX_CFLAGS is read from (rename's review).
+	argv := append(append([]string{tc.ir[0]}, args...), "-c", "-I", dir, "-o", tmp, src)
+	var in io.Reader
 	if debugInfoAsked(args) {
-		cmdDir, name = dir, filepath.Base(src)
+		text, err := os.Open(src)
+		if err != nil {
+			return ""
+		}
+		defer text.Close()
+		argv = append(argv[:len(argv)-1], "-x", "c", "-")
+		in = text
 	}
-	argv := append(append([]string{tc.ir[0]}, args...), "-c", "-I", dir, "-o", tmp, name)
-	if _, err := tc.runBuffered("compile", cmdDir, argv); err != nil {
+	if _, err := tc.runBufferedIn("compile", "", argv, in); err != nil {
 		os.Remove(tmp)
 		return ""
 	}
