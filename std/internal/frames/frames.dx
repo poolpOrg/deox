@@ -45,11 +45,36 @@ pub fn here() -> int {
 /// (clear_deep), and then a 12 KiB array right under its frame zeroed
 /// (clear_top), over where clear_deep's frame and its calls lay. The
 /// frame of the wipe clear_top calls is left under its array: a pointer
-/// and a length.
+/// and a length. Nothing checks those words are the stack's: first
+/// frames of 8 KiB arrays, each checked by its prologue, go past them
+/// (room), so that a stack without the room panics "stack overflow", as
+/// the one frame did, where the words would have fallen in another
+/// task's stack of the slab (asm's review).
 @noinline
 pub fn clear() {
+    room_below(0, 32)
     clear_deep()
     clear_top()
+}
+
+// The address of the array of the deepest of room_below's frames, kept
+// where any call may read it, so that no frame is laid over another.
+let mut room_low: int = 0
+
+// Calls itself, a frame of an 8 KiB array each time, until the array's
+// low end lies 72 KiB under the first's, at most n frames: each
+// prologue's stack check, which a frame within half the margin has,
+// proves the stack goes that far. clear_deep's words then cover them.
+@noinline
+fn room_below(until: int, n: int) {
+    let mut a = [8192]u8{}
+    a[0] = 1
+    let mut low: int = 0
+    unsafe { low = ffi.address[u8](&a[0]) }
+    room_low = low
+    let end = if until == 0 { low - 73728 } else { until }
+    if low > end && n > 1 { room_below(end, n - 1) }
+    room_low = room_low + a[1] as int
 }
 
 // Zeroes the words of the stack from 68 KiB to 8 KiB under its frame,
