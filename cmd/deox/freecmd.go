@@ -12,6 +12,7 @@ import (
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/espimage"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
 )
@@ -94,7 +95,12 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		// keeps only what the program reaches.
 		flags = append(flags, "-ffunction-sections", "-fdata-sections")
 	}
-	flags = append(flags, strings.Fields(os.Getenv("DEOX_CFLAGS"))...)
+	flags = append(flags, userCFlags()...)
+	// Every frame measured: a function whose frame is over half the
+	// margin split, its check made before its frame exists, and the
+	// runtime's frames within that half (#2358, internal/framesplit).
+	margin := framesplit.FreeMargin(flags)
+	flags = append(flags, "-fstack-usage")
 	var objs []string
 	for _, unit := range []string{"prog", "deox_rt"} {
 		obj := filepath.Join(tmp, unit+".o")
@@ -102,16 +108,33 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		if unit == "prog" {
 			// The dialect of its inline assembly (cgen.AsmFlags).
 			args = append(args, cgen.AsmFlags(tgt, c)...)
+			src := filepath.Join(tmp, "prog.c")
+			measured, o, err := framesplit.Measure(func(text string) string {
+				return framesplit.ObjectName(tmp, "prog", cc[0], args, text)
+			}, framesplit.WriteTo(src), c, margin, framesplit.Compiler{CC: cc[0], Args: args, Target: tgt.String()}, func(out, _ string) (string, error) {
+				b, err := exec.Command(cc[0], append(append([]string{}, args...), "-c", src, "-o", out)...).CombinedOutput()
+				return string(b), err
+			}, framesplit.SplitC)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "compiling %s for %s failed:\n%s%s", unit, tgt, o, freestandingCCHint([]byte(o)))
+				quit(1)
+			}
+			objs = append(objs, measured)
+			continue
 		}
 		args = append(args, "-c", filepath.Join(tmp, unit+".c"), "-o", obj)
 		if o, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "compiling %s for %s failed:\n%s%s", unit, tgt, o, freestandingCCHint(o))
 			quit(1)
 		}
+		if err := framesplit.CheckObject(obj, margin/2); err != nil {
+			fmt.Fprintf(os.Stderr, "compiling %s for %s: %v\n", unit, tgt, err)
+			quit(1)
+		}
 		objs = append(objs, obj)
 	}
 	if ll != "" {
-		objs = append(objs, freestandingIR(ll, tmp, level, debug))
+		objs = append(objs, freestandingIR(ll, tmp, level, debug, margin))
 	}
 	joiner := append(append([]string{cc[0]}, cc[1:]...), "-r", "-nostdlib", "-o", out)
 	if len(cc) > 1 && strings.HasPrefix(cc[1], "--target=") {
@@ -152,7 +175,7 @@ func writeImage(elfOut string) {
 	if err != nil {
 		fatal(fmt.Errorf("the app image of %s: %v", elfOut, err))
 	}
-	if err := os.WriteFile(img, b, 0o644); err != nil {
+	if err := writeOutput(img, b, 0o644); err != nil {
 		fatal(err)
 	}
 }
@@ -224,7 +247,7 @@ func freestandingLibgcc(t target.Target) string {
 // the machine's flags the C units have (target.ArchFlags) and those of
 // $DEOX_CFLAGS (a kernel's -mgeneral-regs-only), and a frame pointer in
 // every function, as -fno-omit-frame-pointer gives the C units.
-func freestandingIR(ll, tmp, level string, debug bool) string {
+func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 	clang := os.Getenv("DEOX_CLANG")
 	if clang == "" {
 		clang = "clang"
@@ -241,20 +264,27 @@ func freestandingIR(ll, tmp, level string, debug bool) string {
 	if firmware {
 		args = append(args, "-ffunction-sections", "-fdata-sections")
 	}
-	src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog_ll.o")
+	src := filepath.Join(tmp, "prog.ll")
 	// nounwind, as the C units' functions are without exceptions: a
 	// panic unwinds by the pad stack, never by tables, and arm's EHABI
 	// would otherwise name a personality routine no host links.
 	text := cgen.FunctionAttrs(cgen.FramePointers(ll), []string{"nounwind"})
-	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
-		fatal(err)
-	}
-	args = append(args, "-c", src, "-o", obj)
-	if o, err := exec.Command(clang, args...).CombinedOutput(); err != nil {
+	// Measured and split as the C is (#2358).
+	args = append(args, "-fstack-usage")
+	ip := fmt.Sprintf("i%d", tgt.PointerBits())
+	measured, o, err := framesplit.Measure(func(t string) string {
+		return framesplit.ObjectName(tmp, "prog_ll", clang, args, t)
+	}, framesplit.WriteTo(src), text, margin, framesplit.Compiler{CC: clang, Args: args, Target: tgt.String()}, func(out, _ string) (string, error) {
+		b, err := exec.Command(clang, append(append([]string{}, args...), "-c", src, "-o", out)...).CombinedOutput()
+		return string(b), err
+	}, func(t string, fns map[string]int64) (string, map[string]int64, error) {
+		return framesplit.SplitIR(t, fns, ip, margin, true)
+	})
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "compiling the IR unit for %s failed:\n%s", tgt, o)
 		quit(1)
 	}
-	return obj
+	return measured
 }
 
 // freestandingCCHint is what a freestanding build adds when the C
@@ -337,7 +367,7 @@ func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".wasm"
 	}
-	cflags := strings.Fields(os.Getenv("DEOX_CFLAGS"))
+	cflags := userCFlags()
 	if tests {
 		// A page of tests reports what deox test does: a failed check
 		// with its values and place (deox_core.h, DX_SITES).

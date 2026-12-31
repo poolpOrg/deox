@@ -37,7 +37,16 @@ func scriptKey(abs string, src []byte, t fmt.Stringer, mode string) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "deox script 1\x00%s\x00%s\x00%s\x00%s\x00with %s\x00", self, t, mode, backend, strings.Join(withNames, ","))
 	for _, v := range scriptEnv {
-		fmt.Fprintf(h, "%s=%s\x00", v, os.Getenv(v))
+		val := os.Getenv(v)
+		if v == "DEOX_CFLAGS" {
+			// As the build reads them, each relative path resolved where
+			// deox runs (userCFlags): -include rel.h names another file
+			// in another directory, and a key of the flags as written
+			// handed the second the first one's program (#2420, syntax's
+			// review).
+			val = strings.Join(userCFlags(), " ")
+		}
+		fmt.Fprintf(h, "%s=%s\x00", v, val)
 	}
 	if std := os.Getenv("DEOX_STD"); std != "" {
 		th, err := treeHash(std)

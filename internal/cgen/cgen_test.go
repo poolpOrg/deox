@@ -3415,9 +3415,12 @@ func TestNopanicStack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// As compiled: huge's 320,000-byte frame and fold's are over the
+	// split's threshold, and each body stays one (#2396).
+	c = asBuilt(t, c, false)
 	for _, name := range []string{"huge", "fold", "mix", "Biquad_m_run"} {
 		b := body(c, "_"+name+"_np(")
-		if strings.Contains(b, "DX_STACK_CHECK") || strings.Contains(b, "DX_PAD_PUSH") {
+		if strings.Contains(b, "DX_STACK_CHECK") || strings.Contains(b, "DX_PAD_PUSH") || strings.Contains(b, "DX_FRAME_NEED") {
 			t.Errorf("C: the body of %s checks the stack or registers a frame:\n%s", name, b)
 		}
 		if e := body(c, "_"+name+"("); !strings.Contains(e, "DX_STACK_NEED(") {
@@ -3443,9 +3446,10 @@ func TestNopanicStack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the LLVM backend: %v", err)
 	}
+	ll = asBuilt(t, ll, true)
 	for _, name := range []string{"huge", "fold", "mix", "Biquad_m_run"} {
 		b := body(ll, "_"+name+"(")
-		if !strings.HasPrefix(b, "define") || strings.Contains(b, "dx_stack_mask") || strings.Contains(b, "dx_pad_push") {
+		if !strings.HasPrefix(b, "define") || strings.Contains(b, "dx_stack_mask") || strings.Contains(b, "dx_pad_push") || strings.Contains(b, "fs.over") {
 			t.Errorf("IR: %s checks the stack or registers a frame:\n%s", name, b)
 		}
 		// The C entry of the IR body, on one line, made for what the C

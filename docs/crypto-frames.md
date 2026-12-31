@@ -111,8 +111,9 @@ above the entry's scrub, until #2395's second PR passed it by address;
 to no such copy. Each row of `TestAesGcmFrames` now counts the
 cipher's own bytes too, and every row of both backends is held and
 clean on amd64 and on macOS arm64 (CI run 52831265587). No plaintext
-was found. Linux arm64 has not been measured with a covering window:
-its rows are logged, not held.
+was found. Linux arm64's rows, logged and not held until then, read
+all clean with a covering read in main's run of f9793ff61 (CI run
+52843558830), and are held there since.
 
 
 ### Reused QUIC task stacks

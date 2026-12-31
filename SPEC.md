@@ -2638,7 +2638,13 @@ copying, which is what a tracing collector would be needed for.
   never below 128 KiB). The last 64 KiB are the margin of the check
   below, so a task's frames have the 192 KiB above it, and a function
   with trivial frames recurses four to six thousand deep in the
-  default, by backend, and three in a debug build.
+  default, by backend, and three in a debug build. No frame may reach
+  into the margin, and a chain of frames that would ends in the `stack
+  overflow` panic. Before #2358 a large frame was checked at its top
+  and could run into the margin, so a chain that used 192 to 256 KiB of
+  a 256 KiB stack ran; it now panics, and `DEOX_STACK` or
+  `runtime.with_stack` gives it the room. Nothing in std, the examples
+  or the benches comes within the margin of a default task.
 - **The main task reserves 8 MiB**, what a C program's main thread
   has, since a program that starts no task does all its work there,
   recursion included. `DEOX_MAIN_STACK` (in bytes) sets it, up or down
@@ -2672,14 +2678,22 @@ copying, which is what a tracing collector would be needed for.
   thousand mappings, so a hundred thousand guarded stacks cannot exist.
   Without guard pages, stacks come from large slabs in a handful of
   mappings, and overflow is a clean panic with a message rather than a
-  segmentation fault, on a stack of any size (under WASI, see below)
-  (as of 2026-12-30, not yet so in full: it holds for a recursion
-  however deep, not for every frame larger than the margin, which can
-  overlie the neighbouring task's stack, or write below the main
-  task's, with no panic; §11.16's status says which, #2358).
-  The check masks the stack pointer with the default size and compares
-  what is left with a margin of 64 KiB, so it reads one global and no
-  per-task state. A stack of
+  segmentation fault, on a stack of any size (under WASI, see below).
+  The check masks the stack pointer, read once the function's frame is
+  made, with the default size and compares what is left with a margin
+  of 64 KiB, so it reads one global and no per-task state. No frame is
+  larger than half the margin: the C compiler reports each function's
+  frame (`-fstack-usage`), and the driver splits a function whose frame
+  is larger into a wrapper of its name and a body that is never
+  inlined. The wrapper checks that the body's whole frame fits above
+  the margin of the stack it runs on before the body exists, so a frame
+  larger than a stride, or than the stack, is refused before anything
+  is written (#2358). A `@nopanic` function is never split: it runs
+  without a check of its own, its entry checking the stack its whole
+  tree of calls needs before entering it, and a wrapper's check could
+  panic where it promises none. A compiler that reports no frames compiles
+  nothing: a `-fast` build that finds tcc compiles with cc at `-O0`
+  instead (§10). A stack of
   the default size is aligned to its size, and the check is exact. A
   larger stack is a whole number of default-sized strides, and in it
   the same check also fires in the lowest 64 KiB of every stride; the
@@ -2704,7 +2718,12 @@ copying, which is what a tracing collector would be needed for.
   "panic: stack overflow" on both backends: on the LLVM backend the
   check fires first there and the cleanups run; on the C backend the
   host turns the engine's error into the same panic and says that no
-  cleanup ran (docs/chapters/web.md, #1431).
+  cleanup ran (docs/chapters/web.md, #1431). A large frame is measured
+  and split there as elsewhere (#2358): a task's stack is linear memory
+  beside the heap, and a frame larger than it ends in the panic. The
+  main stack is the first thing in linear memory, with no limit to
+  check: a frame past its bottom wraps below address 0, and the engine
+  traps on the access before anything else is written.
 - **A leaf goes unchecked.** A function that passes its check is
   entered with at least the margin below it, 64 KiB, in which its own
   frame and the runtime's C functions run. A small function that calls
@@ -5975,7 +5994,15 @@ docs/mobile.md's later steps.
   NAME` one value. `$DEOX_CFLAGS` holds more flags for the C compiler,
   put first in every compile and link of `build`, `run` and `test`
   alike: `DEOX_CFLAGS="-fsanitize=address,undefined" deox test DIR`
-  runs a package's tests under the sanitizers. The runtime knows when
+  runs a package's tests under the sanitizers. A relative path a flag
+  names (`-I`, `-isystem`, `-iquote`, `-idirafter`, `-isysroot`, `-B`,
+  `--sysroot`, `-fprofile-use=` and its kin, `-fsanitize-ignorelist=`)
+  is read from the directory `deox` is run from, whichever directory a
+  compile runs in; a file of `-include`, `-imacros`, `-include-pch`,
+  `-specs=` or `-fplugin=` is resolved there where it is there, and else
+  found as the compiler would, along the `-I` directories for an
+  include (#2420). The cache's keys, of objects and of `deox run`'s
+  programs, hold the flags so resolved. The runtime knows when
   it is built that way: it tells AddressSanitizer of every move from
   one task's stack to another, names the stacks to its leak check so
   that what a task parked at the end still holds is not a leak, gives
@@ -6052,11 +6079,13 @@ docs/mobile.md's later steps.
   not been run yet (docs/repl.md, step 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
-  time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
-  or when tcc is on PATH and `$CC` names no other compiler. Whatever
-  tcc cannot compile, cc compiles at `-O0`, and the build says so in a
-  line; today that is everything, since the runtime and the generated
-  code use `__int128`, which tcc lacks. `build` is a release build,
+  time (bench/RESULTS.md). It would use tcc when `$DEOX_TCC` names one,
+  or when tcc is on PATH and `$CC` names no other compiler, but tcc
+  compiles nothing: it reports no frames, and a frame over half the
+  stack's margin must be measured to be split (§6.1, #2358), so cc
+  compiles at `-O0` what tcc would have, and the build says so in a
+  line. tcc could not have compiled any of it either: the runtime and
+  the generated code use `__int128`, which tcc lacks. `build` is a release build,
   `run` and `test` fast ones; `-fast` and `-O` (or `-release`) choose,
   and `$DEOX_MODE` (`fast` or `release`) sets the default of all
   three. `test -bench` builds for release in either mode, so that the
@@ -6224,16 +6253,26 @@ docs/mobile.md's later steps.
   the generated C has no line directives, the runtime uses neither
   `__FILE__` nor `__DATE__`, and its panic trace names functions and
   no files. A debug build (`-g`) is for a debugger on the machine that
-  built it and names its sources where they are, so it is the same
-  only when built in the same place; `-g -trimpath` gives that up for
-  a debug build that is the same everywhere: sources are named
-  relative to the module's root, or to the directory of a lone file,
-  the standard library's under `deox/std`, and the directory the
-  generated C is compiled in is `.`. A debugger started at the
-  module's root finds the sources, and a panic trace names them from
-  there (`./main.dx:12`). The driver's tests build one program in two
-  directories with two caches for each backend and compare. On macOS
-  the linker signs a program under the name of the file it writes, so
+  built it and names its sources, and the cache's copy of the
+  generated C, where they are, so it is the same only when built from
+  the same place with the same cache (from any working directory: it
+  compiles each unit, the runtime and gdb's script in a directory of
+  the cache named by its own text); `-g -trimpath`
+  gives that up for a debug build that is the same everywhere: sources
+  are named relative to the module's root, or to the directory of a
+  lone file, the standard library's under `deox/std`, and the
+  directory the generated C is compiled in is `.`. A debugger started
+  at the module's root finds the sources, and a panic trace names them
+  from there (`./main.dx:12`). The driver's tests build one program in two
+  directories with two caches for each backend and compare. Debug
+  information asked for in `$DEOX_CFLAGS` (`-g`) of a build that is not
+  a debug one names the build's own directory `deox-build` and the
+  working directory `.`: the generated C it was compiled from is not
+  kept. However debug information is asked for (`-g`, `-g -trimpath`,
+  `-g` in `$DEOX_CFLAGS`), one key of the cache holds one content: two
+  builds that compile an object of one key write the same bytes
+  (TestDebugObjectsOneContent, #2417). On macOS the linker signs a
+  program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and
   the comparison holds there too (docs/macos.md).
 - **Hardened builds** (docs/hardening.md). A program for a hosted
@@ -6717,8 +6756,9 @@ docs/mobile.md's later steps.
   ends that wait and lets the late answer be dropped, which a call
   made on the task's own thread could not offer. Stacks are as designed: slabs without guard pages, overflow caught
   by the prologue check every generated function starts with, 64 KiB
-  below the limit kept for the runtime's own frames, for frames under
-  the margin and some above it (see #2358). The check reads no
+  below the limit kept for the runtime's own frames, for a frame of any
+  size: one over half the margin is split and checked whole before it
+  exists (§6.1, #2358). The check reads no
   thread-local: stacks are a power of two in size and aligned to the
   default size, so the base of a default stack is the stack pointer
   masked, which stays right after a task
@@ -7440,23 +7480,9 @@ deadlocked: a daemon that only waits for a signal says so with
 `os.notify`, which also lets it end cleanly.
 
 Implementation status: in, except that closing a closed channel does
-nothing, and that a frame larger than the check's margin (64 KiB) is
-not measured by the check: the stack-clash probes the C compiler adds
-on Linux amd64 and arm64 touch it page by page as it is made, under
-clang by writing a zero each 4 KiB, before any check runs (as of
-2026-12-30, #2358; measured on Linux amd64 by two lanes' probes, with
-256 KiB task stacks). Such a frame in a task, well under the stack's
-size, still ends in the `stack overflow` panic where it would overflow
-in a plain build, on the C backend only because the compiler places
-the local the check measures below the others; under ASan the C
-backend writes past the stack with no check. A frame of about a task's
-stack size or more (256 KiB and up), a closure's included, passes the
-check on both backends and overlies the neighbouring task's live
-stack. On the main task's 8 MiB stack a frame of 8 or 9 MiB returns,
-and the program dies at its exit after a write below the stack's
-mapping. Either way the end is not a clean fault but memory beyond the
-stack overwritten, then a segmentation fault or an abort with no
-message, from safe code.
+nothing. A frame of any size ends in the `stack overflow` panic before
+it writes below the stack: one larger than half the margin is split
+and checked before it exists (§6.1), on hosted targets and on none.
 
 ### 11.17 Initialisation inside a package
 
@@ -7595,7 +7621,7 @@ reports an error, never a crash or a hang, beyond what it accepts:
 | bits of an untyped constant during evaluation | 512 |
 | decimal exponent of a float literal | ±10000 |
 | frames printed by a panic | 64 |
-| frame of one function | any; a frame larger than the check's margin is probed (as of 2026-12-30, not yet so in full: a frame of about a task's stack size passes the check and overwrites another stack, §11.16, #2358) |
+| frame of one function | any; a frame larger than half the stack's margin is checked whole before it exists (§6.1) |
 | live borrows of one object through `shared` handles at once | 2,147,483,647 on a 64-bit target; 32,767 on a 32-bit one |
 
 The count of an object's live borrows (§2.9) is in its header. A

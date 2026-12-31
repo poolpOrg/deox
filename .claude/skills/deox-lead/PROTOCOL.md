@@ -140,6 +140,15 @@ on with whatever else is yours.
   and the reviewers confirm the new head. The leader's merge check reads
   that line, and merges the trees by hand only when main moved again,
   after the ready run, on a file the pull request changes.
+- **A PR that touches a workflow file** (anything under
+  `.github/workflows` or `.github/actions`). A workflow file GitHub
+  will not load makes no run at all, so there is no red check to see:
+  #2435's 6648f0632 had run 52903915184, "a workflow file issue", with
+  no job. ci-quick-test catches the cheap part: a file that does not
+  load as YAML, and a `${{ }}` not closed in its value or on its line.
+  Before merging such a PR, the leader checks that the ready run on its
+  head exists and has jobs, not only that no check is red. The author
+  checks that its draft lint ran on each head.
 - **GitHub's API budget** (lanes.md rule 27). Every session shares the
   user's token and its hourly limit, which the sessions ran out of on
   30 December. Never run `gh run watch` or `gh pr checks --watch`
@@ -227,6 +236,24 @@ on with whatever else is yours.
   misses it; a second one finds it, `gh issue list --state open
   --search 'in:title "need a refresh"' --json number,title,updatedAt,url`.
   Its fix is the CI optimizer's refresh of driver_weights.
+- **A draft verdict, on demand.** ci.yml's dispatch with `tier: quick`
+  runs on a branch the jobs a ready run would, with the CI runners'
+  tools, on the branch merged into main's tip, one main for the whole
+  run, and never the Safari or Mac jobs, whatever `platforms` or the
+  repository variable CI_PLATFORMS say (the Mac queue is the scarce
+  one). The leader dispatches it
+  on a lane's request (`gh workflow run ci.yml --ref BRANCH -f
+  tier=quick`), one per head; a lane does not dispatch it itself. The
+  request names the head and why the desk cannot show it. Its verdict is
+  "draft verdict (dispatch)", never the required "all checks", so it is
+  no ready run: the ready mark and its run still come after the reviews.
+  It costs a ready run's minutes (8 to 31 job-minutes on 30 December),
+  and it is a run, not a push (rule 24). The runner's tools against a
+  desk's are in runner-tools.md, beside this file, with the date they
+  were read. A test that needs a host tool runs once with the tool
+  hidden; a change that depends on the compiler's choices (inlining,
+  frame layout, a diagnostic's words) asks for a draft verdict before
+  its reviews.
 - **Commits** follow CONTRIBUTING.md: `area: what is now true`, lower
   case, under 72 characters, no full stop, and a body that says why.
   End each commit with the attribution trailer your session was given.

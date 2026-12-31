@@ -8,6 +8,7 @@ import "net/http"
 import "net/http3"
 import "net/quic"
 import "os"
+import "strings"
 import "task"
 import "time"
 
@@ -18,9 +19,8 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
 @test fn one_server_answers_http1_http2_and_http3() -> ()! {
     let dir = pki() or return Ok
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
-    let l = listen("127.0.0.1:0", cfg)?
+    let (l, q) = listen_pair("127.0.0.1:0", cfg)?
     let port = port_of(l.addr())
-    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
     let site = Versions{ arrived: chan int(64), release: chan ()() }
     let g = task.group()
     let mut listeners = Some((l, q))
@@ -74,15 +74,84 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     return Ok
 }
 
+// One server's two listeners on a free port: UDP takes the number TCP
+// was given, where another socket may sit already (#2410: on a busy
+// runner, "http3: quic: bind 127.0.0.1:49310: Address already in
+// use"). A stand-in holds the UDP side of the first port TCP is given:
+// the pair is let go and taken again on another port. A port that was
+// asked for is not moved off, and the bind's error says it was the
+// listener's.
+@test fn a_pair_moves_off_a_port_whose_udp_is_held() -> ()! {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let (first, held) = udp_held(cfg)?
+    let p = port_of(first.addr())
+    match listen_quic(f"127.0.0.1:{p}", cfg) {
+        Ok(_)  => panic(f"UDP {p} is held, and a listener bound it")
+        Err(e) => assert(strings.starts_with(e.message(), f"http3: quic: listen: bind 127.0.0.1:{p}: "), e.message())
+    }
+    let mut given = Some(first)
+    let (l, q) = listen_pair_with("127.0.0.1:0", cfg, fn(a: string, c: tls.Config) -> tls.Listener! {
+        if let Some(f) = given.take() { return Ok(f) }
+        return listen(a, c)
+    })?
+    let port = port_of(l.addr())
+    assert(port != p && port_of(q.addr()) == port, f"TCP {l.addr()} and UDP {q.addr()}, with UDP {p} held")
+    // A port that was asked for, its TCP listener handed in as the
+    // stand-in's: no gap in which another program could take TCP's
+    // side (rename's review).
+    let (asked, held2) = udp_held(cfg)?
+    let p2 = port_of(asked.addr())
+    let mut handed = Some(asked)
+    match listen_pair_with(f"127.0.0.1:{p2}", cfg, fn(a: string, c: tls.Config) -> tls.Listener! {
+        if let Some(f) = handed.take() { return Ok(f) }
+        return listen(a, c)
+    }) {
+        Ok(_)  => panic(f"port {p2} was asked for and its UDP is held, and a pair took it")
+        Err(e) => assert(strings.starts_with(e.message(), f"http3: quic: listen: bind 127.0.0.1:{p2}: "), e.message())
+    }
+    held.close()
+    held2.close()
+    return Ok
+}
+
+// Only another socket on the port is a reason to move off it (the
+// leader's review): a bind that fails otherwise, here on an address
+// that is not this machine's (TEST-NET-1, RFC 5737), is the call's
+// error after one try. The stand-in hands in a TCP listener once; a
+// second try would be told by its error.
+@test fn a_pair_does_not_retry_a_bind_that_failed_otherwise() -> ()! {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let mut once = Some(listen("127.0.0.1:0", cfg)?)
+    match listen_pair_with("192.0.2.1:0", cfg, fn(a: string, c: tls.Config) -> tls.Listener! {
+        if let Some(f) = once.take() { return Ok(f) }
+        return Err(Tls(err: tls.Error.Config(detail: "a second try")))
+    }) {
+        Ok(_)  => panic("a QUIC listener bound 192.0.2.1, which is not this machine's")
+        Err(e) => assert(strings.starts_with(e.message(), "http3: quic: listen: bind 192.0.2.1:"), e.message())
+    }
+    return Ok
+}
+
+// A TCP listener on a free port and a UDP socket on the same port: the
+// stand-in for another program's socket that sits on the port.
+fn udp_held(cfg: tls.Config) -> (tls.Listener, net.Udp)! {
+    for _ in 0..16 {
+        let l = listen("127.0.0.1:0", cfg)?
+        if let Ok(u) = net.bind_udp(f"127.0.0.1:{port_of(l.addr())}") { return Ok((l, u)) }
+    }
+    panic("no free port whose UDP could be held, in 16 tries")
+}
+
 // Under a policy, HTTP/3 dials only the advertised authority's
 // addresses the policy allows, by address, and its connection is kept
 // under that policy (docs/net-ip-classification.md, step 6).
 @test fn http3_keeps_to_the_clients_policy() -> ()! {
     let dir = pki() or return Ok
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
-    let l = listen("127.0.0.1:0", cfg)?
+    let (l, q) = listen_pair("127.0.0.1:0", cfg)?
     let port = port_of(l.addr())
-    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
     let site = Versions{ arrived: chan int(64), release: chan ()() }
     let g = task.group()
     let mut listeners = Some((l, q))
@@ -149,13 +218,12 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     }
     if order.len() < 2 || (order.get(0) or return Ok).format() != "::1" { return Ok }
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
-    let l = listen("127.0.0.1:0", cfg)?
+    let (l, q) = listen_pair("127.0.0.1:0", cfg)?
     let port = port_of(l.addr())
     let hole = match net.bind_udp(f"[::1]:{port}") {
         Ok(h)  => h
         Err(_) => return Ok
     }
-    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
     let site = Versions{ arrived: chan int(64), release: chan ()() }
     let g = task.group()
     let mut listeners = Some((l, q))
@@ -301,9 +369,8 @@ fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
 @test fn http3_keeps_to_the_clients_timeout_and_limits() -> ()! {
     let dir = pki() or return Ok
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
-    let l = listen("127.0.0.1:0", cfg)?
+    let (l, q) = listen_pair("127.0.0.1:0", cfg)?
     let port = port_of(l.addr())
-    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
     let site = Versions{ arrived: chan int(64), release: chan ()(4) }
     let g = task.group()
     let mut listeners = Some((l, q))

@@ -1657,6 +1657,15 @@ __attribute__((noinline, used)) int dx_stack_strip_c(uintptr_t sp) {
 	return sp - (uintptr_t)t->stack < DX_STACK_MARGIN || sp - (uintptr_t)t->stack >= t->stack_size;
 }
 
+/* A split function's wrapper asks this when the stack pointer less its
+ * body's frame (low) falls under the margin of a stride's base
+ * (DX_STACK_NEED, #2358): the same question as dx_stack_strip_c's, for
+ * low. An ordinary call, from a frame that is small, with half the
+ * margin under it at least. */
+int dx_stack_need_strip(uintptr_t low) {
+	return dx_stack_strip_c(low);
+}
+
 static inline void dx_cpu_relax(void) {
 #if defined(__x86_64__) || defined(__i386__)
 	__asm__ volatile("pause");
@@ -4402,6 +4411,15 @@ static bool dx_bt_demangle(const char *sym, dx_bt_buf *b) {
 		whole[inplace - sym] = '\0';
 		sym = whole;
 	}
+	/* The body of a function whose frame was split, below the wrapper
+	 * that checks the stack for it (internal/framesplit, #2358): it is
+	 * the function. */
+	const char *body = strstr(sym, "__dxbody");
+	if (body != NULL && body[8] == '\0' && (size_t)(body - sym) < sizeof whole) {
+		memmove(whole, sym, (size_t)(body - sym));
+		whole[body - sym] = '\0';
+		sym = whole;
+	}
 	dx_bt_prefix(&sym, "ll_"); /* the LLVM backend's definitions */
 	if (strcmp(sym, "dxf_panic") == 0) return false; /* says nothing the message has not */
 	if (dx_bt_prefix(&sym, "dxc_fn")) {
@@ -4935,6 +4953,10 @@ static void dx_bt_lines(const dx_bt_image *im, dx_bt_frame *fr, int n, bool sort
 static bool dx_bt_entry_of(const char *prev, const char *sym) {
 	if (sym == NULL || prev == NULL) return false;
 	if (strncmp(prev, "ll_", 3) == 0 && strcmp(prev + 3, sym) == 0) return true;
+	/* A split function's wrapper above its body, X above X__dxbody
+	 * (#2358): one frame, the body's, whose line is the call's. */
+	size_t sl = strlen(sym);
+	if (strncmp(prev, sym, sl) == 0 && strncmp(prev + sl, "__dxbody", 8) == 0 && (prev[sl + 8] == '\0' || prev[sl + 8] == '.')) return true;
 	if (strncmp(prev, "dxc_fnll", 8) != 0 || strncmp(sym, "dxc_c", 5) != 0) return false;
 	const char *a = prev + 8, *b = sym + 5;
 	while (*a >= '0' && *a <= '9' && *a == *b) a++, b++;
@@ -6313,6 +6335,13 @@ int dx_rt_listen(dx_string addr, int *fd_out) {
 /* io.Error.is_temporary: the errors of a shortage that may pass. */
 bool dx_rt_errno_temporary(int e) {
 	return e == EMFILE || e == ENFILE || e == ENOBUFS || e == ENOMEM || e == EAGAIN || e == EWOULDBLOCK || e == EINTR;
+}
+
+/* net.addr_in_use: another socket holds the address, as this system's C
+ * library numbers it (on Windows, WSAEADDRINUSE comes as EADDRINUSE,
+ * deox_os_windows.c). */
+bool dx_rt_errno_addr_in_use(int e) {
+	return e == EADDRINUSE;
 }
 
 /* An error of accept(2) that is about the connection that was waiting,

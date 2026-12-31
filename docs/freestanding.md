@@ -273,20 +273,21 @@ bound comes from the host. A freestanding build compiles the check as
 `dx_stack_limit` is a per-CPU variable the host sets when it switches
 stacks. That is one load and one compare, as now. The host decides what
 a stack is; the language decides only that overflow is a panic and not
-a silent write into the next page (as of 2026-12-30, not yet so in
-full: a deep recursion of small frames panics on both backends, and
-the LLVM backend's check, made once the frame is, catches a frame
-larger than the margin; the C backend's compares the frame's top with
-the bound, so such a frame writes below the stack with no check, and
-on the micro:bit (a Cortex-M0+ board), a frame its 12 KiB stack
-cannot hold ends in a fault with no words on both backends; and on a
-hosted target the C backend's check, under ASan, compares the frame's
-top too, so there a frame larger than the 64 KiB margin writes past a
-task's stack with no check (without ASan a frame over the margin but
-well under the stack's size is caught, on the C backend only by where
-the compiler places a local, and a frame of about a task's stack size
-or more passes the check on both backends and overlies the next
-task's stack); #2358).
+a silent write into the next page. The check reads the stack pointer
+once the frame is made, and a function whose frame is larger than half
+the margin is split by the build into a wrapper and a body: the
+wrapper checks that the body's whole frame fits above the limit and
+the margin before the body exists (#2358, SPEC §6.1). So a frame
+larger than the stack, the micro:bit's 12 KiB included, ends in the
+panic before it writes below the limit, on both backends
+(`TestCortexMBlink` and `TestRV32VirtBlink`'s stackbig.dx). An
+overflow lowers the limit by half the margin once, so that the panic's
+way to the host may call checked code; a second goes to
+`dx_host_panic` with no check left. A host that goes on after the
+panic sets `dx_stack_limit` again, as it does when it switches stacks:
+no code of the runtime runs after `dx_host_panic` to do it, and until
+the host does, the limit stays lowered and its next overflow takes the
+straight path (`TestFreestanding`'s stackagain.dx).
 A host that switches between contexts of compiled code does not set
 it by hand:
 `runtime.dx_context_switch` loads the limit of the context it switches
@@ -601,8 +602,12 @@ What stands in the way, hardest first:
 
 One thing gets better: linear memory has no guard pages, so an overflow
 silently writes over whatever lies below the stack. The prologue check
-turns that into a panic, provided the shadow stack is laid out as the
-check expects, which the runtime controls.
+turns that into a panic on a task's stack, which is linear memory
+beside the heap, a frame over half the margin split and checked whole
+before it exists (#2358). The main stack is the first thing in linear
+memory, with no limit to check: a frame past its bottom wraps below
+address 0, and the engine traps on the access before anything else is
+written.
 
 As a target, `wasm32-wasi` is a host of the hooks above: allocation on
 the module's own heap, `dx_host_write` on `fd_write`, `dx_host_panic` on

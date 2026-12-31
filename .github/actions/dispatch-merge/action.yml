@@ -1,0 +1,26 @@
+name: The branch merged into main's tip, on a quick dispatch
+description: >-
+  ci.yml's dispatch with tier quick (a draft verdict, on the leader's
+  word) tests what a pull request's run would: the branch merged into
+  main's tip, as GitHub makes refs/pull/N/merge, so that HEAD^1 is main
+  and the change is HEAD^1..HEAD, as the quick tier reads it. Every
+  checkout in ci.yml is followed by this step (ci-quick-test.sh holds
+  it); on any other run it does nothing. scripts/ci-dispatch-merge.sh
+  does the merge, onto main's sha that the changes job merged with
+  (input main, its output dispatch_main), so that every job of the run
+  tests one tree; the changes job, given none, takes main's tip.
+
+inputs:
+  main:
+    description: main's sha to merge onto (the changes job's dispatch_main); empty for main's tip
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tier == 'quick' }}
+      shell: bash
+      env:
+        CI_DISPATCH_MAIN: ${{ inputs.main }}
+      run: scripts/ci-dispatch-merge.sh

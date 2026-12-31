@@ -180,8 +180,12 @@ echo timeout > "$tmp/mode"
 if quick unit "$tmp/xvfb"; then
 	fail "unit passed with TestGTKSample timed out"
 else
-	ends_with "go test ./internal/cgen: timed out after 20m0s in TestGTKSample"
-	ends_with "the edited tests ran out of this step's time"
+	# One line, the retry's, naming the test it was in; none of "did
+	# not pass here" for a test the cut stopped (#2396's).
+	ends_with "go test ./internal/cgen: the edited tests' retry, with their job's tools, ran out of time (20m0s): TestGTKSample did not finish"
+	if grep -q 'did not pass here' "$tmp/out"; then
+		fail "a timed-out retry also said 'did not pass here' of the test it cut"
+	fi
 fi
 rm -f "$tmp/mode"
 # A run that passes says no reasons.
@@ -568,6 +572,66 @@ grep -q 'retry: ./internal/tutorial TestOutputs' <<< "$got" || { echo "FAIL: edi
 grep -q 'ran: .*TestOutputs' <<< "$got" && { echo "FAIL: edited_first ran TestOutputs before the fast list: $got" >&2; status=1; }
 grep -q 'ran: .*TestBlocks' <<< "$got" || { echo "FAIL: edited_first did not run TestBlocks: $got" >&2; status=1; }
 
+# A package's edited tests stay in its own share while a share holds
+# them, and spread over the shares, each test in one, when four times
+# their slow-list work passes 3/4 of edited_budget (#2396: cmd/deox's 49
+# edited tests ran out of unit 2/8's time twice).
+# shellcheck disable=SC2034 # read by the function eval'd from ci-quick.sh
+got=$( (eval "$(sed -n '/^edited_budget=/p; /^edited_spread()/,/^}/p' scripts/ci-quick.sh)"
+	few=$(printf '%s\n' TestFreeAsm TestWasm TestNotListed)
+	for k in 1 2 3 4; do echo "few $k: $(edited_spread ./cmd/deox 2 4 "$k" <<< "$few" | paste -sd' ')"; done
+	many=$(awk '$1 == "cmd/deox" { print $2 }' scripts/ci-slow-tests.txt | head -40)
+	for k in 1 2 3 4; do edited_spread ./cmd/deox 2 4 "$k" <<< "$many" | sed "s/^/$k /"; done) )
+want_few=$(printf 'few 1: \nfew 2: TestFreeAsm TestWasm TestNotListed\nfew 3: \nfew 4: ')
+[ "$(grep '^few' <<< "$got")" = "$want_few" ] || { echo "FAIL: edited_spread moved a light package's edited tests out of its share:" >&2; grep '^few' <<< "$got" >&2; status=1; }
+spread=$(grep -v '^few' <<< "$got")
+[ "$(awk '{ print $2 }' <<< "$spread" | sort | uniq -d)" = "" ] || { echo "FAIL: edited_spread put a test in two shares" >&2; status=1; }
+[ "$(wc -l <<< "$spread")" -eq 40 ] || { echo "FAIL: edited_spread left a test in no share: $(wc -l <<< "$spread") of 40" >&2; status=1; }
+[ "$(awk '{ print $1 }' <<< "$spread" | sort -u | wc -l)" -eq 4 ] || { echo "FAIL: edited_spread did not use the four shares for 40 slow tests" >&2; status=1; }
+
+# plan and edited_plan put each edited test of a spread package in the
+# same share: the retry (unit, from plan's names when the edited part's
+# state is stale, from the edited part's when not) runs where the first
+# run did, and with plan's tests left out of the -short run there.
+# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
+got=$( (eval "$(sed -n '/^edited_budget=/p; /^edited_spread()/,/^}/p; /^plan()/,/^}/p; /^edited_plan()/,/^}/p' scripts/ci-quick.sh)"
+	many=$(awk '$1 == "cmd/deox" { print $2 }' scripts/ci-slow-tests.txt | head -40)
+	changed=cmd/deox/x_test.go readers='' arm64=0
+	unit_pkgs() { printf '%s\n' ./internal/a ./cmd/deox ./internal/b; }
+	edited_only_pkgs() { :; }; guard_pkgs() { :; }; data_plan() { :; }
+	arm64_takes() { :; }; device_edited() { :; }; left_edited() { :; }; skips() { :; }
+	edited() { [ "$1" = ./cmd/deox ] && printf '%s\n' "$many"; }
+	go() { printf '%s\n' TestOther "$many" "ok ./cmd/deox 0.1s"; }
+	for k in 1 2 3 4; do
+		export QUICK_SHARD=$k/4
+		a=$(plan 2> /dev/null | awk -F'\037' '$1 == "./cmd/deox" { print $3 }')
+		b=$(edited_plan 2> /dev/null | awk -F'\037' '$1 == "./cmd/deox" { print $3 }')
+		echo "$k ${a:--} ${b:--}"
+	done) )
+while read -r k a b; do
+	[ "$a" = "$b" ] || { echo "FAIL: share $k/4: plan's edited tests of cmd/deox ($a) are not edited_plan's ($b)" >&2; status=1; }
+done <<< "$got"
+[ "$(awk '$2 != "-" { n++ } END { print n + 0 }' <<< "$got")" -eq 4 ] || { echo "FAIL: 40 slow edited tests of one package did not spread over plan's four shares: $got" >&2; status=1; }
+
+# A timed-out edited run says, in its one line, which test it was in and
+# which expected tests never started: a subtest of the running test is
+# not one of those.
+# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
+got=$( (eval "$(sed -n '/^ere_quote()/,/^}/p; /^test_failure()/,/^}/p; /^go_test()/,/^}/p' scripts/ci-quick.sh)"
+	cat > "$tmp/cut-test" <<'EOF'
+#!/usr/bin/env bash
+printf '=== RUN   TestA\n--- PASS: TestA (1.00s)\n=== RUN   TestB\npanic: test timed out after 13m0s\n\trunning tests:\n\t\tTestB (2s)\n\n' | tee "$CI_TEST_LOG"
+exit 2
+EOF
+	chmod +x "$tmp/cut-test"
+	ci_test=$tmp/cut-test edited_state=$tmp/cut-state
+	mkdir -p "$edited_state"
+	fail_run() { echo "FAIL_RUN: $*"; }
+	go_test_expect="TestA TestB TestB/sub TestC TestD"
+	go_test "edited by this change, with its job's tools" '^$' ./cmd/deox -run x 2> /dev/null) )
+grep -q "FAIL_RUN: .*the edited tests' retry, with their job's tools, ran out of time (13m0s): TestB did not finish, and 2 did not start: TestC TestD\." <<< "$got" || { echo "FAIL: the timed-out retry's line does not name TestB and the two that did not start: $got" >&2; status=1; }
+[ "$(grep -c '^FAIL_RUN' <<< "$got")" -eq 1 ] || { echo "FAIL: a timed-out retry failed with more than one line: $got" >&2; status=1; }
+
 # The tests test.sh hands to a job of their own (#2306's red): an
 # edited TestWindows… of cmd/deox, or TestCrossObjects's windows_
 # subtest, asks for windows-cross's list, not the driver's; TestCrossObjects
@@ -657,6 +721,93 @@ for want in 'rc=0' '::warning title=the driver.s shard weights drift::TestSlow t
 done
 grep -q '^::error' <<< "$got" && { echo "FAIL: stale_weights fails on a drift alone: $got" >&2; status=1; }
 grep -qE 'TestOK|TestNear' <<< "$got" && { echo "FAIL: stale_weights flags TestOK (25 s, 24) or TestNear (43 s, 21: under 30 s apart): $got" >&2; status=1; }
+# ci-quick.sh's weights_note: an edited driver test of 30 s or more
+# with no weight is a warning, a summary line and a QUICK_WEIGHTS line
+# naming the entry to add, once; a weighted or short one is none; a
+# parallel test counts its subtests over the CPUs (test_times).
+printf -- '--- PASS: TestNewSlow (41.40s)\n--- PASS: TestWebJSPI (300.00s)\n--- PASS: TestShort (29.00s)\n--- PASS: TestPar (0.01s)\n    --- PASS: TestPar/a (70.00s)\n    --- PASS: TestPar/b (70.00s)\nok  \tx\t1s\n' > "$tmp/wn.log"
+rm -f "$tmp/wn.txt" "$tmp/wn.sum"
+# shellcheck disable=SC2034 # driver_weights is read by the eval'd weights_note
+got=$( (eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
+	eval "$(sed -n '/^weights_note() {/,/^}/p' scripts/ci-quick.sh)"
+	driver_weights='TestWebJSPI=263 TestCWords=32'
+	for _ in 1 2; do
+		WEIGHTS_PARALLEL=4 QUICK_WEIGHTS=$tmp/wn.txt GITHUB_STEP_SUMMARY=$tmp/wn.sum QUICK_SHARD=3/8 weights_note "$tmp/wn.log"
+	done) 2>&1)
+for want in "::warning title=driver weights::TestNewSlow took 41 s in this pull request's edited run (quick unit 3/8) and has no driver weight: add about TestNewSlow=41 (this runner's figure" \
+	"::warning title=driver weights::TestPar took 35 s"; do
+	grep -qF -- "$want" <<< "$got" || { echo "FAIL: weights_note lacks '$want': $got" >&2; status=1; }
+done
+if [ "$(grep -c . "$tmp/wn.txt" 2> /dev/null)" != 2 ] || ! grep -q '^TestNewSlow took 41 s' "$tmp/wn.txt" || ! grep -q '^TestPar took 35 s' "$tmp/wn.txt"; then
+	echo "FAIL: weights_note's QUICK_WEIGHTS is not one line each for TestNewSlow and TestPar: $(cat "$tmp/wn.txt" 2> /dev/null)" >&2
+	status=1
+fi
+grep -qF 'add about TestNewSlow=41 (' "$tmp/wn.sum" 2> /dev/null || { echo "FAIL: weights_note's line is not in the step's summary" >&2; status=1; }
+if grep -qE 'TestWebJSPI|TestShort' <<< "$got"; then
+	echo "FAIL: weights_note names a weighted test or one under 30 s: $got" >&2
+	status=1
+fi
+# go_test notes the edited runs of cmd/deox, and ci.yml carries the
+# notes to "all checks".
+# shellcheck disable=SC2016 # the text grepped for is ci-quick.sh's code
+sed -n '/^go_test() {/,/^}/p' scripts/ci-quick.sh | grep -qF 'weights_note "$log"' || { echo "FAIL: go_test does not call weights_note" >&2; status=1; }
+# shellcheck disable=SC2016 # the text grepped for is the workflow's
+if [ "$(sed -n '/^  quick:/,/^    steps:/p' .github/workflows/ci.yml | grep -cE '^      weights_[1-8]: \$\{\{ steps\.weights\.outputs\.weights_[1-8] \}\}$')" != 8 ] ||
+	! grep -qF 'echo "weights_${QUICK_SHARD%/*}=' .github/workflows/ci.yml || ! grep -qF "WEIGHTS: \"\${{ join(needs.quick.outputs.*, ' ## ') }}\"" .github/workflows/ci.yml; then
+	echo "FAIL: ci.yml does not carry quick's weights_1 to 8 outputs to all checks" >&2
+	status=1
+fi
+# A workflow file GitHub will not load is no run at all, not a red one
+# (#2435's 6648f0632: run 52903915184, "a workflow file issue", no job).
+# The cheap part of that class, with what the runners have:
+# - every .github workflow and action file loads as YAML;
+# - each ${{ }} in a loaded string is closed in that string, which
+#   catches an expression YAML cut short (an unquoted " #" begins a
+#   comment: that run's WEIGHTS value);
+# - each ${{ }} is closed on its own line.
+# What GitHub's own checker adds (its schema, an expression's names and
+# functions, a job's needs) is actionlint's, which no runner here has;
+# a pull request touching these files shows it by its run having jobs.
+gh_yml=$(git ls-files .github | grep -E '\.ya?ml$')
+# shellcheck disable=SC2086 # the files, one word each
+bad=$(awk '{ o = gsub(/\$\{\{/, "&"); c = gsub(/\}\}/, "&"); if (o != c) print FILENAME ":" FNR ": " $0 }' $gh_yml)
+[ -z "$bad" ] || { echo "FAIL: a .github file's \${{ }} is not closed on its line: $bad" >&2; status=1; }
+if python3 -c 'import yaml' 2> /dev/null; then
+	# shellcheck disable=SC2086 # the files, one word each
+	bad=$(python3 - $gh_yml <<'PY'
+import re, sys, yaml
+whole = re.compile(r"\$\{\{.*?\}\}", re.S)
+def walk(x, f, path):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            walk(k, f, path)
+            walk(v, f, path + [str(k)])
+    elif isinstance(x, list):
+        for i, v in enumerate(x):
+            walk(v, f, path + [str(i)])
+    elif isinstance(x, str) and "${{" in whole.sub("", x):
+        print(f"{f}: {'.'.join(path)}: an expression not closed in its value: {x[:80]!r}")
+for f in sys.argv[1:]:
+    try:
+        walk(yaml.safe_load(open(f)), f, [])
+    except yaml.YAMLError as e:
+        print(f"{f}: does not load as YAML: {str(e).splitlines()[0]}")
+PY
+)
+	[ -z "$bad" ] || { echo "FAIL: a .github file GitHub would not load: $bad" >&2; status=1; }
+else
+	# A failure in CI, where the lint runner (GitHub's ubuntu-24.04 image)
+	# has it, as run 52905618594 showed: only the YAML half catches a value
+	# YAML cut short, and the guard must not vanish unseen. A desk without
+	# it gets a line.
+	msg="python3 has no yaml module here: the .github files' YAML load is not checked, and only it catches an expression YAML cut short (the line check above ran)"
+	if [ -n "${GITHUB_ACTIONS:-}" ]; then
+		echo "FAIL: $msg" >&2
+		status=1
+	else
+		echo "ci-quick-test: $msg" >&2
+	fi
+fi
 # The shard's pace: every test half again as slow, and one at 2.05
 # times its weight raw (0886093eb's TestUIFocusBrowser, 76 s against 37
 # on a shard at 1.46), passes; the same test with the shard at pace 1
@@ -872,9 +1023,66 @@ bash32_lint 2> "$tmp/bash32.out" || { cat "$tmp/bash32.out" >&2; fail "bash32_li
 
 # apple.yml's internal/testrun step leaves out the frame scans, which
 # macos-frames runs (scripts/ci-macos-frames.sh): the same names (#2197).
-want=$(grep -oE '"internal/testrun \^\([^)]*\)' scripts/ci-macos-frames.sh | sed -E 's/.*\^\(//; s/\)$//' | tr '|' '\n' | sort)
+want=$(grep -oE '"internal/testrun [0-9]+m \^\([^)]*\)' scripts/ci-macos-frames.sh | sed -E 's/.*\^\(//; s/\)$//' | tr '|' '\n' | sort)
 got=$(grep -E 'ci-test\.sh \./internal/testrun .*-skip ' .github/workflows/apple.yml | sed -E "s/.*-skip '\^\(//; s/\)\\$'.*//" | tr '|' '\n' | grep -vxE 'TestCtMsan|TestStdPackagesEffects' | sort)
 { [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "FAIL: apple.yml's internal/testrun step skips '$(paste -sd' ' <<< "$got")', not ci-macos-frames.sh's frame tests '$(paste -sd' ' <<< "$want")'" >&2; status=1; }
+
+# ci-macos-frames.sh with a go whose TestCryptoFrames run times out:
+# the step's log holds go test's panic and the tests it cut, the cut
+# required test "did not finish", and the other runs still report.
+mkdir -p "$tmp/frames/repo/scripts" "$tmp/frames/bin"
+cp scripts/ci-macos-frames.sh "$tmp/frames/repo/scripts/"
+cat > "$tmp/frames/bin/go" <<'GO'
+#!/usr/bin/env bash
+case "${FRAMES_STUB:-crypto} $*" in
+'three '*TestAesGcmFrames*)
+	printf -- '--- PASS: TestConnectionTaskFrames (1.00s)\n=== RUN   TestAesGcmFrames\npanic: test timed out after 25m0s\n\trunning tests:\n\t\tTestAesGcmFrames (24m59s)\n\ngoroutine 1 [running]:\nFAIL\tdeox/internal/testrun\t1500.123s\nFAIL\n'
+	exit 1
+	;;
+'three '*TestCryptoFrames*) printf -- '--- PASS: TestCryptoFrames (1.00s)\nPASS\n' ;;
+'crypto '*'^(TestCryptoFrames)$'*)
+	printf '=== RUN   TestCryptoFrames\n=== RUN   TestCryptoFrames/blake2\npartial, no newlinepanic: test timed out after 25m0s\n\trunning tests:\n\t\tTestCryptoFrames (25m0s)\n\t\tTestCryptoFrames/blake2 (3m1s)\n\ngoroutine 1 [running]:\nFAIL\tdeox/internal/testrun\t1500.123s\nFAIL\n'
+	exit 1
+	;;
+*internal/testrun*) printf -- '--- PASS: TestAesGcmFrames (1.00s)\n--- PASS: TestConnectionTaskFrames (1.00s)\n--- PASS: TestConnectionLifetimeFrames (1.00s)\nPASS\n' ;;
+*) printf -- '--- PASS: TestStackScrub (1.00s)\nPASS\n' ;;
+esac
+GO
+chmod +x "$tmp/frames/bin/go"
+frames_code=0
+PATH="$tmp/frames/bin:$PATH" GITHUB_STEP_SUMMARY="$tmp/frames/summary" MACOS_FRAMES_REQUIRED='TestCryptoFrames#1836 TestAesGcmFrames#1822 TestStackScrub#1822' \
+	bash "$tmp/frames/repo/scripts/ci-macos-frames.sh" > "$tmp/frames/out" 2>&1 || frames_code=$?
+for frames_want in $'\t\tTestCryptoFrames (25m0s)' $'FAIL\tdeox/internal/testrun\t1500.123s' \
+	"::error title=macOS frames::internal/testrun's go test timed out after 25m0s, cutting TestCryptoFrames;" \
+	'::error title=macOS frames::TestCryptoFrames is required here (#1836) and did not finish: its go test timed out after 25m0s (frames-1-testrun.log;' \
+	'frame tests: 4 passed, 0 failed, 0 skipped'; do
+	grep -qF -- "$frames_want" "$tmp/frames/out" || { cat "$tmp/frames/out" >&2; fail "ci-macos-frames.sh's timeout output lacks '$frames_want'"; }
+done
+[ "$frames_code" = 1 ] || fail "ci-macos-frames.sh exits $frames_code, not 1, when a required test's go test times out"
+# The stub's panic follows output with no newline: the step's log
+# shows it from "panic: " on, a line of its own.
+grep -qxF 'panic: test timed out after 25m0s' "$tmp/frames/out" || { cat "$tmp/frames/out" >&2; fail "ci-macos-frames.sh misses a timeout's panic that follows output with no newline"; }
+grep -qF "**A go test timed out after 25m0s** (frames-1-testrun.log, -run '^(TestCryptoFrames)\$'), cutting TestCryptoFrames" "$tmp/frames/summary" || { cat "$tmp/frames/summary" >&2; fail "ci-macos-frames.sh's summary does not name the timed-out run"; }
+if grep -qE 'did not run|TestAesGcmFrames is required|TestStackScrub is required' "$tmp/frames/out"; then
+	cat "$tmp/frames/out" >&2
+	fail "ci-macos-frames.sh reports a timeout as not run, or a passing test as failed"
+fi
+# The three-test run cut in TestAesGcmFrames: it "did not finish", and
+# TestConnectionLifetimeFrames, matched by that run but never begun,
+# "did not start"; TestConnectionTaskFrames passed before the cut.
+frames_code=0
+FRAMES_STUB=three PATH="$tmp/frames/bin:$PATH" GITHUB_STEP_SUMMARY="$tmp/frames/summary3" MACOS_FRAMES_REQUIRED='TestAesGcmFrames#1822 TestConnectionLifetimeFrames#1828 TestConnectionTaskFrames#1828 TestCryptoFrames#1836' \
+	bash "$tmp/frames/repo/scripts/ci-macos-frames.sh" > "$tmp/frames/out3" 2>&1 || frames_code=$?
+for frames_want in '::error title=macOS frames::TestAesGcmFrames is required here (#1822) and did not finish: its go test timed out after 25m0s (frames-2-testrun.log;' \
+	'::error title=macOS frames::TestConnectionLifetimeFrames is required here (#1828) and did not start: its go test timed out after 25m0s first (frames-2-testrun.log;' \
+	'frame tests: 3 passed, 0 failed, 0 skipped'; do
+	grep -qF -- "$frames_want" "$tmp/frames/out3" || { cat "$tmp/frames/out3" >&2; fail "ci-macos-frames.sh's cut-run output lacks '$frames_want'"; }
+done
+[ "$frames_code" = 1 ] || fail "ci-macos-frames.sh exits $frames_code, not 1, when the three-test run times out"
+if grep -qE 'did not run|(TestConnectionTaskFrames|TestCryptoFrames) is required' "$tmp/frames/out3"; then
+	cat "$tmp/frames/out3" >&2
+	fail "ci-macos-frames.sh reports a cut run's tests as not run, or a passing test as failed"
+fi
 
 # apple.yml's report on a push to main: red from macOS and frames by
 # name, never from iOS, which reports without failing the run
@@ -897,6 +1105,63 @@ skipped success success cancelled
 ROWS
 # shellcheck disable=SC2016 # the text grepped for is a workflow's, not the shell's
 grep -qF 'NEEDS: ${{ toJSON(needs) }}' .github/workflows/apple.yml || { echo "FAIL: apple.yml's report does not pass toJSON(needs) as NEEDS" >&2; status=1; }
+
+# ci.yml's dispatch never reports the required check's name: its
+# verdict job is "draft verdict (dispatch)" on a dispatch, either tier,
+# and no other job of ci.yml is named "all checks". Every checkout in
+# ci.yml is followed by dispatch-merge, so a quick dispatch's every job
+# tests the branch merged into main's tip.
+grep -qxF "    name: \${{ github.event_name == 'workflow_dispatch' && 'draft verdict (dispatch)' || 'all checks' }}" .github/workflows/ci.yml ||
+	{ echo "FAIL: ci.yml's verdict job is not named 'draft verdict (dispatch)' on a dispatch" >&2; status=1; }
+grep -nE '^    name: all checks$' .github/workflows/ci.yml && { echo "FAIL: a job of ci.yml is named 'all checks' on every event, a dispatch's too" >&2; status=1; }
+got=$(awk '/uses: actions\/checkout@/ { want = 1; next } want && /^ *- (if: .*)?$|^ *- uses: |^ *uses: / { if ($0 !~ /dispatch-merge/ && $0 ~ /uses:/) { print "checkout at line " NR - 1 " is followed by " $0 } ; if ($0 ~ /uses:/) want = 0 }' .github/workflows/ci.yml)
+[ -z "$got" ] || { echo "FAIL: a checkout in ci.yml without dispatch-merge after it: $got" >&2; status=1; }
+[ "$(grep -c 'uses: actions/checkout@' .github/workflows/ci.yml)" = "$(grep -c 'uses: ./.github/actions/dispatch-merge' .github/workflows/ci.yml)" ] ||
+	{ echo "FAIL: ci.yml has $(grep -c 'uses: actions/checkout@' .github/workflows/ci.yml) checkouts and $(grep -c 'uses: ./.github/actions/dispatch-merge' .github/workflows/ci.yml) dispatch-merge steps" >&2; status=1; }
+# scripts/ci-dispatch-merge.sh, on a shallow clone of a branch: main's
+# tip is HEAD^1 and the branch HEAD^2; a branch that conflicts with main
+# fails, naming main's tip.
+mkdir -p "$tmp/dm"
+(
+	cd "$tmp/dm" || exit 1
+	git init -q -b main src && cd src || exit 1
+	git config user.email t@x && git config user.name t
+	echo a > a && echo s > shared && git add a shared && git commit -qm base
+	git checkout -qb topic && echo t > t && git add t && git commit -qm topic
+	git checkout -qb clash && echo clash > shared && git commit -qam clash
+	git checkout -q main && echo m > m && echo main > shared && git add m shared && git commit -qm main
+) > /dev/null 2>&1
+dm() { rm -rf "$tmp/dm/clone"; git clone -q --depth 1 --branch "$1" "file://$tmp/dm/src" "$tmp/dm/clone" 2> /dev/null; (cd "$tmp/dm/clone" && bash "$OLDPWD/scripts/ci-dispatch-merge.sh" 2>&1; echo "rc=$?"); }
+got=$(dm topic)
+{ grep -qx 'rc=0' <<< "$got" && [ "$(git -C "$tmp/dm/clone" rev-parse HEAD^1)" = "$(git -C "$tmp/dm/src" rev-parse main)" ] && [ "$(git -C "$tmp/dm/clone" rev-parse HEAD^2)" = "$(git -C "$tmp/dm/src" rev-parse topic)" ]; } ||
+	{ echo "FAIL: ci-dispatch-merge.sh does not merge the branch into main's tip: $got" >&2; status=1; }
+got=$(dm clash)
+{ grep -qx 'rc=1' <<< "$got" && grep -q "does not merge into main's $(git -C "$tmp/dm/src" rev-parse --short=9 main)" <<< "$got"; } ||
+	{ echo "FAIL: ci-dispatch-merge.sh on a conflict: $got" >&2; status=1; }
+# One main for the whole run: with CI_DISPATCH_MAIN, the merge is onto
+# that sha even after main has moved on.
+old=$(git -C "$tmp/dm/src" rev-parse main)
+(cd "$tmp/dm/src" && git checkout -q main && echo later > later && git add later && git -c user.email=t@x -c user.name=t commit -qm later) > /dev/null 2>&1
+rm -rf "$tmp/dm/clone"; git clone -q --depth 1 --branch topic "file://$tmp/dm/src" "$tmp/dm/clone" 2> /dev/null
+got=$(cd "$tmp/dm/clone" && CI_DISPATCH_MAIN=$old bash "$OLDPWD/scripts/ci-dispatch-merge.sh" 2>&1; echo "rc=$?")
+{ grep -qx 'rc=0' <<< "$got" && [ "$(git -C "$tmp/dm/clone" rev-parse HEAD^1)" = "$old" ] && grep -q "(the changes job's)" <<< "$got"; } ||
+	{ echo "FAIL: ci-dispatch-merge.sh with CI_DISPATCH_MAIN does not merge onto that sha: $got" >&2; status=1; }
+# Every dispatch-merge in a job that needs changes merges onto the
+# changes job's main (a job without it cannot name its outputs), and a
+# quick dispatch starts no Safari or Mac job.
+got=$(awk 'FNR == NR { if ($0 ~ /^  [a-z0-9-]+:$/) job = $1; if ($0 ~ /^    needs: .*changes/) needs[job] = 1; next } /^  [a-z0-9-]+:$/ { job = $1 } /uses: \.\/\.github\/actions\/dispatch-merge/ { want = (job in needs); next } want { if ($0 !~ /^ *with:$/ && $0 !~ /main: \$\{\{ needs\.changes\.outputs\.dispatch_main \}\}/) print job " line " NR ": " $0; if ($0 ~ /main:/) want = 0 }' .github/workflows/ci.yml .github/workflows/ci.yml)
+[ -z "$got" ] || { echo "FAIL: a dispatch-merge that does not take the changes job's main: $got" >&2; status=1; }
+if [ "$(grep -c "workflow_dispatch' && inputs.platforms && inputs.tier != 'quick')" .github/workflows/ci.yml)" != 3 ] || grep -q "workflow_dispatch' && inputs.platforms)" .github/workflows/ci.yml; then
+	echo "FAIL: a quick dispatch may start safari, macos or ios (their platforms arm lacks tier != 'quick')" >&2
+	status=1
+fi
+# Nor with the repository variable CI_PLATFORMS on: every arm that reads
+# it carries the tier check too, but the Windows job's, which is no Mac's.
+got=$(grep -n "vars.CI_PLATFORMS == 'on'" .github/workflows/ci.yml | grep -v "vars.CI_PLATFORMS == 'on' && inputs.tier != 'quick'" | grep -v "github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on')) && needs.changes.outputs.windows_cross")
+[ -z "$got" ] || { echo "FAIL: an arm on CI_PLATFORMS without tier != 'quick': $got" >&2; status=1; }
+# And no job names the changes job's outputs without needing it.
+got=$(awk 'FNR == NR { if ($0 ~ /^  [a-z0-9-]+:$/) job = $1; if ($0 ~ /^    needs: .*changes/) needs[job] = 1; next } /^  [a-z0-9-]+:$/ { job = $1 } /needs\.changes\./ && !(job in needs) { print job " line " FNR }' .github/workflows/ci.yml .github/workflows/ci.yml)
+[ -z "$got" ] || { echo "FAIL: a job reads needs.changes without needing changes: $got" >&2; status=1; }
 
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"
