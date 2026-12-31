@@ -5997,10 +5997,12 @@ docs/mobile.md's later steps.
   bytes before and after the compile; another, by a change time (or, on
   Windows, a time of last write) not two seconds before the compile's
   start. A header put ahead of one a compile read, earlier along the
-  directories the flags search (`-iquote`, `-I`, `-isystem`,
-  `-idirafter`), is a compile again too: a list holds, as absent, the
-  name each header it read would have had in each directory before the
-  one it was found in. tcc, which writes no such list, is then
+  directories the flags search (`-iquote`, then `-I`, then
+  `-isystem`, then `-idirafter`, as the compiler searches them
+  whatever the flags' order), or beside a header of the list that
+  includes it by a quoted name, is a compile again too: a list holds,
+  as absent, the name each header it read would have had in each
+  directory before the one it was found in. tcc, which writes no such list, is then
   not used; `deox run`'s record holds the files of the build too.
   A gap, as of 31 December 2026 (#2426): only the runtime's object,
   gdb's script's and `deox test`'s runtime are kept so yet. A

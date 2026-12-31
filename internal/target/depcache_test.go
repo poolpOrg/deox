@@ -341,3 +341,29 @@ func TestDepCacheShadowing(t *testing.T) {
 		t.Errorf("with a/sys/types.h put ahead of the system's, the build found %s", got)
 	}
 }
+
+// TestDepCacheShadowingBesideIncluder: a quoted include looks beside its
+// includer before the search directories, so a header found along them
+// is shadowed by the same name put beside another header of the set
+// (rename's review: c/z.h includes "y.h", found in an earlier -I b; a
+// c/y.h added is a miss).
+func TestDepCacheShadowingBesideIncluder(t *testing.T) {
+	cache, hdrs, objs := depCacheEnv(t)
+	b, c := filepath.Join(hdrs, "b"), filepath.Join(hdrs, "c")
+	os.MkdirAll(b, 0o755)
+	os.MkdirAll(c, 0o755)
+	y, z := filepath.Join(b, "y.h"), filepath.Join(c, "z.h")
+	edit(t, y, "int y;\n")
+	edit(t, z, "#include \"y.h\"\n")
+	d := NewDepCache(cache, "").Dirs(b, c)
+	begun := d.Begin()
+	tmp, dep := compiled(t, objs, "one", y, z)
+	first, err := d.Place(objs, "key", ".o", tmp, dep, "", begun)
+	if err != nil || first == tmp {
+		t.Fatalf("Place = %s, %v", first, err)
+	}
+	edit(t, filepath.Join(c, "y.h"), "int y_beside;\n")
+	if got := NewDepCache(cache, "").Dirs(b, c).Object(objs, "key", ".o"); got != "" {
+		t.Errorf("with c/y.h put beside c/z.h, which includes \"y.h\", the build found %s", got)
+	}
+}

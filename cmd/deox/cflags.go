@@ -188,26 +188,33 @@ func cflagsNamedFiles(flags []string) []string {
 }
 
 // cflagsSearchDirs are the directories flags search for a header, in
-// their order: -iquote, -I, -isystem and -idirafter, apart or joined. A
-// set of the cache holds the names a header found later along them
-// would have had in each earlier one, absent (target.DepCache.Dirs,
-// #2426): a header put ahead of it is a compile again.
+// the order the compiler searches them, whatever the order of the flags:
+// -iquote's, then -I's, then -isystem's, then -idirafter's (after the
+// system's own), each class in the flags' order, apart or joined
+// (rename's review: -isystem b -I a searches a first). A set of the
+// cache holds the names a header found later along them would have had
+// in each earlier one, absent (target.DepCache.Dirs, #2426): a header
+// put ahead of it is a compile again.
 func cflagsSearchDirs(flags []string) []string {
-	var dirs []string
+	classes := []string{"-iquote", "-I", "-isystem", "-idirafter"}
+	byClass := make([][]string, len(classes))
 	for i := 0; i < len(flags); i++ {
 		f := flags[i]
-		for _, s := range []string{"-iquote", "-I", "-isystem", "-idirafter"} {
-			switch {
-			case f == s && i+1 < len(flags):
-				dirs = append(dirs, flags[i+1])
+		for c, s := range classes {
+			if f == s && i+1 < len(flags) {
+				byClass[c] = append(byClass[c], flags[i+1])
 				i++
-			case f != s && strings.HasPrefix(f, s) && (s != "-I" || !strings.HasPrefix(f, "-I-")):
-				dirs = append(dirs, strings.TrimPrefix(f, s))
-			default:
-				continue
+				break
 			}
-			break
+			if f != s && strings.HasPrefix(f, s) && (s != "-I" || !strings.HasPrefix(f, "-I-")) {
+				byClass[c] = append(byClass[c], strings.TrimPrefix(f, s))
+				break
+			}
 		}
+	}
+	var dirs []string
+	for _, c := range byClass {
+		dirs = append(dirs, c...)
 	}
 	return dirs
 }

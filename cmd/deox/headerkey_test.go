@@ -229,42 +229,55 @@ func TestShadowingHeaderRebuilds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, backend := range []string{"c", "llvm"} {
-		t.Run(backend, func(t *testing.T) {
-			t.Parallel()
-			if backend == "llvm" {
-				if _, err := llvmClang(); err != nil {
-					t.Skipf("no clang for the LLVM backend: %v", err)
-				}
-			}
-			root := t.TempDir()
-			pkg, a, b := filepath.Join(root, "prog"), filepath.Join(root, "a"), filepath.Join(root, "b")
-			for _, d := range []string{pkg, a, b} {
-				if err := os.MkdirAll(d, 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := os.WriteFile(filepath.Join(pkg, "main.dx"), []byte(headerProgram), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			writeHeader(t, filepath.Join(b, "x.h"), 1)
-			env := append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS=-I "+a+" -I "+b+" -include x.h")
-			bin := filepath.Join(root, "prog.bin")
-			for i, want := range []string{"1\n", "2\n"} {
-				if i == 1 {
-					writeHeader(t, filepath.Join(a, "x.h"), 2)
-				}
-				settle()
-				cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, pkg)
-				cmd.Dir = root
-				cmd.Env = env
-				if out, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("build: %v\n%s", err, out)
-				}
-				if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != want {
-					t.Errorf("build %d printed %q (%v), want %q: with a/x.h put ahead of b/x.h, the cache gave the object of b's", i+1, out, err, want)
-				}
-			}
-		})
+	// The flags in the compiler's order, and -isystem b before -I a,
+	// which the compiler still searches after a (rename's review).
+	for _, order := range []string{"I-then-I", "isystem-first"} {
+		for _, backend := range []string{"c", "llvm"} {
+			t.Run(order+"/"+backend, func(t *testing.T) {
+				shadowRow(t, std, order, backend)
+			})
+		}
+	}
+}
+
+// shadowRow is one row of TestShadowingHeaderRebuilds.
+func shadowRow(t *testing.T, std, order, backend string) {
+	t.Parallel()
+	if backend == "llvm" {
+		if _, err := llvmClang(); err != nil {
+			t.Skipf("no clang for the LLVM backend: %v", err)
+		}
+	}
+	root := t.TempDir()
+	pkg, a, b := filepath.Join(root, "prog"), filepath.Join(root, "a"), filepath.Join(root, "b")
+	for _, d := range []string{pkg, a, b} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "main.dx"), []byte(headerProgram), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeHeader(t, filepath.Join(b, "x.h"), 1)
+	flags := "-I " + a + " -I " + b + " -include x.h"
+	if order == "isystem-first" {
+		flags = "-isystem " + b + " -I " + a + " -include x.h"
+	}
+	env := append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, "cache"), "DEOX_STD="+std, "DEOX_CFLAGS="+flags)
+	bin := filepath.Join(root, "prog.bin")
+	for i, want := range []string{"1\n", "2\n"} {
+		if i == 1 {
+			writeHeader(t, filepath.Join(a, "x.h"), 2)
+		}
+		settle()
+		cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, pkg)
+		cmd.Dir = root
+		cmd.Env = env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build: %v\n%s", err, out)
+		}
+		if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != want {
+			t.Errorf("build %d printed %q (%v), want %q: with a/x.h put ahead of b/x.h, the cache gave the object of b's", i+1, out, err, want)
+		}
 	}
 }

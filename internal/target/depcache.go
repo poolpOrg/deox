@@ -75,8 +75,8 @@ var changeSlack = 2 * time.Second
 var changeTimeOf = changeTime
 
 // Dirs gives d the directories the compiler's flags search for a
-// header (-iquote, -I, -isystem, -idirafter), in the order the flags
-// give them. A set then also holds, for each file it read, the names
+// header (-iquote, -I, -isystem, -idirafter), in the order the compiler
+// searches them (cflagsSearchDirs). A set then also holds, for each file it read, the names
 // under those directories where the same header would have been found
 // first, as absent: one that comes to be there is a miss, a header put
 // ahead along the chain (rename's review: a/x.h added before -I b's).
@@ -86,7 +86,10 @@ var changeTimeOf = changeTime
 // its last three path names is taken for it, as <sys/types.h> is
 // "types.h", "sys/types.h" or "include/sys/types.h", and those that are
 // there when the set is recorded, which the compile did not take, are
-// left out.
+// left out. And a header found along them that a header beside another
+// includes by a quoted name would be found beside that one first: each
+// directory a header of the set was found in holds the names of the
+// others, absent.
 func (d *DepCache) Dirs(dirs ...string) *DepCache {
 	for _, dir := range dirs {
 		d.dirs = append(d.dirs, filepath.Clean(dir))
@@ -116,6 +119,19 @@ func (d *DepCache) absent(files []string) []string {
 		}
 	}
 	sep := string(filepath.Separator)
+	// The directories the set's headers were found in along the search
+	// directories: where one of them, quoting an include, looks first.
+	var includers []string
+	incSeen := map[string]bool{}
+	for _, f := range files {
+		for _, dir := range d.dirs {
+			if strings.HasPrefix(f, dir+sep) && !incSeen[filepath.Dir(f)] {
+				incSeen[filepath.Dir(f)] = true
+				includers = append(includers, filepath.Dir(f))
+				break
+			}
+		}
+	}
 	for _, f := range files {
 		found := -1
 		for i, dir := range d.dirs {
@@ -128,6 +144,15 @@ func (d *DepCache) absent(files []string) []string {
 			rel := strings.TrimPrefix(f, d.dirs[found]+sep)
 			for _, dir := range d.dirs[:found] {
 				note(filepath.Join(dir, rel))
+			}
+			// A quoted include looks beside its includer first: each
+			// directory a header of the set was found in, along the
+			// search directories, may hold the same name ahead of this
+			// one (rename's review).
+			for _, inc := range includers {
+				if inc != filepath.Dir(f) {
+					note(filepath.Join(inc, rel))
+				}
 			}
 			continue
 		}
@@ -208,11 +233,14 @@ func (d *DepCache) Place(objDir, key1, ext, tmp, depfile string, cmdDir string, 
 	files := d.depFiles(data, cmdDir)
 	for _, f := range files {
 		// Read again, not taken from the build's earlier reads: one that
-		// differs changed during the build (rename's review).
+		// differs changed during the build (rename's review). The bytes
+		// read first, then the times, so that the digest below is of
+		// bytes the times show older than the compile.
+		sum := hashFile(f)
 		d.mu.Lock()
 		earlier, seen := d.hashes[f]
 		d.mu.Unlock()
-		if seen && earlier != hashFile(f) {
+		if seen && earlier != sum {
 			return tmp, nil
 		}
 		st, err := os.Stat(f)
@@ -223,7 +251,7 @@ func (d *DepCache) Place(objDir, key1, ext, tmp, depfile string, cmdDir string, 
 			return tmp, nil
 		}
 		d.mu.Lock()
-		delete(d.hashes, f)
+		d.hashes[f] = sum
 		d.mu.Unlock()
 	}
 	files = append(files, d.absent(files)...)
