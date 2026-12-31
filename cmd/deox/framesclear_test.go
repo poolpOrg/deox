@@ -12,8 +12,49 @@ import (
 	"github.com/poolpOrg/deox/internal/framesplit"
 )
 
-// TestFramesClearRoomCoversItsWrites ties clear's proof of room to the
-// margin it rests on: room's prologue check proves the hosted margin
+// TestFramesClearProvesRoom: std/internal/frames's clear writes the
+// stack under it a word at a time, 68 KiB deep, which nothing checks,
+// and a task's stack has no guard between it and the next of its slab
+// (SPEC §6.1), so clear proves the room first with a frame whose
+// prologue checks it (#2436, asm's and rename's reviews). With
+// DEOX_FRAMES_ROOM=1, clear_without_the_room calls clear on a task with
+// less than 4 KiB left above the margin, where the words would end
+// under the stack's limit, and it must panic "stack overflow" in room,
+// before the first word is written; the other tests pass.
+func TestFramesClearProvesRoom(t *testing.T) {
+	t.Parallel()
+	std, _ := filepath.Abs("../../std")
+	roomCoversItsWrites(t, std)
+	if testing.Short() {
+		t.Skip("builds and runs std/internal/frames's tests")
+	}
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skipf("no %s", "cc")
+	}
+	for _, f := range strings.Fields(os.Getenv("DEOX_CFLAGS")) {
+		if strings.HasPrefix(f, "-fsanitize=address") {
+			t.Skip("the frames tests return early under ASan")
+		}
+	}
+	cmd := exec.Command(driver(t), "test", filepath.Join(std, "internal", "frames"))
+	cmd.Env = append(os.Environ(), "DEOX_FRAMES_ROOM=1", "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
+	out, err := cmd.CombinedOutput()
+	s := string(out)
+	if err == nil {
+		t.Fatalf("std/internal/frames passed with DEOX_FRAMES_ROOM=1; clear_without_the_room should have run out:\n%s", s)
+	}
+	if !regexp.MustCompile(`FAIL clear_without_the_room[^\n]*\n\s*panic: stack overflow\n\s*at main\.room\n`).MatchString(s) {
+		t.Errorf("clear_without_the_room did not panic with a stack overflow in room, before any write:\n%s", s)
+	}
+	for _, ok := range []string{"clear_zeroes_what_the_read_covers", "clear_on_a_task"} {
+		if !strings.Contains(s, "ok   "+ok+" ") {
+			t.Errorf("%s failed beside it:\n%s", ok, s)
+		}
+	}
+}
+
+// roomCoversItsWrites, which TestFramesClearProvesRoom runs first, ties
+// clear's proof of room, in the std tree std, to the margin it rests on: room's prologue check proves the hosted margin
 // under room's frame, which is at least its array, and that must reach
 // past the deepest word clear_deep writes, with 4 KiB for the frames'
 // own slots; and room's frame in a fast build, about twice its array,
@@ -21,7 +62,8 @@ import (
 // is the wrapper's. A smaller margin, a smaller room or a deeper write
 // fails here, not silently in a task's stack (#2449, the leader's
 // review).
-func TestFramesClearRoomCoversItsWrites(t *testing.T) {
+func roomCoversItsWrites(t *testing.T, std string) {
+	t.Helper()
 	read := func(path string) string {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -37,8 +79,8 @@ func TestFramesClearRoomCoversItsWrites(t *testing.T) {
 		n, _ := strconv.Atoi(m[1])
 		return n
 	}
-	frames := read("../../std/internal/frames/frames.dx")
-	h := read("../../internal/cgen/runtime/deox.h")
+	frames := read(filepath.Join(std, "internal", "frames", "frames.dx"))
+	h := read(filepath.Join(filepath.Dir(std), "internal", "cgen", "runtime", "deox.h"))
 	margin := find("deox.h", h, regexp.MustCompile(`(?m)^#define DX_STACK_MARGIN \((\d+) \* 1024\)$`)) * 1024
 	if margin != framesplit.HostedMargin {
 		t.Fatalf("deox.h's DX_STACK_MARGIN is %d, framesplit.HostedMargin %d", margin, framesplit.HostedMargin)
@@ -50,45 +92,5 @@ func TestFramesClearRoomCoversItsWrites(t *testing.T) {
 	}
 	if 2*room+1024 > margin/2 {
 		t.Errorf("room's frame in a fast build, some %d bytes, is over half the margin (%d): it would be split", 2*room+1024, margin/2)
-	}
-}
-
-// TestFramesClearProvesRoom: std/internal/frames's clear writes the
-// stack under it a word at a time, 68 KiB deep, which nothing checks,
-// and a task's stack has no guard between it and the next of its slab
-// (SPEC §6.1), so clear proves the room first with a frame whose
-// prologue checks it (#2436, asm's and rename's reviews). With
-// DEOX_FRAMES_ROOM=1, clear_without_the_room calls clear on a task with
-// less than 4 KiB left above the margin, where the words would end
-// under the stack's limit, and it must panic "stack overflow" in room,
-// before the first word is written; the other tests pass.
-func TestFramesClearProvesRoom(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("builds and runs std/internal/frames's tests")
-	}
-	if _, err := exec.LookPath("cc"); err != nil {
-		t.Skipf("no %s", "cc")
-	}
-	for _, f := range strings.Fields(os.Getenv("DEOX_CFLAGS")) {
-		if strings.HasPrefix(f, "-fsanitize=address") {
-			t.Skip("the frames tests return early under ASan")
-		}
-	}
-	std, _ := filepath.Abs("../../std")
-	cmd := exec.Command(driver(t), "test", filepath.Join(std, "internal", "frames"))
-	cmd.Env = append(os.Environ(), "DEOX_FRAMES_ROOM=1", "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
-	out, err := cmd.CombinedOutput()
-	s := string(out)
-	if err == nil {
-		t.Fatalf("std/internal/frames passed with DEOX_FRAMES_ROOM=1; clear_without_the_room should have run out:\n%s", s)
-	}
-	if !regexp.MustCompile(`FAIL clear_without_the_room[^\n]*\n\s*panic: stack overflow\n\s*at main\.room\n`).MatchString(s) {
-		t.Errorf("clear_without_the_room did not panic with a stack overflow in room, before any write:\n%s", s)
-	}
-	for _, ok := range []string{"clear_zeroes_what_the_read_covers", "clear_on_a_task"} {
-		if !strings.Contains(s, "ok   "+ok+" ") {
-			t.Errorf("%s failed beside it:\n%s", ok, s)
-		}
 	}
 }
