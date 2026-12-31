@@ -1,8 +1,11 @@
 // The parts of the frame tests' read that need no stack: the noise is
 // the same for the same seed, and pieces counts the 16-byte pieces of
 // a value found in what was read, how deep the deepest lies, and none
-// that is all zero, which a cleared stack holds everywhere.
+// that is all zero, which a cleared stack holds everywhere. And clear,
+// which does: what lay in the 64 KiB a read covers is gone after it.
 
+import "ffi"
+import "os"
 import "strings"
 
 @test fn noise_is_the_same_for_the_same_seed() {
@@ -28,3 +31,39 @@ import "strings"
     let (n, _) = pieces(strings.repeat("\x00", 64), what)
     assert(n == 0, f"a piece of zeros found in zeros is not a piece left: {n}")
 }
+
+@test fn clear_zeroes_what_the_read_covers() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = here()
+    let mark = noise(0x2436, 16)
+    fill_below(at - 65536, mark, 32)
+    take(at)
+    let before = strings.count(taken(), mark)
+    fill_below(at - 65536, mark, 32)
+    clear()
+    take(at)
+    let after = strings.count(taken(), mark)
+    // 4096 pieces of 16 bytes in the read, less take's own frame and
+    // what the calls of its loop write at the shallow end, and the
+    // fill's frames' other slots: in a fast build, as many as the mark.
+    assert(before >= 1024, f"the fill reaches the read: {before} of its 4096 pieces seen")
+    assert(after == 0, f"clear leaves {after} pieces of what lay below")
+}
+
+// Fills an 8 KiB array of its frame with mark, and does it again below
+// while the array's low end is above until, at most 32 frames: as a
+// test's setup leaves its values in frames of its own, before clear.
+@noinline
+fn fill_below(until: int, mark: string, n: int) -> u8 {
+    let mut a = [8192]u8{}
+    for i in 0..8192 { a[i] = mark[i % 16] }
+    let mut low: int = 0
+    unsafe { low = ffi.address[u8](&a[0]) }
+    // The array's address kept where any call may read it, so that the
+    // next frame is not laid over this one.
+    fill_low = low
+    let deeper: u8 = if low > until && n > 1 { fill_below(until, mark, n - 1) } else { 0 }
+    return deeper | a[1]
+}
+
+let mut fill_low: int = 0
