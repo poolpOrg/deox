@@ -949,7 +949,7 @@ weights_note() {
 		[ "$secs" -ge 30 ] || continue
 		[[ " $driver_weights " == *" $name="* ]] && continue
 		grep -q "^$name took " "$out" 2> /dev/null && continue
-		line="$name took $secs s in this pull request's edited run (quick unit ${QUICK_SHARD:-1/1}) and has no driver weight: add $name=$secs to driver_weights in scripts/test.sh, in its place by weight, so the driver's shards do not deal it at 3 and main's weights step does not warn"
+		line="$name took $secs s in this pull request's edited run (quick unit ${QUICK_SHARD:-1/1}) and has no driver weight: add about $name=$secs (this runner's figure; main's weights step gives a shard's) to driver_weights in scripts/test.sh, in its place by weight, so the driver's shards do not deal it at 3 and main's weights step does not warn"
 		echo "$line" >> "$out"
 		echo "::warning title=driver weights::$line" >&2
 		[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"

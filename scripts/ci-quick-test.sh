@@ -734,7 +734,7 @@ got=$( (eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
 	for _ in 1 2; do
 		WEIGHTS_PARALLEL=4 QUICK_WEIGHTS=$tmp/wn.txt GITHUB_STEP_SUMMARY=$tmp/wn.sum QUICK_SHARD=3/8 weights_note "$tmp/wn.log"
 	done) 2>&1)
-for want in "::warning title=driver weights::TestNewSlow took 41 s in this pull request's edited run (quick unit 3/8) and has no driver weight: add TestNewSlow=41 to driver_weights in scripts/test.sh" \
+for want in "::warning title=driver weights::TestNewSlow took 41 s in this pull request's edited run (quick unit 3/8) and has no driver weight: add about TestNewSlow=41 (this runner's figure" \
 	"::warning title=driver weights::TestPar took 35 s"; do
 	grep -qF -- "$want" <<< "$got" || { echo "FAIL: weights_note lacks '$want': $got" >&2; status=1; }
 done
@@ -742,7 +742,7 @@ if [ "$(grep -c . "$tmp/wn.txt" 2> /dev/null)" != 2 ] || ! grep -q '^TestNewSlow
 	echo "FAIL: weights_note's QUICK_WEIGHTS is not one line each for TestNewSlow and TestPar: $(cat "$tmp/wn.txt" 2> /dev/null)" >&2
 	status=1
 fi
-grep -qF 'add TestNewSlow=41 to driver_weights' "$tmp/wn.sum" 2> /dev/null || { echo "FAIL: weights_note's line is not in the step's summary" >&2; status=1; }
+grep -qF 'add about TestNewSlow=41 (' "$tmp/wn.sum" 2> /dev/null || { echo "FAIL: weights_note's line is not in the step's summary" >&2; status=1; }
 if grep -qE 'TestWebJSPI|TestShort' <<< "$got"; then
 	echo "FAIL: weights_note names a weighted test or one under 30 s: $got" >&2
 	status=1
