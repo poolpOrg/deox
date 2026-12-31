@@ -323,6 +323,7 @@ library internal/cgen/staticbox_test.go TestStaticBoxIdentity
 library internal/cgen/staticbox_test.go TestStaticBoxSites
 library internal/cgen/stmtblock_test.go TestEscapesRawPointers
 library internal/cgen/tlslink_test.go TestTLSLinkedOnlyWhenImported
+library internal/cgen/trunccheck_test.go TestTruncatedConstantsKeepChecks
 library internal/cgen/umbrella_test.go TestUmbrellaHeader
 library internal/cgen/units_test.go TestUnitDebug
 library internal/cgen/units_test.go TestUnitParams
