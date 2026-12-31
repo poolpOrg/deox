@@ -114,8 +114,9 @@ found the same for a no-op build (85% front end) and that nearly all
 of the checking is of the imports.</li>
 <li><strong>An edit is bound by cc.</strong> The one unit compiled is 70 to 100 ms,
 the link 13 to 31. The tcc fast path (internal/target/fast.go) is
-there for this and compiles nothing, since the runtime and the
-generated code use <code>__int128</code>, which tcc lacks.</li>
+there for this and compiles nothing: tcc reports no frames, which a
+frame over half the stack's margin needs to be split (#2358), and the
+runtime and the generated code use <code>__int128</code>, which tcc lacks.</li>
 </ul>
 <h2 id="what-other-languages-do"><a href="#what-other-languages-do">What other languages do</a></h2>
 <ul>

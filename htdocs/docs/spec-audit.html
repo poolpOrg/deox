@@ -130,7 +130,10 @@ the string <code>take</code> dropped. (SPEC §11.14)</li>
 <li><strong>Frames larger than the stack margin.</strong> The prologue tests the
 frame address against the limit plus <code>DX_STACK_MARGIN</code> (64 KiB) and
 probes nothing, so a 9 MB local array in <code>main</code>, or 1 MB in a task,
-is a segfault, not the stack-overflow panic §6.1 promises.</li>
+is a segfault, not the stack-overflow panic §6.1 promises. Fixed by
+#2396 (#2358): a function whose frame is over half the margin is
+split, its wrapper checking the whole frame before it exists
+(<code>TestStackWrap</code>'s 9 MiB main case and its 256 to 512 KiB task cases).</li>
 <li><strong>Recursive types by value.</strong> <code>struct N { v: int, next: Option[N] }</code>
 passes the checker and fails in the C compiler; <code>isTrivial</code> calls
 such a type trivially copyable. (SPEC §11.7)</li>

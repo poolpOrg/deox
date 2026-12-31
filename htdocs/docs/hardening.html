@@ -268,8 +268,9 @@ Level 2, not 3: 3 needs gcc 12 or clang 16 and costs more for checks
 the runtime's C does not need, its sizes being known.</li>
 <li>A debug build gets them too, but <code>_FORTIFY_SOURCE</code>, which glibc
 refuses without optimisation; so does a <code>-fast</code> one, which is never
-a release. What tcc compiles there gets none, tcc knowing none of
-them, and is linked without <code>-pie</code>, its objects not being
+a release. A fast build leaves tcc out while its frames cannot be
+measured (#2358); what tcc compiled got none of them, tcc knowing
+none, and was linked without <code>-pie</code>, its objects not being
 position-independent.</li>
 <li>Windows has no stack protector by default because mingw-w64's needs
 libssp on some distributions, which deox would then have to find.</li>

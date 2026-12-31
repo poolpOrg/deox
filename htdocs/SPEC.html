@@ -2478,7 +2478,13 @@ default (<code>DEOX_STACK</code>, in bytes, rounded up to a power of two and
 never below 128 KiB). The last 64 KiB are the margin of the check
 below, so a task's frames have the 192 KiB above it, and a function
 with trivial frames recurses four to six thousand deep in the
-default, by backend, and three in a debug build.</li>
+default, by backend, and three in a debug build. No frame may reach
+into the margin, and a chain of frames that would ends in the <code>stack
+overflow</code> panic. Before #2358 a large frame was checked at its top
+and could run into the margin, so a chain that used 192 to 256 KiB of
+a 256 KiB stack ran; it now panics, and <code>DEOX_STACK</code> or
+<code>runtime.with_stack</code> gives it the room. Nothing in std, the examples
+or the benches comes within the margin of a default task.</li>
 <li><strong>The main task reserves 8 MiB</strong>, what a C program's main thread
 has, since a program that starts no task does all its work there,
 recursion included. <code>DEOX_MAIN_STACK</code> (in bytes) sets it, up or down
@@ -2512,14 +2518,22 @@ page splits a mapping and Linux caps a process at about sixty-five
 thousand mappings, so a hundred thousand guarded stacks cannot exist.
 Without guard pages, stacks come from large slabs in a handful of
 mappings, and overflow is a clean panic with a message rather than a
-segmentation fault, on a stack of any size (under WASI, see below)
-(as of 2026-12-30, not yet so in full: it holds for a recursion
-however deep, not for every frame larger than the margin, which can
-overlie the neighbouring task's stack, or write below the main
-task's, with no panic; §11.16's status says which, #2358).
-The check masks the stack pointer with the default size and compares
-what is left with a margin of 64 KiB, so it reads one global and no
-per-task state. A stack of
+segmentation fault, on a stack of any size (under WASI, see below).
+The check masks the stack pointer, read once the function's frame is
+made, with the default size and compares what is left with a margin
+of 64 KiB, so it reads one global and no per-task state. No frame is
+larger than half the margin: the C compiler reports each function's
+frame (<code>-fstack-usage</code>), and the driver splits a function whose frame
+is larger into a wrapper of its name and a body that is never
+inlined. The wrapper checks that the body's whole frame fits above
+the margin of the stack it runs on before the body exists, so a frame
+larger than a stride, or than the stack, is refused before anything
+is written (#2358). A <code>@nopanic</code> function is never split: it runs
+without a check of its own, its entry checking the stack its whole
+tree of calls needs before entering it, and a wrapper's check could
+panic where it promises none. A compiler that reports no frames compiles
+nothing: a <code>-fast</code> build that finds tcc compiles with cc at <code>-O0</code>
+instead (§10). A stack of
 the default size is aligned to its size, and the check is exact. A
 larger stack is a whole number of default-sized strides, and in it
 the same check also fires in the lowest 64 KiB of every stride; the
@@ -2544,7 +2558,12 @@ signal runs none. A larger engine stack goes deeper
 "panic: stack overflow" on both backends: on the LLVM backend the
 check fires first there and the cleanups run; on the C backend the
 host turns the engine's error into the same panic and says that no
-cleanup ran (docs/chapters/web.md, #1431).</li>
+cleanup ran (docs/chapters/web.md, #1431). A large frame is measured
+and split there as elsewhere (#2358): a task's stack is linear memory
+beside the heap, and a frame larger than it ends in the panic. The
+main stack is the first thing in linear memory, with no limit to
+check: a frame past its bottom wraps below address 0, and the engine
+traps on the access before anything else is written.</li>
 <li><strong>A leaf goes unchecked.</strong> A function that passes its check is
 entered with at least the margin below it, 64 KiB, in which its own
 frame and the runtime's C functions run. A small function that calls
@@ -5747,11 +5766,13 @@ is a DLL linked against the host's import library, sessions have
 not been run yet (docs/repl.md, step 7).
 A build is fast or release. A release build compiles the C at <code>-O2</code>;
 a fast one at <code>-O0</code>, where the C compiler spends a quarter of the
-time (bench/RESULTS.md), and with tcc when <code>$DEOX_TCC</code> names one,
-or when tcc is on PATH and <code>$CC</code> names no other compiler. Whatever
-tcc cannot compile, cc compiles at <code>-O0</code>, and the build says so in a
-line; today that is everything, since the runtime and the generated
-code use <code>__int128</code>, which tcc lacks. <code>build</code> is a release build,
+time (bench/RESULTS.md). It would use tcc when <code>$DEOX_TCC</code> names one,
+or when tcc is on PATH and <code>$CC</code> names no other compiler, but tcc
+compiles nothing: it reports no frames, and a frame over half the
+stack's margin must be measured to be split (§6.1, #2358), so cc
+compiles at <code>-O0</code> what tcc would have, and the build says so in a
+line. tcc could not have compiled any of it either: the runtime and
+the generated code use <code>__int128</code>, which tcc lacks. <code>build</code> is a release build,
 <code>run</code> and <code>test</code> fast ones; <code>-fast</code> and <code>-O</code> (or <code>-release</code>) choose,
 and <code>$DEOX_MODE</code> (<code>fast</code> or <code>release</code>) sets the default of all
 three. <code>test -bench</code> builds for release in either mode, so that the
@@ -6428,8 +6449,9 @@ when no lookup is left) while the task parks, because a stop channel
 ends that wait and lets the late answer be dropped, which a call
 made on the task's own thread could not offer. Stacks are as designed: slabs without guard pages, overflow caught
 by the prologue check every generated function starts with, 64 KiB
-below the limit kept for the runtime's own frames, for frames under
-the margin and some above it (see #2358). The check reads no
+below the limit kept for the runtime's own frames, for a frame of any
+size: one over half the margin is split and checked whole before it
+exists (§6.1, #2358). The check reads no
 thread-local: stacks are a power of two in size and aligned to the
 default size, so the base of a default stack is the stack pointer
 masked, which stays right after a task
@@ -7105,23 +7127,9 @@ ended by a signal's default action (SIGINT, SIGTERM) is reported as
 deadlocked: a daemon that only waits for a signal says so with
 <code>os.notify</code>, which also lets it end cleanly.</p>
 <p>Implementation status: in, except that closing a closed channel does
-nothing, and that a frame larger than the check's margin (64 KiB) is
-not measured by the check: the stack-clash probes the C compiler adds
-on Linux amd64 and arm64 touch it page by page as it is made, under
-clang by writing a zero each 4 KiB, before any check runs (as of
-2026-12-30, #2358; measured on Linux amd64 by two lanes' probes, with
-256 KiB task stacks). Such a frame in a task, well under the stack's
-size, still ends in the <code>stack overflow</code> panic where it would overflow
-in a plain build, on the C backend only because the compiler places
-the local the check measures below the others; under ASan the C
-backend writes past the stack with no check. A frame of about a task's
-stack size or more (256 KiB and up), a closure's included, passes the
-check on both backends and overlies the neighbouring task's live
-stack. On the main task's 8 MiB stack a frame of 8 or 9 MiB returns,
-and the program dies at its exit after a write below the stack's
-mapping. Either way the end is not a clean fault but memory beyond the
-stack overwritten, then a segmentation fault or an abort with no
-message, from safe code.</p>
+nothing. A frame of any size ends in the <code>stack overflow</code> panic before
+it writes below the stack: one larger than half the margin is split
+and checked before it exists (§6.1), on hosted targets and on none.</p>
 <h3 id="1117-initialisation-inside-a-package"><a href="#1117-initialisation-inside-a-package">11.17 Initialisation inside a package</a></h3>
 <p>§8 orders packages: a package is initialised after everything it
 imports, and two packages that do not import each other in any order.
@@ -7245,7 +7253,7 @@ reports an error, never a crash or a hang, beyond what it accepts:</p>
 <tr><td>bits of an untyped constant during evaluation</td><td>512</td></tr>
 <tr><td>decimal exponent of a float literal</td><td>±10000</td></tr>
 <tr><td>frames printed by a panic</td><td>64</td></tr>
-<tr><td>frame of one function</td><td>any; a frame larger than the check's margin is probed (as of 2026-12-30, not yet so in full: a frame of about a task's stack size passes the check and overwrites another stack, §11.16, #2358)</td></tr>
+<tr><td>frame of one function</td><td>any; a frame larger than half the stack's margin is checked whole before it exists (§6.1)</td></tr>
 <tr><td>live borrows of one object through <code>shared</code> handles at once</td><td>2,147,483,647 on a 64-bit target; 32,767 on a 32-bit one</td></tr>
 </tbody>
 </table>

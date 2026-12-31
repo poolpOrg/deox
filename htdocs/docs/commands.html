@@ -326,8 +326,9 @@ version, the target, the mode and the C compiler's flags, and run from
 the cache where it lies. That makes an unchanged script a hash and an
 exec.</p>
 <p>The tcc fast path (<code>internal/target/fast.go</code>) would cut the cold and
-edited rows, but compiles nothing yet: the runtime and generated code
-use <code>__int128</code>, which tcc lacks, so builds fall back to <code>cc -O0</code>
+edited rows, but compiles nothing: tcc reports no frames, which a frame
+over half the stack's margin needs to be split (#2358), and the runtime
+and generated code use <code>__int128</code>, which tcc lacks; builds use <code>cc -O0</code>
 (SPEC §10).</p>
 <h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
 <ul>
