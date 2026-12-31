@@ -1274,8 +1274,14 @@ it.
 **The interrupt's stack.** What the core and the entry save for an
 interrupt stays on the interrupted context's stack, since it is that
 context's state: 208 bytes on the M33 (the core's frame with the FPU's
-registers, and the entry's saves), 128 on riscv32. The rest runs on a
-stack of the package's own (#2447). On the M33 the contexts run in
+registers, and the entry's saves), 128 on riscv32. That is what an
+interrupt costs each context's stack, and all it costs: the rest runs
+on a stack of the package's own (#2447). `TestSwitchLeafInterrupt`
+interrupts a leaf deep in its budget, inside the margin of a context
+gone down to under 512 bytes above it, and finds, beyond what the leaf
+writes there with no interrupt, 188 bytes written under it on the M33,
+the FPU's registers among them (52 when the code it interrupts uses no
+float), and 120 on riscv32, both backends, and nothing below them. On the M33 the contexts run in
 thread mode on the process stack (PSP) and the interrupt on the main
 one (MSP); on riscv32 the entry moves its stack pointer there once the
 registers are saved. It calls `pick` there through
@@ -1348,7 +1354,9 @@ variable is not seen, its relocation naming the variable: the one on
 the chain is the panic's walk of held mutexes, which nothing sets on a
 none target, and a test holds that nothing does. A host's handlers are not in the program's
 objects, and are the host's to budget; the canary reports their overrun
-at the next switch. On riscv32 the trap leaves MIE
+at the next switch (`TestSwitchHostHandlerOverrun`: a host's IRQ0
+handler on the M33, filling a local of 2,560 bytes on the 2 KiB stack,
+and the next switch's panic). On riscv32 the trap leaves MIE
 off and the entry never sets it, so nothing nests on the interrupt
 stack, and `mtvec` points at the package's entry while it runs: a
 program that wants traps of its own writes its own entry. A fault taken
