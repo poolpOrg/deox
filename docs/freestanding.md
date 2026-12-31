@@ -1224,8 +1224,8 @@ limit, the cleanups, the cell and drop lists, the secret scrub's mark
 follow the stack), takes the other's stack pointer, and returns into
 it. The interrupt runs on the interrupted context's stack, inside the
 runtime's margin under it: `pick`'s bound, which the build prints, is
-6,384 bytes, below the 8 KiB margin (no test checks the
-figure, #2374).
+6,384 bytes, below the 8 KiB margin, on the M33 and riscv32 and with
+both backends (`TestSwitchPickBound`, #2374).
 
 **What it does not do.**
 - **A policy of the program's own.** Priorities, or a task that sleeps
