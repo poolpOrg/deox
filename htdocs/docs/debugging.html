@@ -265,6 +265,17 @@ directory of a lone file), and the standard library's under
 built. Start the debugger at the module's root, where the relative
 names lead; a panic trace reads <code>at main.parse (./cmd/app/main.dx:12)</code>.
 A release build needs none of this: it holds no path at all.</p>
+<p>Without <code>-trimpath</code> the paths are the sources' and the cache's, not
+the directory you build from: a <code>-g</code> build compiles each package's
+generated C, the runtime and gdb's script each in a directory of the
+cache named by its own text (<code>debug/u-…</code>, <code>debug/rt-…</code>,
+<code>debug/dbg-…</code>), so two builds with one cache write the same objects
+from anywhere, and two programs the same object of a package or of
+the runtime they share (#2417). <code>-g</code> given in <code>$DEOX_CFLAGS</code> instead, to a build that is not a
+debug one, gives the compiler's line tables for C that is not kept:
+the build's own directory is named <code>deox-build</code> and the working
+directory <code>.</code>, so that those objects are the same from build to build
+too.</p>
 <h2 id="the-llvm-backend"><a href="#the-llvm-backend">The LLVM backend</a></h2>
 <p><code>deox build -g -backend=llvm</code> is debugged the same way, with the
 same scripts. The IR carries its own debug information: the source
