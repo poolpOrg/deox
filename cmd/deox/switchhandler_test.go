@@ -18,14 +18,15 @@ import (
 // in its budget on a context's stack costs that stack the entry's saves
 // and no more: its handler runs on the interrupt stack (#2447's second
 // box). The context goes down in checked frames until less than 512
-// bytes are left above the margin and calls a leaf whose 2 KiB of
-// locals lie inside it, which paints the 1 KiB under them and spins
-// while the timer's interrupts come under -icount
-// (testdata/freestanding/switchleaf). main calls the same leaf first,
-// where no interrupt comes: what is written under the leaf's locals
-// beyond that is the interrupts', and it must be some and at most the
-// saves docs/freestanding.md names for each target, 208 bytes on the
-// Cortex-M33 and 128 on riscv32's virt, both backends.
+// bytes are left above the margin and calls probe, which paints the
+// stack from 2 KiB to 256 bytes under its own locals and calls a leaf,
+// 512 bytes of locals inside the margin, that spins while the timer's
+// interrupts come under -icount (testdata/freestanding/switchleaf).
+// main calls the same probe first, where no interrupt comes: what is
+// written under probe's locals beyond that is the interrupts', and it
+// must be some and at most the saves docs/freestanding.md names for
+// each target, 208 bytes on the Cortex-M33 and 128 on riscv32's virt,
+// both backends.
 //
 // The worst point the rule allows is a leaf at its whole bound, 7,936
 // bytes (cgen.FreeLeafBudget), under a checked frame that left exactly
@@ -58,8 +59,16 @@ func TestSwitchLeafInterrupt(t *testing.T) {
 			r.t.Errorf("switchleaf on %s: %d interrupts while the leaf spun, want 50 at least", r.chip.Machine, ticks)
 		}
 		// At the worst point: a leaf at its whole bound, and the saves,
-		// within the margin.
-		if margin := int(framesplit.FreeMargin(nil)); cgen.FreeLeafBudget+cost > margin {
+		// within the margin. The entry's saves as docs/freestanding.md
+		// names them, which the measured cost is at most (a word the
+		// entry stores that holds the paint, or one it reserves and does
+		// not write, is not counted), and the measured cost too (rename's
+		// review).
+		margin := int(framesplit.FreeMargin(nil))
+		if bound := saves[r.chip.Machine]; cgen.FreeLeafBudget+bound > margin {
+			r.t.Errorf("switchleaf on %s: the leaf budget %d and the entry's saves %d are %d, over the margin %d", r.chip.Machine, cgen.FreeLeafBudget, bound, cgen.FreeLeafBudget+bound, margin)
+		}
+		if cgen.FreeLeafBudget+cost > margin {
 			r.t.Errorf("switchleaf on %s: the leaf budget %d and the interrupts' %d bytes are %d, over the margin %d: a leaf at its whole bound, interrupted, would write under the margin", r.chip.Machine, cgen.FreeLeafBudget, cost, cgen.FreeLeafBudget+cost, margin)
 		} else {
 			r.t.Logf("%s: at the worst point the rule allows, the leaf budget %d and the %d bytes the interrupts wrote are %d of the margin %d", r.chip.Machine, cgen.FreeLeafBudget, cost, cgen.FreeLeafBudget+cost, margin)
@@ -68,8 +77,9 @@ func TestSwitchLeafInterrupt(t *testing.T) {
 			r.t.Errorf("switchleaf on %s: the interrupts wrote %d bytes under the leaf's locals beyond its own, want some and at most the entry's saves, %d: more is a handler on the interrupted stack", r.chip.Machine, cost, bound)
 		}
 		// On the M33 the leaf keeps a float, so the core saves the FPU's
-		// registers with the rest: more than the 104 bytes of its frame
-		// without them and the entry's own.
+		// registers with the rest, in its extended frame of 104 bytes,
+		// and the entry its own: without the float the row measured 52
+		// bytes (rename's review).
 		if r.chip.Machine == "mps2-an505" && cost <= 128 {
 			r.t.Errorf("switchleaf on %s: the interrupts wrote %d bytes, want more than 128: the FPU's registers were not saved, and the row does not take the entry's deepest frame", r.chip.Machine, cost)
 		}
