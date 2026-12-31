@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -81,7 +82,14 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 					libs = "-ldeoxown"
 				case "wl-list":
 					// A -l inside a -Wl, list, with its toggles (gpu's review).
+					// The toggles are GNU ld's and lld's; ld64 has none
+					// ("ld: unknown options: -Bstatic -Bdynamic", run
+					// 53028303228), so on darwin the list holds the -l alone,
+					// which ld64 takes.
 					libs = "-L" + lib1 + " -Wl,-Bstatic,-ldeoxown,-Bdynamic"
+					if runtime.GOOS == "darwin" {
+						libs = "-L" + lib1 + " -Wl,-ldeoxown"
+					}
 				}
 				script := "#!/bin/sh\ncase \" $* \" in *--libs*) printf '%s\\n' '" + libs + "' ;; *--cflags*) printf '\\n' ;; *) ;; esac\nexit 0\n"
 				if err := os.WriteFile(pc, []byte(script), 0o755); err != nil {
@@ -143,12 +151,18 @@ func TestStaticArchiveRebuilds(t *testing.T) {
 					cmd := exec.Command(driver(t), args...)
 					cmd.Dir = root
 					cmd.Env = env
-					out, err := cmd.CombinedOutput()
-					if err != nil {
-						t.Fatalf("deox %s: %v\n%s", cmdName, err, out)
+					// The program's standard output alone: what the
+					// compiles say goes to standard error, as clang's
+					// "argument unused during compilation" for the
+					// relative row's DEOX_CFLAGS=-L lib1, which reaches
+					// every compile as DEOX_CFLAGS does (run 53028303228).
+					var stdout, stderr strings.Builder
+					cmd.Stdout, cmd.Stderr = &stdout, &stderr
+					if err := cmd.Run(); err != nil {
+						t.Fatalf("deox %s: %v\n%s%s", cmdName, err, stdout.String(), stderr.String())
 					}
 					if cmdName == "run" {
-						return string(out)
+						return stdout.String()
 					}
 					got, err := exec.Command(bin).CombinedOutput()
 					if err != nil {
