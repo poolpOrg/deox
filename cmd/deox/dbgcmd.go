@@ -45,8 +45,16 @@ func scriptCommand(which string, args []string, stdout, stderr io.Writer) int {
 // information calls that directory ".".
 func debuggerObject(tc toolchain, cflags []string, cache string, trimmed bool) (string, error) {
 	text := debugger.GDBSectionC()
-	obj := filepath.Join(cache, "obj", objectKey(tc.target, tc.cc[0], cflags, "", text)+".o")
-	if _, err := os.Stat(obj); err == nil {
+	key := objectKey(tc.target, tc.cc[0], cflags, "", text)
+	objDir := filepath.Join(cache, "obj")
+	obj := filepath.Join(objDir, key+".o")
+	if depCache != nil {
+		// Under flags that name files, the object of the files as they
+		// are now (#2426).
+		if hit := depCache.Object(objDir, key, ".o"); hit != "" {
+			return hit, nil
+		}
+	} else if _, err := os.Stat(obj); err == nil {
 		return obj, nil
 	}
 	dir, err := sourceDebugDir(cache, "dbg-", [][2]string{{"dxdbg.c", text}})
@@ -59,10 +67,27 @@ func debuggerObject(tc toolchain, cflags []string, cache string, trimmed bool) (
 	}
 	tmp := obj + fmt.Sprintf(".%d", os.Getpid())
 	args := append(append([]string{tc.cc[0]}, cflags...), "-c", "-o", tmp, src)
+	var compile target.Compile
+	if depCache != nil {
+		args = append(args, target.DepFlags(tmp+".d")...)
+		compile = depCache.Begin()
+	}
 	// In that directory: the one the compiler runs in is in the debug
 	// information too (#2417).
 	if err := tc.run("compile", dir, args); err != nil {
 		return "", fmt.Errorf("compiling the debugger's script into the program failed")
+	}
+	if depCache != nil {
+		placed, err := depCache.Place(objDir, key, ".o", tmp, tmp+".d", dir, compile)
+		if err != nil {
+			return "", fmt.Errorf("the debugger's script: %w", err)
+		}
+		if placed == tmp {
+			// Not cached: linked from the build's own directory, not
+			// left in the cache's (asm's review).
+			placed = depCache.Uncached(tmp)
+		}
+		return placed, nil
 	}
 	if err := target.PlaceCached(tmp, obj); err != nil {
 		return "", fmt.Errorf("the debugger's script: %w", err)

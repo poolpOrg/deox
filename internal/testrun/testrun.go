@@ -32,8 +32,18 @@ import (
 // Options configures a run.
 type Options struct {
 	StdRoot string
-	CC      string        // the C compiler; the system's (target.HostCC) when empty
-	CFlags  []string      // more flags for the C compiler, first in its line ($DEOX_CFLAGS, as build)
+	CC      string   // the C compiler; the system's (target.HostCC) when empty
+	CFlags  []string // more flags for the C compiler, first in its line ($DEOX_CFLAGS, as build)
+	// DepKeyed is a run whose CFlags name a file or a directory the
+	// compiler reads: its cached runtime is keyed by what its compile
+	// read too, and tcc, which writes no list of it, is not used (#2426).
+	DepKeyed bool
+	// DepNamed are the files CFlags name (-include x.h), whose bytes a
+	// compile of the cached runtime is checked against before and after.
+	DepNamed []string
+	// DepDirs are the directories CFlags search for a header, in order:
+	// a header put ahead of one the runtime read is a compile again.
+	DepDirs []string
 	Timeout time.Duration // per test; 60s when zero, ten times that for an instrumented build
 	Verbose bool          // print each test's output even when it passes
 	Bench   bool          // run the @bench functions after the tests
@@ -484,7 +494,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			inputs = fastInputs(opts, level, args, tmp, name, h, rt, out)
 		}
 		if inputs == nil {
-			runtime, rerr := runtimeObjectErr(cc, append(append([]string{}, args...), "-fstack-usage"), tmp, h, rt)
+			runtime, rerr := runtimeObjectErr(cc, append(append([]string{}, args...), "-fstack-usage"), tmp, h, rt, opts.DepKeyed, opts.DepNamed, opts.DepDirs)
 			if rerr != nil && strings.HasPrefix(rerr.Error(), "internal: frame estimate") {
 				return "", rerr
 			}
@@ -798,7 +808,7 @@ func fastInputs(opts Options, level string, cflags []string, tmp, name, h, rt st
 		return nil
 	}
 	tcc := target.TCC(os.Getenv, target.OnPath)
-	if tcc == "" {
+	if tcc == "" || opts.DepKeyed {
 		return nil
 	}
 	if !framesplit.TCCMeasured {
@@ -806,7 +816,7 @@ func fastInputs(opts Options, level string, cflags []string, tmp, name, h, rt st
 		return nil
 	}
 	flags := target.TCCFlags(cflags)
-	runtime, err := runtimeObjectErr(tcc, flags, tmp, h, rt)
+	runtime, err := runtimeObjectErr(tcc, flags, tmp, h, rt, false, nil, nil)
 	if err == nil {
 		prog := filepath.Join(tmp, name+"-prog.o")
 		var msg []byte

@@ -6034,8 +6034,33 @@ docs/mobile.md's later steps.
   `-specs=` or `-fplugin=` is resolved there where it is there, and else
   found as the compiler would, along the `-I` directories for an
   include (#2420). The cache's keys, of objects and of `deox run`'s
-  programs, hold the flags so resolved. The runtime knows when
-  it is built that way: it tells AddressSanitizer of every move from
+  programs, hold the flags so resolved. Where the flags name a file or
+  a directory, an object is keyed by what its compile read as well:
+  the compiler's own list of the files (`-MD`), from the compile that
+  made it, is kept with the cache's entry, and a build hashes those
+  files as they are now and takes the object of the list whose
+  contents it finds again, so an edit of a header the flags reach, by
+  `-include` or along `-I`, is a compile again, whatever its size and
+  time (#2426). A list a build loses to another written at once costs
+  a compile, never another's object; a file of a list that is gone, or
+  cannot be read, is a miss. A file that changed while the compile
+  ran leaves its object out of the cache: a file a flag names, by its
+  bytes before and after the compile; another, by a change time (or, on
+  Windows, a time of last write) not two seconds before the compile's
+  start. A header put ahead of one a compile read, earlier along the
+  directories the flags search (`-iquote`, then `-I`, then
+  `-isystem`, then `-idirafter`, as the compiler searches them
+  whatever the flags' order), or beside a header of the list that
+  includes it by a quoted name, is a compile again too: a list holds,
+  as absent, the name each header it read would have had in each
+  directory before the one it was found in. tcc, which writes no such list, is then
+  not used; `deox run`'s record holds the files of the build too.
+  A gap, as of 31 December 2026 (#2426): only the runtime's object,
+  gdb's script's and `deox test`'s runtime are kept so yet. A
+  package's units, the IR module and the C unit's bitcode are keyed by
+  the flags alone, and can still be the objects of a header before its
+  edit under flags that name a path, until #2426's second part. The
+  runtime knows when it is built that way: it tells AddressSanitizer of every move from
   one task's stack to another, names the stacks to its leak check so
   that what a task parked at the end still holds is not a leak, gives
   tasks four times the stack, since every frame carries red zones, and
