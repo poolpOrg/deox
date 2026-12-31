@@ -938,11 +938,36 @@ func TestStdBatchState(t *testing.T) {
 			hosted = append(hosted, tg)
 		}
 	}
-	var batched, freeOnly []string
+	// A file a -with name selects, @build(with("blas")), is built by a
+	// hosted target when a build passes the name: each file is judged
+	// with no names and with every name std's @build lines use (rename's
+	// review), so that a let mut of std/linalg/blas is not taken for a
+	// freestanding one.
+	var files []string
+	withName := regexp.MustCompile(`with\("([^"]+)"\)`)
+	withSeen := map[string]bool{}
+	var withs []string
 	filepath.WalkDir("../../std", func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".dx") || strings.HasSuffix(p, "_test.dx") || strings.Contains(p, "/testdata/") {
 			return nil
 		}
+		files = append(files, p)
+		return nil
+	})
+	var batched, freeOnly []string
+	for _, p := range files {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range withName.FindAllSubmatch(b, -1) {
+			if !withSeen[string(m[1])] {
+				withSeen[string(m[1])] = true
+				withs = append(withs, string(m[1]))
+			}
+		}
+	}
+	for _, p := range files {
 		b, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatal(err)
@@ -956,18 +981,20 @@ func TestStdBatchState(t *testing.T) {
 			if !checker.FileSelectedFor(tg, filepath.Base(p)) {
 				continue
 			}
-			keep := true
-			for _, a := range f.Attrs {
-				if a.Name == "build" && len(a.Args) == 1 {
-					ok, berr := checker.EvalBuild(tg, nil, a.Args[0])
-					if berr != nil {
-						t.Fatalf("%s: @build: %s", p, berr.Msg)
+			for _, with := range [][]string{nil, withs} {
+				keep := true
+				for _, a := range f.Attrs {
+					if a.Name == "build" && len(a.Args) == 1 {
+						ok, berr := checker.EvalBuild(tg, with, a.Args[0])
+						if berr != nil {
+							t.Fatalf("%s: @build: %s", p, berr.Msg)
+						}
+						keep = keep && ok
 					}
-					keep = keep && ok
 				}
+				onHosted = onHosted || keep
 			}
-			if keep {
-				onHosted = true
+			if onHosted {
 				break
 			}
 		}
@@ -982,8 +1009,10 @@ func TestStdBatchState(t *testing.T) {
 				}
 			}
 		}
-		return nil
-	})
+	}
+	if len(withs) == 0 {
+		t.Errorf("no with(\"NAME\") found in std's @build lines: the judgement under -with names is not exercised")
+	}
 	sort.Strings(batched)
 	if strings.Join(batched, " ") != want {
 		t.Errorf("std's package-level let muts that a hosted target builds, every target's files: %q, want %q", strings.Join(batched, " "), want)
@@ -991,7 +1020,7 @@ func TestStdBatchState(t *testing.T) {
 	// Those only freestanding targets build, each with its reason: a
 	// new one is named here when it is added, and one named that is gone
 	// or that a hosted target now builds fails.
-	const switchState = "runtime/switch's state, which the interrupt's assembly reads by the name @export gives it: runtime/switch builds for none alone"
+	const switchState = "runtime/switch's @export-ed state: runtime/switch builds for none alone"
 	freeOnlyWhy := map[string]string{
 		// switch.run's mark that the stacks are split, which
 		// interrupt_stack refuses after (#2457).
