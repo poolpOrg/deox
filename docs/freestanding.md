@@ -1295,7 +1295,10 @@ naming the chain and each frame on it (`TestSwitchIrqRefused`). Every
 mode a none build is made in, release, `-g` and `-fast`, is within it
 (`TestSwitchIrqSum`). A cycle among the runtime's own functions counts
 once; a recursion of the program's on that chain is refused, its depth
-not being in the object. A host's handlers are not in the program's
+not being in the object. A call through a function pointer held in a
+variable is not seen, its relocation naming the variable: the one on
+the chain is the panic's walk of held mutexes, which nothing sets on a
+none target, and a test holds that nothing does. A host's handlers are not in the program's
 objects, and are the host's to budget; the canary reports their overrun
 at the next switch. On riscv32 the trap leaves MIE
 off and the entry never sets it, so nothing nests on the interrupt

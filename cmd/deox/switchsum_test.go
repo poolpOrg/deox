@@ -279,3 +279,21 @@ func TestSwitchIrqRefused(t *testing.T) {
 		r.t.Logf("%s, %s: %s", r.chip.Machine, r.backend, strings.TrimSpace(string(out)))
 	})
 }
+
+// TestSwitchIrqHeldWalkUnset: a call through a function pointer held in
+// a variable gives the build's measure of the interrupt stack no edge,
+// its relocation naming the variable (framesplit's readObject). The one
+// on its chains is dx_panic_interrupt's of dx_held_walk, which only the
+// tasks' runtime, a hosted one, sets: the none runtime reads it and
+// never stores to it, so it is NULL there and calls nothing. The day a
+// none store comes, this fails and asks for the edge (asm's review of
+// #2478).
+func TestSwitchIrqHeldWalkUnset(t *testing.T) {
+	_, rt := cgen.FreestandingRuntime()
+	if !strings.Contains(rt, "dx_held_walk(") {
+		t.Fatalf("the none runtime calls no dx_held_walk: the row reads the wrong source")
+	}
+	if m := regexp.MustCompile(`dx_held_walk\s*=[^=][^\n]*`).FindString(rt); m != "" {
+		t.Errorf("the none runtime stores to dx_held_walk (%q): the interrupt's panic calls through it, and the build's measure of the interrupt stack does not see the function it holds: give it an edge, or keep the store out of none", m)
+	}
+}

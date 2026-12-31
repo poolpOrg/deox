@@ -82,6 +82,14 @@ func ObjectCalls(obj string) (*Graph, error) {
 	return g, nil
 }
 
+// readObject adds obj's functions and calls. What it cannot see: a
+// call through a function pointer held in a variable, whose relocation
+// names the variable (an STT_OBJECT), not the function stored in it.
+// On runtime/switch's chains the one such call is dx_panic_interrupt's
+// of dx_held_walk, which nothing sets on a none target (deox_tasks.c,
+// hosted, does): cmd/deox's TestSwitchIrqHeldWalkUnset holds that the
+// none runtime never stores to it, so the day a store is added the row
+// asks for the edge (asm's review of #2478).
 func (g *Graph) readObject(obj string) error {
 	f, err := elf.Open(obj)
 	if err != nil {
