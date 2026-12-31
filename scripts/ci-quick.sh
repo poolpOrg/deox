@@ -972,7 +972,8 @@ go_test() {
 			q=$(ere_quote <<< "$t")
 			grep -qE -- "^ *--- [A-Z]+: $q " "$log" && continue
 			cut+=" $t "
-			grep -qxF -- "$t" <<< "${late// /$'\n'}" || after+="${after:+ }$t"
+			# A subtest whose test was running did not finish with it.
+			grep -qxF -- "${t%%/*}" <<< "${late// /$'\n'}" || after+="${after:+ }$t"
 		done
 		fail_run "$kind: go test $1: $which ran out of time ($(grep -m1 -o 'timed out after [0-9a-z.]*' "$log" | sed 's/timed out after //')): ${late:-one of them} did not finish${after:+, and $(wc -w <<< "$after") did not start: $after}. A pull request's quick tier runs an edited test whole: one test this long is main's to run (scripts/ci-slow-tests.txt), so leave its file's change to main's run or split the change; many that add up to it are the CI lane's to share out (edited_spread)"
 	elif [ "$rc" -ne 0 ]; then
@@ -1401,7 +1402,9 @@ plan() {
 # heaviest first to the share holding least, from PKG's own on, and each
 # share installs what its own need. A test off the list counts 3 s, the
 # list's floor. plan and edited_plan both ask it, of the same names, so
-# that the retry runs where the first run did.
+# that the retry runs where the first run did (ci-quick-test holds them
+# equal). The arm64 job is one share, n = 1: nothing spreads there, and
+# left_test's half-budget limit is what keeps a reached slow test out.
 edited_spread() {
 	awk -v p="${1#./}" -v i="$2" -v n="$3" -v k="$4" -v budget="$edited_budget" '
 		FNR == NR { if ($1 == p) w[$2] = $3; next }

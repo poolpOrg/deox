@@ -589,6 +589,49 @@ spread=$(grep -v '^few' <<< "$got")
 [ "$(wc -l <<< "$spread")" -eq 40 ] || { echo "FAIL: edited_spread left a test in no share: $(wc -l <<< "$spread") of 40" >&2; status=1; }
 [ "$(awk '{ print $1 }' <<< "$spread" | sort -u | wc -l)" -eq 4 ] || { echo "FAIL: edited_spread did not use the four shares for 40 slow tests" >&2; status=1; }
 
+# plan and edited_plan put each edited test of a spread package in the
+# same share: the retry (unit, from plan's names when the edited part's
+# state is stale, from the edited part's when not) runs where the first
+# run did, and with plan's tests left out of the -short run there.
+# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
+got=$( (eval "$(sed -n '/^edited_budget=/p; /^edited_spread()/,/^}/p; /^plan()/,/^}/p; /^edited_plan()/,/^}/p' scripts/ci-quick.sh)"
+	many=$(awk '$1 == "cmd/deox" { print $2 }' scripts/ci-slow-tests.txt | head -40)
+	changed=cmd/deox/x_test.go readers= arm64=0
+	unit_pkgs() { printf '%s\n' ./internal/a ./cmd/deox ./internal/b; }
+	edited_only_pkgs() { :; }; guard_pkgs() { :; }; data_plan() { :; }
+	arm64_takes() { :; }; device_edited() { :; }; left_edited() { :; }; skips() { :; }
+	edited() { [ "$1" = ./cmd/deox ] && printf '%s\n' "$many"; }
+	go() { printf '%s\n' TestOther "$many" "ok ./cmd/deox 0.1s"; }
+	for k in 1 2 3 4; do
+		export QUICK_SHARD=$k/4
+		a=$(plan 2> /dev/null | awk -F'\037' '$1 == "./cmd/deox" { print $3 }')
+		b=$(edited_plan 2> /dev/null | awk -F'\037' '$1 == "./cmd/deox" { print $3 }')
+		echo "$k ${a:--} ${b:--}"
+	done) )
+while read -r k a b; do
+	[ "$a" = "$b" ] || { echo "FAIL: share $k/4: plan's edited tests of cmd/deox ($a) are not edited_plan's ($b)" >&2; status=1; }
+done <<< "$got"
+[ "$(awk '$2 != "-" { n++ } END { print n + 0 }' <<< "$got")" -eq 4 ] || { echo "FAIL: 40 slow edited tests of one package did not spread over plan's four shares: $got" >&2; status=1; }
+
+# A timed-out edited run says, in its one line, which test it was in and
+# which expected tests never started: a subtest of the running test is
+# not one of those.
+# shellcheck disable=SC2034,SC2317 # read by the functions eval'd from ci-quick.sh; the stubs are called by them
+got=$( (eval "$(sed -n '/^ere_quote()/,/^}/p; /^test_failure()/,/^}/p; /^go_test()/,/^}/p' scripts/ci-quick.sh)"
+	cat > "$tmp/cut-test" <<'EOF'
+#!/usr/bin/env bash
+printf '=== RUN   TestA\n--- PASS: TestA (1.00s)\n=== RUN   TestB\npanic: test timed out after 13m0s\n\trunning tests:\n\t\tTestB (2s)\n\n' | tee "$CI_TEST_LOG"
+exit 2
+EOF
+	chmod +x "$tmp/cut-test"
+	ci_test=$tmp/cut-test edited_state=$tmp/cut-state
+	mkdir -p "$edited_state"
+	fail_run() { echo "FAIL_RUN: $*"; }
+	go_test_expect="TestA TestB TestB/sub TestC TestD"
+	go_test "edited by this change, with its job's tools" '^$' ./cmd/deox -run x 2> /dev/null) )
+grep -q "FAIL_RUN: .*the edited tests' retry, with their job's tools, ran out of time (13m0s): TestB did not finish, and 2 did not start: TestC TestD\." <<< "$got" || { echo "FAIL: the timed-out retry's line does not name TestB and the two that did not start: $got" >&2; status=1; }
+[ "$(grep -c '^FAIL_RUN' <<< "$got")" -eq 1 ] || { echo "FAIL: a timed-out retry failed with more than one line: $got" >&2; status=1; }
+
 # The tests test.sh hands to a job of their own (#2306's red): an
 # edited TestWindows… of cmd/deox, or TestCrossObjects's windows_
 # subtest, asks for windows-cross's list, not the driver's; TestCrossObjects
