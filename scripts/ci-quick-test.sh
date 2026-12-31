@@ -897,14 +897,14 @@ grep -q 'TestHost took 35 s, weighted 80 (80 s at this shard.s pace of 1.00)$' <
 
 # scripts/ci-changes.sh's build_path (#2396's three main reds): the
 # runtime's C, internal/framesplit's, internal/target's and cmd/deox's
-# own Go run asan,
-# windows-cross and the driver's five shards on a ready run; their tests,
-# testdata and the rest of internal/cgen do not. ci.yml gates those
-# three jobs on it, and windows-cross runs on it whatever windows_cross
-# says (internal/framesplit is not in the shared list). Only on a pull
-# request's run: a quick dispatch, which the changes job reads as one
-# (EVENT=pull_request), prints build_path too, and must run none of the
-# three (#2434's quick dispatch 52905499702 ran none).
+# own Go run asan, windows-cross and the driver's five shards on a ready
+# run; their tests, testdata and the rest of internal/cgen do not.
+# ci.yml gates those three jobs on it, and windows-cross runs on it
+# whatever windows_cross says (internal/framesplit is not in the shared
+# list). Only on a pull request's run: a quick dispatch, which the
+# changes job reads as one (EVENT=pull_request), prints build_path too,
+# and must run none of the three (#2434's quick dispatch 52905499702 ran
+# none).
 for row in 'internal/cgen/runtime/deox.c true' 'internal/framesplit/framesplit.go true' 'cmd/deox/main.go true' 'internal/target/cachedir.go true' \
 	'internal/target/cachedir_test.go false' 'cmd/deox/stackwrap_test.go false' 'internal/framesplit/framesplit_test.go false' 'cmd/deox/testdata/stackwrap/wide.dx false' 'internal/cgen/llvm.go false'; do
 	got=$(printf '%s\n' "${row% *}" | scripts/ci-changes.sh --jobs - 2> /dev/null | grep '^build_path=')

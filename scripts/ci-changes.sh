@@ -223,9 +223,10 @@ job_runs() {
 	# scheduler's C (std/task, std/sync, std/context, std/runtime,
 	# deox.c): tsan-tasks. build_path: what every build goes through, the
 	# runtime's C, the frame splitter, the targets' C flags and cache keys
-	# (internal/target) and the driver's own code, not their tests: the jobs only main ran that build every std package or every
-	# target, asan (the whole of std under the sanitizers), windows-cross
-	# and the driver's five shards (#2396 broke all three on main: a
+	# (internal/target) and the driver's own code, not their tests: the
+	# jobs only main ran that build every std package or every target,
+	# asan (the whole of std under the sanitizers), windows-cross and the
+	# driver's five shards (#2396 broke all three on main: a
 	# 64 KiB frame of the Windows runtime over framesplit's limit, a
 	# split wrapper's frame under ASan in std/net/quic, TestBuildCover).
 	case "$1" in
