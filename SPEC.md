@@ -5534,11 +5534,26 @@ come from and a name. `pkg-config:` asks pkg-config (`$PKG_CONFIG`, else
 `pkg-config` on `PATH`): its `--cflags` go to clang when a header is
 imported (§9) by a package that links it, and to the C compiler of each
 unit; its `--libs` go to the link. What it says is part of the build
-cache's key, so an upgraded library rebuilds. A gap, as of 31 December
-2026 (#2475): a library whose flags stay the same is not in the key, so
-a static archive replaced in place (`-L dir -lname`, `lib/libname.a`
-built again) gives the executable linked from the archive before, from
-the cache; a shared library, read when the program runs, is current. A package it does not find
+cache's key, so an upgraded library rebuilds. So are the libraries the
+link reads, as its linker finds them: each `-l` along the `-L`
+directories, `$LIBRARY_PATH`'s, the compiler's (`-print-search-dirs`)
+and the linker's own (GNU ld's script's `SEARCH_DIR`s, ld64's search
+paths), a shared library by its path and what a linker script it is
+names, and a static archive by its path, size and times, so that an
+archive replaced in place, or one put ahead of it along the
+directories, links again, and `deox run`'s record finds them again
+before it runs a program (TestStaticArchiveRebuilds, #2475). A library
+the link takes that this search does not find keeps its executable out
+of the cache, linked every time. The libraries the compiler adds of its
+own (`-lc`, `libgcc`, and glibc's `libc_nonshared.a` behind `libc.so`)
+are not searched: those that ship with the compiler (`libgcc`) are
+replaced with it, and a compiler upgraded in place, at the same path,
+changes its identity by its file's size and time (§10). A response
+file (`@FILE`, the driver's or `-Wl,`'s) is not read for libraries,
+and its link's executable is not kept. A gap, as of 31 December 2026
+(#2426): the C library's (`libc_nonshared.a`), upgraded without the
+compiler, are in no key, and the executable linked from them before
+comes back from the cache. A package it does not find
 is an error at the line, with its message and the command that installs
 the package. `framework:` is a macOS framework: on another system it is
 an error, and the line belongs in a `_darwin.dx` file (§8.5). Another
