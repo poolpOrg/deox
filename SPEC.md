@@ -5522,9 +5522,11 @@ before it runs a program (TestStaticArchiveRebuilds, #2475). A library
 the link takes that this search does not find keeps its executable out
 of the cache, linked every time. The libraries the compiler adds of its
 own (`-lc`, `libgcc`, and glibc's `libc_nonshared.a` behind `libc.so`)
-are not searched: those that ship with the compiler (`libgcc`) are in its
-identity, which a compiler upgraded in place, at the same path, changes
-by its file's size and time (§10). A gap, as of 31 December 2026
+are not searched: those that ship with the compiler (`libgcc`) are
+replaced with it, and a compiler upgraded in place, at the same path,
+changes its identity by its file's size and time (§10). A response
+file (`@FILE`, the driver's or `-Wl,`'s) is not read for libraries,
+and its link's executable is not kept. A gap, as of 31 December 2026
 (#2426): the C library's (`libc_nonshared.a`), upgraded without the
 compiler, are in no key, and the executable linked from them before
 comes back from the cache. A package it does not find

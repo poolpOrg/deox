@@ -43,6 +43,15 @@ import (
 func LinkInputs(args, sys []string, goos string) (inputs string, complete bool) {
 	var b strings.Builder
 	complete = true
+	for _, a := range linkerArgs(args) {
+		if strings.HasPrefix(a, "@") {
+			// A response file, the driver's or the linker's (-Wl,@FILE):
+			// what it holds, a -l among it, is not read here, so the
+			// link is not modelled whole (gpu's review of #2480).
+			fmt.Fprintf(&b, "%s not read\x00", a)
+			complete = false
+		}
+	}
 	for _, in := range resolveLinks(args, sys, goos) {
 		switch {
 		case in.flag == "file" && isArchive(in.path):

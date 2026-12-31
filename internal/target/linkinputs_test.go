@@ -88,6 +88,14 @@ func TestLinkInputs(t *testing.T) {
 	got = in([]string{"-L" + b, "-Wl,-Bstatic,-lx,-Bdynamic", "-lx"}, "linux")
 	has(got, "-lx "+filepath.Join(b, "libx.a")+" 1 ")
 	has(got, "-lx "+filepath.Join(b, "libx.so")+"\x00")
+	// A response file, the driver's or the linker's, may hold a -l the
+	// search never sees: not modelled, so not complete (gpu's review).
+	rsp := touch("ld.rsp", "-lx\n")
+	for _, args := range [][]string{{"@" + rsp}, {"-Wl,@" + rsp}} {
+		if _, complete := LinkInputs(args, []string{sys}, "linux"); complete {
+			t.Errorf("LinkInputs(%q) is complete, though the response file is not read", args)
+		}
+	}
 	// A shared library by its path; a Windows object.
 	has(in([]string{filepath.Join(b, "libw.so.1")}, "linux"), "file "+filepath.Join(b, "libw.so.1")+"\x00")
 	wobj := touch("own.obj", "o")

@@ -168,7 +168,12 @@ func scriptRecord(key, bin string, info *checker.Info) {
 		}
 		rec += "deps " + digest + "\t" + strings.Join(files, "\t") + "\n"
 	}
-	// What the link read, to be found again (#2475).
+	// What the link read, to be found again (#2475); none when the
+	// link was not modelled whole, whose executable is not kept either
+	// (gpu's review of #2480).
+	if !lastLink.complete {
+		return
+	}
 	for _, f := range append(append([]string{lastLink.goos}, lastLink.args...), lastLink.sys...) {
 		if strings.ContainsAny(f, "\t\n\x1f") {
 			return

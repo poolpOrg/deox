@@ -1124,7 +1124,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	}
 	linkSys := linkSearchDirs(tc.cc, cflags, tc.target.Resolve().OS, cache)
 	inputs, linkComplete := target.LinkInputs(linkWith, linkSys, tc.target.Resolve().OS)
-	lastLink = linkRecord{args: linkWith, sys: linkSys, goos: tc.target.Resolve().OS, inputs: inputs}
+	lastLink = linkRecord{args: linkWith, sys: linkSys, goos: tc.target.Resolve().OS, inputs: inputs, complete: linkComplete}
 	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append(append([]string{}, cflags...), tc.link...), hardLD...), guiLD...), strings.Join(objects, " "), strings.Join(append(append(append([]string{}, libFlags...), pkgCFlags...), linkArgs...), " ")+"\x00"+inputs)+tc.target.ExeSuffix())
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
 	if !linkComplete {
@@ -1676,6 +1676,7 @@ func ccIsClang(cc []string, cache string) bool {
 type linkRecord struct {
 	args, sys    []string
 	goos, inputs string
+	complete     bool // every library found (target.LinkInputs)
 }
 
 var lastLink linkRecord
