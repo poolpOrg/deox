@@ -20,11 +20,16 @@ import (
 // status 0. With the MMU off, RAM is Device memory, where the
 // architecture faults that access (an alignment fault, DFSC 0b100001)
 // whatever SCTLR_EL1.A says; an emulator that models the rule takes the
-// fault, and one that does not runs on and exits.
+// fault, and one that does not runs on and exits. The address is built
+// in a register, not loaded from a literal pool, whose own 8-byte load
+// is a Device access too (asm's review): the load at nommuLoad is the
+// image's first data access, and the one that must fault, at
+// nommuAddress.
 const nommuProbe = `	.text
 	.globl _start
 _start:
-	ldr x1, =0x40100001
+	movz x1, #0x0001
+	movk x1, #0x4010, lsl #16
 	ldr x0, [x1]
 	adr x1, block
 	mov x0, #0x18
@@ -34,6 +39,14 @@ _start:
 block:
 	.quad 0x20026, 0
 `
+
+// Where nommuProbe is linked (-Ttext), the address its load reads, and
+// the load's own address, the third instruction.
+const (
+	nommuBase    = 0x40080000
+	nommuAddress = 0x40100001
+	nommuLoad    = nommuBase + 8
+)
 
 // TestBootWithoutMMU: the arm64 boot kernel's mmu_on turns the MMU on,
 // without which RAM is Device memory and an unaligned access faults
@@ -78,7 +91,7 @@ func TestBootWithoutMMU(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"clang", "--target=aarch64-none-elf", "-c", asm, "-o", pobj},
-		{"ld.lld", "-nostdlib", "-static", "-Ttext=0x40080000", "-e", "_start", "-o", pimg, pobj},
+		{"ld.lld", "-nostdlib", "-static", "-Ttext=" + "0x" + strconv.FormatUint(nommuBase, 16), "-e", "_start", "-o", pimg, pobj},
 	} {
 		if out, err := exec.Command(args[0], args[1:]...).CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", strings.Join(args, " "), err, out)
@@ -99,6 +112,14 @@ func TestBootWithoutMMU(t *testing.T) {
 	}
 	if err := alignmentFault(pex); err != "" {
 		t.Fatalf("the probe's first exception on %s is not the alignment fault the rule says: %s", version, err)
+	}
+	// The fault is the load's, at the address it reads, where qemu says
+	// so (FAR, ELR): not another access the image makes first.
+	if far := pex[3]; far != "" && far != strconv.FormatUint(nommuAddress, 16) {
+		t.Fatalf("the probe's alignment fault on %s is at 0x%s, not at the load's 0x%x", version, far, nommuAddress)
+	}
+	if elr := pex[4]; elr != "" && elr != strconv.FormatUint(nommuLoad, 16) {
+		t.Fatalf("the probe's alignment fault on %s is taken at 0x%s, not at the load, 0x%x", version, elr, nommuLoad)
 	}
 	t.Logf("%s models the rule: the probe's unaligned load with the MMU off faults", version)
 
@@ -169,7 +190,8 @@ func TestBootWithoutMMU(t *testing.T) {
 // firstException boots image on qemu's arm64 virt machine, its
 // semihosting on, with extra arguments, and reads qemu's -d int log for
 // the first exception that is not a semihosting call (16): its number,
-// its name and its ESR's syndrome, in hex; nil when qemu ended, or 20 s
+// its name, its ESR's syndrome, and the FAR and ELR qemu logs with it,
+// in hex, "" for one it does not log; nil when qemu ended, or 20 s
 // passed, before one. It gives too what the serial port said, the head
 // of the log for a failure's message, and qemu's exit status (-1 when it
 // was killed).
@@ -200,18 +222,35 @@ func firstException(t *testing.T, image string, extra []string) (ex []string, se
 	}
 	taking := regexp.MustCompile(`^Taking exception (\d+) \[([^\]]+)\]`)
 	withESR := regexp.MustCompile(`^\.\.\.with ESR 0x[0-9a-f]+/0x([0-9a-f]+)$`)
+	withFAR := regexp.MustCompile(`^\.\.\.with FAR 0x([0-9a-f]+)$`)
+	withELR := regexp.MustCompile(`^\.\.\.with ELR 0x([0-9a-f]+)$`)
 	var h strings.Builder
 	var cur []string
+	// The exception's block runs to its "...to EL" line, or the next one.
+	done := false
 	lines := bufio.NewScanner(stderr)
-	for ex == nil && lines.Scan() {
+	for !done && lines.Scan() {
 		line := lines.Text()
 		if h.Len() < 64<<10 {
 			h.WriteString(line + "\n")
 		}
-		if e := taking.FindStringSubmatch(line); e != nil {
+		switch e := taking.FindStringSubmatch(line); {
+		case e != nil && ex != nil:
+			done = true
+		case e != nil:
 			cur = e[1:]
-		} else if e := withESR.FindStringSubmatch(line); e != nil && cur != nil && cur[0] != "16" {
-			ex = append(cur, e[1])
+		case ex != nil && strings.HasPrefix(line, "...to EL"):
+			done = true
+		case ex != nil:
+			if f := withFAR.FindStringSubmatch(line); f != nil {
+				ex[3] = f[1]
+			} else if f := withELR.FindStringSubmatch(line); f != nil {
+				ex[4] = f[1]
+			}
+		default:
+			if f := withESR.FindStringSubmatch(line); f != nil && cur != nil && cur[0] != "16" {
+				ex = []string{cur[0], cur[1], f[1], "", ""}
+			}
 		}
 	}
 	if ex != nil {
