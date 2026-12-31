@@ -1359,7 +1359,9 @@ object, every mode, `-g` included, with the graph read from the
 object's relocations (llvm-readelf), an address taken counted as a
 call: the entry's saves, the handler's deepest chain and the margin
 within the 16 KiB (10,384 to 10,544 bytes in release and `-fast`,
-12,032 to 12,336 at `-g`), and the leaf budget with what the entry
+12,032 to 12,336 at `-g`, read from clang 23's frames, its
+`-fstack-size-section`; another clang or version reads other figures,
+which the test prints), and the leaf budget with what the entry
 leaves on the interrupted stack within that stack's margin (7,952 to
 7,992 of 8,192). The deepest chains are a static bound: they run
 through a panic's unwinding (`dx_panic_cstr` to `dx_unwind`), which a
