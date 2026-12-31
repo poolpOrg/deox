@@ -3,7 +3,9 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/poolpOrg/deox/internal/target"
 )
@@ -23,14 +25,37 @@ import (
 // A word @FILE is the words of FILE, as gcc and clang read a response
 // file: deox reads it, so that the keys hold what it says, not its name,
 // whose edit would otherwise be no change (#2426).
+//
+// They are read once for a value of $DEOX_CFLAGS and a working directory
+// (userCFlagsRead): a build asks for them in several places, its keys
+// and its compiles among them, and a response file edited between two
+// of those reads gave a key of one text and a compile of the other
+// (rename's review of #2426, part 2).
 func userCFlags() []string {
-	flags := expandResponseFiles(strings.Fields(os.Getenv("DEOX_CFLAGS")), 0)
+	env := os.Getenv("DEOX_CFLAGS")
 	wd, err := os.Getwd()
 	if err != nil {
-		return flags
+		wd = ""
 	}
-	return absPathFlags(flags, wd)
+	key := env + "\x00" + wd
+	userCFlagsMu.Lock()
+	defer userCFlagsMu.Unlock()
+	flags, ok := userCFlagsRead[key]
+	if !ok {
+		flags = expandResponseFiles(strings.Fields(env), 0)
+		if wd != "" {
+			flags = absPathFlags(flags, wd)
+		}
+		userCFlagsRead[key] = flags
+	}
+	// A copy: callers append to it.
+	return slices.Clone(flags)
 }
+
+var (
+	userCFlagsMu   sync.Mutex
+	userCFlagsRead = map[string][]string{}
+)
 
 // The C compiler's flags whose value is a path, as gcc and clang spell
 // them: a flag joins this list when a build reads a file or directory it

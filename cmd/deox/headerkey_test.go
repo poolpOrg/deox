@@ -182,8 +182,8 @@ func TestEditedHeaderRebuilds(t *testing.T) {
 // the build after it compiles the header as it is (#2426, asm's review:
 // the object of the header as the compiler read it went into the cache
 // under the digest of the header as it was after, for good). A stand-in
-// compiler runs cc and then, on the runtime's compile, edits the header,
-// its size and time kept. The header is named by -include (checked by
+// compiler runs cc and then, on the runtime's compile or the first
+// unit's, edits the header, its size and time kept. The header is named by -include (checked by
 // its bytes before and after), or reached from one along -I (checked by
 // its change time).
 func TestHeaderEditedDuringCompile(t *testing.T) {
@@ -199,9 +199,18 @@ func TestHeaderEditedDuringCompile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range []string{"named", "reached"} {
+	// The runtime's compile, as in part 1, or the first unit's, which a
+	// frame measure places (#2426, part 2, asm's review): the program
+	// printing every object's bits, where a unit's copy counts.
+	for _, row := range []string{"named", "reached", "unit/named", "unit/reached"} {
 		t.Run(row, func(t *testing.T) {
 			t.Parallel()
+			unit := strings.HasPrefix(row, "unit/")
+			row := strings.TrimPrefix(row, "unit/")
+			program, during, want := headerProgram, "*deox.c*", "2\n"
+			if unit {
+				program, during, want = headerEvery, "*/u0.c*", "4\n"
+			}
 			root := t.TempDir()
 			pkg, inc := filepath.Join(root, "prog"), filepath.Join(root, "inc")
 			for _, d := range []string{pkg, inc} {
@@ -209,7 +218,7 @@ func TestHeaderEditedDuringCompile(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := os.WriteFile(filepath.Join(pkg, "main.dx"), []byte(headerProgram), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(pkg, "main.dx"), []byte(program), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			named := filepath.Join(root, "x.h")
@@ -225,7 +234,7 @@ func TestHeaderEditedDuringCompile(t *testing.T) {
 			next := filepath.Join(root, "next.h")
 			writeHeader(t, next, 2)
 			cc := filepath.Join(root, "cc")
-			script := "#!/bin/sh\n\"$DX_CC\" \"$@\" || exit\ncase \" $* \" in *deox.c*) if [ -n \"$DX_EDIT\" ]; then t=$(mktemp); touch -r \"$DX_FILE\" \"$t\"; cat \"$DX_NEXT\" > \"$DX_FILE\"; touch -r \"$t\" \"$DX_FILE\"; rm -f \"$t\"; fi ;; esac\n"
+			script := "#!/bin/sh\n\"$DX_CC\" \"$@\" || exit\ncase \" $* \" in " + during + ") if [ -n \"$DX_EDIT\" ]; then t=$(mktemp); touch -r \"$DX_FILE\" \"$t\"; cat \"$DX_NEXT\" > \"$DX_FILE\"; touch -r \"$t\" \"$DX_FILE\"; rm -f \"$t\"; fi ;; esac\n"
 			if err := os.WriteFile(cc, []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -250,8 +259,8 @@ func TestHeaderEditedDuringCompile(t *testing.T) {
 			}
 			build()
 			out, err := exec.Command(bin).CombinedOutput()
-			if err != nil || string(out) != "2\n" {
-				t.Errorf("after %s's edit during the runtime's compile, the next build's program printed %q (%v), want \"2\\n\": the cache kept the object of the header before the edit", row, out, err)
+			if err != nil || string(out) != want {
+				t.Errorf("after %s's edit during the compile of %s, the next build's program printed %q (%v), want %q: the cache kept the object of the header before the edit", row, during, out, err, want)
 			}
 		})
 	}
