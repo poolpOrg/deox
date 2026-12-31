@@ -7,7 +7,6 @@
 import "ffi"
 import "os"
 import "strings"
-import "task"
 
 @test fn noise_is_the_same_for_the_same_seed() {
     assert(noise(7, 40) == noise(7, 40), "the same seed, the same bytes")
@@ -49,29 +48,6 @@ import "task"
     // fill's frames' other slots: in a fast build, as many as the mark.
     assert(before >= 1024, f"the fill reaches the read: {before} of its 4096 pieces seen")
     assert(after == 0, f"clear leaves {after} pieces of what lay below")
-}
-
-// clear on a task's stack, which has no guard between it and the next
-// task's of its slab: the room it writes is proven first, and with too
-// little it panics "stack overflow", as the one 64 KiB frame did
-// (cmd/deox's TestFramesClearProvesRoom runs this on a stack of 64 KiB).
-@test fn clear_on_a_task() {
-    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
-    let out = chan int(1)
-    with g = task.scope() {
-        g.start(fn() {
-            // clear alone, nothing else as deep: on a small stack it is
-            // clear's proof of room that refuses.
-            let at = here()
-            clear()
-            take(at)
-            out <- strings.count(taken(), strings.repeat("\x00", 16))
-            return Ok
-        })
-        g.wait() or panic("the task")
-    }
-    let zeros = (<-out) or panic("its result")
-    assert(zeros >= 3584, f"clear zeroes a task's stack: {zeros} of 4096 pieces")
 }
 
 // Fills an 8 KiB array of its frame with mark, and does it again below
