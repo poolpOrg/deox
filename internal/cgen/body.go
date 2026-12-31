@@ -4950,6 +4950,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	callee := inst.name
 	if ci.Kind == checker.CallMethod && ci.Derefs == 0 && xlField == nil && g.uncheckedBuiltin(inst) && g.hoistedKey(g.fn.uniq, stripAnd(ci.Recv)) {
 		callee += "_u" // a list made its own before the loop (hoist.go)
+	} else if g.noPanicDirect(inst) && g.noPanicOutOfLine(inst.fn) {
+		callee += "_ni" // never inlined into a recursion (nopanic.go)
 	} else if g.noPanicDirect(inst) {
 		callee += "_np" // its bound is in this function's (nopanic.go)
 	} else if g.scrubBody(inst) {

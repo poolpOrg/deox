@@ -195,6 +195,50 @@ func boundSize1(t types.Type, seen map[*types.Named]bool) int {
 	return 32
 }
 
+// noPanicRecursive reports whether fn, of the set, calls itself, which
+// it does only under @bound(n).
+func (g *Gen) noPanicRecursive(fn *types.Func) bool {
+	for _, callee := range g.info.NoPanicCalls[fn] {
+		if callee == fn {
+			return true
+		}
+	}
+	return false
+}
+
+// A recursive body's bound counts n of its own frames and the deepest
+// callee's need once (noPanicNeed): a callee inlined into it would be
+// paid at each of the n levels. gcc at -O2 and LLVM inlined a callee
+// with a 16 KB frame, @inline or not, into a body under @bound(100),
+// whose frames took 1.6 MB under a checked bound of 219 KB, and the
+// program ran into the guard page (#2418). Its calls of other bodies
+// of the set are never inlined: in C they call NAME_ni, an entry
+// without a check that is noinline, around the body; in IR the call is
+// noinline. Builtins, the set's other callees, are not held so.
+
+// noPanicApart reports whether a recursive body of the set other than
+// fn calls fn: fn's body has an NAME_ni beside it in C.
+func (g *Gen) noPanicApart(fn *types.Func) bool {
+	for caller, callees := range g.info.NoPanicCalls {
+		if caller == fn || !g.noPanicRecursive(caller) {
+			continue
+		}
+		for _, callee := range callees {
+			if callee == fn {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// noPanicOutOfLine reports whether the function being emitted calls the
+// body of fn, of the set, out of line: it is recursive and fn is not
+// itself.
+func (g *Gen) noPanicOutOfLine(fn *types.Func) bool {
+	return g.fn != nil && g.fn.inst != nil && g.fn.inst.fn != fn && g.noPanicRecursive(g.fn.inst.fn)
+}
+
 // noPanicDirect reports whether the function being emitted calls inst's
 // unchecked body directly: both are of the set, and the callee's body
 // is in this unit and this backend.
@@ -215,9 +259,16 @@ func (g *Gen) noPanicDirect(inst *fnInst) bool {
 // leaf's, since the body inlined into its caller would take its frame
 // in the caller's prologue, before either check, and step over the
 // stack's end before it could panic. A smaller one runs in the margin,
-// as a leaf does, inlined or not.
+// as a leaf does, inlined or not. A recursive body of the set calls the
+// others noinline, and with no check.
 func (l *llGen) noPanicCall(fn *types.Func) string {
-	if l.fn.noPanic || !l.g.noPanicFn(fn) {
+	if !l.g.noPanicFn(fn) {
+		return ""
+	}
+	if l.fn.noPanic {
+		if l.fn.inst != nil && l.fn.inst.fn != fn && l.g.noPanicRecursive(l.fn.inst.fn) {
+			return " noinline"
+		}
 		return ""
 	}
 	need := l.g.noPanicNeed(fn, nil)

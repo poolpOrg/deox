@@ -308,6 +308,43 @@ func TestStackNoPanic(t *testing.T) {
 	}
 }
 
+// TestStackNoPanicInline: a @nopanic recursion under @bound(n) keeps to
+// the bound its entry checks when a callee could be inlined into it
+// (#2418). testdata/stackwrap/boundinline.dx's walk calls wide, with a
+// 16 KB frame, at each of its 100 levels; the entry checks 100 of
+// walk's frames and wide's once. With wide inlined into walk, as gcc
+// did at -O2 and LLVM in both modes, each level paid wide's frame, and
+// a 512 KiB stack that passed the check ended in SIGSEGV. Each build
+// runs walk on such a stack and prints its sum twice.
+func TestStackNoPanicInline(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program per backend and mode")
+	}
+	std, _ := filepath.Abs("../../std")
+	src, _ := filepath.Abs("testdata/stackwrap/boundinline.dx")
+	for _, backend := range []string{"c", "llvm"} {
+		for _, mode := range []string{"-fast", "-O"} {
+			t.Run(backend+mode, func(t *testing.T) {
+				if backend == "llvm" {
+					if _, err := llvmClang(); err != nil {
+						t.Skipf("no clang for the LLVM backend: %v", err)
+					}
+				}
+				bin := filepath.Join(t.TempDir(), "boundinline")
+				cmd := exec.Command(driver(t), "build", mode, "-backend="+backend, "-o", bin, src)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				const want = "201898843\n201898843\n"
+				if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != want {
+					t.Errorf("%v, want %q:\n%s", err, want, out)
+				}
+			})
+		}
+	}
+}
+
 // TestStackTrace checks that a split function is one line of a panic's
 // trace, on both backends: the wrapper keeps the function's name and its
 // body is X__dxbody (ll_X__dxbody under LLVM, with ll_X and X above it),

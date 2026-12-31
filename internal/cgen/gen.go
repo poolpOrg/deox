@@ -3299,6 +3299,14 @@ func (g *Gen) emitFunc(inst *fnInst) {
 			suffix, need, mask = "_sb", 0, 0
 		}
 		g.funcs.WriteString(g.entryC(inst, header, suffix, need, mask, fs.scrub))
+		if fs.noPanic && g.noPanicApart(inst.fn) {
+			// What a recursive body of the set calls it by (nopanic.go),
+			// after the entry, which takes g.fxPre; unused where no such
+			// body calls it in this unit.
+			ni := bodyHeader(g.signatureCWith(inst, "__attribute__((noinline, unused)) "), inst, "_ni")
+			fmt.Fprintf(&g.protos, "%s;\n", ni)
+			g.funcs.WriteString(g.entryC(inst, ni, "_np", 0, 0, false))
+		}
 		return
 	}
 	fs.prologue = g.replSlot(inst)
