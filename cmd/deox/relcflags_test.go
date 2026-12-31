@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -17,9 +20,10 @@ import (
 // without it the control: its compiles run where the user stands. On
 // main the -g builds failed, "compiling the runtime failed" at
 // "fatal error: rel.h: No such file or directory", which names no
-// directory. On the LLVM backend the C unit's bitcode must be built
-// too, as a bitcode compile that fails leaves the unit to cc with no
-// word (TestDebugFlagsKeepRelativePaths).
+// directory. On the LLVM backend a build without -g must build the C
+// unit's bitcode too, as a bitcode compile that fails leaves the unit to
+// cc with no word (TestDebugFlagsKeepRelativePaths); a debug build makes
+// none.
 func TestDebugBuildKeepsRelativePaths(t *testing.T) {
 	t.Parallel()
 	std, err := filepath.Abs("../../std")
@@ -69,7 +73,8 @@ func TestDebugBuildKeepsRelativePaths(t *testing.T) {
 					if out, err := cmd.CombinedOutput(); err != nil {
 						t.Fatalf("deox %v with DEOX_CFLAGS=%q, run from %s: %v\n%s", args[:len(args)-3], r.cflags, root, err, out)
 					}
-					if bc, _ := filepath.Glob(filepath.Join(root, "cache", "obj", "*.bc")); backend == "llvm" && len(bc) == 0 {
+					// A debug build makes no bitcode of its unit (whole).
+					if bc, _ := filepath.Glob(filepath.Join(root, "cache", "obj", "*.bc")); backend == "llvm" && !g && len(bc) == 0 {
 						t.Errorf("DEOX_CFLAGS=%q: the C unit's bitcode was not built, so its compile did not find the header the flags name, relative to %s", r.cflags, root)
 					}
 					if out, err := exec.Command(filepath.Join(root, "prog")).CombinedOutput(); err != nil {
@@ -78,5 +83,86 @@ func TestDebugBuildKeepsRelativePaths(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// TestTrimpathKeepsUserPathsOut: a relative path in $DEOX_CFLAGS, made
+// absolute where deox runs (#2420), is not in the objects of a -trimpath
+// build: two builds -g -trimpath from two directories, each holding
+// the same rel.h, with -include rel.h, make the same program, and
+// neither directory's path is in it or in an object either cached. And
+// the cache's keys hold the flag as resolved: a build from a third
+// directory into the first's cache, its rel.h an #error, compiles
+// again and stops at it, where a key of the flag as written would have
+// handed it the first build's objects.
+func TestTrimpathKeepsUserPathsOut(t *testing.T) {
+	t.Parallel()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := filepath.Abs("testdata/debug.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
+			if backend == "llvm" {
+				if _, err := llvmClang(); err != nil {
+					t.Skipf("no clang for the LLVM backend: %v", err)
+				}
+			}
+			root := t.TempDir()
+			build := func(dir, header, cache string) ([]byte, error) {
+				wd := filepath.Join(root, dir)
+				if err := os.MkdirAll(wd, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(wd, "rel.h"), []byte(header), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				cmd := exec.Command(driver(t), "build", "-g", "-trimpath", "-backend="+backend, "-o", filepath.Join(root, dir+".prog"), prog)
+				cmd.Dir = wd
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+filepath.Join(root, cache), "DEOX_STD="+std, "DEOX_CFLAGS=-include rel.h")
+				return cmd.CombinedOutput()
+			}
+			// A variable, so that the debug information names the header
+			// by its path (a #define alone names no file); weak, as each
+			// object holds it.
+			const header = "__attribute__((weak, used)) int dx_test_rel = 1;\n"
+			for _, d := range []string{"first", "second"} {
+				if out, err := build(d, header, d+"-cache"); err != nil {
+					t.Fatalf("deox build -g -trimpath from %s: %v\n%s", d, err, out)
+				}
+			}
+			a, errA := os.ReadFile(filepath.Join(root, "first.prog"))
+			b, errB := os.ReadFile(filepath.Join(root, "second.prog"))
+			if errA != nil || errB != nil {
+				t.Fatal(errA, errB)
+			}
+			if !bytes.Equal(a, b) {
+				t.Errorf("the two -trimpath programs differ")
+			}
+			for _, d := range []string{"first", "second"} {
+				dir := []byte(filepath.Join(root, d))
+				files := []string{filepath.Join(root, d+".prog")}
+				filepath.WalkDir(filepath.Join(root, d+"-cache"), func(p string, e fs.DirEntry, err error) error {
+					if err == nil && !e.IsDir() && (strings.HasSuffix(p, ".o") || strings.HasSuffix(p, ".bc")) {
+						files = append(files, p)
+					}
+					return nil
+				})
+				for _, f := range files {
+					if data, err := os.ReadFile(f); err == nil && bytes.Contains(data, dir) {
+						t.Errorf("%s holds the directory the build was run from, %s", f, dir)
+					}
+				}
+			}
+			out, err := build("third", "#error \"the third directory's rel.h\"\n", "first-cache")
+			if err == nil || !strings.Contains(string(out), "the third directory's rel.h") {
+				t.Errorf("a build from another directory into the same cache, its rel.h an #error, was not compiled again: %v\n%s", err, out)
+			}
+		})
 	}
 }

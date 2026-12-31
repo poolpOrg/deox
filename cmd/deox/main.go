@@ -540,8 +540,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		// macros.
 		cflags = append(cflags, "-march="+cpuLevel)
 	}
-	if flags := os.Getenv("DEOX_CFLAGS"); flags != "" {
-		cflags = append(strings.Fields(flags), cflags...)
+	// Its relative paths resolved where the user stands (userCFlags).
+	if flags := userCFlags(); len(flags) > 0 {
+		cflags = append(flags, cflags...)
 	}
 	var hardLD []string
 	if hardening {
@@ -1859,7 +1860,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "deox test: %s is a file; deox test DIR runs the tests of the package in DIR: deox test %s\n", name, dir)
 			quit(2)
 		}
-		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
+		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: userCFlags(), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode, With: withNames,
 			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, CTRerun: flags.ctRerun, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, SchedStrict: flags.schedStrict, Effects: flags.effects,
 			Matched: os.Getenv("DEOX_TEST_MATCHED") == "1"}
