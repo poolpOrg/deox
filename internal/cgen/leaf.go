@@ -71,9 +71,11 @@ const (
 // own (std/runtime/switch).
 const FreeLeafBudget = leafBudget - 256
 
-// leafLimit is the budget of the target being built.
+// leafLimit is the budget of the target being built: a none target's
+// takes interrupts on a context's stack, a wasm target's does not, and
+// keeps the hosted budget.
 func (g *Gen) leafLimit() int {
-	if g.info.Target.FreeRuntime() {
+	if g.info.Target.IsFreestanding() {
 		return FreeLeafBudget
 	}
 	return leafBudget
