@@ -29,8 +29,9 @@ var lastInfo *checker.Info
 // DEVELOPER_DIR and TOOLCHAINS decide, on macOS, which SDK and which
 // Xcode's clang a compile takes (#2426, syntax's review of #2458);
 // CPATH and C_INCLUDE_PATH add directories the compiler searches
-// (#2426, part 2).
-var scriptEnv = []string{"CC", "DEOX_CFLAGS", "DEOX_CLANG", "DEOX_SYSROOT", "DEOX_TCC", "DEOX_OPENSSL_DIR", "DEOX_STD", "PATH", "CPATH", "C_INCLUDE_PATH", "SDKROOT", "DEVELOPER_DIR", "TOOLCHAINS"}
+// (#2426, part 2); DEOX_PROVEN_GUARD keeps the checks of the
+// operations the checker proved (cgen.ProvenGuard, #2473).
+var scriptEnv = []string{"CC", "DEOX_CFLAGS", "DEOX_CLANG", "DEOX_SYSROOT", "DEOX_TCC", "DEOX_OPENSSL_DIR", "DEOX_STD", "PATH", "CPATH", "C_INCLUDE_PATH", "SDKROOT", "DEVELOPER_DIR", "TOOLCHAINS", "DEOX_PROVEN_GUARD"}
 
 // scriptKey is the key of the file at abs, whose bytes are src, built
 // for t in mode by the current backend; "" when it cannot be made.

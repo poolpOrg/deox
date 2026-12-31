@@ -416,8 +416,16 @@ prove what `@nopanic` asks of a divisor, not zero after
 `if d == 0 { return }` and at least 1 after `if d < 1 { return }`,
 and of a shift count below the width (§6.1), and that a conversion
 of an `int` at least zero to an unsigned type as wide,
-`xs.len() as u64`, fits; the checks of a division, a shift and a
-conversion stay. An index computed from the variable otherwise
+`xs.len() as u64`, fits; such a division, shift or conversion is
+compiled without its check, as a proven index is (#2473), but for a
+signed remainder, whose proof allows a divisor of -1 and whose check
+defines `T.min % -1` as 0, and for the 128-bit kinds. A build under
+`$DEOX_PROVEN_GUARD=1` keeps each of those checks, as a trap of its own
+(`proven-safe op failed its check`): a diagnostic mode, off by default,
+that shows a hole in the proofs where a build without it would compute
+a wrong value; it counts each proven operation that runs and appends
+the count to the file `$DEOX_PROVEN_LOG` names when the program exits.
+An index computed from the variable otherwise
 (`a[i - 1]`, `a[2 * i]`), a bound that is another variable, a test on
 another collection: each keeps its check.
 
@@ -6138,8 +6146,8 @@ docs/mobile.md's later steps.
   the backend and the environment a build reads (`$CC`,
   `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
   `$DEOX_OPENSSL_DIR`, `$PATH`, `$CPATH`, `$C_INCLUDE_PATH`, macOS's
-  `$SDKROOT`, `$DEVELOPER_DIR` and `$TOOLCHAINS`, and `$DEOX_STD` with
-  its tree's content); a later run with that key execs the cached
+  `$SDKROOT`, `$DEVELOPER_DIR` and `$TOOLCHAINS`, `$DEOX_PROVEN_GUARD`,
+  and `$DEOX_STD` with its tree's content); a later run with that key execs the cached
   executable
   without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):

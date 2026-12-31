@@ -1578,6 +1578,16 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "division by zero",
 		},
 		{
+			// An operation the checker proved cannot trap is written
+			// without its helper's check (provenArith, #2473): every
+			// integer kind at its limits, every count masked below the
+			// width, divisors tested first, against the helper's value
+			// for the same operands.
+			file:    "provenops.dx",
+			dir:     "testdata",
+			wantOut: "provenops: 15192 checks, 0 differ\n",
+		},
+		{
 			// A constant count at the width keeps the check.
 			file:      "constshift64.dx",
 			dir:       "testdata",

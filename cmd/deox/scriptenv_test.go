@@ -22,6 +22,9 @@ func TestScriptEnvHoldsTheBuildsVariables(t *testing.T) {
 		"CPATH", "C_INCLUDE_PATH",
 		// Which SDK and which Xcode's clang, on macOS (#2458).
 		"SDKROOT", "DEVELOPER_DIR", "TOOLCHAINS",
+		// Whether proven operations keep their checks (cgen.ProvenGuard,
+		// #2473): the generated text differs.
+		"DEOX_PROVEN_GUARD",
 	}
 	want = append(want, target.IncludeEnv...)
 	for _, v := range want {
