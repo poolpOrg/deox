@@ -524,6 +524,77 @@ fi
 got=$(printf 'internal/checker/testdata/ok/x.dx\n' | (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' ' ')
 grep -q 'internal/format TestTreeIsFormatted' <<< "$got" || { echo "FAIL: a checker fixture change does not run TestTreeIsFormatted: $got" >&2; status=1; }
 
+# A std .dx edit runs the tests that read std's declarations as data
+# (#2449): internal/checker's TestLentAgrees -short among its row, and
+# internal/testrun's TestStdBatchState whole (a ! row: it skips under
+# -short), in data_plan's fifth field, even when the change also edits
+# internal/testrun's code and unit_pkgs runs that package -short.
+dp() { (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^reader_bound=/p; /^checker_readers()/,/^}/p; /^checker_readers_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' '#'; }
+for c in 'std/internal/frames/frames.dx' $'std/internal/frames/frames.dx\ninternal/testrun/batch.go'; do
+	got=$(printf '%s\n' "$c" | dp)
+	grep -qE '^\./internal/testrun#[^#]*###TestStdBatchState$' <<< "$got" || { echo "FAIL: a std .dx edit ($c) does not run TestStdBatchState whole: $got" >&2; status=1; }
+	grep -qE '^\./internal/checker#[^#]*TestLentAgrees' <<< "$got" || { echo "FAIL: a std .dx edit ($c) does not run TestLentAgrees: $got" >&2; status=1; }
+done
+got=$(printf 'internal/testrun/batch.go\n' | dp)
+grep -q 'TestStdBatchState' <<< "$got" && { echo "FAIL: a change with no std .dx runs TestStdBatchState as data: $got" >&2; status=1; }
+# unit runs the fifth field whole, not -short.
+# shellcheck disable=SC2034,SC2317 # read by and called from the eval'd unit
+got=$( (eval "$(sed -n '/^unit() {/,/^}/p' scripts/ci-quick.sh)"
+	plan() { printf '%s\037%s\037%s\037%s\037%s\n' ./internal/testrun '' '' '' TestStdBatchState; }
+	go_test() { echo "RAN $*"; }
+	state_key() { echo k; }; testdata_runs() { :; }; std_share() { :; }; job_wrap() { :; }; edited_skips() { :; }; budget_left() { echo 1m; }
+	arm64=0 edited_state=$tmp/sd-state QUICK_SHARD=''
+	unit 2>&1) )
+grep -qx 'RAN reads std as data, whole \. \./internal/testrun -timeout 10m -run ^(TestStdBatchState)\$' <<< "$got" || { echo "FAIL: unit does not run a ! row's tests whole: $got" >&2; status=1; }
+
+# std_layout, on a repository of its own: a std .dx added, removed or
+# renamed, or an @build line changed, runs internal/lsp's
+# TestRepositorySources in the heavy part (#2294); an edit of a std
+# .dx's body does not, nor a change outside std, and no known range
+# does.
+sl=$tmp/std-layout
+mkdir -p "$sl/std/a"
+printf '@build(os != "none")\npub fn f() -> int { return 1 }\n' > "$sl/std/a/a.dx"
+printf 'pub fn g() -> int { return 2 }\n' > "$sl/std/a/b.dx"
+git -C "$sl" init -q && git -C "$sl" add -A && git -C "$sl" -c user.name=t -c user.email=t@t commit -qm base
+slc() { # NAME CHANGED: commit the work tree, std_layout on base..HEAD, reset
+	git -C "$sl" add -A && git -C "$sl" -c user.name=t -c user.email=t@t commit -qm "$1" --allow-empty
+	if (cd "$sl" && eval "$(sed -n '/^std_layout() {/,/^}/p' "$OLDPWD/scripts/ci-quick.sh")"
+		changed=$2 diff_base=$(git rev-parse HEAD^) diff_head=HEAD std_layout); then echo "$1 yes"; else echo "$1 no"; fi
+	git -C "$sl" reset -q --hard HEAD^
+}
+got=$(
+	sed -i 's/return 1/return 3/' "$sl/std/a/a.dx"; slc body std/a/a.dx
+	printf 'pub fn h() -> int { return 4 }\n' > "$sl/std/a/c.dx"; slc add std/a/c.dx
+	rm "$sl/std/a/b.dx"; slc delete std/a/b.dx
+	git -C "$sl" mv std/a/b.dx std/a/d.dx; slc rename $'std/a/b.dx\nstd/a/d.dx'
+	sed -i 's/os != "none"/os != "wasi"/' "$sl/std/a/a.dx"; slc build std/a/a.dx
+	slc outside internal/x/x.go)
+want='body no
+add yes
+delete yes
+rename yes
+build yes
+outside no'
+[ "$got" = "$want" ] || { echo "FAIL: std_layout: $(paste -sd' ' <<< "$got"), not $(paste -sd' ' <<< "$want")" >&2; status=1; }
+got=$( (eval "$(sed -n '/^std_layout() {/,/^}/p' scripts/ci-quick.sh)"; changed=std/a/a.dx diff_base='' diff_head=''; std_layout && echo yes) )
+[ "$got" = yes ] || { echo "FAIL: std_layout with no range known does not run the test" >&2; status=1; }
+# The heavy part: TestRepositorySources at its slow-list work when
+# std_layout says so, and heavy_any's run=true; neither otherwise.
+# shellcheck disable=SC2034,SC2317 # read by and called from the eval'd heavy_part and heavy_any
+hp() { (eval "$(sed -n '/^std_layout_tests=/p; /^heavy_any() {/,/^}/p; /^heavy_part() {/,/^}/p' scripts/ci-quick.sh)"
+	go_pkgs() { :; }; edited() { :; }; std_layout() { [ "$1" = yes ]; }
+	go_test() { echo "RAN $*"; }
+	changed=std/a/a.dx QUICK_SHARD=''
+	if [ "$1" = yes ]; then std_layout() { return 0; }; else std_layout() { return 1; }; fi
+	heavy_any 2> /dev/null; heavy_part 2>&1); }
+got=$(hp yes)
+{ grep -qx 'run=true' <<< "$got" && grep -qx 'RAN heavy, -short \. \./internal/lsp -short -timeout 15m -run ^(TestRepositorySources)\$' <<< "$got"; } ||
+	{ echo "FAIL: a std layout change does not run TestRepositorySources in the heavy part: $got" >&2; status=1; }
+got=$(hp no)
+{ grep -qx 'run=false' <<< "$got" && ! grep -q 'TestRepositorySources' <<< "$got"; } ||
+	{ echo "FAIL: a std .dx body edit runs TestRepositorySources: $got" >&2; status=1; }
+
 # ere_quote: a name with an extended regular expression's characters
 # matches itself only.
 eval "$(sed -n '/^ere_quote() {/,/^}/p' scripts/ci-quick.sh)"
