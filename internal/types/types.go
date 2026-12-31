@@ -592,10 +592,12 @@ type Named struct {
 	// The memos of a generic type, filled as it is read, as code is
 	// generated too, and from several goroutines at once where the
 	// parallel subtests of a test generate from the Info they share
-	// (#2421): an origin's instances, which mu guards, and an
-	// instance's underlying type, substituted once (Underlying). A
-	// declared type's underlying type, set while the program is
-	// checked, is underlying.
+	// (#2421): an origin's instances, which mu guards; an instance's
+	// underlying type, substituted once (Underlying); and the associated
+	// types recorded on a type (assoc), which Subst infers for an instance
+	// no bound check saw (inferAssoc), also under mu (#2423, main's
+	// review). A declared type's underlying type, set while the program
+	// is checked, is underlying.
 	mu        sync.Mutex
 	instances map[string]*Named
 	lazy      atomic.Pointer[lazyType]
@@ -1359,15 +1361,23 @@ func AssocOf(n *Named, name string) Type {
 	// An instantiation has its own: Mapped[RangeIter, int] and
 	// Mapped[RangeIter, string] yield different items. Instances are
 	// canonical (Instantiate), so the record is found again.
-	if n.assoc != nil {
-		if t, ok := n.assoc[name]; ok {
-			return t
-		}
+	// Under each one's mu, the instance's and then the origin's, one at
+	// a time: Subst records an associated type it infers as it generates
+	// (inferAssoc), from several goroutines at once (#2423, main's
+	// review).
+	if t, ok := n.assocLookup(name); ok {
+		return t
 	}
-	if n.Origin().assoc == nil {
-		return nil
-	}
-	return n.Origin().assoc[name]
+	t, _ := n.Origin().assocLookup(name)
+	return t
+}
+
+// assocLookup is n's own record of name, under n's mu.
+func (n *Named) assocLookup(name string) (Type, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	t, ok := n.assoc[name]
+	return t, ok
 }
 
 // inferAssoc finds the associated type name of n, a type p was bound
@@ -1422,6 +1432,12 @@ func (n *Named) SetAssoc(name string, t Type) {
 	if len(n.Args) == 0 {
 		o = n.Origin()
 	}
+	// Under o's mu: inferAssoc records here while code is generated, from
+	// several goroutines at once (AssocOf). No caller holds a mu: the one
+	// region that does, Instantiate's, makes a Named and records it, and
+	// substitutes nothing.
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	if o.assoc == nil {
 		o.assoc = map[string]Type{}
 	}
