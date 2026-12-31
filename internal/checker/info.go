@@ -35,6 +35,12 @@ type Info struct {
 	// function written in assembly: the C symbol, or the number
 	// (asmfunc.go).
 	AsmFuncArgs map[*ast.AsmItem]string
+	// AsmUnchecked holds each @export @nopanic function a function in
+	// assembly names as sym(f.unchecked): the backends emit it a second
+	// entry, EXPORT_unchecked, that calls its body without the check of
+	// its bound, for a caller that runs it on a stack it accounts for
+	// itself (#2447).
+	AsmUnchecked map[*types.Func]bool
 	// Consts holds the folded value of each untyped constant expression
 	// that took a type, other than a bare literal: what the backends
 	// emit in place of its arithmetic (SPEC §4.2).
@@ -643,6 +649,7 @@ func newInfo() *Info {
 		TypeAsked:      map[*types.TypeName][]AskedBound{},
 		Consts:         map[ast.Expr]*Folded{},
 		AsmFuncArgs:    map[*ast.AsmItem]string{},
+		AsmUnchecked:   map[*types.Func]bool{},
 		Values:         map[ast.Expr]*Value{},
 		Literals:       map[ast.Expr]*Literal{},
 		Uses:           map[*ast.Ident]types.Object{},

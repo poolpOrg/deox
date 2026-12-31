@@ -302,6 +302,29 @@ func (c *Checker) asmFuncPlaceholders(lit *ast.BasicLit, named map[string]*ast.A
 	}
 }
 
+// asmUnchecked checks sym(f.unchecked): the entry of an @export
+// @nopanic function that calls its body without checking that its
+// bound is there, for assembly that runs it on a stack it accounts for
+// itself, such as an interrupt's own (#2447). It is that function's
+// exported name with _unchecked after it.
+func (c *Checker) asmUnchecked(fn *types.Func, what string, x *ast.SelectorExpr) (string, bool) {
+	if x.Sel != "unchecked" {
+		c.errorf(x.At, "%s.%s names nothing: of a function, sym takes the function, sym(%s), or the entry of an @export @nopanic one that does not check its bound, sym(%s.unchecked)", what, x.Sel, what, what)
+		return "", false
+	}
+	if fn.Decl == nil || fn.Builtin {
+		c.errorf(x.At, "%s has no body for sym(%s.unchecked) to name", what, what)
+		return "", false
+	}
+	name, ok := AttrString(fn.Decl.Attrs, "export")
+	if !ok || !hasAttr(fn.Decl.Attrs, "export") || DeclaredEffects(fn.Decl.Attrs)&NoPanic == 0 {
+		c.errorf(x.At, "sym(%s.unchecked) names the entry of an @export @nopanic function that does not check its bound, and %s is not one: give it @export and @nopanic, or name its usual entry, sym(%s)", what, what, what)
+		return "", false
+	}
+	c.info.AsmUnchecked[fn] = true
+	return name + "_unchecked", true
+}
+
 // asmArgName is name as a message can write it before " = sym(f)": the
 // name itself when it is one, and x otherwise.
 func asmArgName(name string) string {
@@ -337,6 +360,10 @@ func (c *Checker) asmFuncArg(fd *funcDecl, it *ast.AsmItem) (string, bool) {
 		}
 	case *ast.SelectorExpr:
 		if id, ok := x.X.(*ast.Ident); ok {
+			if fn, ok := scope.Lookup(id.Name).(*types.Func); ok {
+				c.info.Uses[id] = fn
+				return c.asmUnchecked(fn, id.Name, x)
+			}
 			if pn, ok := scope.Lookup(id.Name).(*types.PkgName); ok && pn.Pkg != nil && pn.Pkg.Scope != nil {
 				obj, what = pn.Pkg.Scope.LookupLocal(x.Sel), id.Name+"."+x.Sel
 				if obj != nil && !isExported(obj) {
