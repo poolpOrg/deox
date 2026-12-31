@@ -1,0 +1,77 @@
+// A zero-sized element, [0]u8, through every container and operation
+// that takes an element's size, a set among them (TestZeroSizedElements,
+// #2492): both backends give [0]T a size of 0, as C does, and the
+// runtime divides by no element size, nor allocates 0 bytes where
+// malloc(0) may be NULL.
+struct Only {
+    a: [0]u8
+}
+
+fn main() {
+    let mut xs: List[[0]u8] = []
+    for i in 0..20 { xs.push([0]u8{}) }
+    println(f"push {xs.len()}")
+    let mut n = 0
+    for x in xs { n += 1 }
+    println(f"iterate {n}")
+    let e = xs[7]
+    println(f"index {e.len()}")
+    discard xs.pop()
+    println(f"pop {xs.len()}")
+    println(f"get {xs.get(3).is_some()} {xs.get(100).is_none()}")
+    println(f"contains {xs.contains([0]u8{})} index_of {xs.index_of([0]u8{})}")
+    xs.swap(1, 2)
+    discard xs.remove(0)
+    println(f"swap remove {xs.len()}")
+    {
+        let ys = xs[2..5]
+        println(f"slice {ys.len()}")
+    }
+    let mut zs = List.with_capacity[[0]u8](4)
+    zs.extend(xs)
+    println(f"with_capacity extend {zs.len()}")
+    let fs = List.filled(5, [0]u8{})
+    println(f"filled {fs.len()}")
+    let ms = xs.map(fn(v: [0]u8) -> int => v.len())
+    println(f"map {ms.len()}")
+    let mut os: List[Only] = []
+    for i in 0..10 { os.push(Only{ a: [0]u8{} }) }
+    println(f"only-field struct {os.len()}")
+    let mut m = [string, [0]u8]{}
+    m["a"] = [0]u8{}
+    m["b"] = [0]u8{}
+    println(f"map value {m.len()}")
+    let mut k = [[0]u8, int]{}
+    k[[0]u8{}] = 3
+    k[[0]u8{}] = 4
+    println(f"map key {k.len()} {k[[0]u8{}]}")
+    let mut zz = [[0]u8, [0]u8]{}
+    zz[[0]u8{}] = [0]u8{}
+    let mut zc = Map.with_capacity[[0]u8, [0]u8](8)
+    zc[[0]u8{}] = [0]u8{}
+    println(f"map zero entry {zz.len()} {zc.len()}")
+    let mut st: Set[[0]u8] = [[0]u8]{}
+    for i in 0..5 { discard st.insert([0]u8{}) }
+    let had = st.contains([0]u8{})
+    let mut sc = Set.with_capacity[[0]u8](4)
+    discard sc.insert([0]u8{})
+    println(f"set {st.len()} {had} {sc.len()} {sc.items().len()}")
+    discard st.remove([0]u8{})
+    println(f"set remove {st.len()} {st.contains([0]u8{})}")
+    let o: Option[[0]u8] = Some([0]u8{})
+    println(f"option {o.is_some()}")
+    let mut d = Deque[[0]u8]()
+    d.push_back([0]u8{})
+    d.push_front([0]u8{})
+    discard d.pop_front()
+    println(f"deque {d.len()}")
+    xs.sort(fn(a: [0]u8, b: [0]u8) -> bool => a.len() < b.len())
+    println(f"sort {xs.len()}")
+    let c = chan [0]u8(4)
+    c <- [0]u8{}
+    c <- [0]u8{}
+    let got = <-c
+    println(f"chan {got.is_some()}")
+    xs.clear()
+    println(f"clear {xs.len()}")
+}

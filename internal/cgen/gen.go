@@ -570,6 +570,9 @@ func (g *Gen) writeUnit(out *strings.Builder) {
 		out.WriteString(framesplit.BodiesLineC(g.npMarked) + "\n")
 	}
 	out.WriteString("#include \"deox.h\"\n\n")
+	if ProvenGuard() {
+		out.WriteString(g.provenGuardPrologue())
+	}
 	// Option's tags as the prelude declares them (option.go, optTag).
 	fmt.Fprintf(out, "#define DX_OPT_SOME %d\n#define DX_OPT_NONE %d\n\n", g.optTag("Some"), g.optTag("None"))
 	if g.neon {

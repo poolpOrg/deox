@@ -348,7 +348,7 @@ Each step is one pull request, with its own test.
    decides the cc, tcc and clang found), `$CPATH` and
    `$C_INCLUDE_PATH` (#2426), macOS's `$SDKROOT`, `$DEVELOPER_DIR` and
    `$TOOLCHAINS` (which decide the SDK and the Xcode's clang),
-   `$DEOX_STD` and the hash of
+   `$DEOX_PROVEN_GUARD` (#2473), `$DEOX_STD` and the hash of
    its tree, the file's absolute path (a panic names it) and its
    bytes. `script/KEY` in the cache names the executable in `bin/`;
    when both are there the run execs it, and otherwise builds as

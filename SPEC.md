@@ -416,8 +416,16 @@ prove what `@nopanic` asks of a divisor, not zero after
 `if d == 0 { return }` and at least 1 after `if d < 1 { return }`,
 and of a shift count below the width (§6.1), and that a conversion
 of an `int` at least zero to an unsigned type as wide,
-`xs.len() as u64`, fits; the checks of a division, a shift and a
-conversion stay. An index computed from the variable otherwise
+`xs.len() as u64`, fits; such a division, shift or conversion is
+compiled without its check, as a proven index is (#2473), but for a
+signed remainder, whose proof allows a divisor of -1 and whose check
+defines `T.min % -1` as 0, and for the 128-bit kinds. A build under
+`$DEOX_PROVEN_GUARD=1` keeps each of those checks, as a trap of its own
+(`proven-safe op failed its check`): a diagnostic mode, off by default,
+that shows a hole in the proofs where a build without it would compute
+a wrong value; it counts each proven operation that runs and appends
+the count to the file `$DEOX_PROVEN_LOG` names when the program exits.
+An index computed from the variable otherwise
 (`a[i - 1]`, `a[2 * i]`), a bound that is another variable, a test on
 another collection: each keeps its check.
 
@@ -5307,7 +5315,13 @@ computes its lanes in turn. `deox build -target none/ARCH -o prog.o`
 writes one relocatable object that defines `dx_start`, which the host
 calls, and leaves undefined only the hooks the host defines
 (docs/freestanding.md has them, and the part of `math` a freestanding
-build leaves to the host: sin, exp, log, pow and the rest). The
+build leaves to the host: sin, exp, log, pow and the rest). Under
+`-trimpath` (§10) that object, and a firmware's ELF and image
+(`-buildmode=firmware`), name no directory of the machine that built
+them, `-g` or not: the build's own directory and the one deox runs in
+are `.`, and the sources are named as a hosted build names them, so
+two builds of the same sources are the same bytes
+(TestFreestandingTrimpath, #2508). The
 platform is the **target** of the build, not the machine the compiler
 runs on: the two differ under `-target` (§10), and every tool that
 reads a package for a target selects its files the same way.
@@ -5826,15 +5840,14 @@ binding, its macros as constants and its structs with their layout, so
 an edit of the header, or of one it includes, that changes them changes
 the unit's text and so its key, and one that does not changes no object
 (TestOwnHeaderRebuilds, #2426). That holds from one `deox build`, `run`
-or `test` to the next, each of which binds a header once. A gap, as of
-31 December 2026 (#2426): a `deox repl` session and the language server
-keep a header's binding by the header's own path, size and time, below:
-the REPL builds each input with it, and the language server's
-diagnostics, hovers and completions come from it, so an edit of a
-header it includes, or one that keeps the header's size and time, is
-not seen until the session or the server starts again. A binding is kept for as
-long as the process runs, by the header's path, size and time, so a
-language server reads each header once. Where the declarations need
+or `test` to the next, each of which binds a header once. A `deox
+repl` session and the language server keep a binding for as long as
+they run, by the files clang read for it, the header and each one it
+includes, with what each was then: an edit of one, one that keeps its
+size and time included, or a header put ahead of one along the include
+path, binds it again at the next input or request, with no restart
+(TestBoundHeaderFollowsIncludes, TestSessionHeaderEdited,
+TestHeaderEditedOnDisk, #2426). Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
 struct that should be opaque), `deox bind` writes them to a file to
 edit instead. A C function keeps no checked effect (§6.1) unless its
@@ -6119,7 +6132,11 @@ docs/mobile.md's later steps.
   build too. `$CPATH` and `$C_INCLUDE_PATH`, which the compiler reads as
   more directories to search, after the `-I` and the `-isystem` ones,
   key objects so as well, set alone, and their values are in every
-  list's digest. A word `@FILE` of `$DEOX_CFLAGS` is a response file,
+  list's digest. A relative directory among the ones searched, and
+  those variables' empty element, which the compiler reads as the
+  directory it runs in, are taken against the directory `deox` runs
+  in; a header found under two of them, one inside the other, holds
+  the names it would have under each (#2497). A word `@FILE` of `$DEOX_CFLAGS` is a response file,
   read by `deox` as the compiler reads one, so that the keys hold the
   flags it holds (#2426). Which
   compiler compiled is in every key by its file, its links followed,
@@ -6150,8 +6167,8 @@ docs/mobile.md's later steps.
   the backend and the environment a build reads (`$CC`,
   `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
   `$DEOX_OPENSSL_DIR`, `$PATH`, `$CPATH`, `$C_INCLUDE_PATH`, macOS's
-  `$SDKROOT`, `$DEVELOPER_DIR` and `$TOOLCHAINS`, and `$DEOX_STD` with
-  its tree's content); a later run with that key execs the cached
+  `$SDKROOT`, `$DEVELOPER_DIR` and `$TOOLCHAINS`, `$DEOX_PROVEN_GUARD`,
+  and `$DEOX_STD` with its tree's content); a later run with that key execs the cached
   executable
   without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):
@@ -6393,8 +6410,11 @@ docs/mobile.md's later steps.
   lone file, the standard library's under `deox/std`, and the
   directory the generated C is compiled in is `.`. A debugger started
   at the module's root finds the sources, and a panic trace names them
-  from there (`./main.dx:12`). The driver's tests build one program in two
-  directories with two caches for each backend and compare. Debug
+  from there (`./main.dx:12`). That holds wherever the cache lies,
+  under the directory the build runs in too: its directories are `.`
+  as well, not a path relative to it (#2503). The driver's tests build
+  one program in two directories with two caches for each backend, and
+  in one directory with two caches under it, and compare. Debug
   information asked for in `$DEOX_CFLAGS` (`-g`) of a build that is not
   a debug one names the build's own directory `deox-build` and the
   working directory `.`: the generated C it was compiled from is not
@@ -6998,6 +7018,11 @@ implementation's (§11.20).
 | `extern "c" fn(...) -> R` | a C function pointer | one word | none |
 | `type T = U` | a distinct type over `U` (§3.3) | that of `U` | that of `U` |
 | `Secret[T]` | an integer `T` that only constant-time code may touch (§4.6) | that of `T` | that of `T` |
+
+A `[0]T` is 0 bytes, as C's zero-length array is: a list, channel or
+option holds any number of its values, and a map any number as values
+and one as a key, all of them being equal; an `@c` struct ending in one
+is laid out as C lays out that struct (§11.20, #2492).
 
 There is no type of one element in parentheses: `(T)` is `T`. There is
 no anonymous struct, no union, no directional channel type and no

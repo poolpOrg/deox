@@ -59,6 +59,7 @@ library cmd/deox/fmtfloat_test.go TestFloatTextInBounds
 library cmd/deox/fmtrunes_test.go TestStringSpecCountsRunes
 library cmd/deox/framesclear_test.go TestFramesClearProvesRoom
 library cmd/deox/free_test.go TestWasmSim
+library cmd/deox/freetrim_test.go TestFreestandingTrimpath
 library cmd/deox/globalatomic_test.go TestGlobalsAtomic
 data cmd/deox/grade_test.go TestGradeAClass
 library cmd/deox/guest_test.go TestGuestsGoWithTheirThreads
@@ -99,6 +100,7 @@ library cmd/deox/relcflags_test.go TestDebugBuildKeepsRelativePaths
 library cmd/deox/relcflags_test.go TestTrimpathKeepsUserPathsOut
 library cmd/deox/relcflags_test.go TestTrimpathMapsFileMacros
 library cmd/deox/repro_test.go TestReproducibleBuilds
+library cmd/deox/repro_test.go TestReproducibleCacheInside
 library cmd/deox/schedstats_test.go TestSchedStatsThreadSanitizer
 library cmd/deox/scopes_test.go TestScopePanicJoins
 library cmd/deox/scrubforeign_test.go TestScrubMarkKeptByForeignCall
@@ -268,6 +270,8 @@ data internal/cgen/ownbuiltins_test.go TestOwnBuiltinsClassified
 library internal/cgen/padasm_test.go TestPadAsmAssembles
 library internal/cgen/padmigrate_test.go TestPadMigration
 library internal/cgen/placement_test.go TestLayoutCode
+library internal/cgen/provenops_test.go TestProvenGuard
+library internal/cgen/provenops_test.go TestProvenOpsUnchecked
 library internal/cgen/pty_test.go TestOpenTakesNoTerminal
 library internal/cgen/pty_test.go TestPtyProgram
 library internal/cgen/pubkey_test.go TestLibcryptoLinkedOnlyWhenImported
@@ -372,6 +376,7 @@ library internal/modget/modget_test.go TestTidy
 library internal/modget/more_test.go builds
 data internal/parser/parser_test.go TestExamples
 data internal/refeval/refeval_test.go var stdRoot
+library internal/repl/header_test.go TestSessionHeaderEdited
 library internal/repl/packages_test.go runSessionIn
 library internal/repl/repl_test.go newSession
 library internal/repl/repl_test.go TestSave

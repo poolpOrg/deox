@@ -43,6 +43,16 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	if err != nil {
 		fatal(err)
 	}
+	if debug && trimPath {
+		// The sources by the names -trimpath gives them, as a hosted
+		// build names them (trimMaps): the C's line directives and the
+		// IR's files (#2508).
+		maps := trimMaps(name)
+		c = trimPaths(c, maps)
+		if ll != "" {
+			ll = trimPaths(ll, maps)
+		}
+	}
 	// The host gives an exported @nopanic function its stack, as an
 	// interrupt runs on the one it finds: nothing below it checks, so
 	// the host is told how much (docs/effects.md, "Stacks").
@@ -96,6 +106,7 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	// check reads (checkIrqStack, #2447).
 	flags = append(flags, "-ffunction-sections", "-fdata-sections")
 	flags = append(flags, userCFlags()...)
+	flags = append(flags, freeTrimFlags(tmp, debug)...)
 	// Every frame measured: a function whose frame is over half the
 	// margin split, its check made before its frame exists, and the
 	// runtime's frames within that half (#2358, internal/framesplit).
@@ -252,6 +263,32 @@ func freestandingLibgcc(t target.Target) string {
 	return ""
 }
 
+// freeTrimFlags are -trimpath's maps for a freestanding build's
+// compiles, which run in tmp, a directory of its own made for the
+// build, from the directory deox runs in (#2508): __FILE__ under either
+// is named from ".", and so, in a debug build, is the debug
+// information's compile directory and file. The directory deox runs in
+// first, since the last map that matches wins and tmp may lie under
+// it (#2503). None without -trimpath.
+func freeTrimFlags(tmp string, debug bool) []string {
+	if !trimPath {
+		return nil
+	}
+	var maps []string
+	if wd, err := os.Getwd(); err == nil {
+		maps = append(maps, wd)
+	}
+	maps = append(maps, tmp)
+	var flags []string
+	for _, m := range maps {
+		flags = append(flags, "-fmacro-prefix-map="+m+"="+trimmedDebugDir)
+		if debug {
+			flags = append(flags, "-fdebug-prefix-map="+m+"="+trimmedDebugDir)
+		}
+	}
+	return flags
+}
+
 // freestandingIR compiles the LLVM backend's IR unit of a freestanding
 // build into tmp and returns its object: by clang for the target's
 // triple ($DEOX_CLANG, else clang), whatever compiles the C units, with
@@ -272,6 +309,7 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 	if debug {
 		args = append(args, "-g")
 	}
+	args = append(args, freeTrimFlags(tmp, debug)...)
 	// As the C units' (checkIrqStack).
 	args = append(args, "-ffunction-sections", "-fdata-sections", "-fstack-size-section")
 	src := filepath.Join(tmp, "prog.ll")

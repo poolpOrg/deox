@@ -297,3 +297,52 @@ func TestSwitchIrqHeldWalkUnset(t *testing.T) {
 		t.Errorf("the none runtime stores to dx_held_walk (%q): the interrupt's panic calls through it, and the build's measure of the interrupt stack does not see the function it holds: give it an edge, or keep the store out of none", m)
 	}
 }
+
+// TestProvenOpsNoPanicReach: an operation the checker proved cannot
+// trap leaves no panic in a @nopanic function's object, in every mode,
+// -g's -O0 included, on both backends (#2473): a shift by a masked
+// count, by a constant, a division by a constant or a tested divisor,
+// an unsigned remainder, a compound >>=, a nonnegative conversion. The
+// helpers' checks had kept a call of the panic at -O0, which the
+// interrupt stack's measure follows (TestSwitchIrqSum's panic row).
+func TestProvenOpsNoPanicReach(t *testing.T) {
+	src, _ := filepath.Abs("testdata/freestanding/provenops.dx")
+	fns := []string{"shr_var", "shl_var", "shr_const", "div_const", "rem_const", "sdiv_const", "div_tested", "shr_assign", "conv_nonneg"}
+	boardRigs(t, []string{"cortexm33", "virt"}, func(r *boardRig) {
+		for _, mode := range []string{"release", "-g"} {
+			obj := filepath.Join(r.dir, "provenops-"+strings.TrimPrefix(mode, "-")+".o")
+			args := []string{"build", "-backend=" + r.backend, "-target", r.tg.String(), "-o", obj, src}
+			if mode != "release" {
+				args = append([]string{"build", mode}, args[1:]...)
+			}
+			cmd := exec.Command(driver(r.t), args...)
+			cmd.Dir = r.dir
+			cmd.Env = append(os.Environ(), "DEOX_CACHE="+r.cache)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				r.t.Fatalf("deox build %s: %v\n%s", mode, err, out)
+			}
+			g, err := framesplit.ObjectCalls(obj)
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			found := 0
+			for _, f := range fns {
+				body := "dxe_main_f_" + f + "_np"
+				if r.backend == "llvm" {
+					body = "ll_dxe_main_f_" + f
+				}
+				if _, ok := g.Calls[body]; !ok {
+					// Inlined into its caller by an optimized C build.
+					continue
+				}
+				found++
+				if p := panicReach(g, body); p != "" {
+					r.t.Errorf("%s, %s, %s: %s, proven, reaches a panic: %s", r.chip.Machine, r.backend, mode, f, p)
+				}
+			}
+			if mode == "-g" && found != len(fns) {
+				r.t.Errorf("%s, %s, -g: %d of the %d bodies in the object", r.chip.Machine, r.backend, found, len(fns))
+			}
+		}
+	})
+}

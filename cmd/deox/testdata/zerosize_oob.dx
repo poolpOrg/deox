@@ -1,0 +1,9 @@
+// An index past a list of zero-sized elements (TestZeroSizedElements,
+// #2492): the bounds check is on the count, not on bytes, which are 0.
+fn main() {
+    let mut xs: List[[0]u8] = []
+    for i in 0..20 { xs.push([0]u8{}) }
+    let i = xs.len() + 5
+    let e = xs[i]
+    println(f"not reached {e.len()}")
+}

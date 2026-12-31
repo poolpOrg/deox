@@ -340,13 +340,16 @@ to, with the rest of what follows a stack ("Contexts: what follows a
 stack", below), and a context's limit is the bottom of the stack that
 `runtime.stack_context` was given.
 
-Leaves stay unchecked under the same 8 KiB rule (§6.1). An interrupt
-handler that runs on the interrupted stack needs room below it, so the
-margin is the host's to set: `DEOX_CFLAGS=-DDX_STACK_MARGIN=65536`
-gives 64 KiB. The default is 8 KiB, and less is refused when the
-runtime is compiled, as a leaf's frame may use that much unchecked; the
-leaf rule itself stays the compiler's, since what is a leaf is decided
-when the program is compiled and the host's margin only adds to it.
+Leaves stay unchecked under §6.1's rule, with a budget of 7,936 bytes on
+a freestanding target, 256 under the hosted 8 KiB for what an
+interrupt's entry saves on the stack it interrupts ("The interrupt's
+stack", below). An interrupt handler that runs on the interrupted stack
+needs room below it, so the margin is the host's to set:
+`DEOX_CFLAGS=-DDX_STACK_MARGIN=65536` gives 64 KiB. The default is
+8 KiB, and less is refused when the runtime is compiled, as a leaf's
+frames and those saves may use that much unchecked; the leaf rule itself
+stays the compiler's, since what is a leaf is decided when the program
+is compiled and the host's margin only adds to it.
 
 ## Reference counts and cycles
 

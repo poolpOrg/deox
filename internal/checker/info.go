@@ -190,9 +190,15 @@ type Info struct {
 	// that the source proves cannot trap: by a constant, or by a
 	// variable a test bounds (bounds.go); and the conversions, a
 	// *ast.CallExpr, of a signed value proven at least zero to an
-	// unsigned type as wide (nonneg.go). The backends keep their
-	// checks; @nopanic reads them (docs/effects.md).
+	// unsigned type as wide (nonneg.go). @nopanic reads them
+	// (docs/effects.md), and the backends emit them without their
+	// checks, so that no panic that can never run is in the object
+	// (#2473): a signed % keeps its check, which the proof does not
+	// cover for a divisor of -1.
 	SafeOps map[ast.Node]bool
+	// Headers are what each header the check imported was bound from
+	// (boundHeader): HeadersCurrent says whether they are unchanged.
+	Headers []HeaderInputs
 	// IndexAdds marks the a + b, of a 64-bit signed integer, that is
 	// the index of a checked collection index with a or b at least
 	// zero (nonneg.go). It overflows only up, to below zero, which the
