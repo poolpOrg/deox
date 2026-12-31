@@ -1404,6 +1404,7 @@ PY
 # REGEX" runs; an input with a newline is refused with one ::error line
 # and starts no other workflow command (syntax's review of #2486); a
 # bare package or one outside ./ is refused.
+# shellcheck disable=SC2016 # $pkg and $re are the step script's own
 python3 -c "import yaml; print(yaml.safe_load(open('.github/workflows/apple.yml'))['jobs']['macos-tests']['steps'][2]['run'])" |
 	sed -E 's|^PATH=.*scripts/ci-test\.sh .*$|echo "RUN $pkg $re"|' > "$tmp/macos-tests.sh"
 for c in $'ok\037./cmd/deox ^TestX' $'nl\037./cmd/deox ^TestX\n::warning::boom' $'cr\037./cmd/deox ^TestX\r::warning::boom' $'bare\037./cmd/deox' $'out\037../x ^T'; do
