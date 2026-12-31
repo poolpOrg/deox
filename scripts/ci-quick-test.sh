@@ -753,10 +753,17 @@ fi
 sed -n '/^go_test() {/,/^}/p' scripts/ci-quick.sh | grep -qF 'weights_note "$log"' || { echo "FAIL: go_test does not call weights_note" >&2; status=1; }
 # shellcheck disable=SC2016 # the text grepped for is the workflow's
 if [ "$(sed -n '/^  quick:/,/^    steps:/p' .github/workflows/ci.yml | grep -cE '^      weights_[1-8]: \$\{\{ steps\.weights\.outputs\.weights_[1-8] \}\}$')" != 8 ] ||
-	! grep -qF 'echo "weights_${QUICK_SHARD%/*}=' .github/workflows/ci.yml || ! grep -qF "WEIGHTS: \${{ join(needs.quick.outputs.*, ' ## ') }}" .github/workflows/ci.yml; then
+	! grep -qF 'echo "weights_${QUICK_SHARD%/*}=' .github/workflows/ci.yml || ! grep -qF "WEIGHTS: \"\${{ join(needs.quick.outputs.*, ' ## ') }}\"" .github/workflows/ci.yml; then
 	echo "FAIL: ci.yml does not carry quick's weights_1 to 8 outputs to all checks" >&2
 	status=1
 fi
+# A workflow value that is a bare ${{ }} holding " #": YAML reads the
+# " #" as a comment's start and cuts the expression, which GitHub then
+# refuses as a workflow file issue, with no job run (#2435's first
+# outputs push, run 52903915184). Such a value is quoted.
+# shellcheck disable=SC2016 # the pattern is the workflows' text
+bad=$(grep -nE '^[^#]*: \$\{\{[^}]* #' .github/workflows/*.yml || true)
+[ -z "$bad" ] || { echo "FAIL: a workflow's unquoted \${{ }} holds \" #\", a YAML comment that cuts it; quote the value: $bad" >&2; status=1; }
 # The shard's pace: every test half again as slow, and one at 2.05
 # times its weight raw (0886093eb's TestUIFocusBrowser, 76 s against 37
 # on a shard at 1.46), passes; the same test with the shard at pace 1

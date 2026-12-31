@@ -2665,7 +2665,8 @@ jobs:
         if: ${{ always() && github.event_name == 'pull_request' }}
         continue-on-error: true
         env:
-          WEIGHTS: ${{ join(needs.quick.outputs.*, ' ## ') }}
+          # Quoted: " #" would begin a YAML comment, cutting the expression.
+          WEIGHTS: "${{ join(needs.quick.outputs.*, ' ## ') }}"
         run: |
           w=$WEIGHTS
           while [ -n "$w" ]; do
