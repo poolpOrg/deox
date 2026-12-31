@@ -57,20 +57,18 @@ pub fn clear() {
     clear_top()
 }
 
-// The address of room's array, kept where any call may read it, so
-// that the array is in its frame.
-let mut room_low: int = 0
-
 // A frame of a 12 KiB array, at the depth clear_deep's frame takes
 // next. Its prologue's stack check, which a frame within half the
 // margin has, proves the margin of 64 KiB under the whole frame: 76 KiB
 // under its top (88 in a fast build), past the 68 KiB clear_deep
-// writes.
+// writes. The array is wiped, as clear_top's is, so that it is in the
+// frame: no binding of the package holds its address, which a batch of
+// tests would have to set back between them.
 @noinline
 fn room() {
     let mut a = [12288]u8{}
     a[0] = 1
-    unsafe { room_low = ffi.address[u8](&a[0]) }
+    subtle.wipe(&a)
 }
 
 // Zeroes the words of the stack from 8 KiB to 68 KiB under its frame,
