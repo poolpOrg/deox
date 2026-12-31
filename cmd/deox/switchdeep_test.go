@@ -37,8 +37,9 @@ func TestSwitchDeepContext(t *testing.T) {
 // end is a panic that names it (#2447). The program gives the switch a
 // stack of its own and overwrites its lowest word, the canary, as a
 // host's handler that overran it would; the next switch panics
-// (testdata/freestanding/switchcanary). On the Cortex-M33 and riscv32's
-// virt, both backends.
+// (testdata/freestanding/switchcanary); and interrupt_stack after run is
+// refused (switchrestack). On the Cortex-M33 and riscv32's virt, both
+// backends.
 func TestSwitchCanary(t *testing.T) {
 	const before = "before: true, the interrupt stack used true\n"
 	const panicked = "panic: switch: an interrupt overran the interrupt stack's 2048 bytes (switch.interrupt_stack gives it more)\n"
@@ -46,6 +47,13 @@ func TestSwitchCanary(t *testing.T) {
 		out, code := r.boot(r.build("testdata/freestanding/switchcanary", "switchcanary", "", false), "-icount", "shift=0")
 		if code == 0 || !strings.HasPrefix(out, before) || !strings.Contains(out, panicked) {
 			r.t.Errorf("switchcanary on %s: exit %d\n%s\nwant %q, then the panic %q", r.chip.Machine, code, out, before, panicked)
+		}
+		// Given after run, the stack would be one the interrupt does not
+		// run on (asm's review): refused (testdata/freestanding/switchrestack).
+		const refused = "stopped\npanic: switch.interrupt_stack: called after run: the interrupt stack is given once, before the first run\n"
+		out, code = r.boot(r.build("testdata/freestanding/switchrestack", "switchrestack", "", false), "-icount", "shift=0")
+		if code == 0 || !strings.HasPrefix(out, refused) {
+			r.t.Errorf("switchrestack on %s: exit %d\n%s\nwant %q", r.chip.Machine, code, out, refused)
 		}
 	})
 }

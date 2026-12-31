@@ -144,6 +144,7 @@ pub fn run(ticks: u32, jitter: u32) {
             interrupt_stack(ffi.address(&irq_stack[0]), interrupt_stack_bytes)
         }
         stacks_split(atomic.load(&irq_top, atomic.Order.Relaxed))
+        atomic.store(&started, 1, atomic.Order.Relaxed)
         contexts[0] = runtime.context(0)
         atomic.store(&period, ticks, atomic.Order.Relaxed)
         atomic.store(&dither, jitter, atomic.Order.Relaxed)
@@ -174,11 +175,22 @@ pub const interrupt_stack_bytes: int = 2048
 
 const irq_paint: u32 = 0xA5A5_A5A5
 
+// Whether run has been called: interrupt_stack is refused after it.
+let mut started: u32 = 0
+
 /// Gives the interrupt the stack of size bytes from low, its lowest
 /// address, a multiple of 16, in place of the package's own 2 KiB:
 /// for a program whose own interrupts' handlers, which run on it too,
-/// need more. Called before run, from the program's own context.
+/// need more, or whose RAM is short. Called before the first run, from
+/// the program's own context; after it, it panics: the Cortex-M33's
+/// main stack is moved to it once, when run first splits the stacks
+/// (asm's review).
 pub fn interrupt_stack(low: int, size: int) {
+    unsafe {
+        if atomic.load(&started, atomic.Order.Relaxed) != 0 {
+            panic("switch.interrupt_stack: called after run: the interrupt stack is given once, before the first run")
+        }
+    }
     if low % 16 != 0 || size % 16 != 0 || size < 1024 {
         panic(f"switch.interrupt_stack: {size} bytes from {low}: a multiple of 16 from a multiple of 16, 1 KiB at least")
     }

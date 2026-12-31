@@ -1253,7 +1253,11 @@ handlers, gives another with `switch.interrupt_stack(low, size)` before
 `run`, of 1 KiB at the least; `switch.interrupt_stack_used()` is the
 deepest any interrupt wrote, from its paint. Its lowest word is a
 canary that every switch checks: gone, the switch panics, naming the
-interrupt stack (`TestSwitchCanary`). A gap, as of 31 December 2026
+interrupt stack (`TestSwitchCanary`). It catches an overrun that writes
+that word; a frame that steps past it, a large local below the stack's
+end, writes under it unseen. The stack is given once, before the first
+`run`: after it `switch.interrupt_stack` panics, since the M33's main
+stack is moved to it when `run` first splits the stacks. A gap, as of 31 December 2026
 (#2447): what holds the room today is a test over the package's own
 entries and chains (`TestSwitchIrqSum`, on the M33 and riscv32 with
 both backends); a build of a program whose own code on that stack
