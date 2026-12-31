@@ -547,8 +547,30 @@ func (g *Gen) faceKept(fn *types.Func, i int) bool {
 	}
 	if g.faceOK == nil {
 		g.faceOK = map[faceKey]bool{}
+		g.faceBusy = map[faceKey]bool{}
 	}
-	g.faceOK[k] = true // a recursion passes it on to itself
+	if g.faceBusy[k] {
+		// A recursion passes it on to itself: kept, if the rest of its
+		// body keeps it, which the walk under way decides. Noted, so
+		// that an answer resting on another key's walk is not cached
+		// (rename's review: a mutual recursion would leave a stale
+		// true behind a false, were the set to allow one).
+		g.faceLean[k] = true
+		return true
+	}
+	g.faceBusy[k] = true
+	outer := g.faceLean
+	g.faceLean = map[faceKey]bool{}
+	defer func() {
+		delete(g.faceBusy, k)
+		delete(g.faceLean, k) // its own recursion: decided here
+		if outer != nil {
+			for o := range g.faceLean {
+				outer[o] = true // an ancestor's walk, still under way
+			}
+		}
+		g.faceLean = outer
+	}()
 	name := fn.Decl.Params[i].Name
 	isParam := func(n any) bool {
 		id, ok := n.(*ast.Ident)
@@ -591,7 +613,11 @@ func (g *Gen) faceKept(fn *types.Func, i int) bool {
 			ok = false
 		}
 	})
-	g.faceOK[k] = ok
+	if !ok || len(g.faceLean) == 1 && g.faceLean[k] || len(g.faceLean) == 0 {
+		// false is sound whatever it rested on; true only when it rests
+		// on no walk but its own.
+		g.faceOK[k] = ok
+	}
 	return ok
 }
 

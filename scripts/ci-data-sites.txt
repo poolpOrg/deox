@@ -202,6 +202,7 @@ library internal/cgen/droppanicqueue_test.go TestDropQueuePanics
 library internal/cgen/droppanicqueue_test.go TestDropTestOnlyWhereNests
 data internal/cgen/emitstable_test.go TestEmitStable
 library internal/cgen/evalorder_test.go orderBuilds
+library internal/cgen/facekept_test.go TestFaceKeptCycle
 library internal/cgen/files_test.go filesTools
 library internal/cgen/floatstructs_test.go TestFloatStructs
 library internal/cgen/fpcontract_test.go TestNoFPContract

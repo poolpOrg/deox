@@ -153,6 +153,8 @@ type Gen struct {
 	npNeeds  map[string]int               // the stack bounds of nopanic.go, by instance
 	faces    map[ast.Expr]*types.Func     // the functions passed as a face in a @nopanic body (nopanic.go)
 	faceOK   map[faceKey]bool             // faceable, by callee and parameter
+	faceBusy map[faceKey]bool             // the keys faceKept is walking
+	faceLean map[faceKey]bool             // the busy keys the walk under way took as kept
 	npBodies map[*fnInst][2]string        // the LLVM backend: NAME_np's header and body, for a face (nopanic.go)
 	faceLits map[*ast.FuncLit]*types.Func // the closures that are faces, by writer
 	faceTh   map[*fnInst]string           // the faces written, by function
