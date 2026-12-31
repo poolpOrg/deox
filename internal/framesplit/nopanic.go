@@ -30,10 +30,11 @@ import (
 // not followed either: the split calls a wrapper by its name, and a
 // @nopanic body calls no function value (the checker refuses one).
 //
-// It costs a pass over each definition's text, done once: every
-// function that checks, and every one that reaches one, is found from
-// the checks back along the calls, and a path is made only for a
-// function the check refuses.
+// It reads the calls of each definition the roots reach, once, up to
+// the checks, where a path ends; what reaches a check is found from the
+// checks back along those calls, and a path is made only for a function
+// the check refuses. The rest of the unit, checked code no root
+// reaches, is not read.
 func CheckedReach(texts ...string) error {
 	// Read as MeasuredNeeds reads them, failing closed on a body it
 	// cannot read.
@@ -48,16 +49,39 @@ func CheckedReach(texts ...string) error {
 		}
 	}
 	sort.Strings(roots)
+	// The calls of what the roots reach alone, read once each, forward
+	// from the roots, with who calls each: most of a unit is checked
+	// code no root reaches, whose calls a check of every definition
+	// read for nothing (#2451, the leader's review: ten times the
+	// cost of the walk from each root it replaced).
 	calls := map[string][]string{}
 	callers := map[string][]string{}
+	walk := append([]string(nil), roots...)
+	for _, r := range roots {
+		calls[r] = nil
+	}
+	for len(walk) > 0 {
+		name := walk[0]
+		walk = walk[1:]
+		if defs[name].checks() {
+			// A path ends at a check: what it calls is not read.
+			continue
+		}
+		cs := callees(defs, name)
+		calls[name] = cs
+		for _, c := range cs {
+			callers[c] = append(callers[c], name)
+			if _, read := calls[c]; !read {
+				calls[c] = nil
+				walk = append(walk, c)
+			}
+		}
+	}
+	// Back from the checks among them: what reaches one.
 	var queue []string
 	reaches := map[string]bool{}
-	for name, d := range defs {
-		calls[name] = callees(defs, name)
-		for _, c := range calls[name] {
-			callers[c] = append(callers[c], name)
-		}
-		if d.checks() {
+	for name := range calls {
+		if defs[name].checks() {
 			reaches[name] = true
 			queue = append(queue, name)
 		}
@@ -137,10 +161,7 @@ var (
 // calls, each once, in the order of its text.
 func callees(defs map[string]def, name string) []string {
 	d := defs[name]
-	re, body := cCallRe, d.text
-	if d.ir {
-		re = irCallRe
-	}
+	body := d.text
 	if i := strings.IndexByte(body, '\n'); i >= 0 && i < len(body)-1 {
 		// The calls are below the header, which names the function
 		// itself; a C definition on one line is read whole.
@@ -148,14 +169,76 @@ func callees(defs map[string]def, name string) []string {
 	}
 	var out []string
 	seen := map[string]bool{name: true}
-	for _, m := range re.FindAllStringSubmatch(body, -1) {
-		callee := m[1]
+	calledNames(body, d.ir, func(callee string) {
 		if _, ok := defs[callee]; ok && !seen[callee] {
 			seen[callee] = true
 			out = append(out, callee)
 		}
-	}
+	})
 	return out
+}
+
+// calledNames calls yield with each name text calls, in order: the
+// matches of cCallRe, or of irCallRe for IR, found by hand. The regexp
+// backtracked over every word of a unit, ten times the cost of the
+// check it served on a 6 MB unit (#2451, the leader's review);
+// TestCalledNames holds the two to the same matches.
+func calledNames(text string, ir bool, yield func(string)) {
+	if ir {
+		// @NAME( with NAME of [A-Za-z_$.] then [\w$.]*, the run whole:
+		// a shorter one is followed by one of its own characters.
+		for i := 0; i < len(text); i++ {
+			if text[i] != '@' || i+1 >= len(text) || !irStart(text[i+1]) {
+				continue
+			}
+			j := i + 2
+			for j < len(text) && (wordByte(text[j]) || text[j] == '$' || text[j] == '.') {
+				j++
+			}
+			if j < len(text) && text[j] == '(' {
+				yield(text[i+1 : j])
+				i = j
+			}
+		}
+		return
+	}
+	// \bNAME\s*( with NAME of [A-Za-z_] then \w*: a run of word bytes
+	// after a byte that is not one, the run whole, since a shorter name
+	// is followed by a word byte, which neither \s nor ( is. A run that
+	// starts with a digit has no match in it: \b holds at its start
+	// alone.
+	for i := 0; i < len(text); {
+		if !wordByte(text[i]) {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(text) && wordByte(text[j]) {
+			j++
+		}
+		if c := text[i]; c < '0' || c > '9' {
+			k := j
+			for k < len(text) && (text[k] == ' ' || text[k] == '\t' || text[k] == '\n' || text[k] == '\r' || text[k] == '\f') {
+				k++
+			}
+			if k < len(text) && text[k] == '(' {
+				yield(text[i:j])
+				i = k + 1
+				continue
+			}
+		}
+		i = j
+	}
+}
+
+// wordByte is \w: [0-9A-Za-z_].
+func wordByte(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_'
+}
+
+// irStart is irCallRe's first byte of a name: [A-Za-z_$.].
+func irStart(c byte) bool {
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_' || c == '$' || c == '.'
 }
 
 // checkedPath is the first path of calls, breadth first, from root to a
@@ -271,11 +354,37 @@ func defName(line string, ir bool) string {
 		}
 		line = line[:a] + line[j+1:]
 	}
-	m := cCallRe.FindStringSubmatch(line)
-	if m == nil || strings.Contains(line[:strings.Index(line, m[0])], "=") {
+	name, at := firstCalled(line)
+	if name == "" || strings.Contains(line[:at], "=") {
 		return ""
 	}
-	return m[1]
+	return name
+}
+
+// firstCalled is the first name text calls, cCallRe's first match, and
+// where it starts; "" when there is none.
+func firstCalled(text string) (name string, at int) {
+	for i := 0; i < len(text); {
+		if !wordByte(text[i]) {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(text) && wordByte(text[j]) {
+			j++
+		}
+		if c := text[i]; c < '0' || c > '9' {
+			k := j
+			for k < len(text) && (text[k] == ' ' || text[k] == '\t' || text[k] == '\n' || text[k] == '\r' || text[k] == '\f') {
+				k++
+			}
+			if k < len(text) && text[k] == '(' {
+				return text[i:j], i
+			}
+		}
+		i = j
+	}
+	return "", 0
 }
 
 // NeedMark opens what cgen writes in the text of a @nopanic body (C's
@@ -284,6 +393,11 @@ func defName(line string, ir bool) string {
 // frames that counts, n under @bound(n). cgen estimates the need from
 // the source; MeasuredNeeds holds the compiled tree to it.
 const NeedMark = "dx-np"
+
+// markPrefix is how readDefs counts the marks, the text and each
+// definition alike: a count of a regexp's matches over a unit cost as
+// much as the check it guards.
+const markPrefix = NeedMark + " need="
 
 var needMarkRe = regexp.MustCompile(NeedMark + ` need=(\d+) depth=(\d+)`)
 
@@ -359,7 +473,12 @@ func measuredTrees(frames []Frame, texts []string) (map[string]tree, error) {
 		return nil, err
 	}
 	mark := func(name string) (need, depth int64, ok bool) {
-		m := needMarkRe.FindStringSubmatch(defs[name].text)
+		text := defs[name].text
+		if !strings.Contains(text, markPrefix) {
+			// Most of a unit: the regexp only where a mark is.
+			return 0, 1, false
+		}
+		m := needMarkRe.FindStringSubmatch(text)
 		if m == nil {
 			return 0, 1, false
 		}
@@ -412,13 +531,13 @@ func readDefs(texts []string) (map[string]def, error) {
 		found := definitions(text)
 		marked := 0
 		for name, d := range found {
-			n := len(needMarkRe.FindAllStringIndex(d.text, -1))
+			n := strings.Count(d.text, markPrefix)
 			if n > 0 && !(d.ir && strings.HasPrefix(name, "ll_")) && !(!d.ir && strings.HasSuffix(name, "_np")) {
 				return nil, fmt.Errorf("internal: frame estimate: a @nopanic body's mark was read in a definition named %s, not a body's: a header the split cannot read", name)
 			}
 			marked += n
 		}
-		if n := len(needMarkRe.FindAllStringIndex(text, -1)); n != marked {
+		if n := strings.Count(text, markPrefix); n != marked {
 			return nil, fmt.Errorf("internal: frame estimate: unit %d of %d has %d @nopanic bodies marked, of which %d were read as definitions: a header the split cannot read", i+1, len(texts), n, marked)
 		}
 		for name, d := range found {

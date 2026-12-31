@@ -241,3 +241,60 @@ func TestMeasureRefusesNeedUnderFrames(t *testing.T) {
 		}
 	}
 }
+
+// TestCalledNames holds the hand scanner to the regexps it replaced
+// (#2451, the leader's review): the same names, in the same order, for
+// C and for IR, over edge cases and over random texts of the bytes
+// that matter: word bytes, the digits a name may not start with,
+// spaces of each kind \s takes and one it does not (\v), parentheses,
+// @, $, . and the end of the text.
+func TestCalledNames(t *testing.T) {
+	via := func(text string, ir bool) []string {
+		var got []string
+		calledNames(text, ir, func(n string) { got = append(got, n) })
+		return got
+	}
+	want := func(text string, ir bool) []string {
+		re := cCallRe
+		if ir {
+			re = irCallRe
+		}
+		var out []string
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			out = append(out, m[1])
+		}
+		return out
+	}
+	cases := []string{
+		"", "f(", "f (", "f\t\n\r\f(", "f\v(", "1f(", "a1(", "_x(", "x1y(2)",
+		"a(b(c(", "a((b(", "if (x) f(y);", "dx_f_np(p_k); return g (1);",
+		"x.f(", "x->f(", "f", "f ", "((", "a b(", "9a(b(", "ab9(",
+		"call i64 @ll_f(i64 %p)", "@.str(", "@$x(", "@x.y$z(", "@9x(", "@ (", "@x (", "@@x(", "x@y(",
+	}
+	rng := uint64(2451)
+	alphabet := "ab_Z09 \t\n\f\r\v()@$.;"
+	for n := 0; n < 4000; n++ {
+		var b strings.Builder
+		for k := 0; k < 1+n%23; k++ {
+			rng = rng*6364136223846793005 + 1442695040888963407
+			b.WriteByte(alphabet[(rng>>33)%uint64(len(alphabet))])
+		}
+		cases = append(cases, b.String())
+	}
+	for _, c := range cases {
+		// defName's first match, and where cCallRe's starts.
+		name, at := firstCalled(c)
+		if m := cCallRe.FindStringSubmatchIndex(c); m == nil {
+			if name != "" {
+				t.Errorf("%q: firstCalled %q, regexp none", c, name)
+			}
+		} else if name != c[m[2]:m[3]] || at != m[0] {
+			t.Errorf("%q: firstCalled %q at %d, regexp %q at %d", c, name, at, c[m[2]:m[3]], m[0])
+		}
+		for _, ir := range []bool{false, true} {
+			if got, w := via(c, ir), want(c, ir); strings.Join(got, "\x00") != strings.Join(w, "\x00") || len(got) != len(w) {
+				t.Errorf("%q (ir %v): scanner %q, regexp %q", c, ir, got, w)
+			}
+		}
+	}
+}
