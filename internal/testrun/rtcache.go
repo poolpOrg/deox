@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/irharden"
 	"github.com/poolpOrg/deox/internal/target"
 )
@@ -86,6 +87,25 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string) (string, 
 		os.Remove(tmp)
 		r.err = fmt.Errorf("the runtime: %s", firstLine(msg, err))
 		return "", r.err
+	}
+	for _, f := range flags {
+		if f != "-fstack-usage" {
+			continue
+		}
+		// Every frame of the runtime within the prologue check's half of
+		// the margin (#2358): it is never split. The report is kept
+		// beside the object, placed before it, as the object is
+		// (target.PlaceCached): a build that finds the object reads it.
+		err := framesplit.CheckObject(tmp, framesplit.HostedMargin/2)
+		if err == nil {
+			err = target.PlaceCached(framesplit.SU(tmp), framesplit.SU(cached))
+		}
+		if err != nil {
+			os.Remove(tmp)
+			os.Remove(framesplit.SU(tmp))
+			r.err = err
+			return "", err
+		}
 	}
 	if err := target.PlaceCached(tmp, cached); err != nil {
 		os.Remove(tmp)

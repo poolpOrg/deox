@@ -721,6 +721,93 @@ for want in 'rc=0' '::warning title=the driver.s shard weights drift::TestSlow t
 done
 grep -q '^::error' <<< "$got" && { echo "FAIL: stale_weights fails on a drift alone: $got" >&2; status=1; }
 grep -qE 'TestOK|TestNear' <<< "$got" && { echo "FAIL: stale_weights flags TestOK (25 s, 24) or TestNear (43 s, 21: under 30 s apart): $got" >&2; status=1; }
+# ci-quick.sh's weights_note: an edited driver test of 30 s or more
+# with no weight is a warning, a summary line and a QUICK_WEIGHTS line
+# naming the entry to add, once; a weighted or short one is none; a
+# parallel test counts its subtests over the CPUs (test_times).
+printf -- '--- PASS: TestNewSlow (41.40s)\n--- PASS: TestWebJSPI (300.00s)\n--- PASS: TestShort (29.00s)\n--- PASS: TestPar (0.01s)\n    --- PASS: TestPar/a (70.00s)\n    --- PASS: TestPar/b (70.00s)\nok  \tx\t1s\n' > "$tmp/wn.log"
+rm -f "$tmp/wn.txt" "$tmp/wn.sum"
+# shellcheck disable=SC2034 # driver_weights is read by the eval'd weights_note
+got=$( (eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
+	eval "$(sed -n '/^weights_note() {/,/^}/p' scripts/ci-quick.sh)"
+	driver_weights='TestWebJSPI=263 TestCWords=32'
+	for _ in 1 2; do
+		WEIGHTS_PARALLEL=4 QUICK_WEIGHTS=$tmp/wn.txt GITHUB_STEP_SUMMARY=$tmp/wn.sum QUICK_SHARD=3/8 weights_note "$tmp/wn.log"
+	done) 2>&1)
+for want in "::warning title=driver weights::TestNewSlow took 41 s in this pull request's edited run (quick unit 3/8) and has no driver weight: add about TestNewSlow=41 (this runner's figure" \
+	"::warning title=driver weights::TestPar took 35 s"; do
+	grep -qF -- "$want" <<< "$got" || { echo "FAIL: weights_note lacks '$want': $got" >&2; status=1; }
+done
+if [ "$(grep -c . "$tmp/wn.txt" 2> /dev/null)" != 2 ] || ! grep -q '^TestNewSlow took 41 s' "$tmp/wn.txt" || ! grep -q '^TestPar took 35 s' "$tmp/wn.txt"; then
+	echo "FAIL: weights_note's QUICK_WEIGHTS is not one line each for TestNewSlow and TestPar: $(cat "$tmp/wn.txt" 2> /dev/null)" >&2
+	status=1
+fi
+grep -qF 'add about TestNewSlow=41 (' "$tmp/wn.sum" 2> /dev/null || { echo "FAIL: weights_note's line is not in the step's summary" >&2; status=1; }
+if grep -qE 'TestWebJSPI|TestShort' <<< "$got"; then
+	echo "FAIL: weights_note names a weighted test or one under 30 s: $got" >&2
+	status=1
+fi
+# go_test notes the edited runs of cmd/deox, and ci.yml carries the
+# notes to "all checks".
+# shellcheck disable=SC2016 # the text grepped for is ci-quick.sh's code
+sed -n '/^go_test() {/,/^}/p' scripts/ci-quick.sh | grep -qF 'weights_note "$log"' || { echo "FAIL: go_test does not call weights_note" >&2; status=1; }
+# shellcheck disable=SC2016 # the text grepped for is the workflow's
+if [ "$(sed -n '/^  quick:/,/^    steps:/p' .github/workflows/ci.yml | grep -cE '^      weights_[1-8]: \$\{\{ steps\.weights\.outputs\.weights_[1-8] \}\}$')" != 8 ] ||
+	! grep -qF 'echo "weights_${QUICK_SHARD%/*}=' .github/workflows/ci.yml || ! grep -qF "WEIGHTS: \"\${{ join(needs.quick.outputs.*, ' ## ') }}\"" .github/workflows/ci.yml; then
+	echo "FAIL: ci.yml does not carry quick's weights_1 to 8 outputs to all checks" >&2
+	status=1
+fi
+# A workflow file GitHub will not load is no run at all, not a red one
+# (#2435's 6648f0632: run 52903915184, "a workflow file issue", no job).
+# The cheap part of that class, with what the runners have:
+# - every .github workflow and action file loads as YAML;
+# - each ${{ }} in a loaded string is closed in that string, which
+#   catches an expression YAML cut short (an unquoted " #" begins a
+#   comment: that run's WEIGHTS value);
+# - each ${{ }} is closed on its own line.
+# What GitHub's own checker adds (its schema, an expression's names and
+# functions, a job's needs) is actionlint's, which no runner here has;
+# a pull request touching these files shows it by its run having jobs.
+gh_yml=$(git ls-files .github | grep -E '\.ya?ml$')
+# shellcheck disable=SC2086 # the files, one word each
+bad=$(awk '{ o = gsub(/\$\{\{/, "&"); c = gsub(/\}\}/, "&"); if (o != c) print FILENAME ":" FNR ": " $0 }' $gh_yml)
+[ -z "$bad" ] || { echo "FAIL: a .github file's \${{ }} is not closed on its line: $bad" >&2; status=1; }
+if python3 -c 'import yaml' 2> /dev/null; then
+	# shellcheck disable=SC2086 # the files, one word each
+	bad=$(python3 - $gh_yml <<'PY'
+import re, sys, yaml
+whole = re.compile(r"\$\{\{.*?\}\}", re.S)
+def walk(x, f, path):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            walk(k, f, path)
+            walk(v, f, path + [str(k)])
+    elif isinstance(x, list):
+        for i, v in enumerate(x):
+            walk(v, f, path + [str(i)])
+    elif isinstance(x, str) and "${{" in whole.sub("", x):
+        print(f"{f}: {'.'.join(path)}: an expression not closed in its value: {x[:80]!r}")
+for f in sys.argv[1:]:
+    try:
+        walk(yaml.safe_load(open(f)), f, [])
+    except yaml.YAMLError as e:
+        print(f"{f}: does not load as YAML: {str(e).splitlines()[0]}")
+PY
+)
+	[ -z "$bad" ] || { echo "FAIL: a .github file GitHub would not load: $bad" >&2; status=1; }
+else
+	# A failure in CI, where the lint runner (GitHub's ubuntu-24.04 image)
+	# has it, as run 52905618594 showed: only the YAML half catches a value
+	# YAML cut short, and the guard must not vanish unseen. A desk without
+	# it gets a line.
+	msg="python3 has no yaml module here: the .github files' YAML load is not checked, and only it catches an expression YAML cut short (the line check above ran)"
+	if [ -n "${GITHUB_ACTIONS:-}" ]; then
+		echo "FAIL: $msg" >&2
+		status=1
+	else
+		echo "ci-quick-test: $msg" >&2
+	fi
+fi
 # The shard's pace: every test half again as slow, and one at 2.05
 # times its weight raw (0886093eb's TestUIFocusBrowser, 76 s against 37
 # on a shard at 1.46), passes; the same test with the shard at pace 1
