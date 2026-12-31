@@ -132,3 +132,89 @@ func absPathFlags(flags []string, wd string) []string {
 	}
 	return out
 }
+
+// cflagsNamePaths says whether flags name a file or a directory the
+// compiler reads, a flag of the lists above in any of its forms: a
+// build with such flags keys its objects by the contents of what each
+// compile read (target.DepCache, #2426), since an edit of a header they
+// reach changes the object, and the flags do not.
+func cflagsNamePaths(flags []string) bool {
+	for _, f := range flags {
+		for _, l := range [][]string{pathFlagsJoinable, pathFlagsSeparateDir, pathFlagsSeparateFile, pathFlagsEquals, pathFlagsEqualsFile} {
+			for _, p := range l {
+				if f == p || strings.HasSuffix(p, "=") && strings.HasPrefix(f, p) {
+					return true
+				}
+			}
+		}
+		for _, p := range pathFlagsJoinable {
+			if strings.HasPrefix(f, p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// cflagsNamedFiles are the files flags name, as they resolve them
+// (userCFlags): a file of -include, -imacros, -include-pch, -specs= or
+// -fplugin=, and the profile and ignorelist files of the "=" forms,
+// those that are there. A compile is checked against their bytes before
+// and after it (target.DepCache.Begin, #2426): known before the compile
+// reads them, they need no trust in a file's times.
+func cflagsNamedFiles(flags []string) []string {
+	var files []string
+	add := func(p string) {
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			files = append(files, p)
+		}
+	}
+	for i := 0; i < len(flags); i++ {
+		f := flags[i]
+		for _, s := range pathFlagsSeparateFile {
+			if f == s && i+1 < len(flags) {
+				add(flags[i+1])
+			}
+		}
+		for _, l := range [][]string{pathFlagsEquals, pathFlagsEqualsFile} {
+			for _, s := range l {
+				if p, ok := strings.CutPrefix(f, s); ok && s != "--sysroot=" {
+					add(p)
+				}
+			}
+		}
+	}
+	return files
+}
+
+// cflagsSearchDirs are the directories flags search for a header, in
+// the order the compiler searches them, whatever the order of the flags:
+// -iquote's, then -I's, then -isystem's, then -idirafter's (after the
+// system's own), each class in the flags' order, apart or joined
+// (rename's review: -isystem b -I a searches a first). A set of the
+// cache holds the names a header found later along them would have had
+// in each earlier one, absent (target.DepCache.Dirs, #2426): a header
+// put ahead of it is a compile again.
+func cflagsSearchDirs(flags []string) []string {
+	classes := []string{"-iquote", "-I", "-isystem", "-idirafter"}
+	byClass := make([][]string, len(classes))
+	for i := 0; i < len(flags); i++ {
+		f := flags[i]
+		for c, s := range classes {
+			if f == s && i+1 < len(flags) {
+				byClass[c] = append(byClass[c], flags[i+1])
+				i++
+				break
+			}
+			if f != s && strings.HasPrefix(f, s) && (s != "-I" || !strings.HasPrefix(f, "-I-")) {
+				byClass[c] = append(byClass[c], strings.TrimPrefix(f, s))
+				break
+			}
+		}
+	}
+	var dirs []string
+	for _, c := range byClass {
+		dirs = append(dirs, c...)
+	}
+	return dirs
+}

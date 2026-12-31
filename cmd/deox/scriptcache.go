@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // The script cache (docs/startup.md, step 2). A file built on its own
@@ -65,11 +66,24 @@ func scriptKey(abs string, src []byte, t fmt.Stringer, mode string) string {
 // when there is none.
 func scriptLookup(key string) string {
 	cache := cacheDir()
-	name, err := os.ReadFile(filepath.Join(cache, "script", key))
+	data, err := os.ReadFile(filepath.Join(cache, "script", key))
 	if err != nil {
 		return ""
 	}
-	bin := filepath.Join(cache, "bin", filepath.Base(strings.TrimSpace(string(name))))
+	name, deps, _ := strings.Cut(string(data), "\n")
+	if cflagsNamePaths(userCFlags()) {
+		// Under flags that name files, the record holds what the build
+		// read, which must read the same now (#2426): a record without
+		// it, or files that changed, are a build again.
+		digest, files, ok := strings.Cut(strings.TrimSuffix(deps, "\n"), "\t")
+		if !strings.HasPrefix(digest, "deps ") || !ok {
+			return ""
+		}
+		if !target.NewDepCache(cache, "").Holds(strings.TrimPrefix(digest, "deps "), strings.Split(files, "\t")) {
+			return ""
+		}
+	}
+	bin := filepath.Join(cache, "bin", filepath.Base(strings.TrimSpace(name)))
 	if st, err := os.Stat(bin); err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
@@ -95,7 +109,22 @@ func scriptRecord(key, bin string, info *checker.Info) {
 			return
 		}
 	}
-	writeAtomic(filepath.Join(cache, "script", key), []byte(filepath.Base(bin)+"\n"))
+	rec := filepath.Base(bin) + "\n"
+	if depCache != nil {
+		// What the build's objects were compiled from, for the next
+		// lookup to read again (#2426).
+		digest, files := depCache.Used()
+		if digest == "" || len(files) == 0 {
+			return
+		}
+		for _, f := range files {
+			if strings.ContainsAny(f, "\t\n") {
+				return
+			}
+		}
+		rec += "deps " + digest + "\t" + strings.Join(files, "\t") + "\n"
+	}
+	writeAtomic(filepath.Join(cache, "script", key), []byte(rec))
 }
 
 // selfHash is the hash of the deox executable that runs, recorded in
