@@ -1504,6 +1504,10 @@ func runtimeObject(tc toolchain, cflags []string, dir, srcDir, h, rt string) (st
 		if err := framesplit.CheckObject(obj, framesplit.HostedMargin/2); err != nil {
 			return "", out + err.Error() + "\n", err
 		}
+		// Kept in the cache, without the build's directory (#2453).
+		if err := framesplit.Portable(framesplit.SU(obj)); err != nil {
+			return "", out + err.Error() + "\n", err
+		}
 	}
 	if cached != "" && depCache != nil {
 		tmp := cached + fmt.Sprintf(".%d", os.Getpid())
@@ -1691,16 +1695,18 @@ func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string, temp boo
 	tmp := bc + fmt.Sprintf(".%d", os.Getpid())
 	// Bitcode keeps the name of the file it was compiled from
 	// (source_filename), which no -fdebug-prefix-map changes. In a build
-	// that is not a debug one (temp: dir is the build's own, random), its
-	// flags asking for debug information all the same, the unit is read
-	// from standard input, named "-", so that the directory is not in
-	// the object of the key (#2417). The compile still runs where the
-	// user stands, which a relative path in $DEOX_CFLAGS is read from
-	// (rename's review). A debug build's unit is named in the cache's
-	// directory of its sources, which a debugger reads.
+	// that is not a debug one (temp: dir is the build's own, random) the
+	// unit is read from standard input, named "-", so that the directory
+	// is not in the object of the key: with its flags asking for debug
+	// information (#2417), and without, where source_filename alone
+	// named it and each build wrote other bytes under the key (#2453).
+	// The compile still runs where the user stands, which a relative
+	// path in $DEOX_CFLAGS is read from (rename's review). A debug
+	// build's unit is named in the cache's directory of its sources,
+	// which a debugger reads.
 	argv := append(append([]string{tc.ir[0]}, args...), "-c", "-I", dir, "-o", tmp, src)
 	var in io.Reader
-	if temp && debugInfoAsked(args) {
+	if temp {
 		text, err := os.Open(src)
 		if err != nil {
 			return ""

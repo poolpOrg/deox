@@ -1,0 +1,52 @@
+// A stack overflow inside an interrupt's handler, then one outside it,
+// on a host that goes on (TestFreestanding, #2470's review). The first,
+// under runtime.dx_interrupt_enter's mark, tells the host at once and
+// does not unwind main, whose cleanup does not run. The host, going on,
+// is out of every interrupt: the second overflow, in after_panic, is an
+// ordinary panic again, which unwinds and runs after_panic's cleanup.
+
+import "runtime"
+
+/// The limit the running code's checks see: what an enter returns,
+/// the leave putting it back at once, the depth as it was.
+fn limit_now() -> u64 {
+    let mut l: u64 = 0
+    unsafe {
+        l = runtime.dx_interrupt_enter(0)
+        runtime.dx_interrupt_leave(l)
+    }
+    return l
+}
+
+struct Guard {
+    name: string
+}
+
+fn (g: own Guard) drop() => println(f"{g.name} cleanup ran")
+
+/// Deep enough to overflow any stack the host gives; its result is used
+/// after the call, so that it stays a recursion.
+fn down(n: int) -> int {
+    let r = n & 3
+    if n == 0 { return r }
+    return down(n - 1) + (r & 1)
+}
+
+fn main() {
+    let g = Guard{ name: "main's" }
+    println("in the handler")
+    // A handler entered at the limit main runs under, so that the checks
+    // between still pass, and never left: its overflow ends it.
+    unsafe { discard runtime.dx_interrupt_enter(limit_now()) }
+    discard down(1000000)
+    println(f"{g.name} handler returned")
+}
+
+/// What the host calls once the first panic has reached it.
+@export("after_panic")
+fn after_panic() {
+    let g = Guard{ name: "after_panic's" }
+    println("after the panic")
+    discard down(1000000)
+    println(f"{g.name} no second overflow")
+}

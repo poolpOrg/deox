@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,24 +15,27 @@ import (
 )
 
 // TestSwitchIrqSum is the proof of std/runtime/switch's interrupt stack
-// (#2447), computed from a built program's object: the frames clang
-// reports for each function (-fstack-size-section) along the calls its
-// relocations name, each chain's deepest path. Two sums, on the
-// Cortex-M33 and riscv32, both backends:
+// (#2447), in every mode a none build is made in, on the Cortex-M33 and
+// riscv32, both backends. Two sums:
 //   - what runs on the interrupt stack, the deepest of pick's unchecked
-//     face (its entry, the face, the body), dx_context_switch's chain
-//     and the overrun's panic, within the 1 KiB the package keeps for
-//     itself of its 2 KiB (interrupt_stack_bytes);
+//     face (its entry, the face, the body), dx_context_switch_irq's
+//     chain and the interrupt's panic, dx_panic_interrupt's: the build
+//     measures it and refuses it past the 1 KiB the package keeps for
+//     itself of its 2 KiB (checkIrqStack), and this reads the figure
+//     it prints, and the room;
 //   - what may run in a context's margin, the larger of the leaf budget
 //     and the runtime's deepest C chain, with what the entry saves on
-//     the context's own stack, within the margin.
+//     the context's own stack, within the margin, from this test's
+//     own reading of the object: the frames clang reports for each
+//     function (-fstack-size-section) along the calls its relocations
+//     name, each chain's deepest path.
 //
 // A call to a function the object does not define, the host's hooks,
 // counts nothing: the host's frames are the host's to budget.
 func TestSwitchIrqSum(t *testing.T) {
 	// Versioned or beside clang, as llvmTool finds them.
 	tools := map[string]string{}
-	for _, tool := range []string{"llvm-readobj", "llvm-objdump"} {
+	for _, tool := range []string{"llvm-readobj"} {
 		if tools[tool] = llvmTool(tool); tools[tool] == "" {
 			t.Skipf("no %s", tool)
 		}
@@ -71,31 +75,87 @@ func irqSumRow(r *boardRig, mode string, tools map[string]string, saveTotal int,
 		cmd := exec.Command(driver(r.t), args...)
 		cmd.Dir = r.dir
 		cmd.Env = append(os.Environ(), "DEOX_CACHE="+r.cache, "DEOX_CFLAGS=-ffunction-sections -fdata-sections -fstack-size-section")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			r.t.Fatalf("deox build: %v\n%s", err, out)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			r.t.Fatalf("deox build %s: %v\n%s", mode, err, out)
 		}
-		g := readFrames(r.t, obj, tools["llvm-readobj"], tools["llvm-objdump"])
-		irq, irqPath := 0, ""
+		// What runs on the interrupt stack: the build measures it from
+		// its own objects and says so (checkIrqStack), refusing what
+		// goes past the package's share.
+		m := regexp.MustCompile(`deox: runtime/switch's interrupt runs at most ([0-9]+) bytes deep on its interrupt stack, of the ([0-9]+) it keeps for itself, room (-?[0-9]+): (.*)\n`).FindSubmatch(out)
+		if m == nil {
+			r.t.Fatalf("%s, %s: the build does not say how deep the interrupt runs:\n%s", r.chip.Machine, mode, out)
+		}
+		irq, _ := strconv.Atoi(string(m[1]))
+		own, _ := strconv.Atoi(string(m[2]))
+		room, _ := strconv.Atoi(string(m[3]))
+		if own != switchIrqOwn || room != own-irq {
+			r.t.Errorf("%s, %s: the build keeps %d with room %d for a chain of %d, want switchIrqOwn, %d, less the chain", r.chip.Machine, mode, own, room, irq, switchIrqOwn)
+		}
+		r.t.Logf("%s, %s, %s: the interrupt stack: its deepest chain, measured by the build from its frames, %d bytes, of the package's own share %d (2,048 less the host's 1,024, constants): room %d; the chain: %s", r.chip.Machine, r.backend, mode, irq, own, room, m[4])
+		// The same chains with the frames clang put in the object
+		// (-fstack-size-section), not the build's reports: the build
+		// says no less.
+		g := readFrames(r.t, obj, tools["llvm-readobj"])
+		seen, seenPath := 0, ""
 		for _, f := range []string{"runtime_switch_pick_unchecked", "dx_context_switch_irq", "dx_panic_interrupt"} {
-			if _, ok := g.calls[f]; !ok {
+			if _, ok := g.Calls[f]; !ok {
 				r.t.Fatalf("%s: the object has no %s", r.chip.Machine, f)
 			}
-			if d, p := g.depth(f); d > irq {
-				irq, irqPath = d, p
+			d, p, err := g.Deepest(f)
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			if int(d) > seen {
+				seen, seenPath = int(d), strings.Join(p, " > ")
 			}
 		}
-		// The package's 2 KiB (switch.interrupt_stack_bytes, a constant),
-		// less the 1 KiB kept for a host's handlers and nesting.
-		own := 2048 - 1024
-		r.t.Logf("%s, %s, %s: the interrupt stack: its deepest chain, measured from this build's frames, %d bytes, of the package's own share %d (2,048 less the host's 1,024, constants): room %d; the chain: %s", r.chip.Machine, r.backend, mode, irq, own, own-irq, irqPath)
-		if irq > own {
-			r.t.Errorf("%s, %s: the interrupt's chain, measured, grew to %d bytes, %d over the package's own share of its interrupt stack, %d: %s", r.chip.Machine, mode, irq, irq-own, own, irqPath)
+		if seen > irq {
+			r.t.Errorf("%s, %s: the object's frames give a chain of %d, deeper than the build's %d: %s", r.chip.Machine, mode, seen, irq, seenPath)
+		}
+		// pick is @nopanic: nothing it reaches, in any mode, is a way into
+		// a panic, which would unwind on the interrupt stack. The
+		// checker's proof covers what can run; this holds the object to
+		// it, a call that cannot run included, since the build's measure
+		// counts it (#2447: at -O0 a checked shift's panic, proved
+		// unreachable, was a call into dx_panic_cstr and the unwind).
+		if bad := panicReach(g, "runtime_switch_pick_unchecked"); bad != "" {
+			r.t.Errorf("%s, %s, %s: pick's unchecked entry reaches a panic in the object: %s", r.chip.Machine, r.backend, mode, bad)
+		}
+		// The runtime's own C chains. Its direct calls of the program's
+		// code are dx_start's of the globals' initialiser and of main,
+		// both checked (main always, cgen's leaf.go; dxg_init's prologue
+		// checks the stack, its frame not a leaf's) and so run above the
+		// margin, not in it: such a call ends the chain. Any other direct
+		// call of a dxe_, dxx_ or dxg_ function from the runtime could
+		// be of an unchecked leaf or a
+		// @nopanic body, whose frames would add to the chain's in the
+		// margin, and fails here (main's review). The runtime's other
+		// ways into the program are through pointers, a type's drop,
+		// trace and fields: a drop is never a leaf, and a function value
+		// is always checked on entry (leaf.go).
+		rt := &framesplit.Graph{Frames: g.Frames, Calls: map[string]map[string]bool{}}
+		for f, cs := range g.Calls {
+			rt.Calls[f] = map[string]bool{}
+			for c := range cs {
+				program := strings.HasPrefix(c, "dxe_") || strings.HasPrefix(c, "dxx_") || strings.HasPrefix(c, "dxg_")
+				switch {
+				case !program:
+					rt.Calls[f][c] = true
+				case strings.HasPrefix(f, "dx_") && !(f == "dx_start" && (c == "dxe_main_f_main" || c == "dxg_init")):
+					r.t.Errorf("%s, %s: the runtime's %s calls the program's %s directly, which the margin's sum does not count: add its frames, or say why it checks", r.chip.Machine, mode, f, c)
+				}
+			}
 		}
 		deepC, cPath := 0, ""
-		for f := range g.calls {
+		for f := range rt.Calls {
 			if strings.HasPrefix(f, "dx_") {
-				if d, p := g.depth(f); d > deepC {
-					deepC, cPath = d, p
+				d, p, err := rt.Deepest(f)
+				if err != nil {
+					r.t.Fatal(err)
+				}
+				if int(d) > deepC {
+					deepC, cPath = int(d), strings.Join(p, " > ")
 				}
 			}
 		}
@@ -113,20 +173,19 @@ func irqSumRow(r *boardRig, mode string, tools map[string]string, saveTotal int,
 	}
 }
 
-// frameGraph is an object's functions: each one's frame, and what it
-// calls.
-type frameGraph struct {
-	size  map[string]int
-	calls map[string]map[string]bool
-	memo  map[string]int
-	path  map[string]string
-}
-
 // readFrames reads obj's frames (llvm-readobj --stack-sizes) and its
-// calls (the call relocations llvm-objdump -dr shows).
-func readFrames(t *testing.T, obj, readobj, objdump string) *frameGraph {
+// calls, from its relocations as the build reads them
+// (framesplit.ObjectCalls): a reading of the frames of its own beside
+// the build's, which has them from the compiler's -fstack-usage reports.
+// Not llvm-objdump's call relocations: at -O0 on riscv32 its
+// disassembly of a function can stop after a few instructions, and the
+// calls after them were missed (#2447, a -g chain of 960 read as 240).
+func readFrames(t *testing.T, obj, readobj string) *framesplit.Graph {
 	t.Helper()
-	g := &frameGraph{size: map[string]int{}, calls: map[string]map[string]bool{}, memo: map[string]int{}, path: map[string]string{}}
+	g, err := framesplit.ObjectCalls(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ss, err := exec.Command(readobj, "--stack-sizes", obj).CombinedOutput()
 	if err != nil {
 		t.Fatalf("llvm-readobj: %v\n%s", err, ss)
@@ -135,64 +194,106 @@ func readFrames(t *testing.T, obj, readobj, objdump string) *frameGraph {
 	for _, m := range re.FindAllStringSubmatch(string(ss), -1) {
 		n, _ := strconv.ParseInt(m[2], 0, 64)
 		for _, f := range strings.Split(m[1], ",") {
-			g.size[strings.TrimSpace(f)] = int(n)
+			g.Frames[strings.TrimSpace(f)] = n
 		}
 	}
-	if len(g.size) == 0 {
+	if len(g.Frames) == 0 {
 		t.Fatalf("%s has no stack sizes: was it compiled with -fstack-size-section?\n%s", obj, ss)
-	}
-	dis, err := exec.Command(objdump, "-dr", "--no-show-raw-insn", obj).CombinedOutput()
-	if err != nil {
-		t.Fatalf("llvm-objdump: %v\n%s", err, dis)
-	}
-	fn := regexp.MustCompile(`^[0-9a-f]+ <([^>]+)>:`)
-	call := regexp.MustCompile(`R_(ARM_THM_CALL|ARM_THM_JUMP24|ARM_CALL|ARM_JUMP24|RISCV_CALL_PLT|RISCV_CALL|RISCV_JAL)\s+(\S+)`)
-	cur := ""
-	for _, line := range strings.Split(string(dis), "\n") {
-		if m := fn.FindStringSubmatch(line); m != nil {
-			if !strings.HasPrefix(m[1], ".L") && !strings.HasPrefix(m[1], "$") {
-				cur = m[1]
-				if g.calls[cur] == nil {
-					g.calls[cur] = map[string]bool{}
-				}
-			}
-			continue
-		}
-		if m := call.FindStringSubmatch(line); m != nil && cur != "" {
-			to, _, _ := strings.Cut(m[2], "+")
-			if to != cur && !strings.HasPrefix(to, ".") {
-				g.calls[cur][to] = true
-			}
-		}
 	}
 	return g
 }
 
-// depth is the deepest chain of frames from f, and its path; a cycle
-// counts its frames once.
-func (g *frameGraph) depth(f string) (int, string) {
-	return g.walk(f, map[string]bool{})
+// panicReach is the first path from root, in g, to a function a panic
+// starts or unwinds through, or "" when there is none.
+func panicReach(g *framesplit.Graph, root string) string {
+	panics := func(f string) bool {
+		return strings.HasPrefix(f, "dx_panic") || f == "dx_unwind" || f == "dx_stack_overflow" || f == "dx_host_panic"
+	}
+	seen := map[string]bool{}
+	var walk func(f string, path []string) string
+	walk = func(f string, path []string) string {
+		path = append(path, f)
+		if panics(f) {
+			return strings.Join(path, " > ")
+		}
+		if seen[f] {
+			return ""
+		}
+		seen[f] = true
+		callees := make([]string, 0, len(g.Calls[f]))
+		for c := range g.Calls[f] {
+			callees = append(callees, c)
+		}
+		sort.Strings(callees)
+		for _, c := range callees {
+			if p := walk(c, path); p != "" {
+				return p
+			}
+		}
+		return ""
+	}
+	return walk(root, nil)
 }
 
-func (g *frameGraph) walk(f string, on map[string]bool) (int, string) {
-	if d, ok := g.memo[f]; ok {
-		return d, g.path[f]
-	}
-	if on[f] {
-		return 0, f + " (again)"
-	}
-	on[f] = true
-	best, bp := 0, ""
-	for c := range g.calls[f] {
-		if d, p := g.walk(c, on); d > best {
-			best, bp = d, p
+// TestSwitchIrqRefused: a build whose interrupt runs deeper than the
+// package keeps of its interrupt stack is refused (#2447): a copy of
+// std whose pick holds a 1,200-byte array, its frame past the 1,024,
+// does not build, and the error says how deep, by how much and through
+// what.
+func TestSwitchIrqRefused(t *testing.T) {
+	boardRigs(t, []string{"cortexm33", "virt"}, func(r *boardRig) {
+		std := filepath.Join(r.dir, "std-fat-pick")
+		copyTree(r.t, filepath.Join("..", "..", "std"), std)
+		file := filepath.Join(std, "runtime", "switch", "switch_none.dx")
+		text, err := os.ReadFile(file)
+		if err != nil {
+			r.t.Fatal(err)
 		}
+		const at = "        let c = atomic.load(&cur, atomic.Order.Relaxed) & 7\n"
+		if !strings.Contains(string(text), at) {
+			r.t.Fatalf("pick's first line is not where the test puts the array: %s", file)
+		}
+		// Its address kept in a binding of the package, as pick keeps
+		// sps', so that the array is in pick's frame whatever the
+		// optimiser sees.
+		fat := at + "        let mut spare = [300]u32{}\n        atomic.store(&spare[0], c, atomic.Order.Relaxed)\n        atomic.store(&spare_at, u32.truncate(ffi.address(&spare[0])), atomic.Order.Relaxed)\n"
+		edited := strings.Replace(string(text), at, fat, 1) + "\nlet mut spare_at: u32 = 0\n"
+		if err := os.WriteFile(file, []byte(edited), 0o644); err != nil {
+			r.t.Fatal(err)
+		}
+		src, _ := filepath.Abs("testdata/freestanding/switchdeep")
+		cmd := exec.Command(driver(r.t), "build", "-backend="+r.backend, "-target", r.tg.String(), "-o", filepath.Join(r.dir, "fat.o"), src)
+		cmd.Dir = r.dir
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+r.t.TempDir(), "DEOX_STD="+std)
+		out, err := cmd.CombinedOutput()
+		want := regexp.MustCompile(`deox build -target \S+: runtime/switch's interrupt runs ([0-9]+) bytes deep on its stack, over the 1024 the package keeps of its 2 KiB for itself, by ([0-9]+), through runtime_switch_pick_unchecked:[0-9]+ > .*\(each function's frame in bytes, from the compiler's -fstack-usage\): .*a larger switch.interrupt_stack does not change the share, which is the package's own \(docs/freestanding.md, "The interrupt's stack"\)\n`)
+		m := want.FindSubmatch(out)
+		if err == nil || m == nil {
+			r.t.Fatalf("%s: the build with a fat pick: %v\n%s\nwant it refused, naming pick's chain", r.chip.Machine, err, out)
+		}
+		deep, _ := strconv.Atoi(string(m[1]))
+		by, _ := strconv.Atoi(string(m[2]))
+		if deep < 1200 || by != deep-1024 {
+			r.t.Errorf("%s: refused at %d, by %d: want at least the array's 1,200, and by the chain less 1,024", r.chip.Machine, deep, by)
+		}
+		r.t.Logf("%s, %s: %s", r.chip.Machine, r.backend, strings.TrimSpace(string(out)))
+	})
+}
+
+// TestSwitchIrqHeldWalkUnset: a call through a function pointer held in
+// a variable gives the build's measure of the interrupt stack no edge,
+// its relocation naming the variable (framesplit's readObject). The one
+// on its chains is dx_panic_interrupt's of dx_held_walk, which only the
+// tasks' runtime, a hosted one, sets: the none runtime reads it and
+// never stores to it, so it is NULL there and calls nothing. The day a
+// none store comes, this fails and asks for the edge (asm's review of
+// #2478).
+func TestSwitchIrqHeldWalkUnset(t *testing.T) {
+	_, rt := cgen.FreestandingRuntime()
+	if !strings.Contains(rt, "dx_held_walk(") {
+		t.Fatalf("the none runtime calls no dx_held_walk: the row reads the wrong source")
 	}
-	delete(on, f)
-	d, p := g.size[f]+best, f+":"+strconv.Itoa(g.size[f])
-	if bp != "" {
-		p += " > " + bp
+	if m := regexp.MustCompile(`dx_held_walk\s*=[^=][^\n]*`).FindString(rt); m != "" {
+		t.Errorf("the none runtime stores to dx_held_walk (%q): the interrupt's panic calls through it, and the build's measure of the interrupt stack does not see the function it holds: give it an edge, or keep the store out of none", m)
 	}
-	g.memo[f], g.path[f] = d, p
-	return d, p
 }

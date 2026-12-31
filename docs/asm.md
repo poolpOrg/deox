@@ -1494,11 +1494,17 @@ Each step is one pull request, with its tests.
 
    *The last part is done:* each kernel takes timer interrupts through
    an entry written in deox. `timer_entry` in each boot_ARCH.dx is an
-   `extern "interrupt"` function: it saves the registers a function
-   under C's convention may change, the vector and floating-point ones
-   among them since the handler is compiled code that may use them,
-   calls the handler by `sym`, restores them and returns as the
-   architecture returns from an interrupt. The handler, `on_timer` in
+   `extern "interrupt"` function: it moves to a stack of its own, the
+   kernel's `irq_stack`, leaving on the interrupted one only the two or
+   three registers it needs for the move. There it saves the registers a
+   function under C's convention may change, the vector and
+   floating-point ones among them since the handler is compiled code that
+   may use them. It calls the handler by `sym` between
+   `runtime.dx_interrupt_enter` and `runtime.dx_interrupt_leave`, which
+   give the handler's checks that stack's limit (docs/freestanding.md,
+   "An interrupt's stack", #2447). Then it restores them, takes the
+   interrupted stack back and returns as the architecture returns from
+   an interrupt. The handler, `on_timer` in
    kernel.dx, is an exported deox function: it counts the interrupt
    and has the machine raise the next. main takes three and goes on.
    - **riscv64**: `stvec` points at the entry, and the firmware raises

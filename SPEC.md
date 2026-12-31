@@ -2764,7 +2764,11 @@ copying, which is what a tracing collector would be needed for.
   margin is 8 KiB, the bound is 7,936 bytes: the margin also holds what
   an interrupt's entry saves on the stack it interrupts (std's
   runtime/switch runs the rest of an interrupt on a stack of its own,
-  #2447). Everything else is checked,
+  #2447; an entry that runs a handler written in deox on a stack of its
+  own calls it between runtime.dx_interrupt_enter and
+  dx_interrupt_leave, which give the handler's checks that stack's limit,
+  and a panic between them tells the host at once and does not unwind the
+  code interrupted). Everything else is checked,
   including every closure and every function reached indirectly. Both
   backends decide by this one rule; the LLVM backend, whose frames
   hold every aggregate in memory, checks a leaf after all when its
@@ -5530,7 +5534,11 @@ come from and a name. `pkg-config:` asks pkg-config (`$PKG_CONFIG`, else
 `pkg-config` on `PATH`): its `--cflags` go to clang when a header is
 imported (§9) by a package that links it, and to the C compiler of each
 unit; its `--libs` go to the link. What it says is part of the build
-cache's key, so an upgraded library rebuilds. A package it does not find
+cache's key, so an upgraded library rebuilds. A gap, as of 31 December
+2026 (#2475): a library whose flags stay the same is not in the key, so
+a static archive replaced in place (`-L dir -lname`, `lib/libname.a`
+built again) gives the executable linked from the archive before, from
+the cache; a shared library, read when the program runs, is current. A package it does not find
 is an error at the line, with its message and the command that installs
 the package. `framework:` is a macOS framework: on another system it is
 an error, and the line belongs in a `_darwin.dx` file (§8.5). Another
@@ -5803,7 +5811,19 @@ the importing package's directory is on the include path. A path with
 a directory part, `import "SDL3/SDL.h"`, binds the headers of that
 directory with it, since an umbrella header declares little itself. A call into
 it is a foreign call, in `unsafe`, and the library is linked with
-`link "z"` as for declarations written by hand. A binding is kept for as
+`link "z"` as for declarations written by hand. The generated C does
+not include the header: what it declares reaches each unit as the
+binding, its macros as constants and its structs with their layout, so
+an edit of the header, or of one it includes, that changes them changes
+the unit's text and so its key, and one that does not changes no object
+(TestOwnHeaderRebuilds, #2426). That holds from one `deox build`, `run`
+or `test` to the next, each of which binds a header once. A gap, as of
+31 December 2026 (#2426): a `deox repl` session and the language server
+keep a header's binding by the header's own path, size and time, below:
+the REPL builds each input with it, and the language server's
+diagnostics, hovers and completions come from it, so an edit of a
+header it includes, or one that keeps the header's size and time, is
+not seen until the session or the server starts again. A binding is kept for as
 long as the process runs, by the header's path, size and time, so a
 language server reads each header once. Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
@@ -5882,7 +5902,8 @@ host calls and reads (docs/freestanding.md). An exported `@nopanic`
 function checks no stack on the way down (§6.1), so a freestanding
 `deox build` reports on standard error the stack it and its calls use
 at most below its caller, for the host to give it: an interrupt's
-handler runs on the stack it interrupts.
+handler runs on the stack it interrupts, unless its entry moves it to
+one of its own.
 A gap, as of 31 December 2026 (#2418): that bound is estimated from the
 source, and a callee the C compiler or LLVM inlines into a recursive
 `@bound(n)` body is counted in it once but paid at every level, so such
@@ -6372,9 +6393,13 @@ docs/mobile.md's later steps.
   a debug one names the build's own directory `deox-build` and the
   working directory `.`: the generated C it was compiled from is not
   kept. However debug information is asked for (`-g`, `-g -trimpath`,
-  `-g` in `$DEOX_CFLAGS`), one key of the cache holds one content: two
-  builds that compile an object of one key write the same bytes
-  (TestDebugObjectsOneContent, #2417). On macOS the linker signs a
+  `-g` in `$DEOX_CFLAGS`), and in a build that asks for none, one key of
+  the cache holds one content: two builds that compile an object of one
+  key write the same bytes (TestDebugObjectsOneContent, #2417). That
+  holds for what is kept beside the objects too: the LLVM backend's
+  bitcode of the C unit and its hardening probe's IR are compiled from
+  standard input, which names no directory, and a frame report names
+  its source without the directory it was compiled in (#2453). On macOS the linker signs a
   program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and
   the comparison holds there too (docs/macos.md).
