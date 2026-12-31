@@ -6053,13 +6053,19 @@ docs/mobile.md's later steps.
   whatever the flags' order), or beside a header of the list that
   includes it by a quoted name, is a compile again too: a list holds,
   as absent, the name each header it read would have had in each
-  directory before the one it was found in. tcc, which writes no such list, is then
-  not used; `deox run`'s record holds the files of the build too.
-  A gap, as of 31 December 2026 (#2426): only the runtime's object,
-  gdb's script's and `deox test`'s runtime are kept so yet. A
-  package's units, the IR module and the C unit's bitcode are keyed by
-  the flags alone, and can still be the objects of a header before its
-  edit under flags that name a path, until #2426's second part. The
+  directory before the one it was found in. Every object a build keeps
+  is keyed so: each unit's, in each round of its frame measure (§6.1),
+  the runtime's, gdb's script's, `deox test`'s runtime, and the C
+  unit's bitcode, whose name the IR module's key holds. An object left
+  out of the cache is linked from the build's own directory, and the
+  executable linked from it is not kept. tcc, which writes no such
+  list, is then not used; `deox run`'s record holds the files of the
+  build too. `$CPATH` and `$C_INCLUDE_PATH`, which the compiler reads as
+  more directories to search, after the `-I` and the `-isystem` ones,
+  key objects so as well, set alone, and their values are in every
+  list's digest. A word `@FILE` of `$DEOX_CFLAGS` is a response file,
+  read by `deox` as the compiler reads one, so that the keys hold the
+  flags it holds (#2426). The
   runtime knows when it is built that way: it tells AddressSanitizer of every move from
   one task's stack to another, names the stacks to its leak check so
   that what a task parked at the end still holds is not a leak, gives
@@ -6078,7 +6084,8 @@ docs/mobile.md's later steps.
   path and bytes, the `deox` executable's hash, the target, the mode,
   the backend and the environment a build reads (`$CC`,
   `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
-  `$DEOX_OPENSSL_DIR`, `$PATH`, and `$DEOX_STD` with its tree's
+  `$DEOX_OPENSSL_DIR`, `$PATH`, `$CPATH`, `$C_INCLUDE_PATH`, and
+  `$DEOX_STD` with its tree's
   content); a later run with that key execs the cached executable
   without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):
