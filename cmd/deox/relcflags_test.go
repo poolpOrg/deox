@@ -63,6 +63,10 @@ func TestDebugBuildKeepsRelativePaths(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
+					// A header written just before a compile leaves its
+					// object, the bitcode looked for below, out of the
+					// cache (#2426's changeSlack).
+					settle()
 					args := []string{"build", "-backend=" + backend, "-o", filepath.Join(root, "prog"), prog}
 					if g {
 						args = append([]string{"build", "-g"}, args[1:]...)

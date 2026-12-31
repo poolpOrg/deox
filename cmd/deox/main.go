@@ -124,7 +124,7 @@ func check(name string, src []byte) *checker.Info {
 	// them (llvm3.go, padSlotAsm). $DEOX_CFLAGS is the one source read:
 	// a -DDX_PADS_CALLS among $CC's own words reaches the C alone,
 	// which is sound, since both forms reach the same dx_pads.
-	info.PadsCalls = cgen.PadsCallsIn(strings.Fields(os.Getenv("DEOX_CFLAGS")))
+	info.PadsCalls = cgen.PadsCallsIn(userCFlags())
 	return info
 }
 
@@ -586,8 +586,8 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// what its compile read too (#2426), the build's own directory left
 	// out of it.
 	depCache = nil
-	if cache != "" && cflagsNamePaths(userCFlags()) {
-		depCache = target.NewDepCache(cache, dir, cflagsNamedFiles(userCFlags())...).Dirs(cflagsSearchDirs(userCFlags())...)
+	if cache != "" && depKeyed() {
+		depCache = target.NewDepCache(cache, dir, cflagsNamedFiles(userCFlags())...).Dirs(searchDirs(userCFlags())...)
 	}
 	// Where the runtime's C is compiled from: the build's directory, or
 	// a debug build's directory of the runtime's own.
@@ -783,9 +783,22 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 						return filepath.Join(udir, u.File), err
 					}
 				}
+				tool := framesplit.Compiler{CC: cc, Args: mflags, Target: tc.target.String()}
+				if depCache != nil {
+					// Under flags that name files, by what each compile
+					// read too (#2426): a debug build's unit compiled in
+					// its own directory, named relative to it.
+					tool.Deps = depCache
+					tool.CompiledIn = func(src string) string {
+						if debug {
+							return filepath.Dir(src)
+						}
+						return ""
+					}
+				}
 				unitObjs[i], unitOuts[i], unitErrs[i] = framesplit.Measure(func(c string) string {
 					return filepath.Join(cache, "obj", objectKey(tc.target, cc, mflags, h, c)+".o")
-				}, write, u.C, framesplit.HostedMargin, framesplit.Compiler{CC: cc, Args: mflags, Target: tc.target.String()}, func(tmp, src string) (string, error) {
+				}, write, u.C, framesplit.HostedMargin, tool, func(tmp, src string) (string, error) {
 					incDir, cmdDir, unitMap := dir, "", []string(nil)
 					if debug {
 						// Named as its #line directives name it, relative
@@ -797,11 +810,16 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 						}
 					}
 					args := append(append(append([]string{cc}, mflags...), unitMap...), "-c", "-I", incDir, "-o", tmp, src)
+					if depCache != nil {
+						args = append(args, target.DepFlags(framesplit.DepFile(tmp))...)
+					}
 					unitArgs[i], unitDirs[i] = args, cmdDir
 					return tc.runBuffered("compile", cmdDir, args)
 				}, framesplit.SplitC)
 				return
 			}
+			// tcc's object (viaTCC): under flags that name files, tcc is
+			// not used (depCache), and the Measure above takes every unit.
 			unitObjs[i] = obj
 			if _, err := os.Stat(obj); err == nil {
 				return
@@ -923,7 +941,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					linkedC = []string{units[0].C}
 				}
 				irObj, irOut, irErr = framesplit.Measure(func(c string) string {
-					return filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), mflags...), "", c)+".o")
+					return filepath.Join(irObjDir(cache, dir, wholeBC), objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), mflags...), "", c)+".o")
 				}, irWrite, text, framesplit.HostedMargin, framesplit.Compiler{CC: tc.ir[0], Args: append(append([]string{}, tc.ir[1:]...), mflags...), Target: tc.target.String()}, func(tmp, src string) (string, error) {
 					args := append(append(append([]string{}, tc.ir...), mflags...), "-c", "-Wno-override-module", "-o", tmp, src)
 					return tc.runBuffered("compile", "", args)
@@ -1087,13 +1105,21 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	}
 	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append(append([]string{}, cflags...), tc.link...), hardLD...), guiLD...), strings.Join(objects, " "), strings.Join(append(append(append([]string{}, libFlags...), pkgCFlags...), linkArgs...), " "))+tc.target.ExeSuffix())
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
-	if inPlace {
+	if depCache != nil && slices.ContainsFunc(objects, func(o string) bool { return strings.HasPrefix(o, dir+string(filepath.Separator)) }) {
+		// An object left out of the cache, in the build's own directory
+		// (#2426, DepCache.Uncached): an executable keyed by its path,
+		// new each build, would never be found again. Linked, not kept.
+		cached = ""
+	}
+	if cached != "" && inPlace {
 		if _, err := os.Stat(cached); err == nil {
 			return cached
 		}
-	} else if data, err := os.ReadFile(cached); err == nil && writeOutput(out, data, 0o755) == nil {
-		debugBundle(tc, out, cache, debug)
-		return out
+	} else if cached != "" {
+		if data, err := os.ReadFile(cached); err == nil && writeOutput(out, data, 0o755) == nil {
+			debugBundle(tc, out, cache, debug)
+			return out
+		}
 	}
 	// On macOS the link has a place and a form of its own (machlink.go).
 	lk := newMachLink(tc, out, cache, debug && trimPath)
@@ -1128,6 +1154,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		quit(1)
 	}
 	debugBundle(tc, out, cache, debug)
+	if cached == "" {
+		return out
+	}
 	if inPlace {
 		// out is in the cache's directory, so this is a link on one
 		// file system. A program another build put there first stays,
@@ -1460,6 +1489,10 @@ func runtimeObject(tc toolchain, cflags []string, dir, srcDir, h, rt string) (st
 		if err := framesplit.CheckObject(obj, framesplit.HostedMargin/2); err != nil {
 			return "", out + err.Error() + "\n", err
 		}
+		// Kept in the cache, without the build's directory (#2453).
+		if err := framesplit.Portable(framesplit.SU(obj)); err != nil {
+			return "", out + err.Error() + "\n", err
+		}
 	}
 	if cached != "" && depCache != nil {
 		tmp := cached + fmt.Sprintf(".%d", os.Getpid())
@@ -1629,7 +1662,15 @@ func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string, temp boo
 	}
 	args := append(append(append([]string{}, tc.ir[1:]...), flags...), "-emit-llvm")
 	bc := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], args, h, c)+".bc")
-	if _, err := os.Stat(bc); err == nil {
+	key1 := strings.TrimSuffix(filepath.Base(bc), ".bc")
+	if depCache != nil {
+		// The bitcode of the files as they are now (#2426); its name,
+		// with their digest, is in the IR module's flags and so in the
+		// module object's key.
+		if hit := depCache.Object(filepath.Dir(bc), key1, ".bc"); hit != "" {
+			return hit
+		}
+	} else if _, err := os.Stat(bc); err == nil {
 		return bc
 	}
 	src := filepath.Join(dir, "u0.bc.c")
@@ -1639,16 +1680,18 @@ func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string, temp boo
 	tmp := bc + fmt.Sprintf(".%d", os.Getpid())
 	// Bitcode keeps the name of the file it was compiled from
 	// (source_filename), which no -fdebug-prefix-map changes. In a build
-	// that is not a debug one (temp: dir is the build's own, random), its
-	// flags asking for debug information all the same, the unit is read
-	// from standard input, named "-", so that the directory is not in
-	// the object of the key (#2417). The compile still runs where the
-	// user stands, which a relative path in $DEOX_CFLAGS is read from
-	// (rename's review). A debug build's unit is named in the cache's
-	// directory of its sources, which a debugger reads.
+	// that is not a debug one (temp: dir is the build's own, random) the
+	// unit is read from standard input, named "-", so that the directory
+	// is not in the object of the key: with its flags asking for debug
+	// information (#2417), and without, where source_filename alone
+	// named it and each build wrote other bytes under the key (#2453).
+	// The compile still runs where the user stands, which a relative
+	// path in $DEOX_CFLAGS is read from (rename's review). A debug
+	// build's unit is named in the cache's directory of its sources,
+	// which a debugger reads.
 	argv := append(append([]string{tc.ir[0]}, args...), "-c", "-I", dir, "-o", tmp, src)
 	var in io.Reader
-	if temp && debugInfoAsked(args) {
+	if temp {
 		text, err := os.Open(src)
 		if err != nil {
 			return ""
@@ -1657,14 +1700,44 @@ func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string, temp boo
 		argv = append(argv[:len(argv)-1], "-x", "c", "-")
 		in = text
 	}
+	var begun target.Compile
+	if depCache != nil {
+		// Before the source: clang reads "-" to the end of its
+		// arguments' files, and lists no file for it.
+		argv = append(argv[:len(argv)-1], append(target.DepFlags(tmp+".d"), argv[len(argv)-1])...)
+		begun = depCache.Begin()
+	}
 	if _, err := tc.runBufferedIn("compile", "", argv, in); err != nil {
 		os.Remove(tmp)
+		os.Remove(tmp + ".d")
 		return ""
+	}
+	if depCache != nil {
+		placed, err := depCache.Place(filepath.Dir(bc), key1, ".bc", tmp, tmp+".d", "", begun)
+		if err != nil {
+			return ""
+		}
+		if placed == tmp {
+			return depCache.Uncached(tmp)
+		}
+		return placed
 	}
 	if target.PlaceCached(tmp, bc) != nil {
 		return ""
 	}
 	return bc
+}
+
+// irObjDir is where the IR module's object is kept: the cache's
+// objects, or the build's own directory dir when the C unit's bitcode
+// linked into it (wholeBC) was left out of the cache (#2426,
+// DepCache.Uncached), whose path, a directory of this build's, would
+// name a module object no build finds again.
+func irObjDir(cache, dir, wholeBC string) string {
+	if wholeBC != "" && filepath.Dir(wholeBC) != filepath.Join(cache, "obj") {
+		return dir
+	}
+	return filepath.Join(cache, "obj")
 }
 
 // linksBitcode reports whether the IR's clang links -mlink-bitcode-file
@@ -2074,7 +2147,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "deox test: %s is a file; deox test DIR runs the tests of the package in DIR: deox test %s\n", name, dir)
 			quit(2)
 		}
-		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: userCFlags(), DepKeyed: cflagsNamePaths(userCFlags()), DepNamed: cflagsNamedFiles(userCFlags()), DepDirs: cflagsSearchDirs(userCFlags()), Verbose: verbose, Bench: bench,
+		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: userCFlags(), DepKeyed: depKeyed(), DepNamed: cflagsNamedFiles(userCFlags()), DepDirs: searchDirs(userCFlags()), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode, With: withNames,
 			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, CTRerun: flags.ctRerun, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, SchedStrict: flags.schedStrict, Effects: flags.effects,
 			Matched: os.Getenv("DEOX_TEST_MATCHED") == "1"}

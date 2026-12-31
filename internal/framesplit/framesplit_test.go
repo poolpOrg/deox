@@ -12,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // TestParse reads both compilers' lines: gcc's file:line:col:name and
@@ -728,4 +731,127 @@ void Sized(int x) {
 		}
 	}
 	forget()
+}
+
+// TestMeasureDeps: under Compiler.Deps a measured object is keyed by
+// what its compile read as well as by its text (#2426, part 2): a header
+// it includes, edited in place with its size and time kept, is a compile
+// again, whose report is the edited frame's; an object compiled while a
+// header it read had just changed is linked from the build's own
+// directory, its report beside it, and not cached; the next build caches
+// it; and the header as it was finds its first object again.
+func TestMeasureDeps(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skip("no gcc")
+	}
+	root := t.TempDir()
+	objs, own, hdr := filepath.Join(root, "obj"), filepath.Join(root, "build"), filepath.Join(root, "h.h")
+	for _, d := range []string{objs, own} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var keep time.Time
+	header := func(n int) {
+		if err := os.WriteFile(hdr, []byte(fmt.Sprintf("#define N %d\n", n)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if keep.IsZero() {
+			st, err := os.Stat(hdr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			keep = st.ModTime()
+		}
+		if err := os.Chtimes(hdr, keep, keep); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unit := "#include \"" + hdr + "\"\nextern void use(char *);\nvoid f(void) { char b[N]; use(b); }\n"
+	measure := func() (string, int64) {
+		t.Helper()
+		src := filepath.Join(own, "u.c")
+		tool := Compiler{CC: "gcc", Args: []string{"-O0", "-c", "-fstack-usage"}, Deps: target.NewDepCache(root, own)}
+		obj, out, err := Measure(func(text string) string {
+			return filepath.Join(objs, fmt.Sprintf("u%x.o", sha256.Sum256([]byte(text))))
+		}, WriteTo(src), unit, HostedMargin, tool, func(tmp, src string) (string, error) {
+			o, e := exec.Command("gcc", append([]string{"-O0", "-c", "-fstack-usage", "-o", tmp, src}, target.DepFlags(DepFile(tmp))...)...).CombinedOutput()
+			return string(o), e
+		}, SplitC)
+		if err != nil {
+			t.Fatalf("Measure: %v\n%s", err, out)
+		}
+		data, err := os.ReadFile(SU(obj))
+		if err != nil {
+			t.Fatalf("no report beside %s: %v", obj, err)
+		}
+		frames, err := Parse(data)
+		if err != nil || len(frames) != 1 {
+			t.Fatalf("the report of %s: %v %v", obj, frames, err)
+		}
+		return obj, frames[0].Bytes
+	}
+	settle := func() { time.Sleep(2500 * time.Millisecond) }
+	header(1000)
+	settle()
+	first, small := measure()
+	if filepath.Dir(first) != objs {
+		t.Fatalf("the first object is %s, not in the cache's %s", first, objs)
+	}
+	header(9000)
+	edited, large := measure()
+	if filepath.Dir(edited) != own || large <= small {
+		t.Errorf("with the header just edited, the object is %s (frame %d, before %d), want one in the build's own %s, of the larger frame", edited, large, small, own)
+	}
+	settle()
+	cached, frame := measure()
+	if filepath.Dir(cached) != objs || cached == first || frame != large {
+		t.Errorf("the next build's object is %s (frame %d), want a new one in %s of frame %d", cached, frame, objs, large)
+	}
+	header(1000)
+	settle()
+	if again, frame := measure(); again != first || frame != small {
+		t.Errorf("with the header as it was, the object is %s (frame %d), want the first, %s (%d)", again, frame, first, small)
+	}
+	if left, _ := filepath.Glob(filepath.Join(objs, "*.[0-9]*")); len(left) > 0 {
+		t.Errorf("left in the cache's directory: %q", left)
+	}
+}
+
+// TestPortable: a frame report kept in the cache names its files
+// without their directories, as gcc writes them (the whole path) and as
+// clang does (a path relative to where it looks from), a Windows path
+// with its drive too, so that one key holds one report whatever
+// directory the build compiled in (#2453); the functions and frames are
+// as they were.
+func TestPortable(t *testing.T) {
+	su := filepath.Join(t.TempDir(), "u.su")
+	in := "/tmp/deox-build-123/u4.c:12:5:dxe_f\t48\tstatic\n" +
+		"deox-build-123/u7.c:75:dxe_g\t8\tstatic\n" +
+		"C:\\Users\\x\\AppData\\Local\\Temp\\deox-build-9\\u0.c:3:1:dxe_h\t16\tdynamic,bounded\n" +
+		"u1.c:9:dxe_k\t24\tstatic\n" +
+		"/tmp/deox-build-5/u.ll:ll_dxe_m\t312\tstatic\n"
+	want := "u4.c:12:5:dxe_f\t48\tstatic\n" +
+		"u7.c:75:dxe_g\t8\tstatic\n" +
+		"u0.c:3:1:dxe_h\t16\tdynamic,bounded\n" +
+		"u1.c:9:dxe_k\t24\tstatic\n" +
+		"u.ll:ll_dxe_m\t312\tstatic\n"
+	if err := os.WriteFile(su, []byte(in), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Portable(su); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(su)
+	if string(got) != want {
+		t.Errorf("Portable gave\n%s\nwant\n%s", got, want)
+	}
+	before, _ := Parse([]byte(in))
+	after, _ := Parse(got)
+	for i := range before {
+		if before[i].Func != after[i].Func || before[i].Bytes != after[i].Bytes || before[i].Dynamic != after[i].Dynamic || before[i].Bounded != after[i].Bounded {
+			t.Errorf("frame %d: %+v, was %+v", i, after[i], before[i])
+		}
+	}
 }

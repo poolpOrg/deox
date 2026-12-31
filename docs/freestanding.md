@@ -65,6 +65,12 @@ saves vector state), and the result is an object, not an executable:
 As built (`target.FreestandingFlags`), `-mno-red-zone` is x86-64's
 alone, and `-mgeneral-regs-only` is the host's to add through
 `$DEOX_CFLAGS` (below, "Decided").
+The LLVM backend's IR unit gets the same as function attributes,
+since a flag of clang's does not reach IR: `nounwind` everywhere, and
+`noredzone` on x86-64. Without it, a leaf function kept its locals
+below the stack pointer, where an interrupt's frame is pushed (#2479;
+TestFreeIRNoRedZone reads every IR file a none/amd64 build gives
+clang, release and `-g`, and wants it on every function defined).
 
 On arm64, `-mno-outline-atomics` as well: the runtime's read-modify-writes,
 a shared count's increment and decrement, the mark of a dead box and the
@@ -1330,6 +1336,44 @@ want its bound, 7,024 bytes, above the margin on the interrupt stack, a
 15 KiB stack for some 200 bytes of use. Its room is what the build
 measures, below. A host writing a handler in deox takes the first; assembly over
 `@nopanic` code whose measured chain it holds takes the second.
+
+The first is the boot kernels' (TestBoot's kernel, #2447). Each
+`timer_entry` puts on the interrupted stack only what it needs to
+move off it: x0 and x1 on arm64, 16 bytes; t0 to t2 on riscv64, 32;
+rax and rcx on amd64, 16, after the CPU's 40. Everything else goes on
+the kernel's 16 KiB `irq_stack`. Around `on_timer`, the entry calls
+`runtime.dx_interrupt_enter(low)`, which makes the interrupt stack's
+lowest address the limit and returns the one it replaced, and then
+`runtime.dx_interrupt_leave(limit)`, which puts it back. Between the
+two a panic, a failed check's or the stack overflow's, goes to
+`dx_panic_interrupt`: the host is told at once and the interrupted
+code is not unwound. Its cleanups, drops, cells and held mutexes are
+its own, on its own stack, and are left as they are, as for the
+switch's panics. TestBoot ticks with main's stack all but used, under
+900 bytes left above the margin, under the handler's own 1 KiB, and
+its last tick's handler panics while main holds a cleanup that does not
+run. The interrupts wrote 1,432 to 1,680 bytes of the 16,384 on the
+three kernels, both backends, release and `-fast`, leaving the margin
+unwritten under them. TestBootIrqSum holds the sums from each kernel's
+object, every mode, `-g` included, with the graph read from the
+object's relocations (llvm-readelf), an address taken counted as a
+call: the entry's saves, the handler's deepest chain and the margin
+within the 16 KiB (10,272 to 10,528 bytes in release and `-fast`,
+11,856 to 12,336 at `-g`), and the leaf budget with what the entry
+leaves on the interrupted stack within that stack's margin (7,952 to
+7,992 of 8,192). The deepest chains are a static bound: they run
+through a panic's unwinding (`dx_panic_cstr` to `dx_unwind`), which a
+handler's panic never reaches, since it goes to `dx_panic_interrupt`
+first. The stack was 12 KiB until the relocations showed arm64's `-g`
+chain 48 bytes over it, where a reader of llvm-objdump's call
+relocations had missed that path and the float formatting's
+`dx_fmt_f` (#2470's review). Its `-g` rows bound the frames of an
+unlinked object: a `-g` kernel does not link on amd64 or arm64 today
+(#2468). A handler that
+lets interrupts in again nests, each level calling the pair, and its
+stack holds the margin and every level's use at once; TestFreestanding's
+interruptnest.dx holds the limits coming back innermost first, and a
+host that goes on after a handler's panic being out of every interrupt.
 
 **What it does not do.**
 - **A policy of the program's own.** Priorities, or a task that sleeps

@@ -14,6 +14,11 @@ void uart_putc(unsigned char c);
 extern size_t initrd_base, initrd_len;
 extern uintptr_t dx_stack_limit;
 
+/* The limit the running code's checks see, for the kernel to tell
+ * which stack its timer's handler runs on (#2447). */
+uintptr_t host_stack_limit(void);
+uintptr_t host_stack_limit(void) { return dx_stack_limit; }
+
 /* The boot code's stack, which the prologue check bounds. */
 extern unsigned char boot_stack[];
 
