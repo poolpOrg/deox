@@ -1253,7 +1253,12 @@ handlers, gives another with `switch.interrupt_stack(low, size)` before
 `run`, of 1 KiB at the least; `switch.interrupt_stack_used()` is the
 deepest any interrupt wrote, from its paint. Its lowest word is a
 canary that every switch checks: gone, the switch panics, naming the
-interrupt stack (`TestSwitchCanary`). On riscv32 the trap leaves MIE
+interrupt stack (`TestSwitchCanary`). A gap, as of 31 December 2026
+(#2447): what holds the room today is a test over the package's own
+entries and chains (`TestSwitchIrqSum`, on the M33 and riscv32 with
+both backends); a build of a program whose own code on that stack
+outgrows it, a host's handler or a longer chain, is not refused when it
+is built, and the canary reports it at the next switch. On riscv32 the trap leaves MIE
 off and the entry never sets it, so nothing nests on the interrupt
 stack, and `mtvec` points at the package's entry while it runs: a
 program that wants traps of its own writes its own entry.
