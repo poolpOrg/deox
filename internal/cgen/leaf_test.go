@@ -229,7 +229,15 @@ func TestLeafFramesCompilers(t *testing.T) {
 								t.Errorf("%s %s %s: %s has a frame of %d bytes and a bound of %d: the bound must be twice the frame", file, unit, level, name, frame, need)
 							}
 						}
-						t.Logf("%s %s %s: %d leaves, the largest frame of its bound %.2f (%s)", filepath.Base(file), unit, level, seen, worst, worstName)
+						switch {
+						case seen == 0:
+							// Not a pass on substance: no frame to hold.
+							t.Logf("%s %s %s: no leaf has a frame of its own: every one was inlined into its callers", filepath.Base(file), unit, level)
+						case worstName == "":
+							t.Logf("%s %s %s: %d leaves, each with a frame of 0 bytes", filepath.Base(file), unit, level, seen)
+						default:
+							t.Logf("%s %s %s: %d leaves, the largest frame of its bound %.2f (%s)", filepath.Base(file), unit, level, seen, worst, worstName)
+						}
 					}
 				}
 			}
