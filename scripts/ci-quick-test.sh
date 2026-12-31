@@ -1165,6 +1165,50 @@ grep -qxF '      build_path: ${{ steps.jobs.outputs.build_path }}' .github/workf
 sed -n '/^  windows-cross:$/,/^    if:/p' .github/workflows/ci.yml | tail -n 1 | grep -qF "needs.changes.outputs.full == 'true' || github.event_name == 'pull_request' && needs.changes.outputs.build_path == 'true')" ||
 	{ echo "FAIL: ci.yml's windows-cross does not run on build_path whatever windows_cross says" >&2; status=1; }
 
+# test.sh's proven_check, the proven-ops guard job's verdict (#2496):
+# a run that counted ops and fired none passes; a "proven-safe op failed
+# its check" line fails it, as do a sum of 0 (the guard not built in), a
+# log no test process wrote, and a line that is not a count. ci.yml runs
+# the job on main, not on a pull request, and "all checks" waits for it.
+pc() { (eval "$(sed -n '/^proven_check() {/,/^}/p' scripts/test.sh)"; GITHUB_STEP_SUMMARY='' proven_check "$tmp/pc.out" "$tmp/pc.log" c 2>&1; echo "rc=$?"); }
+printf 'ok   a (1ms)\nok: 3 passed\n' > "$tmp/pc.out"
+printf '0\n41\n82062\n' > "$tmp/pc.log"
+got=$(pc)
+{ grep -qx 'rc=0' <<< "$got" && grep -q '^proven ops: 82103 passed the guard.s checks in 3 test processes (c backend); 0 fired$' <<< "$got"; } ||
+	{ echo "FAIL: proven_check does not pass a run that counted ops and fired none: $got" >&2; status=1; }
+printf 'ok   a (1ms)\nshift.dx:9: proven-safe op failed its check: x << n\n' > "$tmp/pc.out"
+got=$(pc)
+{ grep -qx 'rc=1' <<< "$got" && grep -q '1 proven-safe op(s) failed their check' <<< "$got"; } || { echo "FAIL: proven_check passes a guard that fired: $got" >&2; status=1; }
+printf 'ok: 3 passed\n' > "$tmp/pc.out"
+printf '0\n0\n' > "$tmp/pc.log"
+got=$(pc)
+{ grep -qx 'rc=1' <<< "$got" && grep -q 'counted no proven op in 2 test processes' <<< "$got"; } || { echo "FAIL: proven_check passes a run whose guard counted nothing: $got" >&2; status=1; }
+: > "$tmp/pc.log"
+got=$(pc)
+{ grep -qx 'rc=1' <<< "$got" && grep -q 'no test process wrote' <<< "$got"; } || { echo "FAIL: proven_check passes a log no test process wrote: $got" >&2; status=1; }
+printf '12\nproven: 30\n' > "$tmp/pc.log"
+got=$(pc)
+{ grep -qx 'rc=1' <<< "$got" && grep -q '1 line(s) of .* are not a count' <<< "$got"; } || { echo "FAIL: proven_check reads a log whose format changed: $got" >&2; status=1; }
+python3 - .github/workflows/ci.yml <<'PY' || status=1
+import sys, yaml
+j = yaml.safe_load(open(sys.argv[1]))['jobs']
+bad = []
+p = j.get('proven')
+if not p:
+    bad.append('ci.yml has no proven job')
+else:
+    if 'pull_request' in p['if'] or "refs/heads/main'" not in p['if']:
+        bad.append("the proven job is not main's alone: " + p['if'])
+    if not any('ci-job proven' in st.get('run', '') for st in p['steps']):
+        bad.append('the proven job does not run scripts/test.sh ci-job proven')
+    if 'proven' not in j['all']['needs']:
+        bad.append('"all checks" does not wait for the proven job')
+for b in bad:
+    print('FAIL: ' + b, file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
+grep -qE '^other_jobs=".* proven( |")' scripts/test.sh || { echo "FAIL: test.sh's other_jobs does not name proven" >&2; status=1; }
+
 # scripts/ci-stale-base.sh: a run whose merge is on main's tip passes; one
 # behind it passes with a warning when no file is in common, and fails
 # naming the files and what to do when one is; one it cannot compare
