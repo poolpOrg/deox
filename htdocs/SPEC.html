@@ -6056,9 +6056,13 @@ information asked for in <code>$DEOX_CFLAGS</code> (<code>-g</code>) of a build 
 a debug one names the build's own directory <code>deox-build</code> and the
 working directory <code>.</code>: the generated C it was compiled from is not
 kept. However debug information is asked for (<code>-g</code>, <code>-g -trimpath</code>,
-<code>-g</code> in <code>$DEOX_CFLAGS</code>), one key of the cache holds one content: two
-builds that compile an object of one key write the same bytes
-(TestDebugObjectsOneContent, #2417). On macOS the linker signs a
+<code>-g</code> in <code>$DEOX_CFLAGS</code>), and in a build that asks for none, one key of
+the cache holds one content: two builds that compile an object of one
+key write the same bytes (TestDebugObjectsOneContent, #2417). That
+holds for what is kept beside the objects too: the LLVM backend's
+bitcode of the C unit and its hardening probe's IR are compiled from
+standard input, which names no directory, and a frame report names
+its source without the directory it was compiled in (#2453). On macOS the linker signs a
 program under the name of the file it writes, so
 the driver has it write <code>a.out</code> and moves the file into place, and
 the comparison holds there too (docs/macos.md).</li>
