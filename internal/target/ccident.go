@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -58,6 +60,14 @@ var (
 // time for each shim and choice of Xcode, kept in the cache directory:
 // a warm process reads the answer there and runs none, and a compiler
 // that is no shim runs none (#2205).
+//
+// The SDK, which holds the system's headers and libraries, is chosen
+// apart from the compiler: by $SDKROOT, which clang reads, and for a
+// shim by the SDKs of the Xcode it runs from, the one xcrun picks for
+// it (--sdk NAME, or the macOS SDK). An Xcode or SDK update changes
+// them under the same compiler; so the identity adds each such SDK's
+// path, its version and when its settings were written (sdkIdentity),
+// read with no process (#2426).
 func CCIdentity(cc string) string {
 	ccPathMu.Lock()
 	path, ok := ccPaths[cc]
@@ -83,6 +93,9 @@ func CCIdentity(cc string) string {
 			xcrun, tool = shimOf(real)
 		}
 	}
+	if root := os.Getenv("SDKROOT"); root != "" {
+		id += "\x00SDKROOT " + sdkIdentity(root)
+	}
 	if xcrun != "" {
 		behind := shimRuns(xcrun, tool)
 		if behind == "" {
@@ -91,8 +104,102 @@ func CCIdentity(cc string) string {
 			return id + "\x00xcrun: no " + tool
 		}
 		id += "\x00" + fileIdentity(behind)
+		for _, sdk := range xcodeSDKs() {
+			id += "\x00SDK " + sdkIdentity(sdk)
+		}
 	}
 	return id
+}
+
+// sdkIdentity is the SDK at dir, its links followed (MacOSX.sdk names
+// MacOSX15.2.sdk), with the version its SDKSettings.json gives and when
+// that file was last written: an SDK replaced in place, by an update of
+// the Command Line Tools, writes it again.
+func sdkIdentity(dir string) string {
+	id := dir
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		id = real
+	}
+	settings := filepath.Join(id, "SDKSettings.json")
+	st, err := os.Stat(settings)
+	if err != nil {
+		settings = filepath.Join(id, "SDKSettings.plist")
+		st, err = os.Stat(settings)
+	}
+	if err != nil {
+		return id + " (no settings)"
+	}
+	version := "?"
+	if b, err := os.ReadFile(settings); err == nil {
+		if m := sdkVersion.FindSubmatch(b); m != nil {
+			version = string(m[1]) + string(m[2])
+		}
+	}
+	return fmt.Sprintf("%s %s %d", id, version, st.ModTime().UnixNano())
+}
+
+// sdkVersion finds the SDK's version in SDKSettings.json, or in the
+// plist where there is no JSON.
+var sdkVersion = regexp.MustCompile(`"Version"\s*:\s*"([^"]+)"|<key>Version</key>\s*<string>([^<]+)</string>`)
+
+// developerDir is the Xcode a shim runs from, as xcrun finds it:
+// $DEVELOPER_DIR, else what xcode-select's link names, else the first of
+// the defaults that is there; the developer directory within an
+// Xcode.app. "" where there is none.
+func developerDir() string {
+	d := os.Getenv("DEVELOPER_DIR")
+	if d == "" && xcodeSelectLink != "" {
+		d, _ = os.Readlink(xcodeSelectLink)
+	}
+	if d == "" {
+		for _, x := range xcodeDefaults {
+			if x != "" && exists(x) {
+				d = x
+				break
+			}
+		}
+	}
+	if d == "" {
+		return ""
+	}
+	if inner := filepath.Join(d, "Contents", "Developer"); exists(inner) {
+		return inner
+	}
+	return d
+}
+
+// xcodeSDKs are the SDKs of the developer directory a shim runs from:
+// each platform's in an Xcode, the Command Line Tools' own, each once
+// by its real path, sorted. Every one is in the key, whichever a build
+// uses: the key is the compiler's, and the --sdk a compile passes is in
+// its flags.
+func xcodeSDKs() []string {
+	dev := developerDir()
+	if dev == "" {
+		return nil
+	}
+	var dirs []string
+	for _, pattern := range []string{
+		filepath.Join(dev, "Platforms", "*.platform", "Developer", "SDKs", "*.sdk"),
+		filepath.Join(dev, "SDKs", "*.sdk"),
+	} {
+		m, _ := filepath.Glob(pattern)
+		dirs = append(dirs, m...)
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, d := range dirs {
+		real := d
+		if r, err := filepath.EvalSymlinks(d); err == nil {
+			real = r
+		}
+		if !seen[real] {
+			seen[real] = true
+			out = append(out, real)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // fileIdentity is the file at path, its links followed, with its size
@@ -115,9 +222,10 @@ func fileIdentity(path string) string {
 // name and directory, with no process and no read of the file. For
 // xcrun the question is `xcrun --find clang`, without the --sdk the
 // compile passes: clang comes from the toolchain, not the SDK, in the
-// Xcodes of today, and the SDK is in the key through the flags; were
-// a platform to carry a clang of its own again, the twin would be
-// `xcrun --sdk SDK --find clang`.
+// Xcodes of today; the SDK's name is in the key through the flags, and
+// its path and version through xcodeSDKs. Were a platform to carry a
+// clang of its own again, the twin would be `xcrun --sdk SDK --find
+// clang`.
 func shimOf(path string) (xcrun, tool string) {
 	base := filepath.Base(path)
 	if base == "xcrun" {
