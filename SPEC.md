@@ -6413,8 +6413,11 @@ docs/mobile.md's later steps.
   lone file, the standard library's under `deox/std`, and the
   directory the generated C is compiled in is `.`. A debugger started
   at the module's root finds the sources, and a panic trace names them
-  from there (`./main.dx:12`). The driver's tests build one program in two
-  directories with two caches for each backend and compare. Debug
+  from there (`./main.dx:12`). That holds wherever the cache lies,
+  under the directory the build runs in too: its directories are `.`
+  as well, not a path relative to it (#2503). The driver's tests build
+  one program in two directories with two caches for each backend, and
+  in one directory with two caches under it, and compare. Debug
   information asked for in `$DEOX_CFLAGS` (`-g`) of a build that is not
   a debug one names the build's own directory `deox-build` and the
   working directory `.`: the generated C it was compiled from is not

@@ -155,3 +155,73 @@ func TestReproducibleBuilds(t *testing.T) {
 		}
 	}
 }
+
+// TestReproducibleCacheInside: a -g -trimpath build names no cache,
+// wherever it lies. Under the build directory, ./CACHE-A against
+// ./CACHE-B, the runtime's compile directory and file were named in
+// the line table by their path relative to it, since -trimpath's map
+// of the directory the compiler ran in came after the cache's own maps
+// and the last map that matches wins (#2503). The cache is given
+// absolute and relative, on both backends; the executables are the
+// same bytes, and neither holds a cache's name.
+func TestReproducibleCacheInside(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("two debug builds of each backend: skipped with -short")
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backends := []string{"c"}
+	if _, err := llvmClang(); err == nil {
+		backends = append(backends, "llvm")
+	}
+	for _, backend := range backends {
+		for _, rel := range []bool{false, true} {
+			name := backend + "/absolute"
+			if rel {
+				name = backend + "/relative"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				if err := os.WriteFile(filepath.Join(dir, "prog.dx"), []byte(reproProgram), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				build := func(cache, out string) []byte {
+					t.Helper()
+					if !rel {
+						cache = filepath.Join(dir, cache)
+					}
+					cmd := exec.Command(driver(t), "build", "-backend="+backend, "-g", "-trimpath", "-o", out, "prog.dx")
+					cmd.Dir = dir
+					cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std)
+					if msg, err := cmd.CombinedOutput(); err != nil {
+						t.Fatalf("deox build -g -trimpath with DEOX_CACHE=%s: %v\n%s", cache, err, msg)
+					}
+					bin, err := os.ReadFile(out)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return bin
+				}
+				a := build("trim-cache-a", filepath.Join(dir, "a"))
+				b := build("trim-cache-b", filepath.Join(dir, "b"))
+				for _, c := range []string{"trim-cache-a", "trim-cache-b"} {
+					for _, bin := range [][]byte{a, b} {
+						if bytes.Contains(bin, []byte(c)) {
+							t.Errorf("an executable names its cache, %s", c)
+						}
+					}
+				}
+				if bytes.Contains(a, []byte(dir)) {
+					t.Errorf("the executable holds the directory it was built in")
+				}
+				if !bytes.Equal(a, b) {
+					t.Errorf("builds with two caches under the build directory differ (%d and %d bytes)\n%s", len(a), len(b), describeDiff(a, b))
+				}
+			})
+		}
+	}
+}
