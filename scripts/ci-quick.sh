@@ -798,6 +798,10 @@ eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|
 eval "$(grep -E '^secret_tests=' scripts/test.sh)"
 # The fast job's tests that main's arm64 job leaves out (job_fast's -skip).
 eval "$(grep -E '^(ct_msan|crypto_frames|cpu_kernels)=' scripts/test.sh)"
+# The driver's shard weights and test.sh's reader of a go test -v log's
+# times, for weights_note.
+eval "$(grep -E '^driver_weights=' scripts/test.sh)"
+eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
 arm64=${QUICK_ARM64:-0}
 
 # arm64_takes PKG: whether main's arm64 job runs PKG's tests (fast's).
@@ -926,6 +930,32 @@ test_failure() {
 	echo "$out"
 }
 
+# weights_note LOG: each driver test (cmd/deox) of an edited run's LOG
+# that held its run 30 s or more (test.sh's test_times) and has no
+# weight in driver_weights, the floor of stale_weights' "has no weight":
+# a warning on the pull request that adds it, with the entry to add, in
+# place of a warning on main's first run after the merge and the bot's
+# refresh issue (#2427, #2432). An annotation, a line of the step's
+# summary, and a line of QUICK_WEIGHTS ($RUNNER_TEMP/quick-weights.txt),
+# which ci.yml hands to "all checks" to say again. Not a red: this
+# runner's pace is not a shard's, and main's weights step stays the
+# check.
+# shellcheck disable=SC2154 # driver_weights is set by the eval of test.sh's above
+weights_note() {
+	local name secs line out=${QUICK_WEIGHTS:-${RUNNER_TEMP:-/tmp}/quick-weights.txt}
+	test_times "$1" | while read -r name secs; do
+		secs=$(printf '%.0f' "$secs")
+		[ "$secs" -ge 30 ] || continue
+		[[ " $driver_weights " == *" $name="* ]] && continue
+		grep -q "^$name took " "$out" 2> /dev/null && continue
+		line="$name took $secs s in this pull request's edited run (quick unit ${QUICK_SHARD:-1/1}) and has no driver weight: add $name=$secs to driver_weights in scripts/test.sh, in its place by weight, so the driver's shards do not deal it at 3 and main's weights step does not warn"
+		echo "$line" >> "$out"
+		echo "::warning title=driver weights::$line" >&2
+		[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+	done
+	return 0
+}
+
 # go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
 # which fails on a skip ALLOW does not match, and every skip listed in
 # the job's summary under KIND: a skipped test does not pass unseen.
@@ -992,6 +1022,10 @@ go_test() {
 		grep -qE -- "^ *--- SKIP: $q " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$q: " <<< "$skipped")" && continue
 		fail_run "$kind: $t did not pass here: it failed, skipped, or did not run"
 	done
+	# A weightless driver test this long (weights_note).
+	if [[ $kind == edited* ]] && [ "$1" = ./cmd/deox ]; then
+		weights_note "$log"
+	fi
 	# The log, for arm64_fixtures to read each subtest's line in.
 	last_log=
 	cp "$log" "$edited_state/last.log" 2> /dev/null && last_log=$edited_state/last.log

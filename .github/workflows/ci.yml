@@ -543,6 +543,16 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           QUICK_SHARD: ${{ matrix.shard }}
+      # An edited driver test of 30 s or more with no weight in
+      # driver_weights (scripts/ci-quick.sh, weights_note): its line, for
+      # "all checks" to say again where authors and the leader read.
+      - if: ${{ always() && matrix.part == 'unit' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quick-weights-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/quick-weights.txt
+          if-no-files-found: ignore
+          retention-days: 1
 
   # quick's lint part (scripts/ci-quick.sh lint: deox fmt on the changed
   # files, the lists the scripts keep in agreement, ci-quick-test), as a
@@ -2631,6 +2641,28 @@ jobs:
     # 5-minute timeout on 15 December, #1816).
     timeout-minutes: 2
     steps:
+      # The quick unit shares' weightless driver tests (weights_note in
+      # scripts/ci-quick.sh): a warning here and a line of the verdict's
+      # summary, not a red. None is no artifact, and no line.
+      - name: The driver weights this change's tests need
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: quick-weights-*
+          path: ${{ runner.temp }}/quick-weights
+      # Never a red, nor a skip of the verdict's steps below: both
+      # steps go on on error.
+      - name: The driver weights, said
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        run: |
+          [ -d "$RUNNER_TEMP/quick-weights" ] || exit 0
+          # One artifact's own folder each (or the folder itself for one).
+          find "$RUNNER_TEMP/quick-weights" -name quick-weights.txt -exec cat {} + | sort -u | while IFS= read -r line; do
+            echo "::warning title=driver weights::$line"
+            printf '%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+          done
       # Never skipped: GitHub counts a skipped required check as passed,
       # and on 7 December #1051 merged on its draft run's skipped
       # "all checks" while the real run had not started. A draft's

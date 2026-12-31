@@ -721,6 +721,41 @@ for want in 'rc=0' '::warning title=the driver.s shard weights drift::TestSlow t
 done
 grep -q '^::error' <<< "$got" && { echo "FAIL: stale_weights fails on a drift alone: $got" >&2; status=1; }
 grep -qE 'TestOK|TestNear' <<< "$got" && { echo "FAIL: stale_weights flags TestOK (25 s, 24) or TestNear (43 s, 21: under 30 s apart): $got" >&2; status=1; }
+# ci-quick.sh's weights_note: an edited driver test of 30 s or more
+# with no weight is a warning, a summary line and a QUICK_WEIGHTS line
+# naming the entry to add, once; a weighted or short one is none; a
+# parallel test counts its subtests over the CPUs (test_times).
+printf -- '--- PASS: TestNewSlow (41.40s)\n--- PASS: TestWebJSPI (300.00s)\n--- PASS: TestShort (29.00s)\n--- PASS: TestPar (0.01s)\n    --- PASS: TestPar/a (70.00s)\n    --- PASS: TestPar/b (70.00s)\nok  \tx\t1s\n' > "$tmp/wn.log"
+rm -f "$tmp/wn.txt" "$tmp/wn.sum"
+# shellcheck disable=SC2034 # driver_weights is read by the eval'd weights_note
+got=$( (eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
+	eval "$(sed -n '/^weights_note() {/,/^}/p' scripts/ci-quick.sh)"
+	driver_weights='TestWebJSPI=263 TestCWords=32'
+	for _ in 1 2; do
+		WEIGHTS_PARALLEL=4 QUICK_WEIGHTS=$tmp/wn.txt GITHUB_STEP_SUMMARY=$tmp/wn.sum QUICK_SHARD=3/8 weights_note "$tmp/wn.log"
+	done) 2>&1)
+for want in "::warning title=driver weights::TestNewSlow took 41 s in this pull request's edited run (quick unit 3/8) and has no driver weight: add TestNewSlow=41 to driver_weights in scripts/test.sh" \
+	"::warning title=driver weights::TestPar took 35 s"; do
+	grep -qF -- "$want" <<< "$got" || { echo "FAIL: weights_note lacks '$want': $got" >&2; status=1; }
+done
+if [ "$(grep -c . "$tmp/wn.txt" 2> /dev/null)" != 2 ] || ! grep -q '^TestNewSlow took 41 s' "$tmp/wn.txt" || ! grep -q '^TestPar took 35 s' "$tmp/wn.txt"; then
+	echo "FAIL: weights_note's QUICK_WEIGHTS is not one line each for TestNewSlow and TestPar: $(cat "$tmp/wn.txt" 2> /dev/null)" >&2
+	status=1
+fi
+grep -qF 'add TestNewSlow=41 to driver_weights' "$tmp/wn.sum" 2> /dev/null || { echo "FAIL: weights_note's line is not in the step's summary" >&2; status=1; }
+if grep -qE 'TestWebJSPI|TestShort' <<< "$got"; then
+	echo "FAIL: weights_note names a weighted test or one under 30 s: $got" >&2
+	status=1
+fi
+# go_test notes the edited runs of cmd/deox, and ci.yml carries the
+# notes to "all checks".
+# shellcheck disable=SC2016 # the text grepped for is ci-quick.sh's code
+sed -n '/^go_test() {/,/^}/p' scripts/ci-quick.sh | grep -qF 'weights_note "$log"' || { echo "FAIL: go_test does not call weights_note" >&2; status=1; }
+# shellcheck disable=SC2016 # the text grepped for is the workflow's
+if ! grep -qF 'name: quick-weights-${{ strategy.job-index }}' .github/workflows/ci.yml || ! grep -qF 'pattern: quick-weights-*' .github/workflows/ci.yml; then
+	echo "FAIL: ci.yml does not carry quick's quick-weights artifacts to all checks" >&2
+	status=1
+fi
 # The shard's pace: every test half again as slow, and one at 2.05
 # times its weight raw (0886093eb's TestUIFocusBrowser, 76 s against 37
 # on a shard at 1.46), passes; the same test with the shard at pace 1
