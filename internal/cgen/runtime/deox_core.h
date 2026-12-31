@@ -739,6 +739,7 @@ struct dx_pad;
 /* A panic's cleanup: a collection whose member's drop panicked is over,
  * unless its pad, on the list pads heads, ends it (deox_core.c). */
 void dx_collect_unwound(struct dx_pad *pads);
+void dx_collect_over(void);
 
 /* The cells of recursive values whose last count went while another
  * cell was being freed: freed by the outermost release, one after

@@ -133,7 +133,11 @@ type effectsPass struct {
 	// to check once the effects are known (fneffects.go).
 	closures map[*ast.FuncLit]*effectFunc
 	insts    []instantiation
-	convs    []conversion
+	// generic, every call of a generic function with its type
+	// arguments: noPanicReach resolves the bound calls of the
+	// @nopanic ones to the type's own methods (#2418).
+	generic []instantiation
+	convs   []conversion
 }
 
 // body is what the function or the closure runs, as walkChildren
@@ -684,6 +688,18 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 	switch ci.Kind {
 	case CallValue:
 		e.valueCall(ef, x)
+		// What it passes the value to call is called during the call,
+		// as what a function's call passes is (#2418: f(double) in a
+		// @nopanic function did not count double at all).
+		e.passes(ef, x, ci)
+		for _, a := range ci.Args {
+			if id, ok := unparenExpr(a).(*ast.Ident); a != nil && ok && e.c.info.Uses[id] == types.Object(ef.fd.obj) {
+				// A recursion through a value whose frames the bound
+				// cannot count on each level (#2418).
+				ef.trap(a.Pos(), fmt.Sprintf("passes itself to %s, a function value, and the stack its call takes on each level of the recursion is not known", operandText(x.Fun)),
+					"pass it to a named function, or write the recursion as a loop")
+			}
+		}
 		return
 	case CallBuiltin:
 		if ci.Builtin == "copy" && ci.Recv != nil {
@@ -719,6 +735,9 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 		}
 	}
 	e.passes(ef, x, ci)
+	if ci.Fn != nil && (len(ci.Binds) > 0 || len(e.recvBinds(ci, nil)) > 0) {
+		e.generic = append(e.generic, instantiation{ef: ef, call: x, ci: ci})
+	}
 	if ci.Fn != nil && len(ci.Binds) > 0 {
 		for tp := range ci.Binds {
 			if markerEffects(tp) != 0 {

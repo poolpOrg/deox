@@ -2,6 +2,7 @@
 // register map reached through volatile.Regs, and the level 1 table that mmu_on maps the first
 // two GiB with, device memory and then RAM, before it turns the MMU on
 // with inline assembly (docs/asm.md).
+import "runtime"
 import "volatile"
 
 /// The PL011's flag register.
@@ -126,13 +127,24 @@ extern "c" fn _start() asm {
 }
 
 /// The timer's entry, which the vector of an interrupt taken at EL1
-/// branches to: the registers a function under C's convention may
-/// change are saved, the handler is called, they are restored, and
-/// eret goes back to what was interrupted.
+/// branches to. x0 and x1 go on the interrupted stack, sixteen bytes,
+/// and the rest on the handler's own (kernel.dx's irq_stack, #2447):
+/// the registers a function under C's convention may change, the
+/// interrupted stack pointer in x0's slot and, in x1's,
+/// the limit runtime.dx_interrupt_enter returns, which makes the
+/// handler's stack the one on_timer's checks see; the handler is
+/// called, the limit and the registers are put back, the interrupted
+/// stack taken again, and eret goes back to what was interrupted.
 extern "interrupt" fn timer_entry() asm {
     arm64 {
+        "stp x0, x1, [sp, #-16]!"
+        "mov x0, sp"
+        "adrp x1, {irq}"
+        "add x1, x1, :lo12:{irq}"
+        "add x1, x1, #{irq_bytes}"
+        "mov sp, x1"
         "sub sp, sp, #544"
-        "stp x0, x1, [sp, #0]"
+        "str x0, [sp, #0]"
         "stp x2, x3, [sp, #16]"
         "stp x4, x5, [sp, #32]"
         "stp x6, x7, [sp, #48]"
@@ -154,8 +166,13 @@ extern "interrupt" fn timer_entry() asm {
         "stp q26, q27, [sp, #448]"
         "stp q28, q29, [sp, #480]"
         "stp q30, q31, [sp, #512]"
+        "adrp x0, {irq}"
+        "add x0, x0, :lo12:{irq}"
+        "bl {enter}"
+        "str x0, [sp, #8]"
         "bl {handler}"
-        "ldp x0, x1, [sp, #0]"
+        "ldr x0, [sp, #8]"
+        "bl {leave}"
         "ldp x2, x3, [sp, #16]"
         "ldp x4, x5, [sp, #32]"
         "ldp x6, x7, [sp, #48]"
@@ -177,9 +194,15 @@ extern "interrupt" fn timer_entry() asm {
         "ldp q26, q27, [sp, #448]"
         "ldp q28, q29, [sp, #480]"
         "ldp q30, q31, [sp, #512]"
-        "add sp, sp, #544"
+        "ldr x0, [sp, #0]"
+        "mov sp, x0"
+        "ldp x0, x1, [sp], #16"
         "eret"
         handler = sym(on_timer)
+        irq = sym(irq_stack)
+        irq_bytes = const(irq_stack_bytes)
+        enter = sym(runtime.dx_interrupt_enter)
+        leave = sym(runtime.dx_interrupt_leave)
     }
 }
 

@@ -178,11 +178,17 @@ func build(o Options) error {
 	// runtime's frames within that half (#2358, internal/framesplit), as
 	// for none: a task's stack is linear memory beside the heap.
 	margin := framesplit.FreeMargin(base)
+	// One value for every flag the compile passes, which the object's
+	// name and the memo of splits are keyed by too: a flag added to the
+	// command is in the key (#2418). The rest is where the files are.
+	// -fstack-usage on base: the runtime's compile below reads its
+	// report too (CheckObject).
 	base = append(base, "-fstack-usage")
+	cflags := append(append([]string{}, base...), "-ffreestanding", "-fno-builtin")
 	measured, out, err := framesplit.Measure(func(text string) string {
-		return framesplit.ObjectName(tmp, "prog", clang, base, text)
-	}, framesplit.WriteTo(filepath.Join(tmp, "prog.c")), o.C, margin, framesplit.Compiler{CC: clang, Args: base, Target: t.String()}, func(obj, _ string) (string, error) {
-		args := append(append([]string{}, base...), "-ffreestanding", "-fno-builtin", "-c", filepath.Join(tmp, "prog.c"), "-o", obj)
+		return framesplit.ObjectName(tmp, "prog", clang, cflags, text)
+	}, framesplit.WriteTo(filepath.Join(tmp, "prog.c")), o.C, margin, framesplit.Compiler{CC: clang, Args: cflags, Target: t.String()}, func(obj, _ string) (string, error) {
+		args := append(append([]string{}, cflags...), "-c", filepath.Join(tmp, "prog.c"), "-o", obj)
 		b, err := exec.Command(clang, args...).CombinedOutput()
 		return string(b), err
 	}, framesplit.SplitC)

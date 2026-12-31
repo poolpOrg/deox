@@ -1231,7 +1231,9 @@ runtime:
 - **The red zone.** A function called normally owns the zone below
   its own stack pointer. An interrupt entry needs the code it
   interrupts to have been built without one, which is the
-  freestanding targets' flag, not this function's.
+  freestanding targets' doing, not this function's: `-mno-red-zone`
+  for the C units, and `noredzone` on every function of the LLVM
+  backend's IR, which a flag of clang's does not reach (#2479).
 - **No debug information.** No `#line`, `.loc` or `.cfi` reaches a
   top-level assembly; a debugger sees the symbol and no source lines
   unless the template writes the directives.
@@ -1494,11 +1496,17 @@ Each step is one pull request, with its tests.
 
    *The last part is done:* each kernel takes timer interrupts through
    an entry written in deox. `timer_entry` in each boot_ARCH.dx is an
-   `extern "interrupt"` function: it saves the registers a function
-   under C's convention may change, the vector and floating-point ones
-   among them since the handler is compiled code that may use them,
-   calls the handler by `sym`, restores them and returns as the
-   architecture returns from an interrupt. The handler, `on_timer` in
+   `extern "interrupt"` function: it moves to a stack of its own, the
+   kernel's `irq_stack`, leaving on the interrupted one only the two or
+   three registers it needs for the move. There it saves the registers a
+   function under C's convention may change, the vector and
+   floating-point ones among them since the handler is compiled code that
+   may use them. It calls the handler by `sym` between
+   `runtime.dx_interrupt_enter` and `runtime.dx_interrupt_leave`, which
+   give the handler's checks that stack's limit (docs/freestanding.md,
+   "An interrupt's stack", #2447). Then it restores them, takes the
+   interrupted stack back and returns as the architecture returns from
+   an interrupt. The handler, `on_timer` in
    kernel.dx, is an exported deox function: it counts the interrupt
    and has the machine raise the next. main takes three and goes on.
    - **riscv64**: `stvec` points at the entry, and the firmware raises

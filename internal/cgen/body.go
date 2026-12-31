@@ -3159,7 +3159,11 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	}
 	if sig.Extern == "" {
 		// A closure value with no environment: the code is a thunk that
-		// drops the environment argument and calls the function.
+		// drops the environment argument and calls the function, its
+		// unchecked body where it is a face (nopanic.go).
+		if g.faceFor(x) == f {
+			return fmt.Sprintf("(%s){ NULL, %s, NULL }", g.cType(sig), g.faceThunk(f, sig, true))
+		}
 		return fmt.Sprintf("(%s){ NULL, %s, NULL }", g.cType(sig), g.plainThunk(inst, f, sig, true))
 	}
 	if name, ok := g.callbacks[inst]; ok {
@@ -6653,6 +6657,8 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	outer := g.fn
 	fs := newFnState(outer.inst)
 	fs.scrub, fs.closureMark = scrub, scrub
+	// A face's body, the call's bound counting it (nopanic.go).
+	fs.noPanic = !scrub && g.faceLit(lit)
 	// What a closure reaches is not inferred: it may park.
 	fs.parks = true
 	g.begin(fs, outer.file, lit.Pos())

@@ -38,10 +38,13 @@ type DepCache struct {
 	skip  string   // a directory whose files are never a dependency: the build's own
 	named []string // the files the flags name, known before a compile reads them
 	dirs  []string // the directories the flags search, in their order (Dirs)
+	env   string   // the compiler's include variables, as set (IncludeEnv)
 
-	mu     sync.Mutex
-	hashes map[string]string // path to sha256, "" for a file that cannot be read
-	used   map[string]bool   // the files of every set this build took or made
+	mu        sync.Mutex
+	hashes    map[string]string   // path to sha256, "" for a file that cannot be read
+	sums      map[string]setSum   // a recorded set's files, as its manifest line holds them, to their digest this build
+	manifests map[string][]depSet // a manifest's text to its sets, parsed once a build
+	used      map[string]bool     // the files of every set this build took or made
 }
 
 // ManifestSets is how many dependency sets a manifest keeps, the newest
@@ -58,9 +61,27 @@ const manifestHead = "deox deps 1"
 // whose source is already in key1). named are the files the compiler's
 // flags name (-include x.h, a profile), which a compile is checked
 // against by their bytes before and after it (Begin).
+//
+// The compiler's include variables (IncludeEnv), as this process has
+// them, are in every set's digest: a set recorded under other values is
+// a miss, since the same files found again say nothing of a header the
+// directories they add now put ahead of one.
 func NewDepCache(cache, skip string, named ...string) *DepCache {
-	return &DepCache{dir: filepath.Join(cache, "deps"), skip: skip, named: named, hashes: map[string]string{}, used: map[string]bool{}}
+	var env strings.Builder
+	for _, v := range IncludeEnv {
+		if val := os.Getenv(v); val != "" {
+			fmt.Fprintf(&env, "%s=%s\x00", v, val)
+		}
+	}
+	return &DepCache{dir: filepath.Join(cache, "deps"), skip: skip, named: named, env: env.String(), hashes: map[string]string{}, sums: map[string]setSum{}, manifests: map[string][]depSet{}, used: map[string]bool{}}
 }
+
+// IncludeEnv are the variables gcc and clang read, for C, as more
+// directories to search for a header: CPATH's as -I's after the flags'
+// own, C_INCLUDE_PATH's as -isystem's after theirs. Either set is a
+// reason to key objects by what their compiles read (#2426): their
+// values are in no key of the cache's.
+var IncludeEnv = []string{"CPATH", "C_INCLUDE_PATH"}
 
 // changeSlack is how long before a compile's start a file's change
 // still counts as during it: a system stamps a file's times from a
@@ -192,13 +213,24 @@ func (d *DepCache) Begin() Compile {
 // when none does, or no object was placed for it.
 func (d *DepCache) Object(objDir, key1, ext string) string {
 	for _, set := range d.sets(key1) {
-		digest, ok := d.digest(set.files)
+		digest, ok := d.setDigest(set)
 		if !ok || digest != set.digest {
 			continue
 		}
 		obj := filepath.Join(objDir, key1+"-"+digest+ext)
 		if st, err := os.Stat(obj); err == nil && st.Size() > 0 {
-			d.use(set.files)
+			d.mu.Lock()
+			seen := d.sums[set.line].used
+			if !seen {
+				m := d.sums[set.line]
+				m.used = true
+				d.sums[set.line] = m
+			}
+			d.mu.Unlock()
+			if !seen {
+				// Once a build for a set's files (setDigest).
+				d.use(set.files)
+			}
 			return obj
 		}
 	}
@@ -309,6 +341,36 @@ func DepFlags(depfile string) []string {
 type depSet struct {
 	digest string
 	files  []string
+	line   string // the files as the manifest's line holds them, "" for a set not read from one
+}
+
+// setSum is what digest made of a set's files.
+type setSum struct {
+	digest string
+	ok     bool
+	used   bool // its files noted as read by the build (use)
+}
+
+// setDigest is digest of a recorded set's files, made once a build for
+// each list of them: a build's units mostly read one set, the same few
+// hundred headers and a thousand absent names, and each unit's lookup
+// digested it again (#2426, part 2's measure). The files' hashes are
+// the build's (hash), so the same list has the same digest all build.
+func (d *DepCache) setDigest(set depSet) (string, bool) {
+	if set.line == "" {
+		return d.digest(set.files)
+	}
+	d.mu.Lock()
+	m, ok := d.sums[set.line]
+	d.mu.Unlock()
+	if ok {
+		return m.digest, m.ok
+	}
+	digest, sumOK := d.digest(set.files)
+	d.mu.Lock()
+	d.sums[set.line] = setSum{digest: digest, ok: sumOK}
+	d.mu.Unlock()
+	return digest, sumOK
 }
 
 // digest is the digest of files' contents, sorted by path: false when one
@@ -316,13 +378,19 @@ type depSet struct {
 // match.
 func (d *DepCache) digest(files []string) (string, bool) {
 	h := sha256.New()
+	if d.env != "" {
+		fmt.Fprintf(h, "env %s\x00", d.env)
+	}
+	// The bytes "PATH\x00SUM\x00" each, into one buffer and hashed whole.
+	var buf []byte
 	for _, f := range files {
 		sum := d.hash(f)
 		if sum == "" {
 			return "", false
 		}
-		fmt.Fprintf(h, "%s\x00%s\x00", f, sum)
+		buf = append(append(append(append(buf, f...), 0), sum...), 0)
 	}
+	h.Write(buf)
 	return hex.EncodeToString(h.Sum(nil))[:32], true
 }
 
@@ -465,7 +533,21 @@ func (d *DepCache) sets(key1 string) []depSet {
 	if err != nil {
 		return nil
 	}
-	return parseManifest(data)
+	// Parsed once a build for each text: a build's units mostly hold the
+	// same set, and parsing it for each was, after the digest, most of
+	// a lookup's cost (#2426, part 2's measure).
+	text := string(data)
+	d.mu.Lock()
+	sets, ok := d.manifests[text]
+	d.mu.Unlock()
+	if ok {
+		return sets
+	}
+	sets = parseManifest(data)
+	d.mu.Lock()
+	d.manifests[text] = sets
+	d.mu.Unlock()
+	return sets
 }
 
 // parseManifest reads a manifest: its head line, then a set a line, a
@@ -487,7 +569,7 @@ func parseManifest(data []byte) []depSet {
 		if len(fields) < 1 || len(fields[0]) != 32 {
 			return nil
 		}
-		sets = append(sets, depSet{digest: fields[0], files: fields[1:]})
+		sets = append(sets, depSet{digest: fields[0], files: fields[1:], line: line[len(fields[0]):]})
 	}
 	return nil
 }

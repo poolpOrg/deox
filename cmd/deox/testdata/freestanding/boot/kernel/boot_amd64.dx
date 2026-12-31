@@ -3,6 +3,8 @@
 // (docs/asm.md), and this file the driver. The page tables the boot
 // code identity-maps the first GiB with are here.
 
+import "runtime"
+
 /// Writes v to an I/O port.
 fn port_out8(port: u16, v: u8) {
     unsafe {
@@ -169,15 +171,26 @@ extern "c" fn _start() asm {
 /// The interrupt gates: 256 of 16 bytes. Only the timer's, 32, is set.
 @align(16) @export("boot_idt") let mut boot_idt: [512]u64 = [512]u64{}
 
-/// The timer's entry, which gate 32 names: the registers a function
-/// under C's convention may change are saved, the vector registers
-/// among them, the handler is called, they are restored, and iretq
-/// goes back to what was interrupted. The CPU aligned the stack before
-/// it pushed its five words, and nine more make it a multiple of 16.
+/// The timer's entry, which gate 32 names. The CPU pushed its five
+/// words on the interrupted stack, and rax and rcx go there too; the
+/// rest goes on the handler's own stack (kernel.dx's irq_stack, #2447):
+/// the interrupted stack pointer, the registers a function under C's
+/// convention may change, the vector registers among them, and the
+/// limit runtime.dx_interrupt_enter returns, which makes the handler's
+/// stack the one on_timer's checks see. Its top is 16-aligned and
+/// eight pushes and fxsave's 512 bytes keep it so at each call. The
+/// handler is called, the limit and the registers are put back, the
+/// interrupted stack taken again, and iretq goes back to what was
+/// interrupted.
 extern "interrupt" fn timer_entry() asm {
     amd64 {
         "push rax"
         "push rcx"
+        "mov rax, rsp"
+        "lea rcx, [rip + {irq}]"
+        "add rcx, {irq_bytes}"
+        "mov rsp, rcx"
+        "push rax"
         "push rdx"
         "push rsi"
         "push rdi"
@@ -188,7 +201,14 @@ extern "interrupt" fn timer_entry() asm {
         "sub rsp, 512"
         "fxsave [rsp]"
         "cld"
+        "lea rdi, [rip + {irq}]"
+        "call {enter}"
+        "push rax"
+        "sub rsp, 8"
         "call {handler}"
+        "add rsp, 8"
+        "pop rdi"
+        "call {leave}"
         "fxrstor [rsp]"
         "add rsp, 512"
         "pop r11"
@@ -198,10 +218,16 @@ extern "interrupt" fn timer_entry() asm {
         "pop rdi"
         "pop rsi"
         "pop rdx"
+        "pop rax"
+        "mov rsp, rax"
         "pop rcx"
         "pop rax"
         "iretq"
         handler = sym(on_timer)
+        irq = sym(irq_stack)
+        irq_bytes = const(irq_stack_bytes)
+        enter = sym(runtime.dx_interrupt_enter)
+        leave = sym(runtime.dx_interrupt_leave)
     }
 }
 

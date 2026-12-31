@@ -2762,7 +2762,11 @@ copying, which is what a tracing collector would be needed for.
   margin is 8 KiB, the bound is 7,936 bytes: the margin also holds what
   an interrupt's entry saves on the stack it interrupts (std's
   runtime/switch runs the rest of an interrupt on a stack of its own,
-  #2447). Everything else is checked,
+  #2447; an entry that runs a handler written in deox on a stack of its
+  own calls it between runtime.dx_interrupt_enter and
+  dx_interrupt_leave, which give the handler's checks that stack's limit,
+  and a panic between them tells the host at once and does not unwind the
+  code interrupted). Everything else is checked,
   including every closure and every function reached indirectly. Both
   backends decide by this one rule; the LLVM backend, whose frames
   hold every aggregate in memory, checks a leaf after all when its
@@ -3002,7 +3006,27 @@ recurse, but for a function that calls itself under `@bound(n)`
 bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
-`@nopanic` caller does not repeat.
+`@nopanic` caller does not repeat. A method called through an
+interface value is refused: the vtable reaches the method's own
+prologue check, which can panic, and its stack is not in the caller's
+bound; one the interface declares `@nopanic` must be called through a
+bound, which is the type's own method, per instance (§3.1, #2418).
+A method called through a bound in a generic `@nopanic` function is
+the instance's type's own: it is in the tree, its body called without
+a check and its stack in the bound, per instance (#2418).
+A function value a `@nopanic` function passes to a function of the
+tree, for a borrowed `fn` parameter or a type parameter bounded by a
+`fn` type, or to a function value it calls, runs during that call, and
+the caller's bound counts its stack on top of the callee's (#2418). A
+function, or a closure written at the call, is passed as a face that
+calls its body without a check, where the callee does nothing with the
+parameter but call it or pass it on so; otherwise it is the ordinary
+value, whose entry's check cannot fail, the stack it checks being in
+the bound. A parameter passed on is counted by the caller that passed
+it. A value whose function is not known there, a field or a variable,
+is refused, named; so is a recursion through a function value, whose
+stack on each level is not known. One under `@bound(n)` through a
+function of the tree counts the callee's chain on each level.
 Every build holds that bound to the frames the compiler made for the
 tree (above, in this section).
 The builtins that cannot panic are
@@ -5504,7 +5528,26 @@ come from and a name. `pkg-config:` asks pkg-config (`$PKG_CONFIG`, else
 `pkg-config` on `PATH`): its `--cflags` go to clang when a header is
 imported (§9) by a package that links it, and to the C compiler of each
 unit; its `--libs` go to the link. What it says is part of the build
-cache's key, so an upgraded library rebuilds. A package it does not find
+cache's key, so an upgraded library rebuilds. So are the libraries the
+link reads, as its linker finds them: each `-l` along the `-L`
+directories, `$LIBRARY_PATH`'s, the compiler's (`-print-search-dirs`)
+and the linker's own (GNU ld's script's `SEARCH_DIR`s, ld64's search
+paths), a shared library by its path and what a linker script it is
+names, and a static archive by its path, size and times, so that an
+archive replaced in place, or one put ahead of it along the
+directories, links again, and `deox run`'s record finds them again
+before it runs a program (TestStaticArchiveRebuilds, #2475). A library
+the link takes that this search does not find keeps its executable out
+of the cache, linked every time. The libraries the compiler adds of its
+own (`-lc`, `libgcc`, and glibc's `libc_nonshared.a` behind `libc.so`)
+are not searched: those that ship with the compiler (`libgcc`) are
+replaced with it, and a compiler upgraded in place, at the same path,
+changes its identity by its file's size and time (§10). A response
+file (`@FILE`, the driver's or `-Wl,`'s) is not read for libraries,
+and its link's executable is not kept. A gap, as of 31 December 2026
+(#2426): the C library's (`libc_nonshared.a`), upgraded without the
+compiler, are in no key, and the executable linked from them before
+comes back from the cache. A package it does not find
 is an error at the line, with its message and the command that installs
 the package. `framework:` is a macOS framework: on another system it is
 an error, and the line belongs in a `_darwin.dx` file (§8.5). Another
@@ -5777,7 +5820,19 @@ the importing package's directory is on the include path. A path with
 a directory part, `import "SDL3/SDL.h"`, binds the headers of that
 directory with it, since an umbrella header declares little itself. A call into
 it is a foreign call, in `unsafe`, and the library is linked with
-`link "z"` as for declarations written by hand. A binding is kept for as
+`link "z"` as for declarations written by hand. The generated C does
+not include the header: what it declares reaches each unit as the
+binding, its macros as constants and its structs with their layout, so
+an edit of the header, or of one it includes, that changes them changes
+the unit's text and so its key, and one that does not changes no object
+(TestOwnHeaderRebuilds, #2426). That holds from one `deox build`, `run`
+or `test` to the next, each of which binds a header once. A gap, as of
+31 December 2026 (#2426): a `deox repl` session and the language server
+keep a header's binding by the header's own path, size and time, below:
+the REPL builds each input with it, and the language server's
+diagnostics, hovers and completions come from it, so an edit of a
+header it includes, or one that keeps the header's size and time, is
+not seen until the session or the server starts again. A binding is kept for as
 long as the process runs, by the header's path, size and time, so a
 language server reads each header once. Where the declarations need
 editing (a pointer that is a buffer, an int that is a flag set, a
@@ -5856,7 +5911,8 @@ host calls and reads (docs/freestanding.md). An exported `@nopanic`
 function checks no stack on the way down (§6.1), so a freestanding
 `deox build` reports on standard error the stack it and its calls use
 at most below its caller, for the host to give it: an interrupt's
-handler runs on the stack it interrupts.
+handler runs on the stack it interrupts, unless its entry moves it to
+one of its own.
 The bound reported is the one the build has held to the frames the
 compiler made (§6.1).
 `deox build
@@ -6053,14 +6109,29 @@ docs/mobile.md's later steps.
   whatever the flags' order), or beside a header of the list that
   includes it by a quoted name, is a compile again too: a list holds,
   as absent, the name each header it read would have had in each
-  directory before the one it was found in. tcc, which writes no such list, is then
-  not used; `deox run`'s record holds the files of the build too.
-  A gap, as of 31 December 2026 (#2426): only the runtime's object,
-  gdb's script's and `deox test`'s runtime are kept so yet. A
-  package's units, the IR module and the C unit's bitcode are keyed by
-  the flags alone, and can still be the objects of a header before its
-  edit under flags that name a path, until #2426's second part. The
-  runtime knows when it is built that way: it tells AddressSanitizer of every move from
+  directory before the one it was found in. Every object a build keeps
+  is keyed so: each unit's, in each round of its frame measure (§6.1),
+  the runtime's, gdb's script's, `deox test`'s runtime, and the C
+  unit's bitcode, whose name the IR module's key holds. An object left
+  out of the cache is linked from the build's own directory, and the
+  executable linked from it is not kept. tcc, which writes no such
+  list, is then not used; `deox run`'s record holds the files of the
+  build too. `$CPATH` and `$C_INCLUDE_PATH`, which the compiler reads as
+  more directories to search, after the `-I` and the `-isystem` ones,
+  key objects so as well, set alone, and their values are in every
+  list's digest. A word `@FILE` of `$DEOX_CFLAGS` is a response file,
+  read by `deox` as the compiler reads one, so that the keys hold the
+  flags it holds (#2426). Which
+  compiler compiled is in every key by its file, its links followed,
+  with its size and time, and for a shim of macOS (`xcrun`, or
+  `/usr/bin`'s `cc` and `clang`) the clang `xcrun --find` names. The
+  SDK the system's headers come from is chosen apart from both, and is
+  in the keys too: `$SDKROOT`'s, and on macOS, for any compiler, each
+  SDK of the Xcode a shim runs from (`$DEVELOPER_DIR`, else
+  `xcode-select`'s) and of the Command Line Tools, the default sysroot
+  of a clang that is no shim, each by its path, its version and the
+  time of its settings, so that a build after an Xcode or SDK update
+  compiles again (#2426). The runtime knows when it is built that way: it tells AddressSanitizer of every move from
   one task's stack to another, names the stacks to its leak check so
   that what a task parked at the end still holds is not a leak, gives
   tasks four times the stack, since every frame carries red zones, and
@@ -6078,8 +6149,10 @@ docs/mobile.md's later steps.
   path and bytes, the `deox` executable's hash, the target, the mode,
   the backend and the environment a build reads (`$CC`,
   `$DEOX_CFLAGS`, `$DEOX_CLANG`, `$DEOX_SYSROOT`, `$DEOX_TCC`,
-  `$DEOX_OPENSSL_DIR`, `$PATH`, and `$DEOX_STD` with its tree's
-  content); a later run with that key execs the cached executable
+  `$DEOX_OPENSSL_DIR`, `$PATH`, `$CPATH`, `$C_INCLUDE_PATH`, macOS's
+  `$SDKROOT`, `$DEVELOPER_DIR` and `$TOOLCHAINS`, and `$DEOX_STD` with
+  its tree's content); a later run with that key execs the cached
+  executable
   without parsing anything.
   `deox repl` reads a session one input at a time (docs/repl.md):
   declarations join the session's package, statements are the body of
@@ -6326,9 +6399,13 @@ docs/mobile.md's later steps.
   a debug one names the build's own directory `deox-build` and the
   working directory `.`: the generated C it was compiled from is not
   kept. However debug information is asked for (`-g`, `-g -trimpath`,
-  `-g` in `$DEOX_CFLAGS`), one key of the cache holds one content: two
-  builds that compile an object of one key write the same bytes
-  (TestDebugObjectsOneContent, #2417). On macOS the linker signs a
+  `-g` in `$DEOX_CFLAGS`), and in a build that asks for none, one key of
+  the cache holds one content: two builds that compile an object of one
+  key write the same bytes (TestDebugObjectsOneContent, #2417). That
+  holds for what is kept beside the objects too: the LLVM backend's
+  bitcode of the C unit and its hardening probe's IR are compiled from
+  standard input, which names no directory, and a frame report names
+  its source without the directory it was compiled in (#2453). On macOS the linker signs a
   program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and
   the comparison holds there too (docs/macos.md).

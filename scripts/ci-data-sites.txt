@@ -68,6 +68,7 @@ left cmd/deox/harden_test.go TestHardenedMachO
 library cmd/deox/harden_test.go TestLandingPads
 library cmd/deox/headerkey_test.go TestEditedHeaderRebuilds
 library cmd/deox/headerkey_test.go TestHeaderEditedDuringCompile
+library cmd/deox/headerkey_test.go TestHeaderEnvRebuilds
 library cmd/deox/headerkey_test.go TestShadowingHeaderRebuilds
 left cmd/deox/ios_test.go TestIOSExamples
 library cmd/deox/layout32_test.go TestLayout32
@@ -75,6 +76,8 @@ library cmd/deox/layout32_test.go TestLayout386
 library cmd/deox/libinit_test.go TestLibInitCallsBack
 library cmd/deox/libraryboundary_test.go libraryHost
 library cmd/deox/librarysignals_test.go sigHost
+library cmd/deox/linkarchive_test.go TestDefaultLinkIsKept
+library cmd/deox/linkarchive_test.go TestStaticArchiveRebuilds
 library cmd/deox/llvmsan_test.go TestLLVMBackendIsSanitized
 library cmd/deox/main_test.go buildProgram
 library cmd/deox/main_test.go TestStdPackageInPlace
@@ -82,6 +85,7 @@ library cmd/deox/matchtrap_test.go TestForgedTagTraps
 library cmd/deox/mobile_test.go mobileLibrary
 library cmd/deox/mobile_test.go TestMobileLibrary
 library cmd/deox/optorder_test.go TestOptionOrder
+library cmd/deox/ownheader_test.go TestOwnHeaderRebuilds
 library cmd/deox/parallel_test.go TestParallelUnits
 library cmd/deox/pathnul_test.go TestPathWithNulIsRefused
 left cmd/deox/playground_browser_test.go TestPlaygroundPage
@@ -99,6 +103,7 @@ library cmd/deox/schedstats_test.go TestSchedStatsThreadSanitizer
 library cmd/deox/scopes_test.go TestScopePanicJoins
 library cmd/deox/scrubforeign_test.go TestScrubMarkKeptByForeignCall
 library cmd/deox/scrubpark_test.go TestScrubMarkFollowsTask
+library cmd/deox/sdkkey_test.go TestSDKRootRebuilds
 library cmd/deox/simd_test.go TestCPULevel
 library cmd/deox/sim_test.go buildSim
 library cmd/deox/sim_test.go TestSimSqlite
@@ -107,6 +112,7 @@ library cmd/deox/sim_test.go TestSimStdTime
 library cmd/deox/stack_test.go buildStack
 library cmd/deox/stackwrap_test.go TestStackDebugCache
 library cmd/deox/stackwrap_test.go TestStackNoPanic
+library cmd/deox/stackwrap_test.go TestNopanicBoundCall
 library cmd/deox/stackwrap_test.go TestStackNoPanicInline
 library cmd/deox/stackwrap_test.go TestStackTrace
 library cmd/deox/stackwrap_test.go TestStackUse
@@ -200,6 +206,7 @@ library internal/cgen/droppanicqueue_test.go TestDropQueuePanics
 library internal/cgen/droppanicqueue_test.go TestDropTestOnlyWhereNests
 data internal/cgen/emitstable_test.go TestEmitStable
 library internal/cgen/evalorder_test.go orderBuilds
+library internal/cgen/facekept_test.go TestFaceKeptCycle
 library internal/cgen/files_test.go filesTools
 library internal/cgen/floatstructs_test.go TestFloatStructs
 library internal/cgen/fpcontract_test.go TestNoFPContract
@@ -248,6 +255,7 @@ library internal/cgen/no128_test.go TestProgramsWithoutInt128
 library internal/cgen/no128_test.go TestWideOpsWithoutInt128
 library internal/cgen/noinline_test.go TestNoinline
 library internal/cgen/noinline_units_test.go TestNoinlineInUnits
+library internal/cgen/nopanicface_test.go TestNopanicFace
 library internal/cgen/onexitleaf_test.go TestOnexitLeaf
 library internal/cgen/operands_test.go TestOperandsEvaluated
 library internal/cgen/optniche_test.go TestOptionNicheHandles
@@ -318,6 +326,7 @@ library internal/cgen/staticbox_test.go TestStaticBoxIdentity
 library internal/cgen/staticbox_test.go TestStaticBoxSites
 library internal/cgen/stmtblock_test.go TestEscapesRawPointers
 library internal/cgen/tlslink_test.go TestTLSLinkedOnlyWhenImported
+library internal/cgen/trunccheck_test.go TestTruncatedConstantsKeepChecks
 library internal/cgen/umbrella_test.go TestUmbrellaHeader
 library internal/cgen/units_test.go TestUnitDebug
 library internal/cgen/units_test.go TestUnitParams
@@ -337,7 +346,7 @@ library internal/checker/checker_test.go var stdRoot
 library internal/checker/closurecopy_test.go TestCapturingClosureNotCopied
 left internal/checker/concurrent_test.go TestConcurrent
 library internal/checker/freshhint_test.go TestFreshHintOnlyWhereFresh
-library internal/checker/lent_test.go TestLentAgrees
+data internal/checker/lent_test.go TestLentAgrees
 library internal/checker/littypes_test.go TestLiteralTypes
 library internal/doc/doc_test.go TestCommand
 data internal/doc/doc_test.go TestDocAsks
@@ -364,13 +373,14 @@ data internal/refeval/refeval_test.go var stdRoot
 library internal/repl/packages_test.go runSessionIn
 library internal/repl/repl_test.go newSession
 library internal/repl/repl_test.go TestSave
+library internal/testrun/batch_test.go TestBatchAlignedState
 library internal/testrun/batch_test.go TestBatchEntryHostedOnly
 library internal/testrun/batch_test.go TestBatchImportedSnapshot
 library internal/testrun/batch_test.go TestBatchImportedState
 library internal/testrun/batch_test.go TestBatchPackages
 library internal/testrun/batch_test.go TestBatchProcessState
 library internal/testrun/batch_test.go TestBatchRefusal
-library internal/testrun/batch_test.go TestStdBatchState
+data internal/testrun/batch_test.go TestStdBatchState
 library internal/testrun/bindnow_test.go TestBindNow
 library internal/testrun/connectionframes_test.go TestConnectionTaskFrames
 library internal/testrun/connectionlifetimes_test.go connectionLifetimeStd

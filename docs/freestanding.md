@@ -65,6 +65,48 @@ saves vector state), and the result is an object, not an executable:
 As built (`target.FreestandingFlags`), `-mno-red-zone` is x86-64's
 alone, and `-mgeneral-regs-only` is the host's to add through
 `$DEOX_CFLAGS` (below, "Decided").
+The LLVM backend's IR unit gets the same as function attributes,
+since a flag of clang's does not reach IR: `nounwind` everywhere, and
+`noredzone` on x86-64. Without it, a leaf function kept its locals
+below the stack pointer, where an interrupt's frame is pushed (#2479;
+TestFreeIRNoRedZone reads every IR file a none/amd64 build gives
+clang, release and `-g`, and wants it on every function defined).
+
+What a host links beside the object, by mode:
+- **amd64, arm64 and riscv64:** the runtime calls no helper of the C
+  compiler's library (compiler-rt or libgcc) in any mode, nor under a
+  `$DEOX_CFLAGS` of `-Os`. The boot kernels link with `ld.lld
+  -nostdlib` and nothing else, and TestBoot builds, links and boots
+  each in release and `-g`, on both backends; `-fast` optimizes as
+  release does. `TestCoreIsFreestanding` holds the core to this at
+  `-O1`, at `-O0`, as `-g` compiles it, and at `-Os`. A 128-bit
+  number's digits are divided by 10 in 32-bit limbs unless the compiler
+  optimizes for speed: at `-O0` gcc, and clang for arm64, call
+  `__udivti3` and `__umodti3` even for the constant (#2468), and at
+  `-Os` both keep the division a call (`__udivmodti4`, `__udivti3`).
+- **arm and riscv32:** the runtime divides 64 bits through libgcc
+  (`__aeabi_uldivmod`, `__udivdi3`, ...) only in a float's digits,
+  where the soft-float arithmetic beside them (`__aeabi_dadd`, ...) is
+  libgcc's already, as below (docs/targets.md, step 7). Printing an
+  integer, in any base and with any spec, a check's panic message,
+  `strings.parse_int` and its base form, and a list's growth call none.
+  A 64-bit division by a constant is done in 32-bit arithmetic there
+  (16-bit limbs, `DX_DIGITS16`), and an overflow test is a checked
+  multiplication, so the answer does not turn on the compiler. Whether
+  a compiler expands a 64-bit division by 10 itself does turn on it:
+  CI's clang 18 calls `__aeabi_uldivmod` at `-O2` on Thumb, clang 23
+  does not. TestFreeRuntimeNoWideDivision reads every runtime function
+  of a build for each 32-bit core and chip, both backends, release and
+  `-g`, and fails on any that calls a 64-bit division helper but the
+  float's. TestFreeAsm's `fmtwide` rows link a program that prints the
+  widest integers, indexes and parses with no library, on every 32-bit
+  core that divides in hardware. The M0+, which does not, links libgcc
+  in every mode for its 32-bit divisions.
+- **A program's own code** may call the helpers on any target. A
+  `u128` or `i128` division or remainder by a value the compiler cannot
+  see is `__udivmodti4` optimized, and `__udivti3` and `__umodti3` at
+  `-g` (and their signed forms), on both backends. A host that links
+  neither library provides those, or the program does not divide so.
 
 On arm64, `-mno-outline-atomics` as well: the runtime's read-modify-writes,
 a shared count's increment and decrement, the mark of a dead box and the
@@ -381,8 +423,9 @@ In order, each step shipping on its own:
    so a hosted build is the same code. `TestCoreIsFreestanding` compiles
    it alone with `-ffreestanding -nostdinc` under gcc and clang, and
    clang for bare x86-64 and arm64, and allows no undefined symbol but
-   the hooks and what the compiler calls itself (`memcpy` and the rest,
-   128-bit division). Each build has its architecture's none-target
+   the hooks and what the compiler calls itself (`memcpy` and the rest;
+   128-bit division too, until #2468 held the core to none at `-O0` as
+   well as `-O1`). Each build has its architecture's none-target
    machine flags, and clang for arm64 Linux with `-moutline-atomics`
    checks on any machine that `-mno-outline-atomics` keeps libgcc's
    helpers out (#1930). Left out of the core at first: floats, formatted
@@ -544,11 +587,15 @@ In order, each step shipping on its own:
    `virt` and calls the deox half's `mmu_on`, which turns the MMU
    on with inline assembly (docs/asm.md), without which RAM is device
    memory and an unaligned access faults. That is the architecture's
-   rule, and a test of it needs a board or a qemu that models it: qemu
-   11.1.4 raises the alignment fault on the kernel with the MMU left
-   off (its first access of 16 bytes at an address aligned to 8),
-   Ubuntu 24.04's qemu 8.2.2, which CI runs, does not, so no test holds
-   it (#2374). Both map
+   rule, and `TestBootWithoutMMU` holds it only on an emulator that
+   models it. It asks the emulator first, by what it does: a probe's
+   8-byte load from RAM not aligned to 8, with the MMU off. Where that
+   faults, the kernel with the MMU left off must take the alignment
+   fault too (its first access of 16 bytes at an address aligned to 8),
+   on both backends; where it runs on and exits, the test asks no more
+   and logs the qemu it saw. qemu 11.1.4 models the rule; Ubuntu
+   24.04's qemu 8.2.2, which CI runs, does not, so CI holds the probe
+   alone (#2374). No release between them was tried. Both map
    memory over tables the deox half declares with `@align(4096)
    @export`, and the
    deox half drives the serial port: arm64's PL011 through
@@ -1227,20 +1274,50 @@ it.
 **The interrupt's stack.** What the core and the entry save for an
 interrupt stays on the interrupted context's stack, since it is that
 context's state: 208 bytes on the M33 (the core's frame with the FPU's
-registers, and the entry's saves), 128 on riscv32. The rest runs on a
-stack of the package's own (#2447). On the M33 the contexts run in
+registers, and the entry's saves), 128 on riscv32. That is what an
+interrupt costs each context's stack, and all it costs: the rest runs
+on a stack of the package's own (#2447). `TestSwitchLeafInterrupt`
+interrupts a leaf deep in its budget, inside the margin of a context
+gone down to under 512 bytes above it, and finds, beyond what the leaf
+writes there with no interrupt, 188 bytes written under it on the M33,
+the FPU's registers among them (52 when the code it interrupts uses no
+float), and 120 on riscv32, both backends, and nothing below them. On the M33 the contexts run in
 thread mode on the process stack (PSP) and the interrupt on the main
 one (MSP); on riscv32 the entry moves its stack pointer there once the
 registers are saved. It calls `pick` there through
 `sym(pick.unchecked)`, the entry that does not check its bound: a check
 there would hold the interrupt stack's frame to the interrupted
 context's limit, another stack's. What vouches for the room instead is
-the sum of the frames the compilers report (`TestSwitchIrqSum`): what
-runs on the interrupt stack, `pick`, `runtime.dx_context_switch` and
-the overrun's panic, is at most 464 bytes on the M33 and 560 on
-riscv32, and the deepest an interrupt was seen to write is 40 and 56
-(`TestSwitchDeepContext`). `pick`'s bound, which the build prints, is
-6,384 bytes (`TestSwitchPickBound`): an estimate from the source, which
+the sum of the frames the compilers report (`TestSwitchIrqSum`, in
+every mode a none build is made in, both backends): what runs on the
+interrupt stack, `pick`, `runtime.dx_context_switch_irq` and an
+interrupt-time panic, is at most 160 bytes on the M33 and 176 on
+riscv32 in a release build, 240 on both in a `-g` one, and the deepest
+an interrupt was seen to write is 40 and 56 (`TestSwitchDeepContext`).
+
+**A panic in the interrupt** does not unwind the context it
+interrupted (#2447): the overrun's, and `runtime.dx_context_switch_irq`'s
+for a `runtime.Context` of another layout or no memory for a context's
+first state, are told to the host at once
+(`runtime.dx_panic_interrupt`), as `-DDX_PANIC_NO_CLEANUP` tells it.
+The interrupted context's cleanups and drops are its own, on its own
+stack, and do not run on the interrupt's; nor does a collection. So
+the program ends with that context's frames as they were: a secret
+they hold is not wiped, by its drop or by the panic's scrub, which the
+board hosts do not call, and which a host that goes on and calls
+`dx_panic_scrub` runs over the interrupt stack, where the panic was,
+not over the context's (`TestSwitchPanicInInterrupt`, a context
+holding a cleanup that would print, a secret whose wipe would, and a
+chain 2,000 links deep). A host that goes on after it finds the
+runtime's lists let go, as after `-DDX_PANIC_NO_CLEANUP`'s panic, and
+its next panic told with no cleanup of the abandoned frames run
+(`TestFreestanding`'s irqpanicpads.dx). What the interrupt cut in the
+middle is not mended, though: a panic at a call leaves no root's push,
+no reference count's update and no block of the allocator half done,
+and an interrupt can. A host that goes on after an interrupt's panic
+starts its program afresh rather than going on in the interrupted
+context. `pick`'s bound, which the build prints, is
+7,024 bytes (`TestSwitchPickBound`): an estimate from the source, which
 no longer has to fit any margin.
 
 The package's interrupt stack is 2 KiB (`switch.interrupt_stack_bytes`):
@@ -1257,12 +1334,29 @@ interrupt stack (`TestSwitchCanary`). It catches an overrun that writes
 that word; a frame that steps past it, a large local below the stack's
 end, writes under it unseen. The stack is given once, before the first
 `run`: after it `switch.interrupt_stack` panics, since the M33's main
-stack is moved to it when `run` first splits the stacks. A gap, as of 31 December 2026
-(#2447): what holds the room today is a test over the package's own
-entries and chains (`TestSwitchIrqSum`, on the M33 and riscv32 with
-both backends); a build of a program whose own code on that stack
-outgrows it, a host's handler or a longer chain, is not refused when it
-is built, and the canary reports it at the next switch. On riscv32 the trap leaves MIE
+stack is moved to it when `run` first splits the stacks. The build holds
+the package's share (#2447). Every none build compiles each function
+into a section of its own, so that every call, a static function's
+too, has a relocation. A build whose objects define `pick`'s unchecked
+entry reads how deep the interrupt runs on its stack, from the frames
+its compiler reported (`-fstack-usage`, and on clang the object's own
+`.stack_sizes`, `-fstack-size-section`, for a function the report
+leaves out) along the calls its objects make: `pick`'s unchecked entry, `runtime.dx_context_switch_irq` and
+`runtime.dx_panic_interrupt`. It says so (`deox: runtime/switch's
+interrupt runs at most N bytes deep on its interrupt stack, of the 1024
+it keeps for itself, room R`), and refuses a build over that 1 KiB,
+naming the chain and each frame on it (`TestSwitchIrqRefused`). Every
+mode a none build is made in, release, `-g` and `-fast`, is within it
+(`TestSwitchIrqSum`). A cycle among the runtime's own functions counts
+once; a recursion of the program's on that chain is refused, its depth
+not being in the object. A call through a function pointer held in a
+variable is not seen, its relocation naming the variable: the one on
+the chain is the panic's walk of held mutexes, which nothing sets on a
+none target, and a test holds that nothing does. A host's handlers are not in the program's
+objects, and are the host's to budget; the canary reports their overrun
+at the next switch (`TestSwitchHostHandlerOverrun`: a host's IRQ0
+handler on the M33, filling a local of 2,560 bytes on the 2 KiB stack,
+and the next switch's panic). On riscv32 the trap leaves MIE
 off and the entry never sets it, so nothing nests on the interrupt
 stack, and `mtvec` points at the package's entry while it runs: a
 program that wants traps of its own writes its own entry. A fault taken
@@ -1287,10 +1381,49 @@ the stack needs the margin and the handler's use (the boot kernels'
 timer, #2447). `runtime/switch` instead runs `pick` unchecked with the
 limit left the context's: the runtime's switch loads the next context's
 limit in the middle of the handler, and `pick`'s checked entry would
-want its bound, 6,384 bytes, above the margin on the interrupt stack, a
-15 KiB stack for some 500 bytes of use. Its room is the measured
-sum's. A host writing a handler in deox takes the first; assembly over
+want its bound, 7,024 bytes, above the margin on the interrupt stack, a
+15 KiB stack for some 200 bytes of use. Its room is what the build
+measures, below. A host writing a handler in deox takes the first; assembly over
 `@nopanic` code whose measured chain it holds takes the second.
+
+The first is the boot kernels' (TestBoot's kernel, #2447). Each
+`timer_entry` puts on the interrupted stack only what it needs to
+move off it: x0 and x1 on arm64, 16 bytes; t0 to t2 on riscv64, 32;
+rax and rcx on amd64, 16, after the CPU's 40. Everything else goes on
+the kernel's 16 KiB `irq_stack`. Around `on_timer`, the entry calls
+`runtime.dx_interrupt_enter(low)`, which makes the interrupt stack's
+lowest address the limit and returns the one it replaced, and then
+`runtime.dx_interrupt_leave(limit)`, which puts it back. Between the
+two a panic, a failed check's or the stack overflow's, goes to
+`dx_panic_interrupt`: the host is told at once and the interrupted
+code is not unwound. Its cleanups, drops, cells and held mutexes are
+its own, on its own stack, and are left as they are, as for the
+switch's panics. TestBoot ticks with main's stack all but used, under
+900 bytes left above the margin, under the handler's own 1 KiB, and
+its last tick's handler panics while main holds a cleanup that does not
+run. The interrupts wrote 1,432 to 1,680 bytes of the 16,384 on the
+three kernels, both backends, release and `-fast`, and 2,768 to 3,120
+at `-g` (TestBoot's `-g` rows, #2468), leaving the margin
+unwritten under them. TestBootIrqSum holds the sums from each kernel's
+object, every mode, `-g` included, with the graph read from the
+object's relocations (llvm-readelf), an address taken counted as a
+call: the entry's saves, the handler's deepest chain and the margin
+within the 16 KiB (10,384 to 10,544 bytes in release and `-fast`,
+12,032 to 12,336 at `-g`, read from clang 23's frames, its
+`-fstack-size-section`; another clang or version reads other figures,
+which the test prints), and the leaf budget with what the entry
+leaves on the interrupted stack within that stack's margin (7,952 to
+7,992 of 8,192). The deepest chains are a static bound: they run
+through a panic's unwinding (`dx_panic_cstr` to `dx_unwind`), which a
+handler's panic never reaches, since it goes to `dx_panic_interrupt`
+first. The stack was 12 KiB until the relocations showed arm64's `-g`
+chain 48 bytes over it, where a reader of llvm-objdump's call
+relocations had missed that path and the float formatting's
+`dx_fmt_f` (#2470's review). A handler that
+lets interrupts in again nests, each level calling the pair, and its
+stack holds the margin and every level's use at once; TestFreestanding's
+interruptnest.dx holds the limits coming back innermost first, and a
+host that goes on after a handler's panic being out of every interrupt.
 
 **What it does not do.**
 - **A policy of the program's own.** Priorities, or a task that sleeps

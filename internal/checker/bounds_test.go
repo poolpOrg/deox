@@ -59,6 +59,28 @@ fn or_right(xs: List[int], i: int) -> bool {
     if i < 0 { return false }
     return i >= xs.len() || xs[i] == 3          // proven
 }
+fn trunc_index(a: [200]u8) -> u8 {
+    return a[i8.truncate(130) as int]           // checked
+}
+fn trunc_mask(a: [256]u8, i: int) -> u8 {
+    return a[i & (i8.truncate(200) as int)]     // checked
+}
+fn trunc_rem(a: [16]u8, xs: List[int]) -> u8 {
+    return a[(i8.truncate(xs.len()) as int) % 16] // checked
+}
+fn plain_rem(a: [16]u8, xs: List[int]) -> u8 {
+    return a[xs.len() % 16]                     // proven
+}
+fn trunc_let(a: [200]u8) -> u8 {
+    let i = i8.truncate(130) as int
+    return a[i]                                 // checked
+}
+fn trunc_past(a: [200]u8) -> u8 {
+    return a[i16.truncate(70000) as int]        // checked
+}
+fn plain_const(a: [200]u8) -> u8 {
+    return a[130 as int]                        // proven
+}
 fn le_minus(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i <= xs.len() - 1 { return xs[i] }       // proven
@@ -682,4 +704,49 @@ func checkSource(t *testing.T, src string) (*Info, []*Error) {
 		t.Fatalf("no info: %v", errs)
 	}
 	return info, errs
+}
+
+// TestSafeOpsWrapping: a proof carries no fact through a conversion
+// that may change its operand's value or sign (#2489). T.truncate wraps,
+// i8.truncate(200) being -56: a length truncated to a signed width is
+// not at least zero, so its conversion to u64 is not proven, nor
+// through a let; nor is a divisor truncated to zero a constant other
+// than zero. The plain conversion, which traps unless the value fits,
+// and saturate, which keeps the sign, are still proven. Each marked
+// line holds one operation: "// safe" when Info.SafeOps has it.
+func TestSafeOpsWrapping(t *testing.T) {
+	src := `fn trunc8(xs: List[int]) -> u64 => i8.truncate(xs.len()) as u64      // unsafe
+fn trunc16(xs: List[int]) -> u64 => i16.truncate(xs.len()) as u64    // unsafe
+fn trunc32(xs: List[int]) -> u64 => i32.truncate(xs.len()) as u64    // unsafe
+fn trunc_let(xs: List[int]) -> u64 {
+    let k = i8.truncate(xs.len())
+    return k as u64                                                  // unsafe
+}
+fn trunc_div(x: u32) -> u32 => x / (u8.truncate(256) as u32)         // unsafe
+fn trunc_shift(x: u64) -> u64 => x >> (i8.truncate(200) as u64 & 63) // safe
+fn sat8(xs: List[int]) -> u64 => i8.saturate(xs.len()) as u64        // safe
+fn plain(xs: List[int]) -> u64 => xs.len() as u64                    // safe
+fn plain_let(xs: List[int]) -> u64 {
+    let k = xs.len()
+    return k as u64                                                  // safe
+}
+fn plain_div(x: u32) -> u32 => x / (10 as u32)                       // safe
+`
+	info, errs := checkSource(t, src)
+	for _, e := range errs {
+		t.Errorf("%v", e)
+	}
+	safe := map[int]bool{}
+	for n := range info.SafeOps {
+		safe[n.Pos().Line] = true
+	}
+	for i, text := range strings.Split(src, "\n") {
+		line := i + 1
+		switch {
+		case strings.HasSuffix(text, "// safe") && !safe[line]:
+			t.Errorf("line %d: not proven, want it in SafeOps: %s", line, strings.TrimSpace(text))
+		case strings.HasSuffix(text, "// unsafe") && safe[line]:
+			t.Errorf("line %d: proven, want it out of SafeOps: %s", line, strings.TrimSpace(text))
+		}
+	}
 }

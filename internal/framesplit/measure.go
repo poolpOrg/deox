@@ -1,6 +1,7 @@
 package framesplit
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -36,6 +37,50 @@ const TCCNotMeasured = "a unit whose frames are measured: it gives no -fstack-us
 // dropped.
 func SU(obj string) string {
 	return strings.TrimSuffix(obj, filepath.Ext(obj)) + ".su"
+}
+
+// Portable rewrites the report at su so that no line names a
+// directory: "DIR/u4.c:12:5:f" becomes "u4.c:12:5:f". A build compiles
+// its units and its runtime in a directory of its own, named anew each
+// build, which gcc writes whole and clang relative to where it looks
+// from, and a report kept in the cache under its object's key held a
+// different path each time (#2453). The report is read by its
+// functions' names, which this keeps; the file is in messages only. A
+// report that cannot be read is left as it is, which Parse then says.
+func Portable(su string) error {
+	data, err := os.ReadFile(su)
+	if err != nil {
+		return err
+	}
+	lines := bytes.SplitAfter(data, []byte("\n"))
+	changed := false
+	for i, l := range lines {
+		// The file is the line up to its first ":", "u4.c:12:5:f" or
+		// IR's "u.ll:f", but a drive's ("C:\", "C:/"). A directory whose
+		// name held a ":" would be left in; os.MkdirTemp's never does.
+		end := -1
+		for k := 0; k < len(l) && l[k] != '\t'; k++ {
+			if l[k] != ':' {
+				continue
+			}
+			if k == 1 && k+1 < len(l) && (l[k+1] == '\\' || l[k+1] == '/') {
+				continue
+			}
+			end = k
+			break
+		}
+		if end < 0 {
+			continue
+		}
+		if cut := bytes.LastIndexAny(l[:end], `/\`); cut >= 0 {
+			lines[i] = l[cut+1:]
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return os.WriteFile(su, bytes.Join(lines, nil), 0o644)
 }
 
 // Measure compiles a unit's C with -fstack-usage, reads what the
@@ -90,8 +135,16 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 	var frames []Frame
 	for round := 0; ; round++ {
 		obj = cacheObj(c)
+		// Under tool.Deps, obj's name is the object's first key, and the
+		// object of it is the one whose files read as they are now
+		// (target.DepCache): never the plain name, which a build before
+		// #2426 placed under these flags from the files as they were then.
+		key1 := obj
+		if tool.Deps != nil {
+			obj = tool.Deps.Object(filepath.Dir(key1), strings.TrimSuffix(filepath.Base(key1), ".o"), ".o")
+		}
 		su := SU(obj)
-		if _, e1 := os.Stat(obj); e1 == nil {
+		if _, e1 := os.Stat(obj); obj != "" && e1 == nil {
 			if data, e2 := os.ReadFile(su); e2 == nil {
 				if frames, err = Parse(data); err != nil {
 					return "", "", fmt.Errorf("internal: frame estimate: %s: %v", su, err)
@@ -104,20 +157,36 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 			if e != nil {
 				return "", e.Error() + "\n", e
 			}
-			tmp := obj + fmt.Sprintf(".%d.o", os.Getpid())
+			tmp := key1 + fmt.Sprintf(".%d.o", os.Getpid())
+			var begun target.Compile
+			if tool.Deps != nil {
+				begun = tool.Deps.Begin()
+			}
 			o, e := compile(tmp, src)
 			out += o
 			if e != nil {
 				os.Remove(tmp)
+				os.Remove(DepFile(tmp))
 				return "", out, e
 			}
 			data, e := os.ReadFile(SU(tmp))
 			if e != nil {
 				os.Remove(tmp)
+				os.Remove(DepFile(tmp))
 				return "", out, fmt.Errorf("internal: frame estimate: the compiler wrote no stack usage report (-fstack-usage) for %s: %v", src, e)
 			}
 			if frames, err = Parse(data); err != nil {
 				return "", out, fmt.Errorf("internal: frame estimate: %s: %v", SU(tmp), err)
+			}
+			if e := Portable(SU(tmp)); e != nil {
+				os.Remove(tmp)
+				return "", out, e
+			}
+			if tool.Deps != nil {
+				if obj, e = placeDeps(tool, key1, tmp, src, begun); e != nil {
+					return "", out, e
+				}
+				goto check
 			}
 			// The report first, then the object, each put in place whole
 			// and never over an entry already there (target.PlaceCached,
@@ -225,6 +294,53 @@ type Compiler struct {
 	CC     string
 	Args   []string
 	Target string
+	// Deps, when not nil, keys each object by what its compile read as
+	// well (target.DepCache, #2426): cacheObj's name is then the
+	// object's first key, and compile must have the compiler write the
+	// compile's dependency list to DepFile(tmp) (target.DepFlags). It
+	// is not in the memo's key: a split started from is measured and
+	// checked as on a miss, and an object is named by the digest.
+	Deps *target.DepCache
+	// CompiledIn is where the compile of src runs, which a relative name
+	// of its dependency list is read against; nil, or "", the process's
+	// own directory.
+	CompiledIn func(src string) string
+}
+
+// DepFile is where the compile into tmp writes its dependency list,
+// under Compiler.Deps.
+func DepFile(tmp string) string { return tmp + ".d" }
+
+// placeDeps puts tmp, compiled from src, into the cache under key1 and
+// the digest of what its compile read (target.DepCache.Place), its
+// report beside it, and returns the object to link. One that Place
+// leaves out, its list unread or a file of it changed during the
+// compile, goes with its report to the build's own directory
+// (DepCache.Uncached): linked from there and compiled again next time.
+// The report is placed after the object, whose name holds the digest:
+// a build that finds the object first finds no report and compiles
+// again, placing over neither.
+func placeDeps(tool Compiler, key1, tmp, src string, begun target.Compile) (string, error) {
+	cmdDir := ""
+	if tool.CompiledIn != nil {
+		cmdDir = tool.CompiledIn(src)
+	}
+	placed, err := tool.Deps.Place(filepath.Dir(key1), strings.TrimSuffix(filepath.Base(key1), ".o"), ".o", tmp, DepFile(tmp), cmdDir, begun)
+	if err != nil {
+		os.Remove(SU(tmp))
+		return "", err
+	}
+	if placed == tmp {
+		own := tool.Deps.Uncached(tmp)
+		if own != tmp && os.Rename(SU(tmp), SU(own)) != nil {
+			os.Remove(SU(tmp))
+		}
+		return own, nil
+	}
+	if target.PlaceCached(SU(tmp), SU(placed)) != nil {
+		os.Remove(SU(tmp))
+	}
+	return placed, nil
 }
 
 // key is the memo's key for text measured with margin.

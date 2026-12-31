@@ -138,8 +138,11 @@ func TestFreestanding(t *testing.T) {
 	fnValues, _ := filepath.Abs("testdata/freestanding/fnvalues.dx")
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	stackAgain, _ := filepath.Abs("testdata/freestanding/stackagain.dx")
+	interruptNest, _ := filepath.Abs("testdata/freestanding/interruptnest.dx")
+	irqOverflow, _ := filepath.Abs("testdata/freestanding/irqoverflow.dx")
 	collectAgain, _ := filepath.Abs("testdata/freestanding/collectagain.dx")
 	holdPanic, _ := filepath.Abs("testdata/freestanding/holdpanic.dx")
+	irqPanicPads, _ := filepath.Abs("testdata/freestanding/irqpanicpads.dx")
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
 	lentShapes, _ := filepath.Abs("testdata/freestanding/lentshapes.dx")
 	ifaceCycles, _ := filepath.Abs("testdata/freestanding/ifacecycles.dx")
@@ -438,6 +441,20 @@ func TestFreestanding(t *testing.T) {
 					}
 				}
 				if c.name == runtime.GOARCH {
+					// An interrupt's panic, on a host that goes on, with a
+					// cleanup of main's on the chain (#2447): it lets the
+					// chain go, so after_panic's own panic runs its cleanup
+					// alone. Before, it ran main's, of a frame written over.
+					out, err := build(irqPanicPads, c.name+"-irqpanicpads", hooks)
+					want := "host: panic: an interrupt panics\nhost: mark clear\nthe drop of after_panic's\nhost: panic: after the panic, with after_panic's held\n"
+					switch {
+					case strings.Contains(out, "host: this compiler cannot go on after a panic"):
+						t.Logf("irqpanicpads.dx: %s", strings.TrimSpace(out))
+					case err == nil || !strings.Contains(out, want) || strings.Contains(out, "main's") || strings.Contains(out, "not reached"):
+						t.Errorf("irqpanicpads.dx ended with %v and printed:\n%s\nwant %q", err, out, want)
+					}
+				}
+				if c.name == runtime.GOARCH {
 					// Two overflows in turn on a host that goes on (#2358):
 					// the first lowers the limit for its panic's way to the
 					// host, the host sets its limit again, and the second
@@ -449,6 +466,31 @@ func TestFreestanding(t *testing.T) {
 						t.Logf("stackagain.dx: %s", strings.TrimSpace(out))
 					} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 || out != want {
 						t.Errorf("stackagain.dx ended with %v and printed:\n%s\nwant exit 3 and\n%s", err, out, want)
+					}
+				}
+				if c.name == runtime.GOARCH {
+					// runtime.dx_interrupt_enter and dx_interrupt_leave
+					// nested (#2447): each leave puts back its enter's
+					// limit, innermost first; a panic under the outer mark
+					// does not unwind main, whose cleanup does not run; and
+					// the host that goes on is out of every interrupt, so a
+					// panic in after_panic unwinds and its cleanup runs.
+					out, err := build(interruptNest, c.name+"-interruptnest", hooks)
+					const want = "limits back, innermost first: true\nhost: panic: in the outer handler\n"
+					if strings.Contains(out, "host: this compiler cannot go on after a panic") {
+						t.Logf("interruptnest.dx: %s", strings.TrimSpace(out))
+					} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 || !strings.HasPrefix(out, want) || !strings.Contains(out, "after the panic\nafter_panic's cleanup ran\nhost: panic: after the handler\n") || strings.Contains(out, "main's") {
+						t.Errorf("interruptnest.dx ended with %v and printed:\n%s\nwant exit 3, %q first, main's cleanup not run, and after_panic's panic unwinding its own", err, out, want)
+					}
+					// An overflow in the handler, then one after it on the
+					// host that goes on (#2470's review): the first does not
+					// unwind main; the second is out of every interrupt and
+					// unwinds after_panic.
+					out, err = build(irqOverflow, c.name+"-irqoverflow", hooks)
+					if strings.Contains(out, "host: this compiler cannot go on after a panic") {
+						t.Logf("irqoverflow.dx: %s", strings.TrimSpace(out))
+					} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 || !strings.HasPrefix(out, "in the handler\nhost: panic: stack overflow\n") || !strings.Contains(out, "after the panic\nafter_panic's cleanup ran\nhost: panic: stack overflow\n") || strings.Contains(out, "main's") || strings.Contains(out, "while panicking") {
+						t.Errorf("irqoverflow.dx ended with %v and printed:\n%s\nwant exit 3, the handler's overflow told at once with main's cleanup not run, and after_panic's overflow unwinding its own", err, out)
 					}
 				}
 				if c.name == "no-cleanup" {
@@ -874,6 +916,7 @@ func TestFreeAsm(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	asm, _ := filepath.Abs("testdata/freestanding/asm.dx")
 	asmfpu, _ := filepath.Abs("testdata/freestanding/asmfpu.dx")
+	fmtWide, _ := filepath.Abs("testdata/freestanding/fmtwide.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	for _, c := range []struct {
 		name, target, emu, cpu string
@@ -901,9 +944,22 @@ func TestFreeAsm(t *testing.T) {
 		if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
 			t.Skipf("this clang does not build for %s: %v\n%s", c.target, err, out)
 		}
-		progs := []struct{ name, src, want string }{{"asm", asm, freeAsmWant}}
+		// The widest integers printed, release and -g (#2468's review),
+		// linked with no library (nolib), as a host that links none: the
+		// core's digits call no libgcc helper on a 32-bit target in
+		// either mode, whatever the clang (fmtwide.dx says why). Not on
+		// the M0+, which has no divide instruction and links libgcc in
+		// every mode: it has no fmtwide rows.
+		type prog struct {
+			name, src, want, mode string
+			nolib                 bool
+		}
+		progs := []prog{{"asm", asm, freeAsmWant, "", false}}
+		if c.name != "cortexm0p" {
+			progs = append(progs, prog{"fmtwide", fmtWide, fmtWideWant, "", true}, prog{"fmtwide-g", fmtWide, fmtWideWant, "-g", true})
+		}
 		if c.fpu {
-			progs = append(progs, struct{ name, src, want string }{"asmfpu", asmfpu, "asmfpu true true\n"})
+			progs = append(progs, prog{"asmfpu", asmfpu, "asmfpu true true\n", "", false})
 		}
 		for _, backend := range []string{"c", "llvm"} {
 			for _, p := range progs {
@@ -911,17 +967,26 @@ func TestFreeAsm(t *testing.T) {
 					t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
 					stem := filepath.Join(dir, c.name+"-"+backend+"-"+p.name)
 					obj, bin := stem+".o", stem+".elf"
-					if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", c.target, "-o", obj, p.src); code != 0 {
-						t.Fatalf("deox build -target %s: exit %d\n%s%s", c.target, code, out, errs)
+					bargs := []string{"build", "-backend=" + backend, "-target", c.target, "-o", obj, p.src}
+					if p.mode != "" {
+						bargs = append([]string{"build", p.mode}, bargs[1:]...)
+					}
+					if out, errs, code := cli(t, cache, dir, "", bargs...); code != 0 {
+						t.Fatalf("deox %s: exit %d\n%s%s", strings.Join(bargs, " "), code, out, errs)
 					}
 					link := []string{"-static", "--gc-sections", "-e", "_start", "-o", bin, host, obj}
-					lib := freestandingLibgcc(tg)
-					if lib != "" {
+					lib := ""
+					if p.nolib {
+						// No library: what the link must do without one.
+					} else if lib = freestandingLibgcc(tg); lib != "" {
 						link = append(link, lib)
 					} else if c.name == "cortexm0p" {
 						t.Skip("no arm-none-eabi-gcc for the M0+'s libgcc, to link its run")
 					}
 					if out, err := exec.Command("ld.lld", link...).CombinedOutput(); err != nil {
+						if p.nolib {
+							t.Fatalf("linking with no library, as a host that links none does: %v\n%s", err, out)
+						}
 						if lib == "" && strings.Contains(string(out), "undefined symbol: __") {
 							t.Skipf("no bare-metal gcc for the libgcc this link needs:\n%s", out)
 						}
@@ -938,6 +1003,11 @@ func TestFreeAsm(t *testing.T) {
 		}
 	}
 }
+
+// fmtWideWant is what fmtwide.dx prints: u64's most, u128's most,
+// i64's least and i128's least; then an indexed element, i64's most
+// parsed, and one past u64's most refused.
+const fmtWideWant = "18446744073709551615 340282366920938463463374607431768211455 -9223372036854775808 -170141183460469231731687303715884105728\n4 true true\n"
 
 // blinkWant is what blink.dx prints before its panic, the mask it set
 // in inline assembly among it (docs/asm.md, step 10), and the panic's

@@ -38,6 +38,15 @@ on:
         description: with jobs=report, the id of main's apple run to report (empty for the newest)
         type: string
         default: ''
+      # A lane's test on a Mac before its merge: "PKG REGEX", go test's
+      # package and -run, in the macos-tests job alone (no other job
+      # runs). The macos job's named groups run the driver's tests a Mac
+      # runs differently, not the change's own (#2480's TestLinkInputs*
+      # ran in none of five dispatches, run 53010600807).
+      tests:
+        description: 'run only this go test on macOS: "PKG REGEX", e.g. "./cmd/deox ^TestLinkInputs"'
+        type: string
+        default: ''
   push:
     branches: [main, platforms]
     # As ci.yml's: a push that changes nothing these jobs read.
@@ -75,7 +84,7 @@ env:
 jobs:
   macos:
     name: macOS (build, check, std tests, selftests)
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'macos' }}
+    if: ${{ !inputs.tests && (inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'macos') }}
     runs-on: macos-15
     # internal/testrun is two steps of up to 25 minutes each.
     timeout-minutes: 75
@@ -234,6 +243,25 @@ jobs:
         # skip on Linux and in no Mac step. No skip is allowed: a missing
         # clang or iOS SDK fails it. Under a minute of work.
         run: scripts/ci-test.sh ./cmd/deox -timeout 10m -run '^TestHardenedMachO$|^TestLinkFramework$'
+      # What decides a build's objects and their cache entries on a Mac:
+      # internal/target whole (its C flags, the SDK root, the cache's
+      # placing and keys), and the driver's tests of the cache and its
+      # keys, by name. These ran on Linux alone, and a change to them
+      # was dispatched to a Mac and not run there (#2452, #2456, #2458,
+      # #2476, #2480).
+      - name: go test ./internal/target
+        if: ${{ !cancelled() }}
+        env:
+          CI_TEST_LOG: test-macos-target.log
+        run: scripts/ci-test.sh ./internal/target -timeout 10m
+      - name: go test ./cmd/deox, the build cache and its keys
+        if: ${{ !cancelled() }}
+        env:
+          CI_TEST_LOG: test-macos-cache.log
+          # TestCacheIsPerTarget's stand-in cross compiler is the system
+          # one, whose headers pass for linux only (gpu's review of #2486).
+          ALLOW_SKIPS: '^TestCacheIsPerTarget: the stand-in cross compiler is the system compiler, whose headers pass for linux only$'
+        run: scripts/ci-test.sh ./cmd/deox -timeout 20m -run '^(TestStaticArchive[A-Za-z0-9_]*|TestDefaultLinkIsKept|TestLinkInputs[A-Za-z0-9_]*|TestOwnHeaderRebuilds|TestHeader[A-Za-z0-9_]*|TestEditedHeaderRebuilds|TestSDKRootRebuilds|TestScriptCache[A-Za-z0-9_]*|TestScriptEnv[A-Za-z0-9_]*|TestDebugObjectsOneContent|TestObjectKey[A-Za-z0-9_]*|TestCache[A-Za-z0-9_]*|TestFastCache|TestDebugCache)$'
       - name: Kernels on MoltenVK
         # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
         # dispatch on gpu.open() and compare with gpu.cpu(), and the
@@ -278,8 +306,47 @@ jobs:
             test-macos-effects.log
             test-macos-stack.log
             test-macos-harden.log
+            test-macos-target.log
+            test-macos-cache.log
             test-sdl.log
             selftests-macos.log
+          retention-days: 7
+
+  # A dispatch's tests input (above): that go test on macOS, and no other
+  # job. Its skips are listed, not refused: a lane runs a test here to
+  # see it, and the log shows why one skipped.
+  macos-tests:
+    name: macOS (the tests a dispatch names)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.tests != '' }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: macos
+      - name: The tests the dispatch names
+        env:
+          TESTS: ${{ inputs.tests }}
+          CI_TEST_LOG: test-macos-dispatch.log
+          ALLOW_SKIPS: '.'
+        run: |
+          read -r pkg re extra <<< "$TESTS"
+          if ! [[ $pkg =~ ^\./[A-Za-z0-9_./-]*$ ]] || [ -z "$re" ] || [ -n "$extra" ] || [[ $TESTS == *[$'\n\r']* ]]; then
+            # The input on one line: a newline in it would start a line
+            # the runner reads as a command of its own (syntax's review).
+            shown=${TESTS//[$'\n\r']/ }
+            echo "::error title=tests::tests is \"PKG REGEX\" on one line, a package under ./ and go test's -run, not '$shown'"
+            exit 1
+          fi
+          PATH="$(brew --prefix openssl@3)/bin:$PATH" scripts/ci-test.sh "$pkg" -timeout 40m -run "$re"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-macos-dispatch-log
+          path: test-macos-dispatch.log
           retention-days: 7
 
   macos-frames:
@@ -287,7 +354,7 @@ jobs:
     # This workflow's own runs only: a push to main or `platforms`, and
     # by hand. Not ci.yml's calls (jobs: macos), so that a merge group
     # or a pull request never waits on a job that only reports.
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'frames' }}
+    if: ${{ !inputs.tests && (inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'frames') }}
     runs-on: macos-15
     # The frame step's three go tests have 25, 25 and 20 minutes
     # (scripts/ci-macos-frames.sh), and the job's limit leaves 15 more
@@ -360,7 +427,7 @@ jobs:
     # main: the app's Swift against the library's C header is where a
     # change to the C a library exports breaks it (#697, seen on main
     # only, at #776). That part fails the pull request.
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'ios' }}
+    if: ${{ !inputs.tests && (inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'ios') }}
     runs-on: macos-15
     # The simulator's two steps take 40 to 47 minutes on a usual runner,
     # and a slow one runs the same tests 1.47 times as long: on main's

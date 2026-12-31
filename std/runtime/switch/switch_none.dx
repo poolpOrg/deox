@@ -222,17 +222,6 @@ pub fn interrupt_stack_used() -> int {
     }
 }
 
-/// Where the entry goes when the interrupt stack's canary is gone: an
-/// interrupt overran it, the host's handler or this package's. The
-/// entry has set the stack pointer back to the stack's top and the
-/// limit to none, for the panic's way out.
-@export("runtime_switch_overrun") fn overrun() {
-    unsafe {
-        let size = atomic.load(&irq_top, atomic.Order.Relaxed) - atomic.load(&irq_low, atomic.Order.Relaxed)
-        panic(f"switch: an interrupt overran the interrupt stack's {size} bytes (switch.interrupt_stack gives it more)")
-    }
-}
-
 /// Stops the timer and the interrupts; the context that calls it goes
 /// on alone. Callable from any context.
 pub fn stop() => timer_off()
@@ -256,13 +245,32 @@ pub fn stop() => timer_off()
         atomic.store(&count, u32.wrapping_add(k, 1), atomic.Order.Relaxed)
         let mask = atomic.load(&ready_mask, atomic.Order.Relaxed)
         let n = atomic.load(&made, atomic.Order.Relaxed)
-        let mut next = c
-        for step in 1..9 {
-            let i = u32.wrapping_add(c, u32.truncate(step)) & 7
-            if i < n && (mask >> (i & 31)) & 1 == 1 {
-                next = i
-                break
+        // The first ready context after c, else the first from 0, which
+        // may be c itself. The mask is read a bit at a time, by a shift
+        // of 1: a shift by a variable is checked, and its panic, which
+        // cannot come, is still a call in the object at -O0, which the
+        // build's measure of the interrupt stack counts (#2447).
+        let mut after: u32 = 8
+        let mut first: u32 = 8
+        let mut m = mask
+        let mut i: u32 = 0
+        while i < 8 {
+            if i < n && m & 1 == 1 {
+                if first == 8 {
+                    first = i
+                }
+                if after == 8 && i > c {
+                    after = i
+                }
             }
+            m = m >> 1
+            i = u32.wrapping_add(i, 1)
+        }
+        let mut next = c
+        if after < 8 {
+            next = after
+        } else if first < 8 {
+            next = first
         }
         atomic.store(&prev, c, atomic.Order.Relaxed)
         atomic.store(&cur, next, atomic.Order.Relaxed)

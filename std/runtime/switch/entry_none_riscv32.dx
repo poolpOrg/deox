@@ -84,9 +84,21 @@ extern "interrupt" fn timer_entry() asm {
         "lw sp, 0(t0)"
         "la t0, dx_stack_limit"
         "sw zero, 0(t0)"
-        "call {overrun}"
+        "la a0, 5f"
+        "li a1, 87"
+        "call {panic}"
         "4:"
         "j 4b"
+        ".pushsection .rodata"
+        "5:"
+        // The message, 87 bytes: "switch: an interrupt overran the interrupt stack (switch.interrupt_stack gives it more)".
+        ".byte 115, 119, 105, 116, 99, 104, 58, 32, 97, 110, 32, 105, 110, 116, 101, 114"
+        ".byte 114, 117, 112, 116, 32, 111, 118, 101, 114, 114, 97, 110, 32, 116, 104, 101"
+        ".byte 32, 105, 110, 116, 101, 114, 114, 117, 112, 116, 32, 115, 116, 97, 99, 107"
+        ".byte 32, 40, 115, 119, 105, 116, 99, 104, 46, 105, 110, 116, 101, 114, 114, 117"
+        ".byte 112, 116, 95, 115, 116, 97, 99, 107, 32, 103, 105, 118, 101, 115, 32, 105"
+        ".byte 116, 32, 109, 111, 114, 101, 41"
+        ".popsection"
         "3:"
         "mv sp, s4"
         "la t0, {count}"
@@ -141,8 +153,8 @@ extern "interrupt" fn timer_entry() asm {
         "addi sp, sp, 128"
         "mret"
         pick = sym(pick.unchecked)
-        switch = sym(runtime.dx_context_switch)
-        overrun = sym(overrun)
+        switch = sym(runtime.dx_context_switch_irq)
+        panic = sym(runtime.dx_panic_interrupt)
         irq_low = sym(irq_low)
         irq_top = sym(irq_top)
         irq_canary = sym(irq_canary)
