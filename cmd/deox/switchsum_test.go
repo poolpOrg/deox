@@ -146,7 +146,7 @@ func readFrames(t *testing.T, obj, readobj, objdump string) *frameGraph {
 		t.Fatalf("llvm-objdump: %v\n%s", err, dis)
 	}
 	fn := regexp.MustCompile(`^[0-9a-f]+ <([^>]+)>:`)
-	call := regexp.MustCompile(`R_(ARM_THM_CALL|ARM_THM_JUMP24|ARM_CALL|ARM_JUMP24|RISCV_CALL_PLT|RISCV_CALL|RISCV_JAL)\s+(\S+)`)
+	call := regexp.MustCompile(`R_(ARM_THM_CALL|ARM_THM_JUMP24|ARM_CALL|ARM_JUMP24|RISCV_CALL_PLT|RISCV_CALL|RISCV_JAL|AARCH64_CALL26|AARCH64_JUMP26|X86_64_PLT32)\s+(\S+)`)
 	cur := ""
 	for _, line := range strings.Split(string(dis), "\n") {
 		if m := fn.FindStringSubmatch(line); m != nil {
@@ -159,7 +159,9 @@ func readFrames(t *testing.T, obj, readobj, objdump string) *frameGraph {
 			continue
 		}
 		if m := call.FindStringSubmatch(line); m != nil && cur != "" {
+			// The addend after the name: +N, or x86-64's -0x4.
 			to, _, _ := strings.Cut(m[2], "+")
+			to, _, _ = strings.Cut(to, "-")
 			if to != cur && !strings.HasPrefix(to, ".") {
 				g.calls[cur][to] = true
 			}

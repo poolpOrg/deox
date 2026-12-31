@@ -2,6 +2,7 @@
 // registers, written through volatile, and the Sv39 root table the
 // boot code maps the first GiB and RAM with.
 import "ffi"
+import "runtime"
 import "volatile"
 
 let UART: int = 0x1000_0000
@@ -85,16 +86,29 @@ extern "c" fn _start() asm {
     }
 }
 
-/// The timer's entry, which stvec points at: the registers a function
-/// under C's convention may change are saved, the handler is called,
-/// they are restored, and sret goes back to what was interrupted.
+/// The timer's entry, which stvec points at. t0 to t2 go on the
+/// interrupted stack, thirty-two bytes, and the rest on the handler's
+/// own (kernel.dx's irq_stack, #2447): the registers a function under
+/// C's convention may change, the interrupted stack pointer in t0's
+/// slot and, in t1's, the limit runtime.dx_interrupt_enter returns,
+/// which makes the handler's stack the one on_timer's checks see; the
+/// handler is called, the limit and the registers are put back, the
+/// interrupted stack taken again, and sret goes back to what was
+/// interrupted.
 extern "interrupt" fn timer_entry() asm {
     riscv64 {
+        "addi sp, sp, -32"
+        "sd t0, 0(sp)"
+        "sd t1, 8(sp)"
+        "sd t2, 16(sp)"
+        "mv t0, sp"
+        "la t1, {irq}"
+        "li t2, {irq_bytes}"
+        "add t1, t1, t2"
+        "mv sp, t1"
         "addi sp, sp, -288"
-        "sd ra, 0(sp)"
         "sd t0, 8(sp)"
-        "sd t1, 16(sp)"
-        "sd t2, 24(sp)"
+        "sd ra, 0(sp)"
         "sd t3, 32(sp)"
         "sd t4, 40(sp)"
         "sd t5, 48(sp)"
@@ -127,11 +141,13 @@ extern "interrupt" fn timer_entry() asm {
         "fsd fa5, 264(sp)"
         "fsd fa6, 272(sp)"
         "fsd fa7, 280(sp)"
+        "la a0, {irq}"
+        "call {enter}"
+        "sd a0, 16(sp)"
         "call {handler}"
+        "ld a0, 16(sp)"
+        "call {leave}"
         "ld ra, 0(sp)"
-        "ld t0, 8(sp)"
-        "ld t1, 16(sp)"
-        "ld t2, 24(sp)"
         "ld t3, 32(sp)"
         "ld t4, 40(sp)"
         "ld t5, 48(sp)"
@@ -164,9 +180,18 @@ extern "interrupt" fn timer_entry() asm {
         "fld fa5, 264(sp)"
         "fld fa6, 272(sp)"
         "fld fa7, 280(sp)"
-        "addi sp, sp, 288"
+        "ld t0, 8(sp)"
+        "mv sp, t0"
+        "ld t0, 0(sp)"
+        "ld t1, 8(sp)"
+        "ld t2, 16(sp)"
+        "addi sp, sp, 32"
         "sret"
         handler = sym(on_timer)
+        irq = sym(irq_stack)
+        irq_bytes = const(irq_stack_bytes)
+        enter = sym(runtime.dx_interrupt_enter)
+        leave = sym(runtime.dx_interrupt_leave)
     }
 }
 

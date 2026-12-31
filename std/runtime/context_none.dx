@@ -105,3 +105,29 @@ pub extern "c" fn dx_context_switch_irq(save: *mut Context, load: *Context)
 /// for the handler alone. Its name is its C symbol, the runtime's
 /// (deox_free.c).
 pub extern "c" fn dx_panic_interrupt(msg: *ffi.c_void, len: u32)
+
+/// For an interrupt's entry, and nothing else, that runs a handler
+/// written in deox on a stack of its own (#2447): called from the
+/// entry's assembly, by `sym`, with interrupts masked, once the entry
+/// is on that stack, whose lowest address is low. It makes low the
+/// limit the handler's checks see, and returns the limit it replaced,
+/// which the entry keeps on that stack and gives to dx_interrupt_leave
+/// after the handler. In between, a panic tells the host at once and
+/// does not unwind the interrupted code (dx_panic_interrupt): its
+/// cleanups, drops, cells and held mutexes are left as they are; the
+/// count of interrupts entered goes back to none, for a host that goes
+/// on. The stack holds the margin (stack_margin) and what the handler
+/// uses. A handler that lets interrupts in again nests: each nested
+/// entry calls the pair on a stack of its own, or on the same one below
+/// the handler it interrupted, which is then sized for the margin and
+/// every level's use at once; each leave gives back its own enter's
+/// limit, innermost first. A u64 is one register on a 64-bit core and a
+/// pair on a 32-bit one. Only none targets have these names: on a target
+/// with tasks, the runtime switches stacks itself and an interrupt is a
+/// signal, so there is no such entry. Its name is its C symbol, the
+/// runtime's (deox_free.c).
+pub extern "c" fn dx_interrupt_enter(low: u64) -> u64
+
+/// Puts back the limit dx_interrupt_enter returned, once the handler
+/// has returned, from the same entry, interrupts still masked.
+pub extern "c" fn dx_interrupt_leave(limit: u64)

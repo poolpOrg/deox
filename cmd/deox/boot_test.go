@@ -10,11 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/target"
 )
 
@@ -30,9 +33,11 @@ import (
 // drives the serial port, through an @mmio register map on arm64's PL011, volatile on
 // riscv64's 16550 and through the host's port I/O on x86-64's 16550, counts what it sends
 // with an atomic, decompresses the initrd, a tar archive under zstd,
-// prints its listing and then overflows a u8: the panic's message
-// must reach the serial port, and qemu must end with the host's status
-// for a panic. The link must keep @section's code in .text.boot and
+// prints its listing, takes timer interrupts, one of them with main's
+// stack all but used, on a stack of the handler's own whose limit its
+// checks see (#2447), and then has the last one's handler overflow a
+// u8: the panic's message must reach the serial port, main's cleanup
+// must not run, and qemu must end with the host's status for a panic. The link must keep @section's code in .text.boot and
 // @align's tables on a page.
 func TestBoot(t *testing.T) {
 	slow(t, "builds two kernels and boots them under qemu")
@@ -79,7 +84,12 @@ func TestBoot(t *testing.T) {
 	for _, l := range lines {
 		sent += len(l) + 1
 	}
-	want := strings.Join(lines, "\n") + fmt.Sprintf("\n3 members, 1006 bytes; %d bytes sent before this line\n3 timer interrupts taken\nfloats kept across 20 timer interrupts: true\npanic: integer overflow in +\n", sent)
+	want := strings.Join(lines, "\n") + fmt.Sprintf("\n3 members, 1006 bytes; %d bytes sent before this line\n3 timer interrupts taken\na tick taken with main's stack all but used: true\nthe handler's checks see its own stack: true\nfloats kept across 20 timer interrupts: true\na panic in the handler, 3 members kept\npanic: integer overflow in +\n", sent)
+	// The handler's own stack, which each entry moves to (#2447): the
+	// kernel says how much of it the interrupts wrote, which differs by
+	// backend and mode; it must leave the margin, which every checked
+	// frame keeps under it, unwritten.
+	irqUsed := regexp.MustCompile(`(?m)^the interrupt stack: ([0-9]+) of ([0-9]+) bytes used\n`)
 
 	for _, c := range []struct {
 		arch, triple, qemu, table string
@@ -207,6 +217,23 @@ func TestBoot(t *testing.T) {
 					if i := strings.Index(got, "initrd: "); i > 0 {
 						got = got[i:]
 					}
+				}
+				if m := irqUsed.FindStringSubmatch(got); m == nil {
+					t.Errorf("the kernel did not say how much of the interrupt stack it used:\n%s", got)
+				} else {
+					used, _ := strconv.Atoi(m[1])
+					size, _ := strconv.Atoi(m[2])
+					margin := int(framesplit.FreeMargin(nil))
+					t.Logf("%s/%s: the interrupt stack: %d of %d bytes used, the margin %d under them", c.arch, backend, used, size, margin)
+					if used == 0 || used+margin > size {
+						t.Errorf("the interrupt stack: %d of %d bytes used, want some, and the margin, %d, left under them", used, size, margin)
+					}
+					got = irqUsed.ReplaceAllString(got, "")
+				}
+				// A panic in the handler does not unwind the code it
+				// interrupted (#2447): main's cleanup does not run.
+				if strings.Contains(got, "cleanup ran") {
+					t.Errorf("the handler's panic unwound main, whose cleanup ran:\n%s", got)
 				}
 				if got != want {
 					t.Errorf("the serial port said:\n%s\nwant:\n%s", got, want)
