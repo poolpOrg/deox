@@ -688,6 +688,18 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 	switch ci.Kind {
 	case CallValue:
 		e.valueCall(ef, x)
+		// What it passes the value to call is called during the call,
+		// as what a function's call passes is (#2418: f(double) in a
+		// @nopanic function did not count double at all).
+		e.passes(ef, x, ci)
+		for _, a := range ci.Args {
+			if id, ok := unparenExpr(a).(*ast.Ident); a != nil && ok && e.c.info.Uses[id] == types.Object(ef.fd.obj) {
+				// A recursion through a value whose frames the bound
+				// cannot count on each level (#2418).
+				ef.trap(a.Pos(), fmt.Sprintf("passes itself to %s, a function value, and the stack its call takes on each level of the recursion is not known", operandText(x.Fun)),
+					"pass it to a named function, or write the recursion as a loop")
+			}
+		}
 		return
 	case CallBuiltin:
 		if ci.Builtin == "copy" && ci.Recv != nil {

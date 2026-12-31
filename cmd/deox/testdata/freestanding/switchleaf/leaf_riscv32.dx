@@ -1,0 +1,22 @@
+// switchleaf's leaf on riscv32's virt, an integer core: no float.
+
+@build(arch == "riscv32")
+
+/// The leaf: arithmetic on its 512 bytes of locals and nothing else,
+/// so no check stands at its entry (its bound from the source, every
+/// word counted as 8 bytes and the array six times, is some 7 KiB of
+/// the 7,936 a none target's leaf may take). It writes its locals as it
+/// spins, each turn reading what an earlier one wrote.
+@noinline
+fn leaf(spin: u32) -> u32 {
+    let mut a = [128]u32{}
+    let mut sum: u32 = 0
+    let mut i: u32 = 0
+    while i < spin {
+        let k = (i * 7) & 127
+        a[k as int] = u32.wrapping_add(a[((k + 13) & 127) as int], i)
+        sum ^= a[k as int]
+        i += 1
+    }
+    return sum
+}

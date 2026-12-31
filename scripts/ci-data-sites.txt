@@ -76,6 +76,8 @@ library cmd/deox/layout32_test.go TestLayout386
 library cmd/deox/libinit_test.go TestLibInitCallsBack
 library cmd/deox/libraryboundary_test.go libraryHost
 library cmd/deox/librarysignals_test.go sigHost
+library cmd/deox/linkarchive_test.go TestDefaultLinkIsKept
+library cmd/deox/linkarchive_test.go TestStaticArchiveRebuilds
 library cmd/deox/llvmsan_test.go TestLLVMBackendIsSanitized
 library cmd/deox/main_test.go buildProgram
 library cmd/deox/main_test.go TestStdPackageInPlace
@@ -203,6 +205,7 @@ library internal/cgen/droppanicqueue_test.go TestDropQueuePanics
 library internal/cgen/droppanicqueue_test.go TestDropTestOnlyWhereNests
 data internal/cgen/emitstable_test.go TestEmitStable
 library internal/cgen/evalorder_test.go orderBuilds
+library internal/cgen/facekept_test.go TestFaceKeptCycle
 library internal/cgen/files_test.go filesTools
 library internal/cgen/floatstructs_test.go TestFloatStructs
 library internal/cgen/fpcontract_test.go TestNoFPContract
@@ -251,6 +254,7 @@ library internal/cgen/no128_test.go TestProgramsWithoutInt128
 library internal/cgen/no128_test.go TestWideOpsWithoutInt128
 library internal/cgen/noinline_test.go TestNoinline
 library internal/cgen/noinline_units_test.go TestNoinlineInUnits
+library internal/cgen/nopanicface_test.go TestNopanicFace
 library internal/cgen/onexitleaf_test.go TestOnexitLeaf
 library internal/cgen/operands_test.go TestOperandsEvaluated
 library internal/cgen/optniche_test.go TestOptionNicheHandles

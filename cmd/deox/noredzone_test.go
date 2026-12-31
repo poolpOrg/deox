@@ -20,7 +20,10 @@ import (
 // split-frame wrappers and bodies, its functions written in assembly,
 // and the frame measure's compiles of them, release and -g. The boot
 // kernel is the program, for its assembly, its exports and its split
-// frames.
+// frames. amd64 alone: AAPCS64 (aarch64-none-elf) and the RISC-V psABI
+// let no function keep data below its stack pointer, so a leaf there
+// makes its frame first; only Apple's arm64 ABI has a red zone, and it
+// is no none target's (#2479).
 func TestFreeIRNoRedZone(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the compiler's stand-in is a shell script")
