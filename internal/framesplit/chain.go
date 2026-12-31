@@ -23,16 +23,28 @@ type Graph struct {
 	// (#2478's dispatch: a frame or a call the reader misses reads as
 	// a shorter chain, the one failure the measure is for).
 	Defined map[string]bool
+	// branchOnly are the functions whose whole body is one tail
+	// branch, read from their bytes: no instruction of theirs moves the
+	// stack pointer, so their frame is 0 where no report gives one.
+	branchOnly map[string]bool
 }
 
 // ObjectGraph reads objs, ELF relocatable objects compiled with a
 // section for each function (-ffunction-sections), and their reports.
 // A relocation in a function's section that names a function, or the
 // section of one, is a call of it: an address taken counts too, which
-// can only make a chain longer. A function with no report, written in
-// assembly or defined elsewhere, has no frame here.
+// can only make a chain longer. A function defined elsewhere, the
+// host's or a library's, has no frame here and counts nothing: its
+// frames are its owner's to budget. A function the objects define with
+// no line in their reports is counted only where its frame is proven
+// otherwise: a body that is one tail branch, read from its bytes
+// (branchFrame), has a frame of 0. Any other, one written in assembly
+// among them, is an error when a chain reaches it (Deepest): none is
+// on runtime/switch's chains today. #2478's dispatch: clang 18 writes
+// no report line for a Cortex-M33 function that is a b.w alone, pick's
+// face, which clang 23 reports as 0.
 func ObjectGraph(objs ...string) (*Graph, error) {
-	g := &Graph{Frames: map[string]int64{}, Calls: map[string]map[string]bool{}, Defined: map[string]bool{}}
+	g := &Graph{Frames: map[string]int64{}, Calls: map[string]map[string]bool{}, Defined: map[string]bool{}, branchOnly: map[string]bool{}}
 	for _, obj := range objs {
 		if err := g.readObject(obj); err != nil {
 			return nil, err
@@ -49,6 +61,11 @@ func ObjectGraph(objs ...string) (*Graph, error) {
 			if f.Bytes > g.Frames[f.Func] {
 				g.Frames[f.Func] = f.Bytes
 			}
+		}
+	}
+	for name := range g.branchOnly {
+		if _, ok := g.Frames[name]; !ok {
+			g.Frames[name] = 0
 		}
 	}
 	return g, nil
@@ -131,6 +148,9 @@ func (g *Graph) readObject(obj string) error {
 				}
 			}
 			for _, from := range callers {
+				if g.branchOnly != nil && branchFrame(f, from, r, sectionOf(f, elf.SectionIndex(sec.Info))) {
+					g.branchOnly[from.Name] = true
+				}
 				// A function's relocation lies inside it, which
 				// with a section a function is every one of its
 				// section's.
@@ -151,6 +171,60 @@ func (g *Graph) readObject(obj string) error {
 type relocation struct {
 	off uint64
 	sym uint32
+	typ uint32
+}
+
+// sectionOf is f's section at index i, nil when there is none.
+func sectionOf(f *elf.File, i elf.SectionIndex) *elf.Section {
+	if int(i) < len(f.Sections) {
+		return f.Sections[i]
+	}
+	return nil
+}
+
+// branchFrame says whether fn, whose code is in text, is one tail
+// branch alone, the relocation r at its first byte: a body of a single
+// instruction that is a branch moves no stack pointer, so its frame is
+// 0. It reads the instruction's bytes, per architecture: Thumb-2's b.w
+// (R_ARM_THM_JUMP24), AArch64's b (R_AARCH64_JUMP26), RISC-V's tail,
+// auipc then jalr with no link (R_RISCV_CALL, R_RISCV_CALL_PLT), and
+// x86-64's jmp rel32 (its relocation one byte in, at the operand).
+func branchFrame(f *elf.File, fn elf.Symbol, r relocation, text *elf.Section) bool {
+	if text == nil || text.Type != elf.SHT_PROGBITS {
+		return false
+	}
+	code, err := text.Data()
+	if err != nil || fn.Value+fn.Size > uint64(len(code)) {
+		return false
+	}
+	b := code[fn.Value : fn.Value+fn.Size]
+	le := f.ByteOrder
+	if f.Machine == elf.EM_X86_64 {
+		return len(b) == 5 && r.off == fn.Value+1 && b[0] == 0xE9 && (r.typ == uint32(elf.R_X86_64_PLT32) || r.typ == uint32(elf.R_X86_64_PC32))
+	}
+	if r.off != fn.Value {
+		return false
+	}
+	switch f.Machine {
+	case elf.EM_ARM:
+		if len(b) != 4 || r.typ != uint32(elf.R_ARM_THM_JUMP24) {
+			return false
+		}
+		hw1, hw2 := le.Uint16(b), le.Uint16(b[2:])
+		return hw1&0xF800 == 0xF000 && hw2&0xD000 == 0x9000
+	case elf.EM_AARCH64:
+		return len(b) == 4 && r.typ == uint32(elf.R_AARCH64_JUMP26) && le.Uint32(b)&0xFC000000 == 0x14000000
+	case elf.EM_RISCV:
+		if len(b) != 8 || (r.typ != uint32(elf.R_RISCV_CALL) && r.typ != uint32(elf.R_RISCV_CALL_PLT)) {
+			return false
+		}
+		auipc, jalr := le.Uint32(b), le.Uint32(b[4:])
+		// auipc rd, then jalr x0, rd: a jump that saves no return
+		// address, through the register auipc set.
+		rd := (auipc >> 7) & 31
+		return auipc&0x7F == 0x17 && jalr&0x7F == 0x67 && (jalr>>7)&31 == 0 && (jalr>>15)&31 == rd
+	}
+	return false
 }
 
 // relocations decodes a REL or RELA section of f's class.
@@ -163,7 +237,8 @@ func relocations(f *elf.File, rela bool, data []byte) []relocation {
 			size = 12
 		}
 		for i := 0; i+size <= len(data); i += size {
-			out = append(out, relocation{uint64(bo.Uint32(data[i:])), bo.Uint32(data[i+4:]) >> 8})
+			info := bo.Uint32(data[i+4:])
+			out = append(out, relocation{uint64(bo.Uint32(data[i:])), info >> 8, info & 0xff})
 		}
 		return out
 	}
@@ -172,7 +247,8 @@ func relocations(f *elf.File, rela bool, data []byte) []relocation {
 		size = 24
 	}
 	for i := 0; i+size <= len(data); i += size {
-		out = append(out, relocation{bo.Uint64(data[i:]), uint32(bo.Uint64(data[i+8:]) >> 32)})
+		info := bo.Uint64(data[i+8:])
+		out = append(out, relocation{bo.Uint64(data[i:]), uint32(info >> 32), uint32(info)})
 	}
 	return out
 }

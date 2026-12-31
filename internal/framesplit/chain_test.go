@@ -39,15 +39,20 @@ func TestDeepest(t *testing.T) {
 // tail call alone, b.w at its first byte, has its call's relocation at
 // offset 0 while its symbol's value is 1, the Thumb bit. ObjectGraph
 // reads the call (#2478's dispatch: CI's clang made pick's face so, and
-// the interrupt stack's chain stopped at the face). A function on a
-// chain with no frame in a report is an error, not a frame of 0.
+// the interrupt stack's chain stopped at the face). Such a function
+// with no line in the compiler's report, as clang 18 writes none for
+// it, has a frame of 0, read from its bytes; another function with no
+// line is an error on a chain, not a frame of 0.
 func TestObjectGraphThumbTailCall(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skipf("no %s", "clang")
 	}
 	dir := t.TempDir()
 	src, obj := filepath.Join(dir, "tail.c"), filepath.Join(dir, "tail.o")
-	if err := os.WriteFile(src, []byte("int callee(int);\nint face(int x) { return callee(x); }\n"), 0o644); err != nil {
+	code := "int callee(int);\n" +
+		"int face(int x) { return callee(x); }\n" +
+		"int busy(int x) { volatile int a[16]; a[x & 15] = x; return callee(a[3]) + 1; }\n"
+	if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("clang", "--target=thumbv8m.main-none-eabi", "-mcpu=cortex-m33", "-O2", "-fomit-frame-pointer", "-ffunction-sections", "-fstack-usage", "-c", "-o", obj, src)
@@ -80,8 +85,87 @@ func TestObjectGraphThumbTailCall(t *testing.T) {
 	if !g.Calls["face"]["callee"] {
 		t.Errorf("face's calls: %v, want callee, its tail call at offset 0", g.Calls["face"])
 	}
-	delete(g.Frames, "face")
-	if _, _, err := g.Deepest("face"); err == nil || !strings.Contains(err.Error(), "face, on the chain face, has no frame") {
-		t.Errorf("face without its frame: %v, want an error", err)
+	// The report without face's line and busy's, as clang 18 leaves
+	// face's out.
+	su, err := os.ReadFile(SU(obj))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, line := range strings.SplitAfter(string(su), "\n") {
+		if !strings.Contains(line, ":face\t") && !strings.Contains(line, ":busy\t") {
+			kept = append(kept, line)
+		}
+	}
+	if err := os.WriteFile(SU(obj), []byte(strings.Join(kept, "")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g, err = ObjectGraph(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, _, err := g.Deepest("face"); err != nil || d != 0 {
+		t.Errorf("face, one b.w, with no report line: %d, %v; want a frame of 0 from its bytes", d, err)
+	}
+	if _, _, err := g.Deepest("busy"); err == nil || !strings.Contains(err.Error(), "busy, on the chain busy, has no frame") {
+		t.Errorf("busy, a frame of its own, with no report line: %v, want an error", err)
+	}
+}
+
+// TestObjectGraphBranchOnlyFrame: on each architecture the build
+// measures, a function whose body is one tail branch, with its report
+// line taken out, has a frame of 0 read from its bytes (branchFrame):
+// riscv32's tail, AArch64's b and x86-64's jmp, as Thumb's b.w in
+// TestObjectGraphThumbTailCall.
+func TestObjectGraphBranchOnlyFrame(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skipf("no %s", "clang")
+	}
+	for _, c := range []struct {
+		name  string
+		flags []string
+	}{
+		{"riscv32", []string{"--target=riscv32-unknown-elf", "-march=rv32imac", "-mabi=ilp32"}},
+		{"arm64", []string{"--target=aarch64-none-elf"}},
+		{"amd64", []string{"--target=x86_64-unknown-none-elf", "-mno-red-zone"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			src, obj := filepath.Join(dir, "tail.c"), filepath.Join(dir, "tail.o")
+			if err := os.WriteFile(src, []byte("int callee(int);\nint face(int x) { return callee(x); }\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			args := append(append([]string{}, c.flags...), "-O2", "-fomit-frame-pointer", "-ffunction-sections", "-fstack-usage", "-c", "-o", obj, src)
+			if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+				t.Skipf("no clang backend for %s: %v\n%s", c.name, err, out)
+			}
+			g, err := ObjectGraph(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n, ok := g.Frames["face"]; !ok || n != 0 || !g.branchOnly["face"] {
+				t.Skipf("this clang does not make face one branch: its frame %d (%v), one branch %v", n, ok, g.branchOnly["face"])
+			}
+			su, err := os.ReadFile(SU(obj))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var kept []string
+			for _, line := range strings.SplitAfter(string(su), "\n") {
+				if !strings.Contains(line, ":face\t") {
+					kept = append(kept, line)
+				}
+			}
+			if err := os.WriteFile(SU(obj), []byte(strings.Join(kept, "")), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			g, err = ObjectGraph(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d, _, err := g.Deepest("face"); err != nil || d != 0 || !g.Calls["face"]["callee"] {
+				t.Errorf("face, one branch, with no report line: %d, %v, calls %v; want a frame of 0 and its call", d, err, g.Calls["face"])
+			}
+		})
 	}
 }
