@@ -23,12 +23,13 @@ import (
 //
 // The bounds are the deepest figure CI measured for each operation, on
 // Linux amd64 with gcc 13 and clang 18 and on macOS arm64 with Apple
-// clang (#2410's, after #2396), with 8.4 to 12.7% of headroom. ML-DSA, the
-// deepest at any set: key generation 60,432 on the Mac against 64 KiB,
-// signing 52,320 against 56 KiB, verification 50,048 against 54 KiB.
-// ML-KEM-1024 83,576 with clang 18 against 92 KiB; SLH-DSA 36,560 on
-// the Mac (SHAKE-256f) against 40 KiB. gcc's figures are lower on
-// Linux. A change that goes past one says by how much in its review.
+// clang (main's CI after #2396 and its Mac run), with 8.4 to 12.7% of
+// headroom. ML-DSA, the deepest at any set: key generation 60,432 on
+// the Mac against 64 KiB, signing 52,320 against 56 KiB, verification
+// 50,048 against 54 KiB. ML-KEM-1024 83,576 with clang 18 against 92
+// KiB; SLH-DSA 36,560 on the Mac (SHAKE-256f) against 40 KiB. gcc's
+// figures are lower on Linux. A change that goes past one says by how
+// much in its review.
 func TestCryptoStackDepth(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

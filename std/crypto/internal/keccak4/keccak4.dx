@@ -103,8 +103,8 @@ pub fn (s: mut State) squeeze_public(out: mut [4][168]u8) {
 // ML-DSA's deepest byte under clang 23, locally, from 59,128 to 50,008,
 // but a release build spent 0.8 to 2.2% more instructions an ML-DSA
 // operation with the C backend (0.1 to 0.25% with LLVM): between the
-// parts the state is in memory. Nothing is short of stack (cmd/deox's TestCryptoStackDepth),
-// so it stays whole (#2410).
+// parts the state is in memory. Nothing is short of stack (cmd/deox's
+// TestCryptoStackDepth), so it stays whole (#2410).
 fn permute_portable(a: mut [25]Simd[Secret[u64], 4]) {
     let mut a0 = a[0]
     let mut a1 = a[1]
