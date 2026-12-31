@@ -13,7 +13,7 @@ import (
 // TestOwnHeaderRebuilds: a header a program brings itself, imported as
 // a package (import "x.h"), edited in place between two builds into one
 // cache, its size and time kept, gives the program of the header as it
-// is (#2426's third box). The generated C does not include the header:
+// is (#2426's third box), under deox build, deox run and deox test. The generated C does not include the header:
 // what it declares reaches the unit as the binding clang reads at check
 // (internal/bind), deox text in the unit, and so in its key. The rows:
 //   - own: the header beside the package, its macro edited;
@@ -67,6 +67,11 @@ func TestOwnHeaderRebuilds(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(pkg, "main.dx"), []byte(prog), 0o644); err != nil {
 					t.Fatal(err)
 				}
+				// deox test's program: it passes with the header at 2 alone.
+				test := fmt.Sprintf("@test fn the_header_says_two() {\n    assert(%s.DEOX_OWN_VALUE as int == 2, f\"the header's value: {%s.DEOX_OWN_VALUE}\")\n}\n", name, name)
+				if err := os.WriteFile(filepath.Join(pkg, "main_test.dx"), []byte(test), 0o644); err != nil {
+					t.Fatal(err)
+				}
 				// The header at v, its size and time the same for each v.
 				var keep time.Time
 				header := func(v int) {
@@ -104,6 +109,21 @@ func TestOwnHeaderRebuilds(t *testing.T) {
 					out, err := exec.Command(bin).CombinedOutput()
 					if want := fmt.Sprintf("%d\n", v); err != nil || string(out) != want {
 						t.Errorf("with the header edited to %d, the program printed %q (%v), want %q: the cache gave the objects of the header before", v, out, err, want)
+					}
+					// deox run and deox test, each a process of its own that
+					// binds the header once, read it as it is (gpu's review).
+					run := exec.Command(driver(t), "run", filepath.Join(pkg, "main.dx"))
+					run.Dir = root
+					run.Env = env
+					if out, err := run.CombinedOutput(); string(out) != fmt.Sprintf("%d\n", v) {
+						t.Errorf("deox run with the header at %d printed %q (%v), want %q", v, out, err, fmt.Sprintf("%d\n", v))
+					}
+					tst := exec.Command(driver(t), "test", pkg)
+					tst.Dir = root
+					tst.Env = env
+					out, err = tst.CombinedOutput()
+					if passed := err == nil; passed != (v == 2) {
+						t.Errorf("deox test with the header at %d: passed %v, want %v\n%s", v, passed, v == 2, out)
 					}
 				}
 			})
