@@ -1231,7 +1231,9 @@ budget of the unchecked code under a checked frame (internal/cgen's
 leaf budget), so it leaves an interrupt no room of its own; and the
 entries call `pick` through its checked entry, which wants its bound
 free above the margin, so a tick that comes while the context has
-less than 14,576 bytes above its limit panics in the handler.
+less than 14,576 bytes above its limit is a stack-overflow panic in
+the handler. A context needs that much above what its own code uses:
+the tests' 16 KiB contexts leave their code about 1.8 KiB.
 
 **What it does not do.**
 - **A policy of the program's own.** Priorities, or a task that sleeps
