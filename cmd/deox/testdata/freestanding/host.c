@@ -216,16 +216,25 @@ __attribute__((noinline)) static void residue_plant(unsigned long long base) {
  * call, then compared. Inlined, so that it adds no frame of its own
  * over what it reads. */
 static unsigned long residue_deepest;
+/* How many of the indices lo to hi were seen at least once: a word left
+ * twice (a copy a call was passed by itself) counts once here. */
+static unsigned long residue_distinct;
 __attribute__((always_inline)) static inline unsigned long long residue_count(unsigned lo, unsigned hi) {
 	unsigned long sp = (unsigned long)__builtin_frame_address(0);
 	volatile const unsigned long long *w = (volatile const unsigned long long *)(sp - sizeof residue_words);
 	for (int j = 0; j < 16384; j++) residue_words[j] = w[j];
-	unsigned long long base = residue_base(), n = 0;
+	unsigned long long base = residue_base(), n = 0, seen[4] = {0, 0, 0, 0};
 	residue_deepest = 0;
+	residue_distinct = 0;
 	for (int j = 0; j < 16384; j++) {
 		unsigned long long v = residue_words[j];
 		if ((v & ~0xFFULL) == base && (v & 0xFF) >= lo && (v & 0xFF) <= hi) {
 			n++;
+			unsigned idx = (unsigned)(v & 0xFF);
+			if (!(seen[idx / 64] & (1ULL << (idx % 64)))) {
+				seen[idx / 64] |= 1ULL << (idx % 64);
+				residue_distinct++;
+			}
 			/* How far below this frame the deepest found lies. */
 			unsigned long d = sizeof residue_words - 8 * (unsigned long)j;
 			if (d > residue_deepest) residue_deepest = d;
@@ -234,13 +243,76 @@ __attribute__((always_inline)) static inline unsigned long long residue_count(un
 	return n;
 }
 /* __builtin_setjmp and __builtin_longjmp: gcc has them on every target,
- * clang on x86-64 and not on riscv or arm, where the host does not go
- * on and says so (the no-cleanup case is built for this machine). */
+ * clang on x86-64 and not on arm64 or riscv, where the host has its
+ * own, below (#2374): the callee-saved registers, the stack pointer and
+ * the return address, the callee-saved floats too where the ABI has
+ * them. On 32-bit Arm, built by clang, the host does not go on and says
+ * so; TestFreestanding goes on on amd64, arm64 and riscv64. */
 #if defined(__x86_64__) || (defined(__GNUC__) && !defined(__clang__))
 #define HOST_GOES_ON 1
-static void *resume[5];
+#define HOST_SETJMP(b) __builtin_setjmp(b)
+#define HOST_LONGJMP(b) __builtin_longjmp(b, 1)
+#elif defined(__aarch64__) || defined(__riscv)
+#define HOST_GOES_ON 1
+/* 0 when it returns from saving, 1 from host_longjmp. */
+__attribute__((returns_twice)) int host_setjmp(void **buf);
+__attribute__((noreturn)) void host_longjmp(void **buf);
+#define HOST_SETJMP(b) host_setjmp(b)
+#define HOST_LONGJMP(b) host_longjmp(b)
+#if defined(__aarch64__)
+#if defined(__ARM_FP)
+#define HOST_FP_SAVE "\tstp d8, d9, [x0, #104]\n\tstp d10, d11, [x0, #120]\n\tstp d12, d13, [x0, #136]\n\tstp d14, d15, [x0, #152]\n"
+#define HOST_FP_LOAD "\tldp d8, d9, [x0, #104]\n\tldp d10, d11, [x0, #120]\n\tldp d12, d13, [x0, #136]\n\tldp d14, d15, [x0, #152]\n"
+#else
+#define HOST_FP_SAVE ""
+#define HOST_FP_LOAD ""
+#endif
+__asm__(".pushsection .text\n.p2align 2\n.globl host_setjmp\n.type host_setjmp, %function\nhost_setjmp:\n"
+	"\tstp x19, x20, [x0, #0]\n\tstp x21, x22, [x0, #16]\n\tstp x23, x24, [x0, #32]\n"
+	"\tstp x25, x26, [x0, #48]\n\tstp x27, x28, [x0, #64]\n\tstp x29, x30, [x0, #80]\n"
+	"\tmov x16, sp\n\tstr x16, [x0, #96]\n" HOST_FP_SAVE "\tmov w0, #0\n\tret\n"
+	".size host_setjmp, . - host_setjmp\n"
+	".p2align 2\n.globl host_longjmp\n.type host_longjmp, %function\nhost_longjmp:\n"
+	"\tldp x19, x20, [x0, #0]\n\tldp x21, x22, [x0, #16]\n\tldp x23, x24, [x0, #32]\n"
+	"\tldp x25, x26, [x0, #48]\n\tldp x27, x28, [x0, #64]\n\tldp x29, x30, [x0, #80]\n"
+	"\tldr x16, [x0, #96]\n\tmov sp, x16\n" HOST_FP_LOAD "\tmov w0, #1\n\tret\n"
+	".size host_longjmp, . - host_longjmp\n.popsection\n");
+#else
+/* Each register in a slot of eight bytes, whatever XLEN is. */
+#if __riscv_xlen == 64
+#define HOST_RS(r, o) "\tsd " r ", " o "(a0)\n"
+#define HOST_RL(r, o) "\tld " r ", " o "(a0)\n"
+#else
+#define HOST_RS(r, o) "\tsw " r ", " o "(a0)\n"
+#define HOST_RL(r, o) "\tlw " r ", " o "(a0)\n"
+#endif
+#define HOST_REGS(X) X("ra", "0") X("sp", "8") X("s0", "16") X("s1", "24") X("s2", "32") X("s3", "40") \
+	X("s4", "48") X("s5", "56") X("s6", "64") X("s7", "72") X("s8", "80") X("s9", "88") X("s10", "96") X("s11", "104")
+#if defined(__riscv_flen) && __riscv_flen == 64
+#define HOST_FS(r, o) "\tfsd " r ", " o "(a0)\n"
+#define HOST_FL(r, o) "\tfld " r ", " o "(a0)\n"
+#define HOST_FREGS(X) X("fs0", "112") X("fs1", "120") X("fs2", "128") X("fs3", "136") X("fs4", "144") X("fs5", "152") \
+	X("fs6", "160") X("fs7", "168") X("fs8", "176") X("fs9", "184") X("fs10", "192") X("fs11", "200")
+#elif defined(__riscv_flen)
+/* F without D: fs0-fs11 are callee-saved there too, as 32-bit
+ * registers, which these slots do not save; no case builds it. */
+#error "host.c: host_setjmp saves no 32-bit float registers (F without D)"
+#else
+#define HOST_FREGS(X)
+#endif
+__asm__(".pushsection .text\n.p2align 2\n.globl host_setjmp\n.type host_setjmp, @function\nhost_setjmp:\n"
+	HOST_REGS(HOST_RS) HOST_FREGS(HOST_FS) "\tli a0, 0\n\tret\n"
+	".size host_setjmp, . - host_setjmp\n"
+	".p2align 2\n.globl host_longjmp\n.type host_longjmp, @function\nhost_longjmp:\n"
+	HOST_REGS(HOST_RL) HOST_FREGS(HOST_FL) "\tli a0, 1\n\tret\n"
+	".size host_longjmp, . - host_longjmp\n.popsection\n");
+#endif
+#endif
+#ifdef HOST_GOES_ON
+/* Room for every target's registers: 26 slots of eight bytes on rv64. */
+static void *resume[32] __attribute__((aligned(16)));
 /* Where a second panic, near the stack's limit, comes back to. */
-static void *near[5];
+static void *near[32] __attribute__((aligned(16)));
 static volatile int near_armed;
 #endif
 
@@ -249,10 +321,10 @@ __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
 	out(2, msg, len);
 	out(2, "\n", 1);
 #ifdef HOST_GOES_ON
-	if (near_armed) __builtin_longjmp(near, 1);
+	if (near_armed) HOST_LONGJMP(near);
 	/* Once: a program that panics again in after_panic ends here. */
 	static int resumed;
-	if (after_panic && !resumed++) __builtin_longjmp(resume, 1);
+	if (after_panic && !resumed++) HOST_LONGJMP(resume);
 #endif
 	quit(3);
 }
@@ -282,7 +354,7 @@ __attribute__((noreturn)) void host_main(void) {
 		static unsigned long host_limit;
 		host_limit = (unsigned long)__builtin_frame_address(0) - 128 * 1024;
 		dx_stack_limit = host_limit;
-		if (__builtin_setjmp(resume) == 0) dx_start();
+		if (HOST_SETJMP(resume) == 0) dx_start();
 		else {
 			/* A host that goes on sets its limit again: an overflow's
 			 * panic left it lowered by half the margin, for the
@@ -303,8 +375,12 @@ __attribute__((noreturn)) void host_main(void) {
 				put(", the deepest ");
 				put_u(residue_deepest);
 				put(" bytes down; vault ");
+				unsigned long distinct = residue_distinct;
 				put_u(residue_count(65, 96));
 				put("\n");
+				put("host: the key's words after it, each once: ");
+				put_u(distinct);
+				put(" of 32\n");
 			}
 			/* The panic's dead frames below this one zeroed
 			 * (deox_free.h, #1792). */
@@ -347,7 +423,7 @@ __attribute__((noreturn)) void host_main(void) {
 				near_limit = dx_stack_limit;
 				dx_scrub_low = near_limit + 512;
 				near_armed = 1;
-				if (__builtin_setjmp(near) == 0) panic_near();
+				if (HOST_SETJMP(near) == 0) panic_near();
 				near_armed = 0;
 				/* 1 KiB of guard just below the limit, and 512 bytes of
 				 * the same from the floor up, both in the dead stack
