@@ -489,6 +489,7 @@ std/internal/ct/ct_amd64_test.dx linux/amd64 windows/amd64
 std/internal/ct/ct_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
 std/internal/frames/frames.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
 std/internal/frames/frames_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
+std/internal/frames/room_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
 std/internal/ids/ids.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
 std/internal/ids/ids_test.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
 std/internal/quote/quote.dx linux/amd64 linux/arm64 android/arm64 ios/arm64 windows/amd64
