@@ -65,12 +65,12 @@ saves vector state), and the result is an object, not an executable:
 As built (`target.FreestandingFlags`), `-mno-red-zone` is x86-64's
 alone, and `-mgeneral-regs-only` is the host's to add through
 `$DEOX_CFLAGS` (below, "Decided").
-The LLVM backend's IR gets the same as function attributes, since a
-flag of clang's does not reach IR: `nounwind` everywhere, and
-`noredzone` on x86-64. Without it, a leaf function at `-g` kept its
-locals below the stack pointer, where an interrupt's frame is pushed:
-TestBoot's amd64 llvm `-g` kernel lost its float sums to the timer
-(#2468).
+The LLVM backend's IR unit gets the same as function attributes,
+since a flag of clang's does not reach IR: `nounwind` everywhere, and
+`noredzone` on x86-64. Without it, a leaf function kept its locals
+below the stack pointer, where an interrupt's frame is pushed (#2479;
+TestFreeIRNoRedZone reads every IR file a none/amd64 build gives
+clang, release and `-g`, and wants it on every function defined).
 
 What a host links beside the object, by mode:
 - **amd64, arm64 and riscv64:** the runtime calls no helper of the C

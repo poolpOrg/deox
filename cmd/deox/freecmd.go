@@ -273,8 +273,8 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 		// And no red zone, as -mno-red-zone gives the C units: an
 		// interrupt's frame is pushed below the stack pointer, where a
 		// leaf function would keep its locals. A flag of clang's does not
-		// reach IR, whose functions carry it as an attribute; without it a
-		// -g kernel's float_round lost its sums to the timer (#2468).
+		// reach IR, whose functions carry it as an attribute (#2479,
+		// TestFreeIRNoRedZone).
 		attrs = append(attrs, "noredzone")
 	}
 	text := cgen.FunctionAttrs(cgen.FramePointers(ll), attrs)

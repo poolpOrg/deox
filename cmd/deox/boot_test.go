@@ -42,7 +42,7 @@ import (
 // release and -g, whose runtime is compiled at -O0: the host links no
 // compiler-rt or libgcc, and an interrupt's frame lands below the
 // stack pointer, where an unoptimized leaf keeps its locals unless the
-// IR's functions say noredzone (#2468).
+// IR's functions say noredzone (#2479, #2468).
 func TestBoot(t *testing.T) {
 	slow(t, "builds two kernels and boots them under qemu")
 	boot, _ := filepath.Abs("testdata/freestanding/boot")
