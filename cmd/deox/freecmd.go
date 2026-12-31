@@ -101,6 +101,13 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	// runtime's frames within that half (#2358, internal/framesplit).
 	margin := framesplit.FreeMargin(flags)
 	flags = append(flags, "-fstack-usage")
+	if freeIsClang(cc) {
+		// Each function's frame in the object too, which the interrupt
+		// stack's check reads for a function the report leaves out:
+		// clang 18 writes no report line for one with no frame (#2478's
+		// dispatches). gcc has no such flag, and its report is whole.
+		flags = append(flags, "-fstack-size-section")
+	}
 	var objs []string
 	for _, unit := range []string{"prog", "deox_rt"} {
 		obj := filepath.Join(tmp, unit+".o")
@@ -266,7 +273,7 @@ func freestandingIR(ll, tmp, level string, debug bool, margin int64) string {
 		args = append(args, "-g")
 	}
 	// As the C units' (checkIrqStack).
-	args = append(args, "-ffunction-sections", "-fdata-sections")
+	args = append(args, "-ffunction-sections", "-fdata-sections", "-fstack-size-section")
 	src := filepath.Join(tmp, "prog.ll")
 	// nounwind, as the C units' functions are without exceptions: a
 	// panic unwinds by the pad stack, never by tables, and arm's EHABI
@@ -301,6 +308,22 @@ func freestandingCCHint(out []byte) string {
 	}
 	return ""
 }
+
+// freeIsClang says whether cc, a freestanding build's compiler, is
+// clang, which takes -fstack-size-section: from its --version, once a
+// process.
+func freeIsClang(cc []string) bool {
+	key := strings.Join(cc, "\x00")
+	if v, ok := freeClang[key]; ok {
+		return v
+	}
+	out, _ := exec.Command(cc[0], append(append([]string{}, cc[1:]...), "--version")...).Output()
+	v := bytes.Contains(out, []byte("clang"))
+	freeClang[key] = v
+	return v
+}
+
+var freeClang = map[string]bool{}
 
 // freestandingCC is the compiler of a freestanding build: $CC when it is
 // set, the system's when the target is this machine's architecture,

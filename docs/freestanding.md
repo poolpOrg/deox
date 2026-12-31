@@ -1286,8 +1286,9 @@ the package's share (#2447). Every none build compiles each function
 into a section of its own, so that every call, a static function's
 too, has a relocation. A build whose objects define `pick`'s unchecked
 entry reads how deep the interrupt runs on its stack, from the frames
-its compiler reported (`-fstack-usage`) along the calls its objects
-make: `pick`'s unchecked entry, `runtime.dx_context_switch_irq` and
+its compiler reported (`-fstack-usage`, and on clang the object's own
+`.stack_sizes`, `-fstack-size-section`, for a function the report
+leaves out) along the calls its objects make: `pick`'s unchecked entry, `runtime.dx_context_switch_irq` and
 `runtime.dx_panic_interrupt`. It says so (`deox: runtime/switch's
 interrupt runs at most N bytes deep on its interrupt stack, of the 1024
 it keeps for itself, room R`), and refuses a build over that 1 KiB,

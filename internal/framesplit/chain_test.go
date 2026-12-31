@@ -169,3 +169,64 @@ func TestObjectGraphBranchOnlyFrame(t *testing.T) {
 		})
 	}
 }
+
+// TestObjectGraphStackSizes: where the report leaves functions out, as
+// clang 18's leaves out each with no frame (#2478's dispatches: pick's
+// face, __aeabi_memclr), ObjectGraph takes their frames from the
+// object's .stack_sizes section (-fstack-size-section): with the report
+// gone, every frame is the one it gave, on Thumb's REL and riscv32's
+// and amd64's RELA.
+func TestObjectGraphStackSizes(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skipf("no %s", "clang")
+	}
+	code := "void *memset(void *, int, unsigned long);\n" +
+		"void *clear(void *d, unsigned long n) { return memset(d, 0, n); }\n" +
+		"int callee(int);\n" +
+		"int face(int x) { return callee(x); }\n" +
+		"int busy(int x) { volatile int a[16]; a[x & 15] = x; return callee(a[3]) + 1; }\n"
+	for _, c := range []struct {
+		name  string
+		flags []string
+	}{
+		{"arm", []string{"--target=thumbv8m.main-none-eabi", "-mcpu=cortex-m33"}},
+		{"riscv32", []string{"--target=riscv32-unknown-elf", "-march=rv32imac", "-mabi=ilp32"}},
+		{"amd64", []string{"--target=x86_64-unknown-none-elf", "-mno-red-zone"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			src, obj := filepath.Join(dir, "t.c"), filepath.Join(dir, "t.o")
+			if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			args := append(append([]string{}, c.flags...), "-O2", "-ffunction-sections", "-fstack-usage", "-fstack-size-section", "-c", "-o", obj, src)
+			if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+				t.Skipf("no clang backend for %s: %v\n%s", c.name, err, out)
+			}
+			full, err := ObjectGraph(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(SU(obj)); err != nil {
+				t.Fatal(err)
+			}
+			g, err := ObjectGraph(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []string{"clear", "face", "busy"} {
+				want, ok := full.Frames[f]
+				if !ok {
+					t.Fatalf("%s has no report line to compare with", f)
+				}
+				got, ok := g.Frames[f]
+				if !ok || got != want {
+					t.Errorf("%s with no report: frame %d (%v), want %d from .stack_sizes, as the report said", f, got, ok, want)
+				}
+			}
+			if _, _, err := g.Deepest("busy"); err != nil {
+				t.Errorf("busy with its frame from .stack_sizes: %v", err)
+			}
+		})
+	}
+}

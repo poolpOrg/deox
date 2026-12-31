@@ -27,6 +27,10 @@ type Graph struct {
 	// branch, read from their bytes: no instruction of theirs moves the
 	// stack pointer, so their frame is 0 where no report gives one.
 	branchOnly map[string]bool
+	// sized are the frames the objects' .stack_sizes sections give
+	// (clang's -fstack-size-section), for a function the reports leave
+	// out.
+	sized map[string]int64
 }
 
 // ObjectGraph reads objs, ELF relocatable objects compiled with a
@@ -36,15 +40,18 @@ type Graph struct {
 // can only make a chain longer. A function defined elsewhere, the
 // host's or a library's, has no frame here and counts nothing: its
 // frames are its owner's to budget. A function the objects define with
-// no line in their reports is counted only where its frame is proven
-// otherwise: a body that is one tail branch, read from its bytes
-// (branchFrame), has a frame of 0. Any other, one written in assembly
-// among them, is an error when a chain reaches it (Deepest): none is
-// on runtime/switch's chains today. #2478's dispatch: clang 18 writes
-// no report line for a Cortex-M33 function that is a b.w alone, pick's
-// face, which clang 23 reports as 0.
+// no line in their reports is counted only where its frame is given
+// otherwise: by the object's .stack_sizes section, which clang writes
+// under -fstack-size-section (gcc has no such flag, and its reports
+// leave no function out), or, where neither does, by its bytes, a body
+// that is one tail branch having a frame of 0 (branchFrame). Any other,
+// one written in assembly among them, is an error when a chain reaches
+// it (Deepest): none is on runtime/switch's chains today. #2478's
+// dispatches: clang 18 writes no report line for a function with no
+// frame, pick's face (a b.w alone) and __aeabi_memclr on the Cortex-M33,
+// which clang 23 reports as 0.
 func ObjectGraph(objs ...string) (*Graph, error) {
-	g := &Graph{Frames: map[string]int64{}, Calls: map[string]map[string]bool{}, Defined: map[string]bool{}, branchOnly: map[string]bool{}}
+	g := &Graph{Frames: map[string]int64{}, Calls: map[string]map[string]bool{}, Defined: map[string]bool{}, branchOnly: map[string]bool{}, sized: map[string]int64{}}
 	for _, obj := range objs {
 		if err := g.readObject(obj); err != nil {
 			return nil, err
@@ -61,6 +68,12 @@ func ObjectGraph(objs ...string) (*Graph, error) {
 			if f.Bytes > g.Frames[f.Func] {
 				g.Frames[f.Func] = f.Bytes
 			}
+		}
+	}
+	// The reports first; then .stack_sizes; then the bytes.
+	for name, n := range g.sized {
+		if _, ok := g.Frames[name]; !ok {
+			g.Frames[name] = n
 		}
 	}
 	for name := range g.branchOnly {
@@ -119,6 +132,11 @@ func (g *Graph) readObject(obj string) error {
 			if g.Calls[s.Name] == nil {
 				g.Calls[s.Name] = map[string]bool{}
 			}
+		}
+	}
+	if g.sized != nil {
+		if err := g.readStackSizes(f, syms, defined); err != nil {
+			return fmt.Errorf("%s: %v", obj, err)
 		}
 	}
 	for _, sec := range f.Sections {
@@ -180,6 +198,79 @@ type relocation struct {
 	off uint64
 	sym uint32
 	typ uint32
+}
+
+// readStackSizes reads f's .stack_sizes sections: entries of a
+// function's address, a pointer wide, and its frame, a ULEB128, the
+// address a relocation naming the function, its section, or a label at
+// its start. An entry whose relocation names none of them is left out.
+func (g *Graph) readStackSizes(f *elf.File, syms []elf.Symbol, defined map[elf.SectionIndex][]elf.Symbol) error {
+	word := 4
+	if f.Class == elf.ELFCLASS64 {
+		word = 8
+	}
+	for i, sec := range f.Sections {
+		if sec.Name != ".stack_sizes" {
+			continue
+		}
+		data, err := sec.Data()
+		if err != nil {
+			return err
+		}
+		names := map[uint64][]string{}
+		for _, rs := range f.Sections {
+			if (rs.Type != elf.SHT_REL && rs.Type != elf.SHT_RELA) || int(rs.Info) != i {
+				continue
+			}
+			rd, err := rs.Data()
+			if err != nil {
+				return err
+			}
+			for _, r := range relocations(f, rs.Type == elf.SHT_RELA, rd) {
+				if r.sym == 0 || int(r.sym) > len(syms) {
+					continue
+				}
+				s := syms[r.sym-1]
+				switch elf.ST_TYPE(s.Info) {
+				case elf.STT_FUNC:
+					names[r.off] = append(names[r.off], s.Name)
+				case elf.STT_SECTION:
+					for _, d := range defined[s.Section] {
+						names[r.off] = append(names[r.off], d.Name)
+					}
+				case elf.STT_NOTYPE:
+					// A local label at the function's start, as riscv's
+					// assembler names it (.L0): the function there.
+					for _, d := range defined[s.Section] {
+						if d.Value == s.Value {
+							names[r.off] = append(names[r.off], d.Name)
+						}
+					}
+				}
+			}
+		}
+		for off := 0; off+word < len(data); {
+			at := uint64(off)
+			off += word
+			var n int64
+			for shift := 0; off < len(data); shift += 7 {
+				b := data[off]
+				off++
+				n |= int64(b&0x7f) << shift
+				if b&0x80 == 0 {
+					break
+				}
+			}
+			for _, name := range names[at] {
+				if n > g.sized[name] {
+					g.sized[name] = n
+				} else if _, ok := g.sized[name]; !ok {
+					g.sized[name] = n
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // sectionOf is f's section at index i, nil when there is none.
