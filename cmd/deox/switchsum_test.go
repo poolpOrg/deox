@@ -122,16 +122,28 @@ func irqSumRow(r *boardRig, mode string, tools map[string]string, saveTotal int,
 		if bad := panicReach(g, "runtime_switch_pick_unchecked"); bad != "" {
 			r.t.Errorf("%s, %s, %s: pick's unchecked entry reaches a panic in the object: %s", r.chip.Machine, r.backend, mode, bad)
 		}
-		// The runtime's own C chains: a call of the program's code
-		// (dx_start's of main, a drop's, a callback's) ends the chain,
-		// since that code checks its frames against the limit and is
-		// not the margin's.
+		// The runtime's own C chains. Its direct calls of the program's
+		// code are dx_start's of the globals' initialiser and of main,
+		// both checked (main always, cgen's leaf.go; dxg_init's prologue
+		// checks the stack, its frame not a leaf's) and so run above the
+		// margin, not in it: such a call ends the chain. Any other direct
+		// call of a dxe_, dxx_ or dxg_ function from the runtime could
+		// be of an unchecked leaf or a
+		// @nopanic body, whose frames would add to the chain's in the
+		// margin, and fails here (main's review). The runtime's other
+		// ways into the program are through pointers, a type's drop,
+		// trace and fields: a drop is never a leaf, and a function value
+		// is always checked on entry (leaf.go).
 		rt := &framesplit.Graph{Frames: g.Frames, Calls: map[string]map[string]bool{}}
 		for f, cs := range g.Calls {
 			rt.Calls[f] = map[string]bool{}
 			for c := range cs {
-				if !strings.HasPrefix(c, "dxe_") && !strings.HasPrefix(c, "dxx_") {
+				program := strings.HasPrefix(c, "dxe_") || strings.HasPrefix(c, "dxx_") || strings.HasPrefix(c, "dxg_")
+				switch {
+				case !program:
 					rt.Calls[f][c] = true
+				case strings.HasPrefix(f, "dx_") && !(f == "dx_start" && (c == "dxe_main_f_main" || c == "dxg_init")):
+					r.t.Errorf("%s, %s: the runtime's %s calls the program's %s directly, which the margin's sum does not count: add its frames, or say why it checks", r.chip.Machine, mode, f, c)
 				}
 			}
 		}

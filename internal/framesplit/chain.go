@@ -17,6 +17,12 @@ import (
 type Graph struct {
 	Frames map[string]int64
 	Calls  map[string]map[string]bool
+	// Defined are the functions the objects define, when the graph
+	// was read with their reports (ObjectGraph): one of them on a
+	// chain with no frame in a report is an error, not a frame of 0
+	// (#2478's dispatch: a frame or a call the reader misses reads as
+	// a shorter chain, the one failure the measure is for).
+	Defined map[string]bool
 }
 
 // ObjectGraph reads objs, ELF relocatable objects compiled with a
@@ -26,7 +32,7 @@ type Graph struct {
 // can only make a chain longer. A function with no report, written in
 // assembly or defined elsewhere, has no frame here.
 func ObjectGraph(objs ...string) (*Graph, error) {
-	g := &Graph{Frames: map[string]int64{}, Calls: map[string]map[string]bool{}}
+	g := &Graph{Frames: map[string]int64{}, Calls: map[string]map[string]bool{}, Defined: map[string]bool{}}
 	for _, obj := range objs {
 		if err := g.readObject(obj); err != nil {
 			return nil, err
@@ -69,11 +75,22 @@ func (g *Graph) readObject(obj string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %v", obj, err)
 	}
-	// The functions each section defines.
+	// The functions each section defines. On arm a function's value
+	// has the Thumb bit set, its address plus 1: a relocation at the
+	// function's first byte, a tail call that is the whole function
+	// (b.w at offset 0), would otherwise lie before it and be missed
+	// (#2478's dispatch, clang 18's Cortex-M33 face of pick).
 	defined := map[elf.SectionIndex][]elf.Symbol{}
-	for _, s := range syms {
+	for i := range syms {
+		s := &syms[i]
 		if elf.ST_TYPE(s.Info) == elf.STT_FUNC && s.Section != elf.SHN_UNDEF && s.Section < elf.SHN_LORESERVE {
-			defined[s.Section] = append(defined[s.Section], s)
+			if f.Machine == elf.EM_ARM {
+				s.Value &^= 1
+			}
+			if g.Defined != nil {
+				g.Defined[s.Name] = true
+			}
+			defined[s.Section] = append(defined[s.Section], *s)
 			if g.Calls[s.Name] == nil {
 				g.Calls[s.Name] = map[string]bool{}
 			}
@@ -187,6 +204,11 @@ func (g *Graph) Deepest(f string) (int64, []string, error) {
 			}
 			return 0, nil, nil
 		}
+		if g.Defined[f] {
+			if _, ok := g.Frames[f]; !ok {
+				return 0, nil, fmt.Errorf("%s, on the chain %s, has no frame in the compiler's report (-fstack-usage): its stack cannot be counted", f, strings.Join(append(append([]string{}, stack...), f), " > "))
+			}
+		}
 		on[f] = true
 		var best int64
 		var bp []string
@@ -211,4 +233,24 @@ func (g *Graph) Deepest(f string) (int64, []string, error) {
 		return d, p, nil
 	}
 	return walk(f, map[string]bool{}, nil)
+}
+
+// Reaches says whether a function whose name begins with prefix is on
+// some chain from f.
+func (g *Graph) Reaches(f, prefix string) bool {
+	seen := map[string]bool{}
+	var walk func(string) bool
+	walk = func(f string) bool {
+		if seen[f] {
+			return false
+		}
+		seen[f] = true
+		for c := range g.Calls[f] {
+			if strings.HasPrefix(c, prefix) || walk(c) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(f)
 }

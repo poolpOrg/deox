@@ -419,6 +419,12 @@ func checkIrqStack(objs []string) error {
 		if err != nil {
 			return fmt.Errorf("runtime/switch's interrupt stack: %v", err)
 		}
+		if root == "runtime_switch_pick_unchecked" && !g.Reaches(root, "dxe_runtime_switch_f_pick") {
+			// The face calls pick's body: a reading that does not see
+			// it would bound the stack by the face alone (#2478's
+			// dispatch).
+			return fmt.Errorf("runtime/switch's interrupt stack: the objects' relocations show no call from runtime_switch_pick_unchecked to pick's body, which it calls: the chain cannot be read")
+		}
 		if d > deepest {
 			deepest, through = d, path
 		}
