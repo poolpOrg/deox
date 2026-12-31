@@ -27,8 +27,12 @@ const pickBound = 6384
 // riscv32 and with both backends. The bound is the build's from the
 // source (internal/cgen, leaf.go), so it is the same on each.
 func TestSwitchPickBound(t *testing.T) {
-	if _, err := exec.LookPath("clang"); err != nil {
-		t.Skip("no clang")
+	// The build compiles for the target with clang and joins its objects
+	// with ld.lld, the freestanding build's linker.
+	for _, tool := range []string{"clang", "ld.lld"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
 	}
 	src, err := filepath.Abs(filepath.Join("testdata", "freestanding", "switchreturn"))
 	if err != nil {
