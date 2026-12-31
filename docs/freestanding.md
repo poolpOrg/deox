@@ -74,14 +74,16 @@ clang, release and `-g`, and wants it on every function defined).
 
 What a host links beside the object, by mode:
 - **amd64, arm64 and riscv64:** the runtime calls no helper of the C
-  compiler's library (compiler-rt or libgcc) in any mode. The boot
-  kernels link with `ld.lld -nostdlib` and nothing else, and TestBoot
-  builds, links and boots each in release and `-g`, on both backends;
-  `-fast` optimizes as release does. `TestCoreIsFreestanding` holds the core to this at
-  `-O1` and at `-O0`, as `-g` compiles it: a 128-bit number's digits
-  are divided by 10 in 32-bit limbs when the compiler does not
-  optimize, since gcc, and clang for arm64, call `__udivti3` and
-  `__umodti3` there even for the constant (#2468).
+  compiler's library (compiler-rt or libgcc) in any mode, nor under a
+  `$DEOX_CFLAGS` of `-Os`. The boot kernels link with `ld.lld
+  -nostdlib` and nothing else, and TestBoot builds, links and boots
+  each in release and `-g`, on both backends; `-fast` optimizes as
+  release does. `TestCoreIsFreestanding` holds the core to this at
+  `-O1`, at `-O0`, as `-g` compiles it, and at `-Os`. A 128-bit
+  number's digits are divided by 10 in 32-bit limbs unless the compiler
+  optimizes for speed: at `-O0` gcc, and clang for arm64, call
+  `__udivti3` and `__umodti3` even for the constant (#2468), and at
+  `-Os` both keep the division a call (`__udivmodti4`, `__udivti3`).
 - **arm and riscv32:** libgcc's 64-bit divisions and soft-float calls
   (`__udivdi3`, `__aeabi_dadd`, ...), as below (docs/targets.md,
   step 7).

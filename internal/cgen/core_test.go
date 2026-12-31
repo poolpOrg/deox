@@ -57,7 +57,8 @@ func TestCoreIsFreestanding(t *testing.T) {
 		no128      bool
 		// outline: -moutline-atomics before the none target's flags.
 		outline bool
-		// opt: -O1, or -O0, as a -g build compiles (#2468).
+		// opt: -O1, or -O0, as a -g build compiles (#2468), or -Os, which
+		// keeps a 128-bit division a call (gpu's review of #2483).
 		opt string
 	}
 	var builds []build
@@ -73,12 +74,16 @@ func TestCoreIsFreestanding(t *testing.T) {
 	if len(builds) == 0 {
 		t.Skip("no C compiler")
 	}
-	// Each again at -O0: a constant divisor is a multiplication only
-	// when the compiler optimizes, and a -g build does not (#2468).
+	// Each again at -O0 and at -Os: a constant divisor is a
+	// multiplication only when the compiler optimizes for speed, and a
+	// -g build does not optimize (#2468), nor does $DEOX_CFLAGS's -Os
+	// for speed (gpu's review of #2483).
 	for _, b := range builds[:len(builds):len(builds)] {
 		if !b.outline {
-			b.opt = "-O0"
-			builds = append(builds, b)
+			for _, opt := range []string{"-O0", "-Os"} {
+				b.opt = opt
+				builds = append(builds, b)
+			}
 		}
 	}
 	for _, b := range builds {
@@ -95,8 +100,8 @@ func TestCoreIsFreestanding(t *testing.T) {
 		if b.outline {
 			name += "/outline-atomics"
 		}
-		if b.opt == "-O0" {
-			name += "/O0"
+		if b.opt != "-O1" {
+			name += "/" + strings.TrimPrefix(b.opt, "-")
 		}
 		arch := runtime.GOARCH
 		switch {
