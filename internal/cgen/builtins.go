@@ -1045,6 +1045,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return %s(p_x);", fn.Name())
 	case "io..temporary":
 		body = "return dx_rt_errno_temporary((int)p_code);"
+	case "net..errno_addr_in_use":
+		body = "return dx_rt_errno_addr_in_use((int)p_code);"
 	case "io..describe":
 		body = "const char *m = dx_rt_strerror((int)p_code);\n\treturn dx_str_from(m, strlen(m));"
 	case "math..hypot":

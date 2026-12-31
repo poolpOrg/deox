@@ -581,6 +581,23 @@ fn as_unit[T](r: Result[T, io.Error]) -> Result[(), io.Error] {
     }
 }
 
+// addr_in_use tells another socket on the address from the other
+// errors of a bind (#2410): the errno is each system's own, EADDRINUSE
+// as its C library numbers it.
+@test fn a_held_address_is_told_from_other_bind_errors() {
+    let a = bind_udp("127.0.0.1:0") or panic("bind a local port")
+    match bind_udp(a.addr()) {
+        Ok(_)  => panic(f"bound {a.addr()} twice")
+        Err(e) => assert(addr_in_use(e), f"{e.message()}: not told as in use")
+    }
+    match bind_udp("nocolon") {
+        Ok(_)  => panic("bound an address with no port")
+        Err(e) => assert(!addr_in_use(e), f"{e.message()}: told as in use")
+    }
+    assert(!addr_in_use(io.Error.not_found()) && !addr_in_use(io.Error.other(code: 0)), "a not-found error, or errno 0, told as in use")
+    a.close()
+}
+
 @test fn a_failed_call_names_its_operation_and_address() {
     assert(failed("listen", as_unit(listen("nocolon"))) == "listen|nocolon|listen nocolon: Invalid argument", failed("listen", as_unit(listen("nocolon"))))
     assert(failed("dial", as_unit(dial("nocolon"))) == "dial|nocolon|dial nocolon: Invalid argument", failed("dial", as_unit(dial("nocolon"))))
