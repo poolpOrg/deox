@@ -28,6 +28,8 @@ only-field struct 10
 map value 2
 map key 1 4
 map zero entry 1 1
+set 1 true 1 1
+set remove 0 false
 option true
 deque 1
 sort 18
@@ -41,8 +43,9 @@ clear 0
 // (push, iterate, index, pop, get, contains, index_of, swap, remove, a
 // slice, with_capacity, extend, filled, map, sort, clear), a list of a
 // struct whose only field is a [0]u8, a map with a [0]u8 value, one with
-// a [0]u8 key, one whose key and value are both (its entry 0 bytes), an
-// Option, a Deque and a channel, on both backends, as built and under
+// a [0]u8 key, one whose key and value are both (its entry 0 bytes), a
+// Set (insert, contains, remove, with_capacity, items), an Option, a
+// Deque and a channel, on both backends, as built and under
 // AddressSanitizer and UndefinedBehaviorSanitizer: no division by an
 // element size of 0 (a list's growth divided by it, SIGFPE), no
 // malloc(0) read as out of memory, and no zero-length copy at a null
@@ -76,11 +79,13 @@ func TestZeroSizedElements(t *testing.T) {
 // TestFreeZeroSize: testdata/freestanding/zerosize.dx on the 32-bit
 // cores, under qemu's user-mode emulation, both backends, linked with no
 // library: a list of [0]u8 grown, iterated and sorted, with_capacity's
-// of a list and of a map (a division by sizeof at compile time), a map whose key
-// and value are zero-sized, and an @c struct ending in a [0]u8, whose
-// size, the stride of two of deox's, must be C's sizeof of the same
-// struct (zerosize.c): SPEC §11.20's layout, which a size of 1 for [0]T
-// would have broken (#2492).
+// of a list and of a map (a division by sizeof at compile time), a map
+// whose key and value are zero-sized, and three @c structs holding a
+// [0]T, ending in one, of one alone, and with one between two u8s,
+// whose sizes, each the stride of two of deox's, must be C's sizeof of
+// the same structs (zerosize.c): SPEC §11.20's layout, which a size of 1
+// for [0]T would have broken (#2492). The checker's figures for them are
+// internal/checker's TestZeroSizedLayout.
 func TestFreeZeroSize(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
@@ -94,7 +99,7 @@ func TestFreeZeroSize(t *testing.T) {
 	src, _ := filepath.Abs("testdata/freestanding/zerosize.dx")
 	helperC, _ := filepath.Abs("testdata/freestanding/zerosize.c")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
-	const want = "list 19 20 map 1 with_capacity 1 1\n@c struct ending in [0]u8: deox 4, C 4\n"
+	const want = "list 19 20 map 1 with_capacity 1 1\n@c struct ending in [0]u8: deox 4, C 4\n@c struct of [0]u8 alone: deox 0, C 0\n@c struct with [0]u32 between u8s: deox 8, C 8\n"
 	for _, c := range []struct{ name, target, emu, cpu string }{
 		{"rv32imac", "none/riscv32", "riscv32", "rv32"},
 		{"cortexm33", "none-cortexm33/arm", "arm", "cortex-m33"},

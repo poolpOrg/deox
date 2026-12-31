@@ -609,15 +609,20 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			fatal(err)
 		}
 		if trimPath {
-			// The generated C and the runtime are compiled in those
-			// directories, which the cache's place decides: the debug
-			// information calls them by one name everywhere.
-			cflags = append(cflags, "-fdebug-prefix-map="+dir+"="+trimmedDebugDir, "-fdebug-prefix-map="+rtSrc+"="+trimmedDebugDir)
-			// And what is compiled from elsewhere records the directory
-			// the compiler ran in, which is wherever the user stood.
+			// What is compiled from elsewhere records the directory the
+			// compiler ran in, which is wherever the user stood.
 			if wd, err := os.Getwd(); err == nil {
 				cflags = append(cflags, "-fdebug-prefix-map="+wd+"=.")
 			}
+			// And the generated C and the runtime are compiled in those
+			// directories, which the cache's place decides: the debug
+			// information calls them by one name everywhere. After the
+			// map of wd, since the last map that matches wins: a cache
+			// under the directory the user stood in was named by its
+			// path relative to it, ./CACHE/debug/rt-HASH (#2503). Each
+			// unit's own map (unitMap) and the debugger script's come
+			// after cflags too.
+			cflags = append(cflags, "-fdebug-prefix-map="+dir+"="+trimmedDebugDir, "-fdebug-prefix-map="+rtSrc+"="+trimmedDebugDir)
 		}
 	} else if debugInfoAsked(cflags) {
 		// Debug information a build that is not a debug one asks for,
