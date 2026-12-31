@@ -6101,8 +6101,11 @@ are named relative to the module's root, or to the directory of a
 lone file, the standard library's under <code>deox/std</code>, and the
 directory the generated C is compiled in is <code>.</code>. A debugger started
 at the module's root finds the sources, and a panic trace names them
-from there (<code>./main.dx:12</code>). The driver's tests build one program in two
-directories with two caches for each backend and compare. Debug
+from there (<code>./main.dx:12</code>). That holds wherever the cache lies,
+under the directory the build runs in too: its directories are <code>.</code>
+as well, not a path relative to it (#2503). The driver's tests build
+one program in two directories with two caches for each backend, and
+in one directory with two caches under it, and compare. Debug
 information asked for in <code>$DEOX_CFLAGS</code> (<code>-g</code>) of a build that is not
 a debug one names the build's own directory <code>deox-build</code> and the
 working directory <code>.</code>: the generated C it was compiled from is not
