@@ -282,6 +282,10 @@ __asm__(".globl host_setjmp\n.type host_setjmp, %function\nhost_setjmp:\n"
 #define HOST_FL(r, o) "\tfld " r ", " o "(a0)\n"
 #define HOST_FREGS(X) X("fs0", "112") X("fs1", "120") X("fs2", "128") X("fs3", "136") X("fs4", "144") X("fs5", "152") \
 	X("fs6", "160") X("fs7", "168") X("fs8", "176") X("fs9", "184") X("fs10", "192") X("fs11", "200")
+#elif defined(__riscv_flen)
+/* F without D: fs0-fs11 are callee-saved there too, as 32-bit
+ * registers, which these slots do not save; no case builds it. */
+#error "host.c: host_setjmp saves no 32-bit float registers (F without D)"
 #else
 #define HOST_FREGS(X)
 #endif
