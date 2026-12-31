@@ -922,7 +922,13 @@ missing_tools() {
 		/executable file not found in \$PATH/ {
 			tool = $0
 			if (match(tool, /"[^"]+": executable file not found/)) { tool = substr(tool, RSTART + 1); sub(/".*/, "", tool) } else tool = "?"
-			if (!((cur, tool) in seen)) { seen[cur, tool] = 1; tools[cur] = ((cur in tools) ? tools[cur] ", " : "") tool }
+			# Not tools[cur] = ... (cur in tools) ...: an awk that evaluates
+			# the left side first has made the element by then.
+			if (!((cur, tool) in seen)) {
+				seen[cur, tool] = 1
+				if (cur in tools) tools[cur] = tools[cur] ", " tool
+				else tools[cur] = tool
+			}
 			next
 		}
 		/^--- FAIL: / { failed[$3] = 1 }
