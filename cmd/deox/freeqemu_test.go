@@ -224,10 +224,12 @@ func checkPanicScan(t *testing.T, arch, out string, err error) {
 	switch {
 	case err != nil || !strings.Contains(out, "host: panic: boom, with a key held above\n") || before == nil || after == nil || control == nil:
 		t.Errorf("panicscan.dx ended with %v and printed:\n%s", err, out)
-	case !strings.Contains(out, "host: another stack refused\n") || keyWords(before[1]) < 32:
-		// At least the key's 32: on riscv64 the call that is passed
-		// k[7] by itself leaves a copy of it deeper down, which the
-		// scrub zeroes with the rest.
+	case !strings.Contains(out, "host: another stack refused\n") || keyWords(before[1]) < 32 || !strings.Contains(out, "host: the key's words after it, each once: 32 of 32\n"):
+		// Each of the key's 32 words still there, counted once each: on
+		// riscv64 the call that is passed k[7] by itself leaves a copy
+		// of it deeper down, a 33rd word, which the scrub zeroes with
+		// the rest; a refused call that zeroed one word would read 31
+		// of 32 there, whatever the copies.
 		t.Errorf("panicscan.dx: dx_panic_scrub from another stack was not refused, or wrote:\n%s", out)
 	case !strings.Contains(out, "host: scrubbed\n") || after[1] != "0" || after[2] != "0":
 		t.Errorf("panicscan.dx: words of the key or the vault are left below a host that went on and called dx_panic_scrub:\n%s", out)

@@ -216,16 +216,25 @@ __attribute__((noinline)) static void residue_plant(unsigned long long base) {
  * call, then compared. Inlined, so that it adds no frame of its own
  * over what it reads. */
 static unsigned long residue_deepest;
+/* How many of the indices lo to hi were seen at least once: a word left
+ * twice (a copy a call was passed by itself) counts once here. */
+static unsigned long residue_distinct;
 __attribute__((always_inline)) static inline unsigned long long residue_count(unsigned lo, unsigned hi) {
 	unsigned long sp = (unsigned long)__builtin_frame_address(0);
 	volatile const unsigned long long *w = (volatile const unsigned long long *)(sp - sizeof residue_words);
 	for (int j = 0; j < 16384; j++) residue_words[j] = w[j];
-	unsigned long long base = residue_base(), n = 0;
+	unsigned long long base = residue_base(), n = 0, seen[4] = {0, 0, 0, 0};
 	residue_deepest = 0;
+	residue_distinct = 0;
 	for (int j = 0; j < 16384; j++) {
 		unsigned long long v = residue_words[j];
 		if ((v & ~0xFFULL) == base && (v & 0xFF) >= lo && (v & 0xFF) <= hi) {
 			n++;
+			unsigned idx = (unsigned)(v & 0xFF);
+			if (!(seen[idx / 64] & (1ULL << (idx % 64)))) {
+				seen[idx / 64] |= 1ULL << (idx % 64);
+				residue_distinct++;
+			}
 			/* How far below this frame the deepest found lies. */
 			unsigned long d = sizeof residue_words - 8 * (unsigned long)j;
 			if (d > residue_deepest) residue_deepest = d;
@@ -258,14 +267,16 @@ __attribute__((noreturn)) void host_longjmp(void **buf);
 #define HOST_FP_SAVE ""
 #define HOST_FP_LOAD ""
 #endif
-__asm__(".globl host_setjmp\n.type host_setjmp, %function\nhost_setjmp:\n"
+__asm__(".text\n.p2align 2\n.globl host_setjmp\n.type host_setjmp, %function\nhost_setjmp:\n"
 	"\tstp x19, x20, [x0, #0]\n\tstp x21, x22, [x0, #16]\n\tstp x23, x24, [x0, #32]\n"
 	"\tstp x25, x26, [x0, #48]\n\tstp x27, x28, [x0, #64]\n\tstp x29, x30, [x0, #80]\n"
 	"\tmov x16, sp\n\tstr x16, [x0, #96]\n" HOST_FP_SAVE "\tmov w0, #0\n\tret\n"
-	".globl host_longjmp\n.type host_longjmp, %function\nhost_longjmp:\n"
+	".size host_setjmp, . - host_setjmp\n"
+	".p2align 2\n.globl host_longjmp\n.type host_longjmp, %function\nhost_longjmp:\n"
 	"\tldp x19, x20, [x0, #0]\n\tldp x21, x22, [x0, #16]\n\tldp x23, x24, [x0, #32]\n"
 	"\tldp x25, x26, [x0, #48]\n\tldp x27, x28, [x0, #64]\n\tldp x29, x30, [x0, #80]\n"
-	"\tldr x16, [x0, #96]\n\tmov sp, x16\n" HOST_FP_LOAD "\tmov w0, #1\n\tret\n");
+	"\tldr x16, [x0, #96]\n\tmov sp, x16\n" HOST_FP_LOAD "\tmov w0, #1\n\tret\n"
+	".size host_longjmp, . - host_longjmp\n");
 #else
 /* Each register in a slot of eight bytes, whatever XLEN is. */
 #if __riscv_xlen == 64
@@ -289,10 +300,12 @@ __asm__(".globl host_setjmp\n.type host_setjmp, %function\nhost_setjmp:\n"
 #else
 #define HOST_FREGS(X)
 #endif
-__asm__(".globl host_setjmp\n.type host_setjmp, @function\nhost_setjmp:\n"
+__asm__(".text\n.p2align 2\n.globl host_setjmp\n.type host_setjmp, @function\nhost_setjmp:\n"
 	HOST_REGS(HOST_RS) HOST_FREGS(HOST_FS) "\tli a0, 0\n\tret\n"
-	".globl host_longjmp\n.type host_longjmp, @function\nhost_longjmp:\n"
-	HOST_REGS(HOST_RL) HOST_FREGS(HOST_FL) "\tli a0, 1\n\tret\n");
+	".size host_setjmp, . - host_setjmp\n"
+	".p2align 2\n.globl host_longjmp\n.type host_longjmp, @function\nhost_longjmp:\n"
+	HOST_REGS(HOST_RL) HOST_FREGS(HOST_FL) "\tli a0, 1\n\tret\n"
+	".size host_longjmp, . - host_longjmp\n");
 #endif
 #endif
 #ifdef HOST_GOES_ON
@@ -353,8 +366,12 @@ __attribute__((noreturn)) void host_main(void) {
 				put(", the deepest ");
 				put_u(residue_deepest);
 				put(" bytes down; vault ");
+				unsigned long distinct = residue_distinct;
 				put_u(residue_count(65, 96));
 				put("\n");
+				put("host: the key's words after it, each once: ");
+				put_u(distinct);
+				put(" of 32\n");
 			}
 			/* The panic's dead frames below this one zeroed
 			 * (deox_free.h, #1792). */
