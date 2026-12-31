@@ -725,8 +725,8 @@ pr() { (eval "$(sed -n '/^ere_quote()/,/^}/p; /^missing_tools()/,/^}/p; /^missin
 	cd "$pj" && GOFLAGS='' go_test_expect='' go_test "edited by this change, before any install" . . -timeout 3s -run '^(TestRows)$' 2> /dev/null); }
 if command -v go > /dev/null && command -v jq > /dev/null; then
 	got=$(go_test_cap=3s pr)
-	{ grep -qF 'TestRows failed with a tool not found (no-such-ld.lld)' <<< "$got" && grep -q '^FAIL_RUN: .*failed: .*TestRows/other' <<< "$got"; } ||
-		{ echo "FAIL: the draft check, cut by its cap, loses a subtest that failed before it (asm's probe): $got" >&2; status=1; }
+	{ [ "$(grep -cF 'TestRows failed with a tool not found (no-such-ld.lld)' <<< "$got")" = 1 ] && grep -q '^FAIL_RUN: .*failed: .*TestRows/other' <<< "$got" && ! grep -q '^FAIL_RUN: .*timed out' <<< "$got"; } ||
+		{ echo "FAIL: the draft check, cut by its cap, loses a subtest that failed before it, names its tool twice, or calls the cap a timeout (asm's probe): $got" >&2; status=1; }
 	got=$(pr)
 	{ grep -qF 'ran out of time (3s): TestRows did not finish' <<< "$got" && grep -qF 'TestRows failed with a tool not found (no-such-ld.lld)' <<< "$got"; } ||
 		{ echo "FAIL: the first pass, cut by its timeout, does not name the tool a subtest did not find: $got" >&2; status=1; }

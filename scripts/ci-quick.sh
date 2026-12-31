@@ -1073,6 +1073,28 @@ go_test() {
 		local cutmiss=''
 		[ "$kind" = "edited by this change, before any install" ] && cutmiss=$(missing_tools "$log" "$late")
 		[ -z "$cutmiss" ] || fail_run "$kind: go test $1: $(missing_line "$cutmiss")"
+	elif [ -n "${go_test_cap:-}" ]; then
+		# The draft check's failure: its tool line once (the cap's branch
+		# may have said it), then test_failure's line less its "timed
+		# out" part, which is the cap's and a notice, with every failed
+		# test named, a subtest's too (the cap's fail events).
+		local missing=${capmiss:-} part rest='' generic seen=0
+		if [ -z "$missing" ] && [ "$kind" = "edited by this change, before any install" ]; then
+			missing=$(missing_tools "$log")
+			[ -z "$missing" ] || fail_run "$kind: go test $1: $(missing_line "$missing")"
+		fi
+		generic=$(test_failure "$rc" "$allow" "$log" "$skipped")
+		while IFS= read -r part; do
+			[ -n "$part" ] || continue
+			[[ $part == "timed out after "* ]] && continue
+			if [[ $part == "failed: "* ]] && [ -n "${capfailed:-}" ]; then
+				part="failed: $capfailed"
+				seen=1
+			fi
+			rest+=${rest:+; }$part
+		done <<< "${generic//; /$'\n'}"
+		[ "$seen" = 1 ] || [ -z "${capfailed:-}" ] || rest="failed: $capfailed${rest:+; }$rest"
+		[ -z "$rest" ] || fail_run "$kind: go test $1: $rest"
 	elif [ "$rc" -ne 0 ]; then
 		# Before any install, a test that fails for a tool it cannot find
 		# is told so, once: the tools pass would have run it, had it
