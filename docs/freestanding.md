@@ -555,10 +555,10 @@ In order, each step shipping on its own:
    8-byte load from RAM not aligned to 8, with the MMU off. Where that
    faults, the kernel with the MMU left off must take the alignment
    fault too (its first access of 16 bytes at an address aligned to 8),
-   on both backends; where it runs on, the test skips, naming the qemu
-   it saw. qemu 11.1.4 models the rule; Ubuntu 24.04's qemu 8.2.2,
-   which CI runs, does not, and there the test skips (#2374). No
-   release between them was tried. Both map
+   on both backends; where it runs on and exits, the test asks no more
+   and logs the qemu it saw. qemu 11.1.4 models the rule; Ubuntu
+   24.04's qemu 8.2.2, which CI runs, does not, so CI holds the probe
+   alone (#2374). No release between them was tried. Both map
    memory over tables the deox half declares with `@align(4096)
    @export`, and the
    deox half drives the serial port: arm64's PL011 through
