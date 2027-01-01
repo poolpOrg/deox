@@ -379,6 +379,11 @@ func xcodeChoice() string {
 	return c
 }
 
+// CacheReadOnly, when set, keeps every answer this package would save
+// in the cache directory in memory alone: `deox cache why` reads the
+// cache and writes nothing to it (#2506).
+var CacheReadOnly bool
+
 // shimRuns is the path of the tool xcrun runs, `xcrun --find tool`. The
 // answer is kept in memory and in the cache directory, by the shim's
 // file, the tool and xcodeChoice: a process that finds it there, its
@@ -410,7 +415,7 @@ func shimRuns(xcrun, tool string) string {
 	// Not kept when xcrun found nothing: an Xcode installed later answers.
 	// Renamed over what is there, not placed by PlaceCached: a saved path
 	// that no longer exists is found again and rewritten here.
-	if p != "" && file != "" {
+	if p != "" && file != "" && !CacheReadOnly {
 		tmp := fmt.Sprintf("%s.%d", file, os.Getpid())
 		if os.WriteFile(tmp, []byte(p+"\n"), 0o644) == nil {
 			if os.Rename(tmp, file) != nil {
@@ -436,6 +441,11 @@ func shimCacheFile(key string) string {
 		return ""
 	}
 	dir := filepath.Join(own, "shim")
+	if CacheReadOnly {
+		// Read where it is, made nowhere.
+		sum := sha256.Sum256([]byte(key))
+		return filepath.Join(dir, hex.EncodeToString(sum[:16]))
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return ""
 	}

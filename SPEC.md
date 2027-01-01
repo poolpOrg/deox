@@ -5321,7 +5321,15 @@ computes its lanes in turn. `deox build -target none/ARCH -o prog.o`
 writes one relocatable object that defines `dx_start`, which the host
 calls, and leaves undefined only the hooks the host defines
 (docs/freestanding.md has them, and the part of `math` a freestanding
-build leaves to the host: sin, exp, log, pow and the rest). The
+build leaves to the host: sin, exp, log, pow and the rest). Under
+`-trimpath` (§10) that object, and a firmware's ELF and image
+(`-buildmode=firmware`), name no directory of the machine that built
+them, `-g` or not: the build's own directory and the one deox runs in
+are `.`, and the sources are named as a hosted build names them (as
+of 2027-01-01, not yet so in full: the C backend's `-g` object on a
+none target names the generated C, not the `.dx` lines, #2512), so
+two builds of the same sources are the same bytes
+(TestFreestandingTrimpath, #2508). The
 platform is the **target** of the build, not the machine the compiler
 runs on: the two differ under `-target` (§10), and every tool that
 reads a package for a target selects its files the same way.
@@ -6413,8 +6421,11 @@ docs/mobile.md's later steps.
   lone file, the standard library's under `deox/std`, and the
   directory the generated C is compiled in is `.`. A debugger started
   at the module's root finds the sources, and a panic trace names them
-  from there (`./main.dx:12`). The driver's tests build one program in two
-  directories with two caches for each backend and compare. Debug
+  from there (`./main.dx:12`). That holds wherever the cache lies,
+  under the directory the build runs in too: its directories are `.`
+  as well, not a path relative to it (#2503). The driver's tests build
+  one program in two directories with two caches for each backend, and
+  in one directory with two caches under it, and compare. Debug
   information asked for in `$DEOX_CFLAGS` (`-g`) of a build that is not
   a debug one names the build's own directory `deox-build` and the
   working directory `.`: the generated C it was compiled from is not

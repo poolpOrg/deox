@@ -46,8 +46,19 @@ var (
 	roots   = map[string]string{}
 )
 
-func unpackStd(cacheDir string) (string, error) {
-	var paths []string
+// StdUnpacked is where StdRoot unpacks the embedded library in
+// cacheDir, and whether it is there, without unpacking it: `deox cache
+// why`, which writes nothing into the cache, reads a build's keys only
+// where a build has run (#2506).
+func StdUnpacked(cacheDir string) (string, bool) {
+	root, _, _ := stdPlace(cacheDir)
+	st, err := os.Stat(filepath.Join(root, "prelude"))
+	return root, err == nil && st.IsDir()
+}
+
+// stdPlace is the embedded library's directory in cacheDir, named by
+// its contents, with its files and that name.
+func stdPlace(cacheDir string) (root string, paths []string, key string) {
 	fs.WalkDir(std, "std", func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			paths = append(paths, p)
@@ -61,8 +72,12 @@ func unpackStd(cacheDir string) (string, error) {
 		fmt.Fprintf(h, "%s\x00%d\x00", p, len(data))
 		h.Write(data)
 	}
-	key := hex.EncodeToString(h.Sum(nil))[:16]
-	root := filepath.Join(cacheDir, "std", key)
+	key = hex.EncodeToString(h.Sum(nil))[:16]
+	return filepath.Join(cacheDir, "std", key), paths, key
+}
+
+func unpackStd(cacheDir string) (string, error) {
+	root, paths, key := stdPlace(cacheDir)
 	if st, err := os.Stat(filepath.Join(root, "prelude")); err == nil && st.IsDir() {
 		return root, nil
 	}

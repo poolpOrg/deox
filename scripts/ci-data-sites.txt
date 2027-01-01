@@ -24,6 +24,8 @@ library cmd/deox/audit_test.go TestAuditWeb
 library cmd/deox/branchenv_test.go TestBranchEnv
 library cmd/deox/browser_test.go TestWebBrowser
 library cmd/deox/cacheplace_test.go TestCacheEntryStaysUnderAnArchiver
+library cmd/deox/cachewhy_test.go TestCacheLs
+library cmd/deox/cachewhy_test.go TestCacheWhy
 library cmd/deox/carchive_test.go greetHost
 library cmd/deox/carchive_test.go TestCArchiveCTypes
 library cmd/deox/carchive_test.go TestCArchiveMainThread
@@ -59,6 +61,7 @@ library cmd/deox/fmtfloat_test.go TestFloatTextInBounds
 library cmd/deox/fmtrunes_test.go TestStringSpecCountsRunes
 library cmd/deox/framesclear_test.go TestFramesClearProvesRoom
 library cmd/deox/free_test.go TestWasmSim
+library cmd/deox/freetrim_test.go TestFreestandingTrimpath
 library cmd/deox/globalatomic_test.go TestGlobalsAtomic
 data cmd/deox/grade_test.go TestGradeAClass
 library cmd/deox/guest_test.go TestGuestsGoWithTheirThreads
@@ -99,6 +102,7 @@ library cmd/deox/relcflags_test.go TestDebugBuildKeepsRelativePaths
 library cmd/deox/relcflags_test.go TestTrimpathKeepsUserPathsOut
 library cmd/deox/relcflags_test.go TestTrimpathMapsFileMacros
 library cmd/deox/repro_test.go TestReproducibleBuilds
+library cmd/deox/repro_test.go TestReproducibleCacheInside
 library cmd/deox/schedstats_test.go TestSchedStatsThreadSanitizer
 library cmd/deox/scopes_test.go TestScopePanicJoins
 library cmd/deox/scrubforeign_test.go TestScrubMarkKeptByForeignCall
@@ -182,6 +186,8 @@ data internal/cgen/cgen_test.go TestWordcount
 library internal/cgen/complex_vector_test.go TestComplexVectorLength
 library internal/cgen/compress_test.go compressInputs
 library internal/cgen/compress_test.go TestCompressionRejects
+library internal/cgen/concurrent_test.go TestAssocInferredConcurrently
+library internal/cgen/concurrent_test.go generateConcurrently
 library internal/cgen/constconv_test.go TestConstConversions
 library internal/cgen/consts_test.go TestScalarConstants
 library internal/cgen/cover_test.go TestCoverAddsOnly

@@ -118,7 +118,7 @@ permissions:
 # Even then, each run sends part of its jobs to GitHub's runners
 # alongside the 12 local ones: the fast shards but the effects one (2,
 # which GitHub's runners took 16 minutes over), lint, the front end, the
-# driver's three shards, blas, ct-msan and windows-cross. They read
+# driver's six shards, blas, ct-msan and windows-cross. They read
 # nothing only the local runners have, and they are the share that
 # balances the two pools. The driver moved on 2026-12-06: its shards
 # take 9.0 to 11.6 minutes there against 6.7 to 10.0 here, under the 18.8
@@ -195,7 +195,7 @@ jobs:
       runtime: ${{ steps.jobs.outputs.runtime }}
       # A pull request's change to what every build goes through (the
       # runtime's C, internal/framesplit, internal/target, cmd/deox's own
-      # code): asan, windows-cross and the driver's five shards, as on
+      # code): asan, windows-cross and the driver's six shards, as on
       # main (#2396), on a pull request's run only: a quick dispatch stays
       # quick, and the full one runs them anyway.
       build_path: ${{ steps.jobs.outputs.build_path }}
@@ -970,7 +970,7 @@ jobs:
       - run: scripts/test.sh ci-job site
 
   driver:
-    name: test ./cmd/deox (${{ matrix.shard }}/5)
+    name: test ./cmd/deox (${{ matrix.shard }}/6)
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && (needs.changes.outputs.full == 'true' || github.event_name == 'pull_request' && needs.changes.outputs.build_path == 'true') }}
     # On GitHub's runners, for pull requests as for main, whatever
@@ -987,19 +987,26 @@ jobs:
     # job_driver) plus about 4 minutes of setup stay under this one, so
     # go test's own timeout, listing what was still running, fires first.
     timeout-minutes: 40
-    # Five shards, run at once (SHARD in scripts/test.sh): together
+    # Six shards, run at once (SHARD in scripts/test.sh): together
     # they run the job's tests, each test in one of them. Three ran at 61,
     # 77 and 79 % of go test's 30 minutes on 56e09bba0 with fresh weights,
     # GitHub's runners varying by a fifth (#2319). Four came to about
     # 1100 s each (61 %), and a runner at 1.35 times the weights' pace
     # took one to 1407 s, past the weights step's three quarters
     # (87f1891b2, #2406); 30 December's paces reached 1.35, and
-    # 0886093eb's 1.46. Five come to about 880 s (49 %): three quarters
-    # at a pace of 1.54, the timeout at 2.05.
+    # 0886093eb's 1.46. Five came to about 880 s (49 %), until the tests
+    # added by 31 December took them to 1070 s of weight each and a shard
+    # to 1300 s of go test, 72 % (main's run 53020944126; the weights
+    # step fails at 75 %). Six deal 891 to 894 s, the five runs of 31
+    # December's 4608 to 5062 s of go test 768 to 844 s a shard on
+    # average; each shard's job adds about 2 minutes of setup. The
+    # refreshed weights' first run (53047579119) dealt five shards of
+    # 802 to 1238 s, 69 %: the deal was even, the runners not, so one
+    # slow runner more is the margin.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1104,7 +1111,7 @@ jobs:
           key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
       - run: scripts/test.sh ci-job driver
         env:
-          SHARD: ${{ matrix.shard }}/5
+          SHARD: ${{ matrix.shard }}/6
           # TestWebBrowser copies the page it built here, and the
           # component tests theirs under ui/, for the safari job, which
           # has no WebAssembly toolchain.
@@ -1891,6 +1898,43 @@ jobs:
         run: |
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
+  # The standard library's tests under the proven-ops guard, on main
+  # (scripts/test.sh, job_proven): an operation the checker proves safe
+  # runs unchecked (#2496), and the guard's trap and count show a proof
+  # that fails for a value std's tests reach. One backend a run, by the
+  # run's number. On main and in the merge queue, as asan (main) is,
+  # not on a pull request.
+  proven:
+    name: std tests under the proven-ops guard (main)
+    needs: changes
+    if: ${{ needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.tier != 'quick') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dispatch-merge
+        with:
+          main: ${{ needs.changes.outputs.dispatch_main }}
+      - uses: ./.github/actions/go
+        with:
+          name: proven
+      - uses: ./.github/actions/apt
+        with:
+          name: proven
+          packages: gcc clang git libssl-dev libsqlite3-dev python3 tzdata libvulkan-dev libasound2-dev mesa-vulkan-drivers
+      - run: scripts/test.sh ci-job proven 2>&1 | tee test-proven.log
+        shell: bash -e -o pipefail {0}
+        env:
+          DEOX_PROVEN_LOG: ${{ runner.temp }}/proven.log
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-proven-log
+          path: test-proven.log
+          retention-days: 7
+
   asan-pr:
     name: std tests under ASan and UBSan (the packages changed)
     needs: changes
@@ -2659,7 +2703,7 @@ jobs:
     # workflow_dispatch comment above says why); ci-quick-test.sh holds it.
     name: ${{ github.event_name == 'workflow_dispatch' && 'draft verdict (dispatch)' || 'all checks' }}
     if: ${{ always() }}
-    needs: [changes, lint, quick-lint, quick, quick-arm64, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, backends-arm64, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, quick-lint, quick, quick-arm64, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, backends-arm64, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, proven, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not
