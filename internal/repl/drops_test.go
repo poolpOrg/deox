@@ -1,7 +1,9 @@
 package repl
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -179,11 +181,17 @@ func TestSessionDropsOnceASan(t *testing.T) {
 	}
 	cc, err := HostCompiler(t.TempDir())
 	if err != nil {
-		t.Skipf("sessions are not run here: %v", err)
+		hostUnavailable(t, err)
+		return
 	}
 	cc.Flags = append(cc.Flags, "-fsanitize=address", "-g", "-fno-omit-frame-pointer")
-	if _, err := cc.Host(); err != nil {
-		t.Skipf("no AddressSanitizer here: %v", err)
+	// Whether this compiler has AddressSanitizer, asked of a unit of its
+	// own; then the session's host, whose failure is this program's
+	// (#2504: a skip on any error of the host's build read a broken host
+	// as a compiler without the sanitizer).
+	_, hostErr := cc.Host()
+	if asanUnavailable(t, asanProbe(t, cc), hostErr) {
+		return
 	}
 	cases := []struct {
 		name, in string
@@ -295,4 +303,37 @@ func TestSessionTakeWithNoHolder(t *testing.T) {
 	if res != ended || !strings.Contains(string(e), "deox repl: an input took a value that no earlier input holds; the session stops rather than drop it twice") {
 		t.Errorf("the host went on (outcome %d), or said otherwise:\n%s", res, e)
 	}
+}
+
+// asanProbe compiles and links an empty program with cc's flags, the
+// sanitizer's among them: an error says the sanitizer is not here.
+func asanProbe(t *testing.T, cc *Compiler) error {
+	t.Helper()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "probe.c")
+	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := append(append(append([]string{}, cc.CC[1:]...), cc.Flags...), "-o", filepath.Join(dir, "probe"), src)
+	if out, err := exec.Command(cc.CC[0], args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("%v\n%s", err, out)
+	}
+	return nil
+}
+
+// asanUnavailable decides a test that needs AddressSanitizer: a probe
+// that does not build skips it, the sanitizer not being here; a host that
+// does not build once the probe did fails it. It says whether the test
+// goes no further.
+func asanUnavailable(t skipper, probeErr, hostErr error) bool {
+	t.Helper()
+	if probeErr != nil {
+		t.Skipf("no AddressSanitizer here: %v", probeErr)
+		return true
+	}
+	if hostErr != nil {
+		t.Fatalf("the session's host with AddressSanitizer, which an empty program builds with: %v", hostErr)
+		return true
+	}
+	return false
 }

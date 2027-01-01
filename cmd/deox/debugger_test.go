@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // The debugger tests run gdb and lldb in batch mode on testdata/dbgtypes.dx,
@@ -628,6 +631,91 @@ func TestGDBLLVM(t *testing.T) {
 	}
 }
 
+// lldbProbe is whether lldb runs a process on this machine: a C program
+// built -g, stopped at main. lldb is often installed without the means
+// to launch one (no debug server, no ptrace), which is no fault of the
+// program a test builds; a program that does not stop where lldb stops
+// this one is (#2504). Asked once a run.
+var lldbProbe struct {
+	once              sync.Once
+	runs              bool
+	out, err, missing string
+}
+
+// lldbCanRun is lldbProbe's answer for lldb at path: whether it stopped
+// the probe at main, what it said, an error of building the probe, which
+// is the machine's C compiler failing on an empty program, and the name
+// of that compiler when it is not found by name ($CC, else cc).
+func lldbCanRun(lldb string) (bool, string, string, string) {
+	lldbProbe.once.Do(func() {
+		dir, err := os.MkdirTemp("", "deox-lldb-probe-")
+		if err != nil {
+			lldbProbe.err = err.Error()
+			return
+		}
+		defer os.RemoveAll(dir)
+		src, bin := filepath.Join(dir, "probe.c"), filepath.Join(dir, "probe")
+		if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
+			lldbProbe.err = err.Error()
+			return
+		}
+		cc := target.HostCCEnv(target.OnPath)
+		if _, err := exec.LookPath(cc); errors.Is(err, exec.ErrNotFound) {
+			lldbProbe.missing = cc
+			return
+		}
+		if out, err := exec.Command(cc, "-g", "-O0", "-o", bin, src).CombinedOutput(); err != nil {
+			lldbProbe.err = fmt.Sprintf("%s -g of an empty program: %v\n%s", cc, err, out)
+			return
+		}
+		raw, _ := exec.Command(lldb, "-b", "-x", "-o", lldbKeepASLR, "-o", "breakpoint set -n main", "-o", "run", "-o", "kill", bin).CombinedOutput()
+		lldbProbe.out = string(raw)
+		lldbProbe.runs = strings.Contains(lldbProbe.out, "stop reason = breakpoint")
+	})
+	return lldbProbe.runs, lldbProbe.out, lldbProbe.err, lldbProbe.missing
+}
+
+// lldbStopped decides a test whose lldb run should have stopped at a
+// breakpoint, out being what lldb said: a stop goes on; no stop, where
+// lldb cannot run a process at all, skips; no stop where it can fails,
+// the program being at fault (#2504: every miss was a skip, a wrong line
+// table among them). It says whether the test goes on.
+func lldbStopped(t skipper, lldb, out string) bool {
+	t.Helper()
+	if strings.Contains(out, "stop reason = breakpoint") {
+		return true
+	}
+	runs, probe, err, missing := lldbCanRun(lldb)
+	return lldbDecide(t, out, runs, probe, err, missing)
+}
+
+// lldbDecide is lldbStopped's decision, given the probe's answer: a C
+// compiler not found by name (missing) skips, as a missing lldb does.
+func lldbDecide(t skipper, out string, runs bool, probe, probeErr, missing string) bool {
+	t.Helper()
+	switch {
+	case strings.Contains(out, "stop reason = breakpoint"):
+		return true
+	case missing != "":
+		t.Skipf("no %s", missing)
+	case probeErr != "":
+		t.Fatalf("lldb's probe: %s", probeErr)
+	case !runs:
+		t.Skipf("lldb cannot run a process here: a C program built -g did not stop at main either:\n%s", probe)
+	default:
+		t.Fatalf("lldb runs a process here, and did not run this program to its breakpoint:\n%s", out)
+	}
+	return false
+}
+
+// skipper is what the decisions of a test that may skip need of it:
+// *testing.T, or a recorder that holds them to what they decide.
+type skipper interface {
+	Helper()
+	Skipf(format string, args ...any)
+	Fatalf(format string, args ...any)
+}
+
 // lldbBatch runs lldb on the program with the script imported.
 func lldbBatch(t *testing.T, bin string, commands ...string) string {
 	t.Helper()
@@ -648,8 +736,8 @@ func lldbBatch(t *testing.T, bin string, commands ...string) string {
 	cmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
 	raw, _ := cmd.CombinedOutput()
 	out := string(raw)
-	if !strings.Contains(out, "stop reason = breakpoint") {
-		t.Skipf("lldb did not run the program to the breakpoint:\n%s", out)
+	if !lldbStopped(t, lldb, out) {
+		return ""
 	}
 	if strings.Contains(out, "Traceback (most recent call last)") {
 		t.Errorf("the script raised an exception:\n%s", out)
@@ -701,7 +789,9 @@ func TestLLDBTasks(t *testing.T) {
 		t.Errorf("deox-break main.parse did not stop in parse, on its first line:\n%s", out)
 	}
 	if !strings.Contains(out, "deox-tasks") {
-		t.Skipf("lldb did not reach the second breakpoint:\n%s", out)
+		// The first breakpoint stopped, so lldb runs a process here: a
+		// second one missed is this program's (#2504).
+		t.Fatalf("lldb did not reach the second breakpoint:\n%s", out)
 	}
 	list := out[strings.Index(out, "(lldb) deox-tasks"):]
 	var patterns []string

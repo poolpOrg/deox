@@ -39,7 +39,7 @@ func HostCompiler(cache string) (*Compiler, error) {
 		cc = target.HostCC(target.OnPath)
 	}
 	if _, err := exec.LookPath(cc); err != nil {
-		return nil, fmt.Errorf("inputs are run through a C compiler, and %s is not on PATH", cc)
+		return nil, &noCompiler{cc: cc, err: err}
 	}
 	// A session builds fast, and its failed checks say what they saw
 	// and where, as deox run's do (deox_core.h, DX_SITES).
@@ -51,6 +51,21 @@ func HostCompiler(cache string) (*Compiler, error) {
 	flags = append(flags, t.CFlags()...)
 	return &Compiler{CC: []string{cc}, Flags: flags, Dir: filepath.Join(cache, "repl"), os: t.OS}, nil
 }
+
+// noCompiler is HostCompiler's error when the C compiler is not on
+// PATH: its text is what a session says, and it unwraps to LookPath's,
+// so that a test tells a compiler not installed, which it may skip on,
+// from any other error, which it must fail on (#2504).
+type noCompiler struct {
+	cc  string
+	err error
+}
+
+func (e *noCompiler) Error() string {
+	return fmt.Sprintf("inputs are run through a C compiler, and %s is not on PATH", e.cc)
+}
+
+func (e *noCompiler) Unwrap() error { return e.err }
 
 func (c *Compiler) key(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(append(append(append([]string{}, c.CC...), c.Flags...), parts...), "\x00")))
