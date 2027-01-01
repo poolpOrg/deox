@@ -347,6 +347,7 @@ library internal/cgen/unroll_test.go TestUnrollHelpers
 library internal/cgen/variadic_test.go TestVariadicResults
 library internal/cgen/warnings_test.go TestGeneratedCWarnings
 library internal/cgen/web_test.go TestWebInterop
+library internal/cgen/wideconst_test.go TestWideConstConversions
 library internal/cgen/wire_test.go TestWireLayout
 library internal/cgen/zones_test.go zoneBinaries
 data internal/checker/checker_test.go TestOK
