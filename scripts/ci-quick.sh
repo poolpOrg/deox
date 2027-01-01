@@ -288,6 +288,41 @@ go_pkgs() {
 	} | sed 's|^\./\.$|.|' | sort -u
 }
 
+# race_tests: the Go tests that run again under -race, PACKAGE TESTS
+# pairs, when the change touches a Go file of race_paths: what holds
+# state shared across goroutines that a plain field write would break
+# and only the race detector sees (#2421's type graph memos: the runtime
+# catches the instance map's concurrent writes, not an instance's
+# Underlying set without its lock). TESTS is "." for the whole package,
+# whose skips its run allows, or test names, |-separated, each of which
+# must run and pass: a renamed test fails the step, not leaves it
+# running nothing. Small and quick: a race build runs several times
+# slower than a plain one.
+race_tests='./internal/types . ./internal/cgen TestGenerateConcurrently'
+race_paths='^internal/(types|cgen|checker)/[^/]*\.go$'
+
+# race_runs: race_tests, in the first unit share (none on arm64, whose
+# job runs only edited tests), when the change touches race_paths.
+race_runs() {
+	[ "$arm64" = 1 ] && return 0
+	local s=${QUICK_SHARD:-1/1}
+	[ "${s%/*}" = 1 ] || return 0
+	grep -qE -- "$race_paths" <<< "$changed" || return 0
+	# shellcheck disable=SC2086 # PACKAGE TESTS pairs, one word each
+	set -- $race_tests
+	while [ "$#" -ge 2 ]; do
+		if [ "$2" = . ]; then
+			go_test "under -race (race_tests)" . "$1" -race -count=1 -timeout 5m
+		else
+			go_test_expect=${2//|/ }
+			go_test "under -race (race_tests)" '^$' "$1" -race -count=1 -timeout 5m -run "^($2)\$"
+			go_test_expect=''
+		fi
+		shift 2
+	done
+	return 0
+}
+
 # testdata_pkgs: the Go packages whose testdata/ the change touches, at
 # any depth under it (PKG/testdata/a/b.dx is PKG's), as ./dir: their
 # tests read those files (#608 step 14's internal/cgen/testdata programs
@@ -1929,6 +1964,7 @@ unit() {
 	# (testdata_readers): the slow-list ones a share skips, and those of
 	# a package the unit shares do not test.
 	testdata_runs
+	race_runs
 	if [ "$fresh" = 1 ] && [ -f "$edited_state/failed" ]; then
 		if [ -s "$edited_state/reasons" ]; then
 			while IFS= read -r line; do
