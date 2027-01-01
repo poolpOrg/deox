@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -25,8 +26,8 @@ import (
 // refuses (SPEC §4.4: a float has no bits to keep); and depth 2, an
 // integer through a float and back, a float through the other width, an
 // operation over the integer a float gave. Go's IEEE conversions are the
-// oracle, rounded to nearest, ties to even, once; SPEC §4.4's rule for
-// the trapping form, the value itself in [min, max + 1). A float is
+// oracle, rounded to nearest, ties to even, once; SPEC §11.11's rule for
+// the trapping form, the value truncated toward zero in [min, max]. A float is
 // printed as its bits, a NaN as all ones of its width.
 
 var (
@@ -174,19 +175,24 @@ func ctoInt(form string, t *cint, x *cexpr) *cexpr {
 		return e
 	}
 	bf := new(big.Float).SetFloat64(f) // ±Inf included
-	switch {
-	case bf.Cmp(lo) < 0, bf.Cmp(hi) >= 0:
-		if form == "as" {
+	if form == "as" {
+		// SPEC §11.11: truncated toward zero, then a trap where that
+		// does not fit, so x in (min - 1, max + 1); -0.9 as u8 is 0.
+		lo1 := new(big.Float).SetInt(new(big.Int).Sub(t.min(), big.NewInt(1)))
+		if bf.Cmp(lo1) <= 0 || bf.Cmp(hi) >= 0 {
 			return cfail(e, fmt.Sprintf("%s does not fit %s", strconv.FormatFloat(f, 'g', -1, 64), t.name))
 		}
-		if bf.Cmp(lo) < 0 {
-			e.v = t.min()
-		} else {
-			e.v = t.max()
-		}
+		e.v, _ = bf.Int(nil) // toward zero
 		return e
 	}
-	e.v, _ = bf.Int(nil) // toward zero
+	switch {
+	case bf.Cmp(lo) < 0:
+		e.v = t.min()
+	case bf.Cmp(hi) >= 0:
+		e.v = t.max()
+	default:
+		e.v, _ = bf.Int(nil) // toward zero
+	}
 	return e
 }
 
@@ -459,18 +465,55 @@ func constFloatCases(short bool) []ccase {
 	return out
 }
 
-// cknown is a class of wrong values main still makes, each its issue's:
-// match says whether a printed line of e on backend is the class's,
-// given which of its columns are wrong (the constant path, the run-time
-// path, the initialiser; a probe's a[constant] and a[run-time]), or a
-// panic (cols nil). A mismatch no class matches fails, and each class
-// must still match one (TestConstConversions): a fix deletes its class.
+// cknown is a class of wrong results main still gives, each its
+// issue's: shape says whether e on backend has the class's form; cols
+// are the printed columns it may hold wrong (the constant path, the
+// run-time path, the initialiser; a probe's a[constant] and
+// a[run-time]); panics the panics it may hold, by message; refuses,
+// that it may hold the checker's refusal of what the oracle evaluates.
+// Anything else fails, and a class whose shape runs must still hold one
+// (TestConstConversions): a fix deletes its class.
 type cknown struct {
 	issue, what string
-	match       func(e *cexpr, backend string, wrong []bool) bool
-	// hits are the mismatches the class held, spare the lines of its
-	// shape that printed right, by backend.
+	shape       func(e *cexpr, backend string) bool
+	cols        []int
+	panics      []cpanic
+	refuses     bool
+	// initTraps marks a class whose package-level initialiser traps at
+	// start-up: none is written for a case of its shape (constRun).
+	initTraps bool
+	// hits are what the class held, by backend ("check" for the
+	// checker's refusals); spare the lines of its shape that printed
+	// right.
 	hits, spare map[string]int
+}
+
+// cpanic is a panic a class holds: its message, on a probe alone, and
+// within a narrower shape than the class's.
+type cpanic struct {
+	msg   *regexp.Regexp
+	probe bool
+	shape func(e *cexpr, backend string) bool
+}
+
+// holdsLine says whether k holds a print of e on backend whose wrong
+// columns are wrong.
+func (k *cknown) holdsLine(e *cexpr, backend string, wrong []bool) bool {
+	return k.cols != nil && k.shape(e, backend) && cwrongOnly(wrong, k.cols...)
+}
+
+// holdsPanic says whether k holds the panic msg of e's print on backend,
+// a probe's or not.
+func (k *cknown) holdsPanic(e *cexpr, backend string, probe bool, msg string) bool {
+	if !k.shape(e, backend) {
+		return false
+	}
+	for _, p := range k.panics {
+		if p.msg.MatchString(msg) && (!p.probe || probe) && (p.shape == nil || p.shape(e, backend)) {
+			return true
+		}
+	}
+	return false
 }
 
 // cwalk calls f on e and each node under it.
@@ -521,17 +564,34 @@ func cwideConv(n *cexpr, min bool) *big.Int {
 	return v
 }
 
-// constKnown are main's classes of wrong values, at 602d256cd, each as
+// cneg128Lit says whether n is a negative 128-bit literal past int64's
+// range, (v as i128).
+func cneg128Lit(n *cexpr) bool {
+	return n.typedLit && n.t.bits == 128 && cpast64(n.v) && n.v.Sign() < 0
+}
+
+// cwideAsUnsigned says whether e holds an untyped constant past int64's
+// range as u64 or u128.
+func cwideAsUnsigned(e *cexpr, backend string) bool {
+	return cwalk(e, func(n *cexpr) bool {
+		return n.form == "as" && (n.t == tu128 || n.t.name == "u64") && cwideConv(n, false) != nil
+	})
+}
+
+// constKnown are main's classes of wrong results, at 602d256cd, each as
 // narrow as the generator's lists let it be: the form, the target, the
-// backend and the columns.
+// backend, the columns and the panics.
 func constKnown() []*cknown {
+	valueOutOfRange := regexp.MustCompile(`^panic: conversion to [a-z0-9]+: value out of range`)
+	indexOutOfRange := regexp.MustCompile(`^panic: index out of range`)
 	return []*cknown{
 		{
 			issue: "#2520",
 			what: "the checker folds an untyped constant outside int64's range from its low 64 bits: as a float, as i128 or u128, " +
 				"T.saturate to a type of 64 bits or fewer, and to a 128-bit one it does not fit; on C, -2^63 saturated to a type it does not fit; " +
-				"the constant path and the initialiser, both backends (T.truncate to 64 bits or fewer keeps the low bits, rightly)",
-			match: func(e *cexpr, backend string, wrong []bool) bool {
+				"the constant path and the initialiser wrong, both backends, and as an index the folded value, panicking as out of range " +
+				"(T.truncate to 64 bits or fewer keeps the low bits, rightly)",
+			shape: func(e *cexpr, backend string) bool {
 				return cwalk(e, func(n *cexpr) bool {
 					if v := cwideConv(n, false); v != nil {
 						switch n.form {
@@ -543,34 +603,43 @@ func constKnown() []*cknown {
 						return false
 					}
 					return backend == "c" && n.form == "saturate" && cwideConv(n, true) != nil && !n.t.fits(cwideConv(n, true))
-				}) && (wrong == nil || cwrongOnly(wrong, 0, 2))
+				})
 			},
+			cols:   []int{0, 2},
+			panics: []cpanic{{msg: indexOutOfRange, probe: true}},
 		},
 		{
 			issue: "#2523",
 			what: "the LLVM backend spells a constant past int64's range from its low word: a negative 128-bit literal, (v as i128); " +
-				"T.truncate, and T.saturate where it fits, of an untyped one to i128 or u128: the constant path; and an untyped one as u64 or u128 panics as out of range",
-			match: func(e *cexpr, backend string, wrong []bool) bool {
-				if backend != "llvm" {
-					return false
-				}
-				if wrong == nil && cwalk(e, func(n *cexpr) bool {
-					return n.form == "as" && (n.t == tu128 || n.t.name == "u64") && cwideConv(n, false) != nil
-				}) {
-					return true
-				}
-				return cwalk(e, func(n *cexpr) bool {
-					if n.typedLit && n.t.bits == 128 && cpast64(n.v) && n.v.Sign() < 0 {
+				"T.truncate, and T.saturate where it fits, of an untyped one to i128 or u128; the constant path wrong, " +
+				"an untyped one as u64 or u128 panicking as out of range, a division by such a literal panicking as by zero, " +
+				"and as an index the wrong value, panicking as out of range",
+			shape: func(e *cexpr, backend string) bool {
+				return backend == "llvm" && (cwideAsUnsigned(e, backend) || cwalk(e, func(n *cexpr) bool {
+					if cneg128Lit(n) {
 						return true
 					}
 					v := cwideConv(n, false)
 					return v != nil && n.t.bits == 128 && (n.form == "truncate" || n.form == "saturate" && n.t.fits(v))
-				}) && (wrong == nil || cwrongOnly(wrong, 0))
+				}))
+			},
+			cols: []int{0},
+			panics: []cpanic{
+				{msg: regexp.MustCompile(`^panic: conversion to u(64|128): value out of range`), shape: cwideAsUnsigned},
+				{msg: regexp.MustCompile(`^panic: division by zero`), shape: func(e *cexpr, backend string) bool {
+					return cwalk(e, func(n *cexpr) bool {
+						return (n.op == "/" || n.op == "%") && cwalk(n.kids[1], func(m *cexpr) bool { return cneg128Lit(m) })
+					})
+				}},
+				{msg: indexOutOfRange, probe: true},
 			},
 		},
 		{
-			issue: "#2521", what: "the LLVM backend's 128-bit saturate is wrong at run time: u128.saturate(x) of a signed integer at or above 0, of a float at or past 2^64, and i128.saturate(x) of a float at or past 2^127, which clamps to i64's maximum; the constant and the run-time paths",
-			match: func(e *cexpr, backend string, wrong []bool) bool {
+			issue: "#2521",
+			what: "the LLVM backend's 128-bit saturate is wrong at run time: u128.saturate(x) of a signed integer at or above 0, of a float at or past 2^64, " +
+				"and i128.saturate(x) of a float at or past 2^127, which clamps to i64's maximum; the constant and the run-time paths wrong, " +
+				"and the wrong value's own traps where it is used: a conversion out of range, an overflow, a shift count out of range, an index out of range",
+			shape: func(e *cexpr, backend string) bool {
 				return backend == "llvm" && cwalk(e, func(n *cexpr) bool {
 					if n.form != "saturate" || len(n.kids) != 1 {
 						return false
@@ -583,8 +652,32 @@ func constKnown() []*cknown {
 						return x.f >= math.Ldexp(1, 64)
 					}
 					return n.t == ti128 && x.t.float && x.f >= math.Ldexp(1, 127)
-				}) && (wrong == nil || cwrongOnly(wrong, 0, 1))
+				})
 			},
+			cols: []int{0, 1},
+			panics: []cpanic{
+				{msg: valueOutOfRange},
+				{msg: regexp.MustCompile(`^panic: integer overflow in `)},
+				{msg: regexp.MustCompile(`^panic: shift count out of range`)},
+				{msg: indexOutOfRange, probe: true},
+			},
+		},
+		{
+			issue: "#2527",
+			what: "x as T of a float in (T.min - 1, T.min), whose truncation fits (SPEC §11.11: -0.9 as u8 is 0), traps on both backends, " +
+				"is refused by the checker as a constant or left to run, and as a package-level initialiser traps at start-up, so none is written for it: -0.5 as u8, -128.5 as i8",
+			shape: func(e *cexpr, backend string) bool {
+				return cwalk(e, func(n *cexpr) bool {
+					if n.form != "as" || n.t.float || len(n.kids) != 1 || !n.kids[0].t.float || math.IsNaN(n.kids[0].f) {
+						return false
+					}
+					x := new(big.Float).SetFloat64(n.kids[0].f)
+					return x.Cmp(new(big.Float).SetInt(n.t.min())) < 0 && x.Cmp(new(big.Float).SetInt(new(big.Int).Sub(n.t.min(), big.NewInt(1)))) > 0
+				})
+			},
+			panics:    []cpanic{{msg: valueOutOfRange}},
+			refuses:   true,
+			initTraps: true,
 		},
 	}
 }
