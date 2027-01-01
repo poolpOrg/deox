@@ -1166,9 +1166,9 @@ sed -n '/^  windows-cross:$/,/^    if:/p' .github/workflows/ci.yml | tail -n 1 |
 	{ echo "FAIL: ci.yml's windows-cross does not run on build_path whatever windows_cross says" >&2; status=1; }
 
 # The driver's apt list, and the quick tools retry's copy of it, carry
-# gdb-multiarch: TestFreestandingDebugger debugs a freestanding program
-# under qemu, which Ubuntu's gdb cannot (#2512), and the driver allows
-# no skip for it. Without python3's yaml, a failure on CI, a line on a
+# gdb-multiarch: #2512's TestFreestandingDebugger, once it lands, debugs
+# a freestanding program under qemu, which Ubuntu's gdb cannot, and the
+# driver will allow no skip for it. Without python3's yaml, a failure on CI, a line on a
 # desk, as the .github YAML check above.
 if python3 -c 'import yaml' 2> /dev/null; then
 	python3 - .github/workflows/ci.yml <<'PY' || status=1

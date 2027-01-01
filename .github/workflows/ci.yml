@@ -1018,10 +1018,10 @@ jobs:
         with:
           name: driver
       # gcc and clang (both backends, cross objects); gdb and lldb for
-      # the debugger tests, and gdb-multiarch for those that debug a
+      # the debugger tests, and gdb-multiarch for one that debugs a
       # freestanding program under qemu, another architecture than the
-      # runner's (TestFreestandingDebugger, #2512; Ubuntu's gdb debugs
-      # the host's alone); valgrind; musl-tools for the linux-musl
+      # runner's (#2512's TestFreestandingDebugger, not on main yet;
+      # Ubuntu's gdb debugs the host's alone); valgrind; musl-tools for the linux-musl
       # target; the arm64, riscv64, armhf and i686 cross C libraries,
       # lld and qemu-user-static to build for linux/arm64, linux/riscv64,
       # linux/arm and linux/386 and
