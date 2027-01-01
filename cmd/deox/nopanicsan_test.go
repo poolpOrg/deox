@@ -17,6 +17,11 @@ import (
 // build was refused with "frame estimate" (#2451's ready run). Measure
 // now holds such a build's trees to the need and half the margin below
 // the check; framesplit's TestMeasureSanitizedAllowance holds the bound.
+// The C backend's row is the one that holds the allowance: with it at
+// 0 that row fails, where the LLVM backend's IR frames stay within the
+// needs and its row passes either way (asm's review). The LLVM row is
+// kept for the build itself, the IR's trees measured under the
+// sanitizers and run.
 // A fresh cache, so that the units are measured in this run. It skips
 // only when the C compiler cannot build and link an empty program with
 // the sanitizers (sanitizersLink); any failure of the real run fails.
