@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // The debugger tests run gdb and lldb in batch mode on testdata/dbgtypes.dx,
@@ -634,15 +637,16 @@ func TestGDBLLVM(t *testing.T) {
 // program a test builds; a program that does not stop where lldb stops
 // this one is (#2504). Asked once a run.
 var lldbProbe struct {
-	once     sync.Once
-	runs     bool
-	out, err string
+	once              sync.Once
+	runs              bool
+	out, err, missing string
 }
 
 // lldbCanRun is lldbProbe's answer for lldb at path: whether it stopped
-// the probe at main, what it said, and an error of building the probe,
-// which is the machine's C compiler failing on an empty program.
-func lldbCanRun(lldb string) (bool, string, string) {
+// the probe at main, what it said, an error of building the probe, which
+// is the machine's C compiler failing on an empty program, and the name
+// of that compiler when it is not found by name ($CC, else cc).
+func lldbCanRun(lldb string) (bool, string, string, string) {
 	lldbProbe.once.Do(func() {
 		dir, err := os.MkdirTemp("", "deox-lldb-probe-")
 		if err != nil {
@@ -655,15 +659,20 @@ func lldbCanRun(lldb string) (bool, string, string) {
 			lldbProbe.err = err.Error()
 			return
 		}
-		if out, err := exec.Command("cc", "-g", "-O0", "-o", bin, src).CombinedOutput(); err != nil {
-			lldbProbe.err = fmt.Sprintf("cc -g of an empty program: %v\n%s", err, out)
+		cc := target.HostCCEnv(target.OnPath)
+		if _, err := exec.LookPath(cc); errors.Is(err, exec.ErrNotFound) {
+			lldbProbe.missing = cc
+			return
+		}
+		if out, err := exec.Command(cc, "-g", "-O0", "-o", bin, src).CombinedOutput(); err != nil {
+			lldbProbe.err = fmt.Sprintf("%s -g of an empty program: %v\n%s", cc, err, out)
 			return
 		}
 		raw, _ := exec.Command(lldb, "-b", "-x", "-o", lldbKeepASLR, "-o", "breakpoint set -n main", "-o", "run", "-o", "kill", bin).CombinedOutput()
 		lldbProbe.out = string(raw)
 		lldbProbe.runs = strings.Contains(lldbProbe.out, "stop reason = breakpoint")
 	})
-	return lldbProbe.runs, lldbProbe.out, lldbProbe.err
+	return lldbProbe.runs, lldbProbe.out, lldbProbe.err, lldbProbe.missing
 }
 
 // lldbStopped decides a test whose lldb run should have stopped at a
@@ -676,16 +685,19 @@ func lldbStopped(t skipper, lldb, out string) bool {
 	if strings.Contains(out, "stop reason = breakpoint") {
 		return true
 	}
-	runs, probe, err := lldbCanRun(lldb)
-	return lldbDecide(t, out, runs, probe, err)
+	runs, probe, err, missing := lldbCanRun(lldb)
+	return lldbDecide(t, out, runs, probe, err, missing)
 }
 
-// lldbDecide is lldbStopped's decision, given the probe's answer.
-func lldbDecide(t skipper, out string, runs bool, probe, probeErr string) bool {
+// lldbDecide is lldbStopped's decision, given the probe's answer: a C
+// compiler not found by name (missing) skips, as a missing lldb does.
+func lldbDecide(t skipper, out string, runs bool, probe, probeErr, missing string) bool {
 	t.Helper()
 	switch {
 	case strings.Contains(out, "stop reason = breakpoint"):
 		return true
+	case missing != "":
+		t.Skipf("no %s", missing)
 	case probeErr != "":
 		t.Fatalf("lldb's probe: %s", probeErr)
 	case !runs:

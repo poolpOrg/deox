@@ -60,7 +60,7 @@ type skipper interface {
 }
 
 // hostUnavailable decides a test whose session's compiler could not be
-// had (HostCompiler's err): a C compiler that is not on PATH skips it,
+// had (HostCompiler's err): a C compiler not found by name skips it,
 // as "no CC"; any other error fails it, since it is this program's
 // (#2504: a skip on any error read a broken host as a missing one).
 func hostUnavailable(t skipper, err error) {

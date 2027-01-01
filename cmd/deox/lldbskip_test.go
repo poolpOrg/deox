@@ -22,7 +22,8 @@ func (r *skipRecorder) Fatalf(format string, args ...any) { r.failed = fmt.Sprin
 // process at all, and fails where it can and the program does not stop
 // where it should (#2504). Each case is lldbDecide's, with what lldb
 // said planted: the program stopped; it did not, and the probe did not
-// either; it did not, and the probe did; the probe could not be built.
+// either; it did not, and the probe did; the probe could not be built;
+// there is no C compiler to build it with.
 func TestLLDBDecisions(t *testing.T) {
 	stopped := "Process 1 stopped\n* thread #1, stop reason = breakpoint 1.1\n"
 	missed := "error: no locations (pending) for the breakpoint\nProcess 1 exited with status = 0\n"
@@ -32,17 +33,19 @@ func TestLLDBDecisions(t *testing.T) {
 		out        string
 		runs       bool
 		probe, err string
+		missing    string
 		goOn       bool
 		skip, fail string
 	}{
-		{"the program stopped", stopped, true, stopped, "", true, "", ""},
-		{"lldb cannot launch here", noLaunch, false, noLaunch, "", false, "lldb cannot run a process here", ""},
-		{"lldb launches, the program missed its breakpoint", missed, true, stopped, "", false, "", "lldb runs a process here, and did not run this program to its breakpoint"},
-		{"the probe did not build", missed, false, "", "cc -g of an empty program: exit status 1", false, "", "lldb's probe: cc -g"},
+		{"the program stopped", stopped, true, stopped, "", "", true, "", ""},
+		{"lldb cannot launch here", noLaunch, false, noLaunch, "", "", false, "lldb cannot run a process here", ""},
+		{"lldb launches, the program missed its breakpoint", missed, true, stopped, "", "", false, "", "lldb runs a process here, and did not run this program to its breakpoint"},
+		{"the probe did not build", missed, false, "", "cc -g of an empty program: exit status 1", "", false, "", "lldb's probe: cc -g"},
+		{"no C compiler for the probe", missed, false, "", "", "cc-not-here", false, "no cc-not-here", ""},
 	}
 	for _, c := range cases {
 		var r skipRecorder
-		goOn := lldbDecide(&r, c.out, c.runs, c.probe, c.err)
+		goOn := lldbDecide(&r, c.out, c.runs, c.probe, c.err, c.missing)
 		switch {
 		case goOn != c.goOn:
 			t.Errorf("%s: goes on %v, want %v", c.name, goOn, c.goOn)
