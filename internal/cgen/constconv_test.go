@@ -3,6 +3,7 @@ package cgen
 import (
 	"fmt"
 	"math/big"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -41,13 +42,36 @@ import (
 //     operation that traps is not in Info.SafeOps, and an index of it
 //     not in Info.InBounds: its check stays.
 //
-// 128-bit integers and floats are #2490's next box.
+// The same holds for i128 and u128 and for floats (#2490's next box,
+// constconv_wide_test.go): a 128-bit value is printed as its two 64-bit
+// halves, and a float as its bits, a NaN as all ones.
+//
+// Each group is a program of its own, the integers' and the 128-bit
+// integers' and floats': the LLVM backend's generation of one program
+// grows faster than its functions (30 s for the integers' 8,203
+// expressions, 115 s for the two groups' 15,944 in one).
 func TestConstConversions(t *testing.T) {
 	needCC(t)
 	t.Parallel()
+	short := testing.Short()
+	for _, g := range []struct {
+		name  string
+		cases []ccase
+	}{
+		{"int", constIntCases(short)},
+		{"wide", append(constWideCases(short), constFloatCases(short)...)},
+	} {
+		t.Run(g.name, func(t *testing.T) {
+			t.Parallel()
+			constRun(t, g.cases)
+		})
+	}
+}
+
+// constRun checks, builds and runs cases, as TestConstConversions says.
+func constRun(t *testing.T, cases []ccase) {
 	start := time.Now()
 	phase := func(what string) { t.Logf("%s: %.1fs", what, time.Since(start).Seconds()) }
-	cases := constCases(testing.Short())
 	var ok, traps, refusals int
 	for _, c := range cases {
 		switch {
@@ -88,7 +112,7 @@ func TestConstConversions(t *testing.T) {
 			}
 			ln := lines[l]
 			c := cases[ln.c]
-			outside := c.e.evaluates() && (c.e.v.Sign() < 0 || c.e.v.Cmp(big.NewInt(256)) >= 0)
+			outside := c.probe && c.e.evaluates() && (c.e.v.Sign() < 0 || c.e.v.Cmp(big.NewInt(256)) >= 0)
 			switch {
 			case ln.role == 'r' || ln.role == 'q':
 				t.Fatalf("the run-time path of %s is refused, the generator's: %v", c.e.a, e)
@@ -102,7 +126,7 @@ func TestConstConversions(t *testing.T) {
 				keepProbe[ln.c] = false
 				continue
 			case c.e.evaluates():
-				t.Errorf("%s: refused, though it is %s: %s", c.e.a, c.e.v, e.Msg)
+				t.Errorf("%s: refused, though it is %s: %s", c.e.a, cwant(c.e), e.Msg)
 			}
 			if keep[ln.c] {
 				refused++
@@ -124,7 +148,7 @@ func TestConstConversions(t *testing.T) {
 	// computed by the compiler (eval.go's traps; syntax's review).
 	var isrc strings.Builder
 	var iline []int
-	for _, tc := range cints {
+	for _, tc := range callTypes {
 		fmt.Fprintf(&isrc, "type R_%s = %s\nfn cid_%s(x: %s) -> %s => x\n", tc.name, tc.name, tc.name, tc.name, tc.name)
 		iline = append(iline, -1, -1)
 	}
@@ -240,7 +264,7 @@ func TestConstConversions(t *testing.T) {
 		if !keep[i] || !c.e.evaluates() {
 			continue
 		}
-		v := c.e.v.String()
+		v := cwant(c.e)
 		want[strconv.Itoa(i)] = v + " " + v + " " + v
 		order = append(order, strconv.Itoa(i))
 		if c.probe && keepProbe[i] && c.e.v.Sign() >= 0 && c.e.v.Cmp(big.NewInt(256)) < 0 {
@@ -267,40 +291,83 @@ func TestConstConversions(t *testing.T) {
 		bins["llvm"] = compileLLVM(t, bc, ll)
 		phase("IR compiled")
 	}
+	known := constKnown()
+	for _, k := range known {
+		k.hits, k.spare = map[string]int{}, map[string]int{}
+	}
+	// classify is the known class a wrong print of case i is, or nil.
+	classify := func(i int, backend string, wrong []bool) *cknown {
+		for _, k := range known {
+			if k.match(cases[i].e, backend, wrong) {
+				return k
+			}
+		}
+		return nil
+	}
 	for backend, bin := range bins {
-		out, err := exec.Command(bin).CombinedOutput()
-		if err != nil {
-			// The case after the last one printed panicked: name it.
+		// Run from the first print; after a panic, name the case that
+		// panicked and run again from the print after it, up to
+		// maxPanics times, so that every case that fails is named.
+		const maxPanics = 100
+		var panics []string
+		var out []byte
+		seen := 0
+		for from := 0; from < len(order); {
+			cmd := exec.Command(bin)
+			cmd.Env = append(os.Environ(), fmt.Sprintf("CONSTCONV_FROM=%d", from))
+			o, err := cmd.CombinedOutput()
 			var last, panicked string
-			for _, line := range strings.Split(string(out), "\n") {
+			at := from // the print that panicked
+			for _, line := range strings.Split(string(o), "\n") {
 				if strings.HasPrefix(line, "panic: ") {
 					panicked = line
-				} else if panicked == "" && line != "" {
+				} else if panicked == "" && line != "" && !strings.HasPrefix(line, "  at ") {
 					last = line
-				}
-			}
-			where := ""
-			if m := regexp.MustCompile(`constconv\.dx:(\d+)`).FindStringSubmatch(string(out)); m != nil {
-				if l, _ := strconv.Atoi(m[1]); l >= 1 && l <= len(lines) && lines[l-1].c >= 0 {
-					ln := lines[l-1]
-					where = fmt.Sprintf(" in %c_%d, %s (the oracle's %s)", ln.role, ln.c, cases[ln.c].e.a, cases[ln.c].e.v)
-				}
-			}
-			if where == "" {
-				// The next line main prints, after the last printed.
-				key, _, _ := strings.Cut(last, " ")
-				for j, k := range order {
-					if k == key && j+1 < len(order) {
-						n, _ := strconv.Atoi(strings.TrimPrefix(order[j+1], "p"))
-						where = fmt.Sprintf(" in case %s, %s (the oracle's %s)", order[j+1], cases[n].e.a, cases[n].e.v)
+					out = append(append(out, line...), '\n')
+					key, _, _ := strings.Cut(line, " ")
+					for j := at; j < len(order); j++ {
+						if order[j] == key {
+							at = j + 1
+							break
+						}
 					}
 				}
 			}
-			t.Errorf("%s backend: %v after %q: %s%s", backend, err, last, panicked, where)
-			continue
+			if err == nil {
+				break
+			}
+			where := ""
+			if at < len(order) {
+				n, _ := strconv.Atoi(strings.TrimPrefix(order[at], "p"))
+				where = fmt.Sprintf(" in case %s, %s (the oracle's %s)", order[at], cases[n].e.a, cwant(cases[n].e))
+			}
+			if m := regexp.MustCompile(`constconv\.dx:(\d+)`).FindStringSubmatch(string(o)); m != nil {
+				if l, _ := strconv.Atoi(m[1]); l >= 1 && l <= len(lines) && lines[l-1].c >= 0 {
+					ln := lines[l-1]
+					where += fmt.Sprintf(", at %c_%d", ln.role, ln.c)
+				}
+			}
+			if at < len(order) {
+				n, _ := strconv.Atoi(strings.TrimPrefix(order[at], "p"))
+				if k := classify(n, backend, nil); k != nil {
+					k.hits[backend]++
+					from = at + 1
+					continue
+				}
+			}
+			panics = append(panics, fmt.Sprintf("%v after %q: %s%s", err, last, panicked, where))
+			if len(panics) == maxPanics {
+				break
+			}
+			from = at + 1
 		}
-		seen := 0
+		for _, p := range panics {
+			t.Errorf("%s backend: %s", backend, p)
+		}
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if line == "" {
+				continue
+			}
 			key, got, _ := strings.Cut(line, " ")
 			w, known := want[key]
 			if !known {
@@ -308,17 +375,65 @@ func TestConstConversions(t *testing.T) {
 				continue
 			}
 			seen++
+			i, _ := strconv.Atoi(strings.TrimPrefix(key, "p"))
+			gs, ws := strings.Fields(got), strings.Fields(w)
+			wrong := make([]bool, len(ws))
+			for j := range ws {
+				wrong[j] = j >= len(gs) || gs[j] != ws[j]
+			}
+			if got != w && len(gs) == len(ws) {
+				if k := classify(i, backend, wrong); k != nil {
+					k.hits[backend]++
+					continue
+				}
+			}
+			if got == w {
+				if k := classify(i, backend, wrong); k != nil {
+					k.spare[backend]++
+				}
+			}
 			if got != w {
-				i, _ := strconv.Atoi(strings.TrimPrefix(key, "p"))
 				what := "constant, run-time and initialiser"
 				if strings.HasPrefix(key, "p") {
 					what = "a[constant] and a[run-time]"
 				}
-				t.Errorf("%s backend: %s: %s printed %q, want %q (the oracle's %s)", backend, cases[i].e.a, what, got, w, cases[i].e.v)
+				t.Errorf("%s backend: %s: %s printed %q, want %q (the oracle's %s)", backend, cases[i].e.a, what, got, w, cwant(cases[i].e))
 			}
+		}
+		held := 0
+		for _, k := range known {
+			held += k.hits[backend]
+		}
+		if len(panics) > 0 || held > 0 {
+			t.Logf("%s backend: %d prints panicked outside the known classes, %d of %d printed", backend, len(panics), seen, len(want))
+			continue
 		}
 		if seen != len(want) {
 			t.Errorf("%s backend: %d lines, want %d", backend, seen, len(want))
+		}
+	}
+	// Each known class still happens where its shape was run: a fix
+	// deletes its class (constKnown), and does not leave it excusing
+	// nothing.
+	for _, k := range known {
+		shaped := false
+		for backend := range bins {
+			for _, c := range cases {
+				if c.e.evaluates() && k.match(c.e, backend, nil) {
+					shaped = true
+				}
+			}
+		}
+		n, spare := 0, 0
+		for backend := range bins {
+			n += k.hits[backend]
+			spare += k.spare[backend]
+		}
+		if n > 0 || shaped {
+			t.Logf("known failure %s, %d prints held (%v), %d of its shape printed right (%v): %s", k.issue, n, k.hits, spare, k.spare, k.what)
+		}
+		if shaped && n == 0 {
+			t.Errorf("known failure %s no longer happens: every print of its shape is right; delete its class in constKnown (%s)", k.issue, k.what)
 		}
 	}
 }
@@ -366,11 +481,13 @@ func constNode(g *cexpr, e ast.Expr, want *cexpr) ast.Expr {
 	return nil
 }
 
-// cint is an integer type of the generator.
+// cint is an integer type of the generator, or with float set a float
+// type (constconv_wide_test.go).
 type cint struct {
 	name   string
 	bits   uint
 	signed bool
+	float  bool
 }
 
 func (t *cint) min() *big.Int {
@@ -410,8 +527,8 @@ func (t *cint) clamp(v *big.Int) *big.Int {
 }
 
 var cints = []*cint{
-	{"i8", 8, true}, {"i16", 16, true}, {"i32", 32, true}, {"i64", 64, true}, {"int", 64, true},
-	{"u8", 8, false}, {"u16", 16, false}, {"u32", 32, false}, {"u64", 64, false},
+	{"i8", 8, true, false}, {"i16", 16, true, false}, {"i32", 32, true, false}, {"i64", 64, true, false}, {"int", 64, true, false},
+	{"u8", 8, false, false}, {"u16", 16, false, false}, {"u32", 32, false, false}, {"u64", 64, false, false},
 }
 
 var cintInt = cints[4]
@@ -422,7 +539,7 @@ var cintInt = cints[4]
 var cnamed = func() map[*cint]*cint {
 	m := map[*cint]*cint{}
 	for _, t := range cints {
-		m[t] = &cint{"R_" + t.name, t.bits, t.signed}
+		m[t] = &cint{"R_" + t.name, t.bits, t.signed, false}
 	}
 	return m
 }()
@@ -450,6 +567,14 @@ type cexpr struct {
 	// operation would not give, (-127) >> (8) on an i8 being -1 exactly
 	// and a trap as an i8's shift: its run-time path is not compared.
 	typedOff bool
+	// f is the oracle's value of a float-typed expression, an f32's
+	// widened, v being nil.
+	f float64
+	// form is a conversion's, as, truncate or saturate; typedLit marks a
+	// literal made a T, (v as T) (the known failures read both,
+	// constconv_wide_test.go).
+	form     string
+	typedLit bool
 }
 
 // evaluates says whether the oracle gives e a value.
@@ -468,7 +593,7 @@ func clit(t *cint, v *big.Int) *cexpr {
 // clitT is a literal made a T, (v as T), so that an operation over it
 // is the type's, wrapping or trapping, and not exact.
 func clitT(t *cint, v *big.Int) *cexpr {
-	return &cexpr{a: fmt.Sprintf("(%s as %s)", v, t.name), b: fmt.Sprintf("id_%s(%s)", t.name, v), t: t, v: v}
+	return &cexpr{a: fmt.Sprintf("(%s as %s)", v, t.name), b: fmt.Sprintf("id_%s(%s)", t.name, v), t: t, v: v, typedLit: true}
 }
 
 // cexact sets an untyped expression's exact value, or its refusal
@@ -505,7 +630,7 @@ func ctrapped(e *cexpr) bool {
 }
 
 func cconv(form string, t *cint, x *cexpr) *cexpr {
-	e := &cexpr{t: t, kids: []*cexpr{x}}
+	e := &cexpr{t: t, kids: []*cexpr{x}, form: form}
 	switch form {
 	case "as":
 		e.a, e.b = "("+x.a+") as "+t.name, "("+x.b+") as "+t.name
@@ -721,10 +846,10 @@ func cedges(t *cint) []*big.Int {
 	return out
 }
 
-// constCases are the generator's expressions, the same every run: the
+// constIntCases are the integers' expressions up to 64 bits: the
 // conversions at depth 1 in full, the operations and depth 2 by a fixed
 // sequence.
-func constCases(short bool) []ccase {
+func constIntCases(short bool) []ccase {
 	var out []ccase
 	add := func(e *cexpr) { out = append(out, ccase{e: e, probe: e.t == cintInt}) }
 	forms := []string{"as", "truncate", "saturate"}
@@ -867,10 +992,22 @@ func constProgram(cases []ccase, keep, keepProbe []bool) (string, []constLine) {
 		fmt.Fprintf(&sb, format+"\n", args...)
 		lines = append(lines, constLine{c, role})
 	}
-	for _, t := range cints {
+	w(-1, 0, `import "os"`)
+	w(-1, 0, `import "strings"`)
+	for _, t := range callTypes {
 		w(-1, 0, "type R_%s = %s", t.name, t.name)
 		w(-1, 0, "fn id_%s(x: %s) -> %s => x", t.name, t.name, t.name)
 		w(-1, 0, "fn cid_%s(x: %s) -> %s => x", t.name, t.name, t.name)
+	}
+	// A float's bits, a NaN's all ones, which no other float's are: a
+	// NaN's own bits are not what the language defines.
+	for _, t := range cfloats {
+		w(-1, 0, "fn b_%s(x: %s) -> u%d {", t.name, t.name, t.bits)
+		w(-1, 0, "    if x != x {")
+		w(-1, 0, "        return %s", new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), t.bits), big.NewInt(1)))
+		w(-1, 0, "    }")
+		w(-1, 0, "    return %s.to_bits(x)", t.name)
+		w(-1, 0, "}")
 	}
 	var main []string
 	for i, c := range cases {
@@ -887,7 +1024,7 @@ func constProgram(cases []ccase, keep, keepProbe []bool) (string, []constLine) {
 				w(i, 'r', "fn r_%d() -> %s => %s", i, e.t.name, e.b)
 			}
 			w(i, 'k', "let k_%d: %s = cid_%s(%s)", i, e.t.name, e.t.name, e.a)
-			main = append(main, fmt.Sprintf(`    println(f"%d {c_%d()} {%s()} {k_%d}")`, i, i, r, i))
+			main = append(main, fmt.Sprintf(`    if from <= %d { println(f"%d %s %s %s") }`, len(main), i, cshow(e.t, fmt.Sprintf("c_%d()", i)), cshow(e.t, r+"()"), cshow(e.t, fmt.Sprintf("k_%d", i))))
 		}
 		if c.probe && keepProbe[i] {
 			w(i, 'p', "fn p_%d(a: [256]u8) -> u8 => a[%s]", i, e.a)
@@ -898,7 +1035,7 @@ func constProgram(cases []ccase, keep, keepProbe []bool) (string, []constLine) {
 				} else {
 					w(i, 'q', "fn q_%d(a: [256]u8) -> u8 => a[%s]", i, e.b)
 				}
-				main = append(main, fmt.Sprintf(`    println(f"p%d {p_%d(a)} {%s(a)}")`, i, i, q))
+				main = append(main, fmt.Sprintf(`    if from <= %d { println(f"p%d {p_%d(a)} {%s(a)}") }`, len(main), i, i, q))
 			}
 		}
 	}
@@ -910,17 +1047,29 @@ func constProgram(cases []ccase, keep, keepProbe []bool) (string, []constLine) {
 		end := min(k+50, len(main))
 		name := fmt.Sprintf("m_%d", k/50)
 		parts = append(parts, name)
-		w(-1, 0, "fn %s(a: [256]u8) {", name)
+		w(-1, 0, "fn %s(a: [256]u8, from: int) {", name)
 		for _, m := range main[k:end] {
 			w(-1, 0, "%s", m)
 		}
 		w(-1, 0, "}")
 	}
+	// The first print to run, $CONSTCONV_FROM: after a panic the test
+	// runs the program again from the print after the one that panicked,
+	// so that every case that fails is named, not the first alone.
+	w(-1, 0, "fn from_print() -> int {")
+	w(-1, 0, `    if let Some(s) = os.env("CONSTCONV_FROM") {`)
+	w(-1, 0, "        if let Some(n) = strings.parse_int(s) {")
+	w(-1, 0, "            return n")
+	w(-1, 0, "        }")
+	w(-1, 0, "    }")
+	w(-1, 0, "    return 0")
+	w(-1, 0, "}")
 	w(-1, 0, "fn main() {")
 	w(-1, 0, "    let mut a = [256]u8{}")
 	w(-1, 0, "    for j in 0..256 { a[j] = u8.truncate(j) }")
+	w(-1, 0, "    let from = from_print()")
 	for _, name := range parts {
-		w(-1, 0, "    %s(a)", name)
+		w(-1, 0, "    %s(a, from)", name)
 	}
 	w(-1, 0, "}")
 	return sb.String(), lines
