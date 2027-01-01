@@ -627,12 +627,21 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	 * context's values, are zeroed, s0 to s31 and FPSCR, so that what
 	 * the host's FP code finds there is 0, not the context's. The
 	 * interrupted context's FP state is not saved anywhere: it never
-	 * runs again. The stack this runs on keeps its frames above sp:
-	 * this function's, the handler's under it, and what the
-	 * interrupt's entry saved there. */
+	 * runs again. Only with the FPU on (CPACR's CP10): a host that
+	 * never turns it on runs no FP instruction, so no lazy frame is
+	 * pending and no register holds a context's value, and these
+	 * instructions would fault (asm's review of #2502). FPCCR's write
+	 * is in the block, before its barrier, so that no instruction the
+	 * compiler schedules comes between them. The stack this runs on
+	 * keeps its frames above sp: this function's, the handler's under
+	 * it, and what the interrupt's entry saved there. */
 #if defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'M' && defined(__ARM_FP)
-	*(volatile uint32_t *)0xE000EF34u &= ~(uint32_t)1;
-	__asm__ volatile("dsb\n\tisb\n\t"
+	if (((*(volatile uint32_t *)0xE000ED88u >> 20) & 3u) != 0)
+		__asm__ volatile("ldr r1, =0xE000EF34\n\t"
+			 "ldr r0, [r1]\n\t"
+			 "bic r0, r0, #1\n\t"
+			 "str r0, [r1]\n\t"
+			 "dsb\n\tisb\n\t"
 			 "movs r0, #0\n\t"
 			 "vmsr fpscr, r0\n\t"
 			 "vmov s0, r0\n\tvmov s1, r0\n\tvmov s2, r0\n\tvmov s3, r0\n\t"
@@ -643,7 +652,7 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 			 "vmov s20, r0\n\tvmov s21, r0\n\tvmov s22, r0\n\tvmov s23, r0\n\t"
 			 "vmov s24, r0\n\tvmov s25, r0\n\tvmov s26, r0\n\tvmov s27, r0\n\t"
 			 "vmov s28, r0\n\tvmov s29, r0\n\tvmov s30, r0\n\tvmov s31, r0"
-			 ::: "r0", "memory");
+			 ::: "r0", "r1", "memory");
 #endif
 	uintptr_t sp = DX_SP();
 	uint32_t odd = 0;

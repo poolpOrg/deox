@@ -32,11 +32,25 @@ func (r *boardRig) wipeHost(wipeMain bool, mode int, defines ...string) string {
 	}
 	host := r.chip.Host()
 	irq0 := ""
+	var keep []string
 	for _, d := range defines {
 		if f, ok := strings.CutPrefix(d, "irq0="); ok {
 			irq0 = f
+			keep = append(keep, d)
+		} else if d == "nofpu" {
+			// A host that never turns the FPU on: the board's CPACR line
+			// taken out (asm's review of #2502).
+			const line = "*(volatile uint32_t *)0xE000ED88u |= 0xFu << 20;"
+			if strings.Count(host, line) != 1 {
+				r.t.Fatalf("the board's host has not one CPACR line %q to take out", line)
+			}
+			host = strings.Replace(host, line, "", 1)
+			keep = append(keep, "-DWIPE_NOFPU=1")
+		} else {
+			keep = append(keep, d)
 		}
 	}
+	defines = keep
 	if irq0 != "" {
 		// The board's vector table with IRQ0 in it, and the handler's
 		// file after the host (buildWithIRQ0's edits).
@@ -145,6 +159,18 @@ func TestSwitchPanicWipe(t *testing.T) {
 				r.t.Errorf("wipeodd, shape %d, on %s: exit %d\n%s\nwant exit 0, the panic %q, and the buffer's 64 markers whole after it", mode, r.chip.Machine, code, out, panic)
 			}
 		}
+		// switchwipe with a host that leaves the FPU off, on the M33:
+		// the panic's FP block, which would fault there, is not run, and
+		// the panic is told and the stacks zeroed as with it on (asm's
+		// review of #2502).
+		if r.name == "cortexm33" {
+			out, code := r.boot(r.buildWith("testdata/freestanding/switchwipe", "switchwipe-nofpu", "", r.wipeHost(true, 0, "nofpu")), "-icount", "shift=0")
+			if m := wipe.FindStringSubmatch(out); m == nil || code != 0 || m[4] != "0/0" {
+				r.t.Errorf("switchwipe with the FPU off on %s: exit %d\n%s\nwant exit 0, the panic told, and no marker in any stack after it", r.chip.Machine, code, out)
+			} else {
+				r.t.Logf("switchwipe-nofpu on %s: the panic told with the FPU off, no marker after it", r.chip.Machine)
+			}
+		}
 		// switchfpwipe, on the M33: the context's s0 to s15 hold the
 		// marker when IRQ0 is taken from it, its host handler panics with
 		// no FP instruction run (fpirq.c), and the host's dx_host_panic
@@ -159,6 +185,8 @@ func TestSwitchPanicWipe(t *testing.T) {
 			want := regexp.MustCompile(`^panic: stack overflow\nafter: context 1 0/0 main [0-9]+/[0-9]+\n$`)
 			if !want.MatchString(out) || code != 0 {
 				r.t.Errorf("switchfpwipe on %s: exit %d\n%s\nwant exit 0, the panic, and no marker in the context's stack after it, the host's FP instruction run after the wipe", r.chip.Machine, code, out)
+			} else {
+				r.t.Logf("switchfpwipe on %s: no marker in the context's stack after the host's FP instruction", r.chip.Machine)
 			}
 		}
 	})
@@ -243,6 +271,10 @@ func storesOf(code []byte, arm bool) []storeInsn {
 					out = append(out, storeInsn{at: i, src: h & 7})
 				case h>>9 == 0b0101000, h>>9 == 0b0101001, h>>9 == 0b0101010:
 					out = append(out, storeInsn{at: i, src: h & 7})
+				case h>>11 == 0b11000:
+					// STM (T1), rN!: a register list, paired
+					// (asm's review of #2502).
+					out = append(out, storeInsn{at: i, src: -1, paired: true})
 				}
 				i += 2
 				continue
