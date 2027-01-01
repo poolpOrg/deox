@@ -601,6 +601,14 @@ func parseMark(name, text string) (need, depth int64, ok bool, err error) {
 // compiled apart count nothing here; a body of the set calls another's
 // directly only within its own unit (cgen's noPanicDirect).
 func MeasuredNeeds(frames []Frame, texts ...string) error {
+	return MeasuredNeedsWithin(frames, 0, texts...)
+}
+
+// MeasuredNeedsWithin is MeasuredNeeds with within bytes of the margin
+// below a check allowed over each need: Measure's allowance for a build
+// under AddressSanitizer, whose redzones grow every frame past any source
+// estimate, half the margin, as the split's threshold is.
+func MeasuredNeedsWithin(frames []Frame, within int64, texts ...string) error {
 	trees, err := measuredTrees(frames, texts)
 	if err != nil {
 		return err
@@ -612,8 +620,12 @@ func MeasuredNeeds(frames []Frame, texts ...string) error {
 	sort.Strings(names)
 	var why []string
 	for _, name := range names {
-		if tr := trees[name]; tr.took > tr.need {
-			why = append(why, fmt.Sprintf("%s's tree takes %d bytes of stack as compiled, over the %d its entry checks from the source", name, tr.took, tr.need))
+		if tr := trees[name]; tr.took > tr.need+within {
+			msg := fmt.Sprintf("%s's tree takes %d bytes of stack as compiled, over the %d its entry checks from the source", name, tr.took, tr.need)
+			if within > 0 {
+				msg += fmt.Sprintf(" and the %d of the margin allowed under AddressSanitizer", within)
+			}
+			why = append(why, msg)
 		}
 	}
 	if len(why) > 0 {

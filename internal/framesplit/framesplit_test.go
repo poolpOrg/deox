@@ -363,8 +363,8 @@ func measureUnit(t *testing.T, c, opt string, margin int64) (string, map[string]
 		// By the text, as the driver's cache is: a split again with a
 		// larger need is the same length.
 		return filepath.Join(dir, fmt.Sprintf("u%x.o", sha256.Sum256([]byte(text))))
-	}, WriteTo(src), measurePrelude+c, margin, Compiler{CC: "gcc", Args: []string{opt, "-c", "-fstack-usage"}}, func(tmp, src string) (string, error) {
-		o, e := exec.Command("gcc", opt, "-c", "-fstack-usage", "-o", tmp, src).CombinedOutput()
+	}, WriteTo(src), measurePrelude+c, margin, Compiler{CC: "gcc", Args: append(strings.Fields(opt), "-c", "-fstack-usage")}, func(tmp, src string) (string, error) {
+		o, e := exec.Command("gcc", append(strings.Fields(opt), "-c", "-fstack-usage", "-o", tmp, src)...).CombinedOutput()
 		return string(o), e
 	}, SplitC)
 	if err != nil {

@@ -85,6 +85,7 @@ library cmd/deox/main_test.go TestStdPackageInPlace
 library cmd/deox/matchtrap_test.go TestForgedTagTraps
 library cmd/deox/mobile_test.go mobileLibrary
 library cmd/deox/mobile_test.go TestMobileLibrary
+library cmd/deox/nopanicsan_test.go TestNopanicUnderSanitizer
 library cmd/deox/optorder_test.go TestOptionOrder
 library cmd/deox/ownheader_test.go TestOwnHeaderRebuilds
 library cmd/deox/parallel_test.go TestParallelUnits

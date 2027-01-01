@@ -313,6 +313,37 @@ func TestMeasureRefusesNeedUnderFrames(t *testing.T) {
 	}
 }
 
+// TestMeasureSanitizedAllowance: under AddressSanitizer, whose redzones
+// grow a frame past any source estimate (std/crypto/mldsa's ct_groups,
+// 19,552 bytes against its 13,600, #2451's ready run), Measure holds a
+// tree to its need and half the margin below the check, and no further:
+// a task's stack has no guard page. quiet's 4096-byte local is over its
+// 1000 bytes and within the allowance; a 40,000-byte one is past both.
+// A later -fno-sanitize=address takes the allowance out again.
+func TestMeasureSanitizedAllowance(t *testing.T) {
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skip("no gcc")
+	}
+	unit := func(size int) string {
+		return fmt.Sprintf("static void quiet_np(int k) {\n\t/* %s need=1000 depth=1 */\n\tchar a[%d];\n\ta[k & %d] = 1;\n\tuse(a);\n}\n\n"+
+			"void quiet(int k) {\n\tquiet_np(k);\n}\n", NeedMark, size, size-1)
+	}
+	for _, opt := range []string{"-O0", "-O2"} {
+		asan := opt + " -fsanitize=address"
+		if _, _, err := measureUnit(t, unit(4096), asan, HostedMargin); err != nil {
+			t.Errorf("%s, a tree within the allowance: %v", asan, err)
+		}
+		_, _, err := measureUnit(t, unit(40000), asan, HostedMargin)
+		if err == nil || !strings.Contains(err.Error(), "over the 1000 its entry checks from the source and the 32768 of the margin allowed under AddressSanitizer") {
+			t.Errorf("%s, a tree past the allowance: %v, want it refused", asan, err)
+		}
+		off := asan + " -fno-sanitize=address"
+		if _, _, err := measureUnit(t, unit(4096), off, HostedMargin); err == nil || !strings.Contains(err.Error(), "over the 1000 its entry checks") || strings.Contains(err.Error(), "allowed under AddressSanitizer") {
+			t.Errorf("%s: %v, want the tree held to its need", off, err)
+		}
+	}
+}
+
 // TestCalledNames holds the hand scanner to the regexps it replaced
 // (#2451, the leader's review): the same names, in the same order, for
 // C and for IR, over edge cases and over random texts of the bytes
