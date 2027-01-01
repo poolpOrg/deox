@@ -1168,8 +1168,10 @@ sed -n '/^  windows-cross:$/,/^    if:/p' .github/workflows/ci.yml | tail -n 1 |
 # The driver's apt list, and the quick tools retry's copy of it, carry
 # gdb-multiarch: TestFreestandingDebugger debugs a freestanding program
 # under qemu, which Ubuntu's gdb cannot (#2512), and the driver allows
-# no skip for it.
-python3 - .github/workflows/ci.yml <<'PY' || status=1
+# no skip for it. Without python3's yaml, a failure on CI, a line on a
+# desk, as the .github YAML check above.
+if python3 -c 'import yaml' 2> /dev/null; then
+	python3 - .github/workflows/ci.yml <<'PY' || status=1
 import sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))['jobs']
 bad = []
@@ -1182,6 +1184,12 @@ for j in bad:
     print(f"FAIL: ci.yml's {j} job's apt list 'driver' has no gdb-multiarch", file=sys.stderr)
 sys.exit(1 if bad else 0)
 PY
+elif [ -n "${GITHUB_ACTIONS:-}" ]; then
+	echo "FAIL: no python3 with yaml on this runner: the driver's apt lists are not checked for gdb-multiarch" >&2
+	status=1
+else
+	echo "no python3 with yaml here: the driver's apt lists are not checked for gdb-multiarch" >&2
+fi
 
 # test.sh's proven_check, the proven-ops guard job's verdict (#2496):
 # a run that counted ops and fired none passes; a "proven-safe op failed
