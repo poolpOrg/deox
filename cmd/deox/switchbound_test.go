@@ -16,7 +16,7 @@ import (
 // pickBound is std/runtime/switch's pick's stack bound as the build
 // prints it, which docs/freestanding.md ("A ready-made switch") gives:
 // a change that moves it says so there.
-const pickBound = 7024
+const pickBound = 7376
 
 // TestSwitchPickBound holds the bound the build prints for
 // std/runtime/switch's pick, which its interrupt entries call on the

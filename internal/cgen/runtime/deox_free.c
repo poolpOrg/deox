@@ -480,6 +480,83 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	dx_host_panic(msg, __builtin_strlen(msg));
 }
 
+/* The stacks an interrupt-time panic zeroes (deox_free.h, #2447): a
+ * slot whose top is 0 is free. Changed from the program's own context,
+ * the switch's timer running or not (switch.release), and read by
+ * dx_panic_interrupt, which may interrupt a change at any store. So top
+ * is the slot's publish word (rename's review of #2502): a slot is
+ * filled by dx_wipe_slot_fill alone, low, a compiler barrier, then top,
+ * each store volatile; and emptied by one store, top's 0, its low left
+ * as it was, unread until the slot is filled again. The interrupt, on
+ * the same core, sees either a free slot or a whole one, never top
+ * with a stale or cleared low, which would zero from address 0, and
+ * fails closed on an odd one (below). TestWipeSlotStoreOrder reads the
+ * order of the two stores in the built objects. */
+static volatile struct { uintptr_t low, top; } dx_wipe_stacks[DX_WIPE_STACKS];
+#define DX_WIPE_BARRIER() __asm__ volatile("" ::: "memory")
+
+/* The two stores that fill slot i, low before top: a function of its
+ * own, so that its object holds the two and nothing else of the table's
+ * (TestWipeSlotStoreOrder). */
+void dx_wipe_slot_fill(int i, uintptr_t low, uintptr_t top);
+__attribute__((noinline, used)) void dx_wipe_slot_fill(int i, uintptr_t low, uintptr_t top) {
+	dx_wipe_stacks[i].low = low;
+	DX_WIPE_BARRIER();
+	dx_wipe_stacks[i].top = top;
+}
+
+int dx_stack_register(uint64_t low, uint64_t top) {
+	int free_slot = -1;
+	for (int i = 0; i < DX_WIPE_STACKS; i++) {
+		if (dx_wipe_stacks[i].top != 0 && dx_wipe_stacks[i].low == (uintptr_t)low) {
+			dx_wipe_stacks[i].top = (uintptr_t)top;
+			return 1;
+		}
+		if (dx_wipe_stacks[i].top == 0 && free_slot < 0) free_slot = i;
+	}
+	if (free_slot < 0) return 0;
+	dx_wipe_slot_fill(free_slot, (uintptr_t)low, (uintptr_t)top);
+	return 1;
+}
+
+void dx_stack_unregister(uint64_t low) {
+	for (int i = 0; i < DX_WIPE_STACKS; i++) {
+		if (dx_wipe_stacks[i].top != 0 && dx_wipe_stacks[i].low == (uintptr_t)low) {
+			dx_wipe_stacks[i].top = 0;
+		}
+	}
+}
+
+__attribute__((weak)) bool dx_host_stack_wipeable(uintptr_t *low, uintptr_t *top) {
+	(void)low;
+	(void)top;
+	return false;
+}
+
+/* Zeroes the words of [low, top), or of [low, sp) where sp, the stack
+ * pointer of the panic, lies in it: what is below sp there is no
+ * frame's. Volatile stores, a word at a time, with no call: the loop
+ * runs on the interrupt stack, under nothing but this function's
+ * caller's frame, and a call would put a frame where it writes. */
+__attribute__((always_inline)) static inline void dx_wipe_stack(uintptr_t low, uintptr_t top, uintptr_t sp) {
+	uintptr_t hi = (sp >= low && sp < top) ? (sp & ~(uintptr_t)3) : top;
+	for (uintptr_t p = (low + 3) & ~(uintptr_t)3; p + 4 <= hi; p += 4) *(volatile uint32_t *)p = 0;
+}
+
+/* The message of an interrupt-time panic, copied before the stacks are
+ * zeroed, as it may lie in one of them: its first DX_IRQ_MSG bytes, and
+ * what the panic adds, said in the message itself: that it was cut, and
+ * how many of the table's slots it did not zero, their bounds out of
+ * order (a low of 0, or not below its top). */
+#define DX_IRQ_MSG 256
+static char dx_irq_panic_msg[DX_IRQ_MSG + 96];
+
+/* Appends the NUL-ended s to dx_irq_panic_msg at n, as room allows. */
+__attribute__((always_inline)) static inline uint32_t dx_irq_msg_add(uint32_t n, const char *s) {
+	while (*s && n < sizeof dx_irq_panic_msg) dx_irq_panic_msg[n++] = *s++;
+	return n;
+}
+
 /* A panic taken inside an interrupt's handler, on the interrupt's own
  * stack (std/runtime/switch, #2447): the frames under the interrupted
  * code are on another stack, and its cleanups, its drops and a
@@ -529,7 +606,84 @@ __attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len)
 	dx_collect_over();
 	dx_pads = NULL;
 	dx_panic_unwinding_len = 0;
-	dx_host_panic(msg, (size_t)len);
+	/* No context runs again: each one's stack is zeroed, the one the
+	 * interrupt stopped and every other the switch started, their
+	 * secret locals and saved registers with them; the program's own
+	 * stack too where the host says dx_host_panic never returns into
+	 * it; and the stack this runs on up to its stack pointer. The
+	 * message first, which one of them may hold. A heap-held secret a
+	 * drop would have wiped stays: no drop runs (docs/secrets.md). */
+	uint32_t n = len < DX_IRQ_MSG ? len : DX_IRQ_MSG;
+	for (uint32_t i = 0; i < n; i++) dx_irq_panic_msg[i] = msg[i];
+	if (len > DX_IRQ_MSG) n = dx_irq_msg_add(n, " [cut at 256 bytes]");
+	/* On a Cortex-M with an FPU, an interrupt from a context with live
+	 * FP state reserves a lazy FP frame on that context's stack
+	 * (FPCCR.LSPEN), which the first FP instruction in handler mode
+	 * fills with the interrupted s0 to s15 and FPSCR: after the wipe,
+	 * into a stack just zeroed, by the host's dx_host_panic (asm's,
+	 * rename's and the leader's reviews of #2502). The pending save is
+	 * cancelled, LSPACT cleared, so no FP instruction after this writes
+	 * it; and the registers, which still hold the interrupted
+	 * context's values, are zeroed, s0 to s31 and FPSCR, so that what
+	 * the host's FP code finds there is 0, not the context's. The
+	 * interrupted context's FP state is not saved anywhere: it never
+	 * runs again. Only with the FPU on (CPACR's CP10): a host that
+	 * never turns it on runs no FP instruction, so no lazy frame is
+	 * pending and no register holds a context's value, and these
+	 * instructions would fault (asm's review of #2502). FPCCR's write
+	 * is in the block, before its barrier, so that no instruction the
+	 * compiler schedules comes between them. The stack this runs on
+	 * keeps its frames above sp: this function's, the handler's under
+	 * it, and what the interrupt's entry saved there. */
+#if defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'M' && defined(__ARM_FP)
+	if (((*(volatile uint32_t *)0xE000ED88u >> 20) & 3u) != 0)
+		__asm__ volatile("ldr r1, =0xE000EF34\n\t"
+			 "ldr r0, [r1]\n\t"
+			 "bic r0, r0, #1\n\t"
+			 "str r0, [r1]\n\t"
+			 "dsb\n\tisb\n\t"
+			 "movs r0, #0\n\t"
+			 "vmsr fpscr, r0\n\t"
+			 "vmov s0, r0\n\tvmov s1, r0\n\tvmov s2, r0\n\tvmov s3, r0\n\t"
+			 "vmov s4, r0\n\tvmov s5, r0\n\tvmov s6, r0\n\tvmov s7, r0\n\t"
+			 "vmov s8, r0\n\tvmov s9, r0\n\tvmov s10, r0\n\tvmov s11, r0\n\t"
+			 "vmov s12, r0\n\tvmov s13, r0\n\tvmov s14, r0\n\tvmov s15, r0\n\t"
+			 "vmov s16, r0\n\tvmov s17, r0\n\tvmov s18, r0\n\tvmov s19, r0\n\t"
+			 "vmov s20, r0\n\tvmov s21, r0\n\tvmov s22, r0\n\tvmov s23, r0\n\t"
+			 "vmov s24, r0\n\tvmov s25, r0\n\tvmov s26, r0\n\tvmov s27, r0\n\t"
+			 "vmov s28, r0\n\tvmov s29, r0\n\tvmov s30, r0\n\tvmov s31, r0"
+			 ::: "r0", "r1", "memory");
+#endif
+	uintptr_t sp = DX_SP();
+	uint32_t odd = 0;
+	for (int i = 0; i < DX_WIPE_STACKS; i++) {
+		/* top before low, as the slot is published (above). A slot
+		 * whose bounds are not in order fails closed: not zeroed, and
+		 * said below (the leader's review of #2502). */
+		uintptr_t top = dx_wipe_stacks[i].top;
+		DX_WIPE_BARRIER();
+		uintptr_t low = dx_wipe_stacks[i].low;
+		if (top == 0) continue;
+		if (low == 0 || low >= top) {
+			odd++;
+			continue;
+		}
+		dx_wipe_stack(low, top, sp);
+	}
+	uintptr_t mlow = 0, mtop = 0;
+	if (dx_host_stack_wipeable(&mlow, &mtop)) {
+		if (mlow != 0 && mlow < mtop) dx_wipe_stack(mlow, mtop, sp);
+		else odd++;
+	}
+	if (odd != 0) {
+		/* At most 17, said with no division: a core without one, the
+		 * M0+, would call the compiler's helper. */
+		char d[3] = {'1', (char)('0' + (odd >= 10 ? odd - 10 : odd)), 0};
+		n = dx_irq_msg_add(n, " [");
+		n = dx_irq_msg_add(n, odd < 10 ? d + 1 : d);
+		n = dx_irq_msg_add(n, odd == 1 ? " stack not zeroed: its bounds out of order]" : " stacks not zeroed: their bounds out of order]");
+	}
+	dx_host_panic(dx_irq_panic_msg, (size_t)n);
 }
 
 /* A frame that would reach within the margin of the limit (#2358). A

@@ -1052,6 +1052,13 @@ func TestStdBatchState(t *testing.T) {
 		"runtime/switch.irq_low":    switchState,
 		"runtime/switch.irq_top":    switchState,
 		"runtime/switch.irq_canary": switchState,
+		// The contexts whose entry returned and those released, and
+		// each context's stack, which release zeroes and gives back
+		// (#2447).
+		"runtime/switch.done_mask":     "runtime/switch builds for none alone",
+		"runtime/switch.released_mask": "runtime/switch builds for none alone",
+		"runtime/switch.stack_low":     "runtime/switch builds for none alone",
+		"runtime/switch.stack_bytes":   "runtime/switch builds for none alone",
 	}
 	var named []string
 	for k := range freeOnlyWhy {

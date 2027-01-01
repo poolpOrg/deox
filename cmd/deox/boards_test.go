@@ -117,6 +117,12 @@ func (r *boardRig) host(goesOn bool) string {
 // name.
 func (r *boardRig) build(src, name, cflags string, goesOn bool) string {
 	r.t.Helper()
+	return r.buildWith(src, name, cflags, r.host(goesOn))
+}
+
+// buildWith is build with host, a host's object, in the link.
+func (r *boardRig) buildWith(src, name, cflags, host string) string {
+	r.t.Helper()
 	src, _ = filepath.Abs(src)
 	obj, bin := filepath.Join(r.dir, name+".o"), filepath.Join(r.dir, name+".elf")
 	cmd := exec.Command(driver(r.t), "build", "-backend="+r.backend, "-target", r.tg.String(), "-o", obj, src)
@@ -125,7 +131,7 @@ func (r *boardRig) build(src, name, cflags string, goesOn bool) string {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		r.t.Fatalf("deox build %s for %s: %v\n%s", name, r.tg, err, out)
 	}
-	link := []string{"-static", "--gc-sections", "-T", r.script, "-o", bin, r.host(goesOn), obj}
+	link := []string{"-static", "--gc-sections", "-T", r.script, "-o", bin, host, obj}
 	if r.libgcc != "" {
 		link = append(link, r.libgcc)
 	}

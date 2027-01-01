@@ -241,13 +241,18 @@ still in memory in both cases.
 A gap, as of 31 December 2026 (#2447): an interrupt-time panic, the
 interrupt stack's overrun or a `runtime.Context` of another layout
 switched to in `runtime/switch`'s interrupt, ends the program without
-unwinding the context the interrupt stopped (docs/freestanding.md, "The
-interrupt's stack"). None of that context's drops run, so a heap-held
-secret a drop would have wiped is not; its frames, with the secret
-locals no panic wipes and the registers the entry saved, stay as they
-were; and the panic's scrub, which the board hosts do not call, would
-run over the interrupt stack, not that context's. Zeroing every
-context's stack before the host is told is #2447's to do.
+unwinding the context the interrupt stopped (docs/freestanding.md, "A
+panic in the interrupt"). None of that context's drops run, so a
+heap-held secret a drop would have wiped is not. The stacks are zeroed
+before the host is told: every context's, the interrupt stack's below
+its pointer, and the program's own where the host says it never returns
+into it, as the board hosts do; so the frames' secret locals and the
+registers the entry saved go (`TestSwitchPanicWipe`). What stays is
+above the stack pointer of the stack the panic runs on: the panicking
+handler's own frames and what the interrupt's entry saved there, on
+the interrupt stack, or on main's stack for an interrupt taken there
+with no `switch.run`. The boot kernels register no stack, and theirs
+are left as they were.
 
 **A panic on a page.** A recursion too deep ends a page as
 `panic: stack overflow` and status 134 on both backends. On the LLVM

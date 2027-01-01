@@ -1,0 +1,80 @@
+// An interrupt-time panic's wipe and the M33's lazy FP stacking
+// (#2447, the leader's review of #2502), on the path whose entry runs
+// no FP instruction: a context holds a marker in s0 to s15, as a
+// secret-derived value would be, and pends IRQ0 from the same block;
+// the interrupt, taken from it with its FP state live, reserves the
+// room for s0 to s15 on its stack, and its handler, the host's
+// (fpirq.c), runs fpirq_body between dx_interrupt_enter and
+// dx_interrupt_leave, which panics. The scanning host's dx_host_panic
+// runs an FP instruction after the wipe (wipescan.c, WIPE_FP), which
+// would fill that room with the marker, unless the panic cancelled the
+// lazy save; the host then finds none in the context's stack
+// (TestSwitchPanicWipe). On the Cortex-M33.
+
+@build(arch == "arm")
+
+import "ffi"
+import "runtime/switch"
+
+@align(16) let mut stack1: [4096]u32 = [4096]u32{}
+@align(16) let mut irq: [512]u32 = [512]u32{}
+
+extern "c" fn wipescan_note(low: u64, bytes: u64)
+
+/// The NVIC's set-enable and set-pending registers for IRQ0 to 31.
+const nvic_iser0: u32 = 0xE000_E100
+const nvic_ispr0: u32 = 0xE000_E200
+
+/// Loads the marker (wipescan.c's WIPE_MARKER) into s0 to s15, enables
+/// and pends IRQ0, and spins, in one block, so that no compiled code
+/// runs between them.
+fn hold() {
+    let marker: u32 = 0x5ec2_e7a1
+    let one: u32 = 1
+    unsafe {
+        asm {
+            arm {
+                "vmov s0, r0"
+                "vmov s1, r0"
+                "vmov s2, r0"
+                "vmov s3, r0"
+                "vmov s4, r0"
+                "vmov s5, r0"
+                "vmov s6, r0"
+                "vmov s7, r0"
+                "vmov s8, r0"
+                "vmov s9, r0"
+                "vmov s10, r0"
+                "vmov s11, r0"
+                "vmov s12, r0"
+                "vmov s13, r0"
+                "vmov s14, r0"
+                "vmov s15, r0"
+                "str r2, [r1]"
+                "str r2, [r3]"
+                "b ."
+                in("r0") marker
+                in("r1") nvic_iser0
+                in("r2") one
+                in("r3") nvic_ispr0
+                options(noreturn)
+            }
+        }
+    }
+}
+
+@export("fpholder") fn fpholder() => hold()
+
+/// The handler's body: a panic in an interrupt's handler, which tells
+/// the host at once (dx_panic_interrupt).
+@export("fpirq_body") fn fpirq_body() => panic("an interrupt's handler panicked")
+
+fn main() {
+    unsafe {
+        switch.interrupt_stack(ffi.address(&irq[0]), 2048)
+        discard switch.start(ffi.address(&stack1[0]), 4096 * 4, fpholder)
+        wipescan_note(ffi.address(&stack1[0]) as u64, 4096 * 4)
+    }
+    switch.run(period, 0)
+    loop { }
+}

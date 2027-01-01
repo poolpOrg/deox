@@ -92,6 +92,14 @@ __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
 	board_exit(1);
 }
 
+/* The program's own stack, which an interrupt-time panic may zero
+ * (deox_free.h, #2447): dx_host_panic above never returns into it. */
+_Bool dx_host_stack_wipeable(uintptr_t *low, uintptr_t *top) {
+	*low = (uintptr_t)_stack_bottom;
+	*top = (uintptr_t)_stack_top;
+	return 1;
+}
+
 /* After the entry has set the stack: .bss zeroed (the bootloader loads
  * .data, and nothing of .bss), the stack's limit given to the runtime,
  * then the program. */

@@ -64,6 +64,14 @@ pub const max_contexts: int = 8
 @export("runtime_switch_trace_cap") let mut trace_cap: u32 = 0
 @export("runtime_switch_period") let mut period: u32 = 0
 @export("runtime_switch_dither") let mut dither: u32 = 0
+// The contexts whose entry returned, each bit set once, by finished's
+// add; those release gave back, written by release alone, in context
+// 0; and each started context's stack, its lowest address and its
+// bytes.
+let mut done_mask: u32 = 0
+let mut released_mask: u32 = 0
+let mut stack_low: [8]u32 = [8]u32{}
+let mut stack_bytes: [8]u32 = [8]u32{}
 
 // The package's words are loaded and stored atomically, Relaxed: the
 // other side of the interrupt may have changed one, or be about to
@@ -80,14 +88,22 @@ const context_bytes: int = 40
 /// with the timer stopped. Panics when max_contexts are made, and as
 /// runtime.stack_context does for the stack. entry runs as a context's
 /// first function: one that returns ends its context, which is never
-/// ready again.
+/// ready again, and whose stack release gives back. The stack is one an
+/// interrupt-time panic zeroes before it tells the host, until then
+/// (runtime.dx_stack_register, #2447): it is the program's again only
+/// after release.
 pub fn start(low: int, size: int, entry: extern "c" fn()) -> int {
     unsafe {
         let n = atomic.load(&made, atomic.Order.Relaxed)
         if n as int >= max_contexts { panic(f"switch.start: {max_contexts} contexts made already") }
         let rt = runtime.stack_context(low, size)
+        if runtime.dx_stack_register(low as u64, (low + size) as u64) == 0 {
+            panic("switch.start: the runtime's table of the stacks a panic zeroes is full")
+        }
         let i = n as int & 7
         contexts[i] = rt
+        stack_low[i] = low as u32
+        stack_bytes[i] = size as u32
         sps[i] = first_frame(low, size, address(entry), address(finished))
         atomic.store(&made, n + 1, atomic.Order.Relaxed)
         ready(i, true)
@@ -95,15 +111,52 @@ pub fn start(low: int, size: int, entry: extern "c" fn()) -> int {
     }
 }
 
+/// Gives back the stack of context i, whose entry has returned: it is no
+/// longer one an interrupt-time panic zeroes, and its memory is the
+/// program's to use for anything (#2447). It is zeroed first, as its
+/// frames' secret locals were left there. Panics when called from a
+/// context other than the program's own, 0; for a context that is not
+/// one start made, or whose entry has not returned, as its stack may
+/// still be run on; and for one released already, as its memory may be
+/// the program's data now. The number is not made again.
+pub fn release(i: int) {
+    unsafe {
+        if atomic.load(&cur, atomic.Order.Relaxed) != 0 {
+            panic("switch.release: called from a context other than the program's own")
+        }
+        if i <= 0 || i >= atomic.load(&made, atomic.Order.Relaxed) as int {
+            panic(f"switch.release: {i} is no context start made")
+        }
+        let bit = (1 as u32) << ((i & 7) as u32)
+        if released_mask & bit != 0 {
+            panic(f"switch.release: context {i} was released already")
+        }
+        if atomic.load(&done_mask, atomic.Order.Acquire) & bit == 0 {
+            panic(f"switch.release: context {i} has not finished")
+        }
+        let low = stack_low[i & 7] as int
+        let top = low + stack_bytes[i & 7] as int
+        let mut at = low
+        while at < top {
+            volatile.write(ffi.ptr_at[u32](at), 0)
+            at += 4
+        }
+        runtime.dx_stack_unregister(low as u64)
+        released_mask |= bit
+    }
+}
+
 /// Makes context i ready to run, or not. The program's own context, 0,
 /// is ready unless this says otherwise; one that is not keeps running
 /// until the next interrupt. Callable from any context, the timer
 /// running or not: the mask is one word, written at once. A number
-/// that is no context made is ignored.
+/// that is no context made is ignored, and so is a context whose entry
+/// returned, released or not: it never runs again.
 pub fn ready(i: int, on: bool) {
     unsafe {
         if i < 0 || i >= atomic.load(&made, atomic.Order.Relaxed) as int { return }
         let bit = (1 as u32) << ((i & 7) as u32)
+        if atomic.load(&done_mask, atomic.Order.Relaxed) & bit != 0 { return }
         let m = atomic.load(&ready_mask, atomic.Order.Relaxed)
         atomic.store(&ready_mask, if on { m | bit } else { m & ~bit }, atomic.Order.Relaxed)
     }
@@ -144,6 +197,11 @@ pub fn run(ticks: u32, jitter: u32) {
             interrupt_stack(ffi.address(&irq_stack[0]), interrupt_stack_bytes)
         }
         stacks_split(atomic.load(&irq_top, atomic.Order.Relaxed))
+        // The interrupt stack, which a panic in the interrupt zeroes up
+        // to its stack pointer (#2447).
+        if runtime.dx_stack_register(atomic.load(&irq_low, atomic.Order.Relaxed) as u64, atomic.load(&irq_top, atomic.Order.Relaxed) as u64) == 0 {
+            panic("switch.run: the runtime's table of the stacks a panic zeroes is full")
+        }
         atomic.store(&started, 1, atomic.Order.Relaxed)
         contexts[0] = runtime.context(0)
         atomic.store(&period, ticks, atomic.Order.Relaxed)
@@ -243,7 +301,12 @@ pub fn stop() => timer_off()
             atomic.store(ffi.ptr_at[u32](u32.wrapping_add(atomic.load(&trace_at, atomic.Order.Relaxed), u32.wrapping_mul(k, 4)) as int), pc, atomic.Order.Relaxed)
         }
         atomic.store(&count, u32.wrapping_add(k, 1), atomic.Order.Relaxed)
-        let mask = atomic.load(&ready_mask, atomic.Order.Relaxed)
+        // A context whose entry returned is never picked again, whatever
+        // ready says: finished sets its bit before anything else, so an
+        // interrupt that lands before its ready(c, false) cannot resume
+        // it, and release may give its stack back once the bit is set
+        // (asm's review of #2502).
+        let mask = atomic.load(&ready_mask, atomic.Order.Relaxed) & ~atomic.load(&done_mask, atomic.Order.Relaxed)
         let n = atomic.load(&made, atomic.Order.Relaxed)
         // The first ready context after c, else the first from 0, which
         // may be c itself. The mask is read a bit at a time, by a shift
@@ -281,6 +344,12 @@ pub fn stop() => timer_off()
 /// Where a context whose entry returned goes: it is ready no more, and
 /// waits for the interrupt that leaves it, which never comes back.
 @export("runtime_switch_finished") fn finished() {
-    ready(current(), false)
+    let c = current()
+    unsafe {
+        // Once for each context, its bit clear until then: an add,
+        // which another context's finishing cannot lose.
+        discard atomic.fetch_add(&done_mask, (1 as u32) << ((c & 7) as u32), atomic.Order.Release)
+    }
+    ready(c, false)
     loop { }
 }

@@ -76,6 +76,35 @@ int dx_panic_scrub(void);
 extern uintptr_t dx_panic_low;
 extern uintptr_t dx_panic_limit;
 
+/* The stacks an interrupt-time panic zeroes before it tells the host
+ * (dx_panic_interrupt, #2447): no context runs again after it, so each
+ * whole stack, its frames' secret locals and the registers its entry
+ * saved included, is written with zeros. dx_stack_register adds the
+ * stack from low up to top (std/runtime/switch registers each context
+ * it starts, and its interrupt stack), 0 when the table, DX_WIPE_STACKS
+ * of them, is full, which its caller refuses; dx_stack_unregister takes
+ * it out, for a stack given back to the program (switch.release). The
+ * stack the panic runs on is zeroed up to its stack pointer. The
+ * message is copied first to a buffer of the runtime's, as it may lie
+ * in a stack zeroed: one past 256 bytes is told cut to them, ending
+ * " [cut at 256 bytes]". A stack whose bounds are out of order, a low
+ * of 0 or not below its top, is not zeroed, and the message ends
+ * " [N stacks not zeroed: their bounds out of order]".
+ *
+ * dx_host_stack_wipeable is the host's, for the program's own stack,
+ * which nothing registers: answering true, with that stack's bounds,
+ * says that dx_host_panic never returns into the program's frames, so
+ * the panic may zero them. The runtime's own, weak, answers false.
+ * dx_host_panic, called after the zeroing, may use floating point: on a
+ * Cortex-M with an FPU the panic first cancels the lazy FP save an
+ * interrupt from a context with live FP state leaves pending, which the
+ * first FP instruction would otherwise write into that context's stack
+ * just zeroed, and zeroes the FP registers (the reviews of #2502). */
+#define DX_WIPE_STACKS 16
+int dx_stack_register(uint64_t low, uint64_t top);
+void dx_stack_unregister(uint64_t low);
+bool dx_host_stack_wipeable(uintptr_t *low, uintptr_t *top);
+
 /* The lowest address the current stack may grow to, which the host
  * sets whenever it switches stacks; 0, until it does, checks nothing.
  * A function's prologue panics when its frame is within
