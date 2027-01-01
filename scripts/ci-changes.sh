@@ -226,7 +226,7 @@ job_runs() {
 	# (internal/target) and the driver's own code, not their tests: the
 	# jobs only main ran that build every std package or every target,
 	# asan (the whole of std under the sanitizers), windows-cross and the
-	# driver's five shards (#2396 broke all three on main: a
+	# driver's six shards (#2396 broke all three on main: a
 	# 64 KiB frame of the Windows runtime over framesplit's limit, a
 	# split wrapper's frame under ASan in std/net/quic, TestBuildCover).
 	case "$1" in
