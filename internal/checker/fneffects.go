@@ -89,6 +89,15 @@ func (c *Checker) typeEffects(attrs []*ast.Attr) Effect {
 // methodEffects is what the interface or the bounds behind recv declare
 // of the method name; 0 when nothing does.
 func methodEffects(recv types.Type, name string, static bool) Effect {
+	// Through a handle to the receiver, shared F among them, the bound
+	// or the interface is the handle's object's (#2474).
+	for {
+		if r, ok := recv.(*types.Ref); ok {
+			recv = r.Elem
+			continue
+		}
+		break
+	}
 	look := func(it *types.Interface) *types.Method {
 		if static {
 			return it.Static(name)
@@ -174,6 +183,25 @@ func (e *effectsPass) dynamicCall(ef *effectFunc, x *ast.CallExpr, ci *CallInfo)
 	if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
 		name = sel.Sel
 	}
+	// On a type parameter, or a handle to one (shared F), the call is
+	// made per instance, of the type's own method: not through a
+	// pointer (rename's review). A dynamic call always has a receiver,
+	// the value or the bound's; without one it is refused as through
+	// an interface, the case that is left.
+	recv := types.Type(nil)
+	if ci.Recv != nil {
+		recv = e.c.info.Types[ci.Recv]
+	}
+	for {
+		if r, ok := recv.(*types.Ref); ok {
+			recv = r.Elem
+			continue
+		}
+		break
+	}
+	if _, onParam := recv.(*types.TypeParam); !onParam {
+		e.indirectTrap(ef, x, name+" through an interface")
+	}
 	var kept Effect
 	if ci.Recv != nil {
 		kept = methodEffects(e.c.info.Types[ci.Recv], name, false)
@@ -231,7 +259,12 @@ func (e *effectsPass) fnArg(ef *effectFunc, a ast.Expr, verb string) {
 			return
 		}
 	}
-	ef.add(a.Pos(), allChecked, fmt.Sprintf(verb, "a function value")+", whose effects are not known", "pass a named function, or a closure written here")
+	// The value by its name, h.f, where it has one.
+	what := "a function value"
+	if name := operandText(a); name != "the operand" {
+		what = name + ", a function value"
+	}
+	ef.add(a.Pos(), allChecked, fmt.Sprintf(verb, what)+", whose effects are not known", "pass a named function, or a closure written here")
 }
 
 // compares adds a comparison of two values of a type parameter, which
@@ -615,4 +648,19 @@ func derefNamed(t types.Type) (*types.Named, bool) {
 	}
 	n, ok := t.(*types.Named)
 	return n, ok
+}
+
+// indirectTrap refuses, under @nopanic and so @realtime, a method
+// called through an interface value: the vtable reaches the method's
+// own prologue, whose stack check can panic, and the caller's bound,
+// counted from the calls it names, does not hold the method's tree
+// (#2418). The same call through a type parameter's bound is made per
+// instance, of the type's own method, and is not refused. A function
+// value is not refused either, though the same holds for it: a
+// borrowed fn parameter is transparent (docs/effects.md) and the
+// real-time callbacks are built on it, and the function it is given is
+// to join the tree at the call that names it (#2418's next step).
+func (e *effectsPass) indirectTrap(ef *effectFunc, x *ast.CallExpr, what string) {
+	ef.trap(x.At, "calls "+what+", whose stack it does not bound and whose method checks the stack, which can panic",
+		"take the value as a type parameter bounded by the interface, [T: I](v: mut T), so that the call is the type's own method, which joins the tree")
 }

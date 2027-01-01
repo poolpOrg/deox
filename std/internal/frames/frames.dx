@@ -35,10 +35,65 @@ pub fn here() -> int {
 }
 
 /// Zeroes the 64 KiB of stack below the caller's frame, so that what a
-/// read finds there is what came after.
+/// read finds there is what came after. One array of 64 KiB was over
+/// half the stack's margin, and every frames test program had a split
+/// function and compiled twice for it (#2436). Frames of smaller arrays
+/// one under another leave what lay in their other slots, which nothing
+/// writes, and those may hold what a test's setup left (LLVM's left a
+/// piece of it, as clear's own locals did): so clear has none, the
+/// stack from 8 KiB down to 68 KiB under it is written a word at a time
+/// (clear_deep), and then a 12 KiB array right under its frame zeroed
+/// (clear_top), over where clear_deep's frame and its calls lay. The
+/// frame of the wipe clear_top calls is left under its array: a pointer
+/// and a length. Nothing checks those words are the stack's, and a
+/// task's stack has no guard between it and the next of its slab
+/// (asm's and rename's reviews): so first a checked frame proves them
+/// (room), and a stack without the room panics "stack overflow", as
+/// the one frame's check did, before any word is written.
 @noinline
 pub fn clear() {
-    let mut z = [65536]u8{}
+    room()
+    clear_deep()
+    clear_top()
+}
+
+// A frame of a 12 KiB array, at the depth clear_deep's frame takes
+// next. Its prologue's stack check, which a frame within half the
+// margin has, proves the margin of 64 KiB under the whole frame: 76 KiB
+// under its top (88 in a fast build), past the 68 KiB clear_deep
+// writes. The array is wiped, as clear_top's is, so that it is in the
+// frame: no binding of the package holds its address, which a batch of
+// tests would have to set back between them.
+@noinline
+fn room() {
+    let mut a = [12288]u8{}
+    a[0] = 1
+    subtle.wipe(&a)
+}
+
+// Zeroes the words of the stack from 8 KiB to 68 KiB under its frame,
+// below the frames its loop makes, the shallow end first: a stack that
+// a guard page grows (Windows's) is touched a page after another, as a
+// compiler's probes of a large frame touch it.
+@noinline
+fn clear_deep() {
+    let mut a = [16]u8{}
+    a[0] = 1
+    let mut at: int = 0
+    unsafe { at = ffi.address[u8](&a[0]) }
+    at -= at % 8
+    let low = at - 69632
+    let mut p = at - 8192 - 8
+    while p >= low {
+        unsafe { *ffi.ptr_at[u64](p) = 0 }
+        p -= 8
+    }
+}
+
+// Zeroes a 12 KiB array of its frame: the stack right under clear's.
+@noinline
+fn clear_top() {
+    let mut z = [12288]u8{}
     z[0] = 1
     subtle.wipe(&z)
 }

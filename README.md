@@ -198,7 +198,7 @@ it, and `deox doc -html -o site std` builds a site of all of it.
 - **Cryptography:** hashes, MACs, key derivation, password hashing,
   AEADs, X25519 and Ed25519, and the post-quantum ML-KEM and ML-DSA, all written
   in deox in constant time (but as of 2026-12-21 four timing tests of curve25519
-  and curve448 fail against an all-zeros input, cause not yet known; #1896; and
+  and curve448 fail against an all-zeros input, cause not yet known; #2514; and
   until #1940, on 2026-12-21, ML-KEM's compress compiled to a conditional
   increment on a secret on arm64 under clang and LLVM, not a measured leak;
   #1938). RSA,
@@ -260,6 +260,7 @@ deox gdb-script                  print the path of the script that makes gdb sho
 deox lldb-script                 the same for lldb
 deox version                     print the version, the commit and date it was built from, and the toolchain it will use
 deox env [NAME]                  print the cache directory, the standard library, the target and the C compiler in use
+deox cache ls|why PATH           list what the build cache holds, or say why a build of the program at PATH would take its objects or not
 deox clean                       empty the build cache; -modcache also removes the fetched dependencies
 deox completion SHELL            print a completion script for bash, zsh or fish
 deox help [COMMAND]              print this list, or the flags of one command

@@ -1,0 +1,110 @@
+// How much stack a chain of large frames uses once they are split
+// (TestStackUse, #2358): four shapes over a 128 KiB array, each run in a
+// fresh task, print the deepest byte the task touched (its stack's size,
+// as DEOX_STACK sets it, the second argument).
+// The split must not make them use more than they did before it: a
+// split function's inline copy keeps its frame merged into a split
+// caller's, as inlining did.
+import "ffi"
+import "os"
+import "strings"
+import "task"
+
+fn fill(a: mut [131072]u8) {
+    for i in 0..131072 { a[i] = u8.truncate(i * 3 + 1) }
+}
+
+fn mk() -> [131072]u8 {
+    let mut a = [131072]u8{}
+    fill(&a)
+    return a
+}
+
+fn sum(a: [131072]u8) -> int => a[0] as int + a[65536] as int + a[131071] as int
+
+fn first[T](x: T) -> T => x
+
+fn takes(a: [131072]u8) -> int => sum(a)
+
+fn local() -> int {
+    let a = mk()
+    return sum(a)
+}
+
+fn generic() -> int {
+    let a = first(mk())
+    return sum(a)
+}
+
+fn param() -> int => takes(mk())
+
+fn ret() -> int => mk()[131071] as int
+
+// Recursion among split functions: a split body never calls its own
+// inline copy, and the copies call the others by their wrappers, so a
+// function that recurses, by itself or through another, goes through
+// its checked wrapper each time.
+fn rec(n: int) -> int {
+    let mut a = [65536]u8{}
+    a[n & 65535] = u8.truncate(n)
+    if n == 0 { return a[0] as int }
+    return rec(n - 1) + a[n & 65535] as int
+}
+
+fn ping(n: int) -> int {
+    let mut a = [65536]u8{}
+    a[n & 65535] = u8.truncate(n)
+    if n == 0 { return a[0] as int }
+    return pong(n - 1) + a[n & 65535] as int
+}
+
+fn pong(n: int) -> int {
+    let mut a = [65536]u8{}
+    a[n & 65535] = u8.truncate(n + 1)
+    if n == 0 { return a[0] as int }
+    return ping(n - 1) + a[n & 65535] as int
+}
+
+/// The size of the task's stack, as DEOX_STACK sets it: the second
+/// argument, 512 KiB without one.
+let mut size = 524288
+
+/// The deepest byte of this task's stack that is not zero: the stack is
+/// a fresh mapping, so that is as deep as the task went.
+fn deepest_used() -> int {
+    let mut a = [16]u8{}
+    a[0] = 1
+    let mut at: int = 0
+    unsafe { at = ffi.address[u8](&a[0]) }
+    let base = at - at % size
+    let mut i = base + 16384
+    unsafe {
+        while i < at {
+            if *ffi.ptr_at[u64](i) != 0 { break }
+            i += 8
+        }
+    }
+    return base + size - i
+}
+
+fn main() {
+    let shape = os.args().get(1) or ""
+    size = strings.parse_int(os.args().get(2) or "524288") or 524288
+    let res = chan int(1)
+    let g = task.group()
+    g.start(fn() {
+        let r = match shape {
+            "local"   => local()
+            "generic" => generic()
+            "param"   => param()
+            "ret"     => ret()
+            "rec"     => rec(3)
+            "mutual"  => ping(3)
+            _         => -1
+        }
+        println(f"{shape} {r} used {deepest_used()}")
+        res <- r
+    })
+    discard <-res or -1
+    g.wait()
+}

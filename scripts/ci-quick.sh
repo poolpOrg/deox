@@ -133,7 +133,11 @@ say_reasons() {
 # root .md, and every string literal naming one (a StdRoot option, a
 # root constant); the pull request that added the table lists each
 # site, mapped or left out, and why. data_reads_agree holds each name
-# to a func of its package's tests.
+# to a func of its package's tests. A package written !./pkg runs its
+# row's tests whole, not -short, and even when unit_pkgs runs the
+# package: internal/testrun's TestStdBatchState skips under -short, and
+# reads the whole of std's package-level let muts (#2449 added one to
+# std/internal/frames, and only main's full tier ran the test).
 # Not here, gaps accepted: main runs them. Of internal/checker's,
 # TestStdSortsForNone (the whole of std) takes 131 s -short on a
 # runner, which took a pull request's longest unit share from 146 s to
@@ -141,7 +145,8 @@ say_reasons() {
 # TestRecheckRecordsTheSame is the slow list's, 401 s of work. An
 # examples/ change still runs internal/parser's TestExamples and
 # internal/checker's TestOK (14 s -short on a runner).
-data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|TestStdChecksForEveryTarget|TestStdInternal|TestUnderStd|TestCtInstr
+data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|TestStdChecksForEveryTarget|TestStdInternal|TestUnderStd|TestCtInstr|TestLentAgrees
+^std/.+\.dx$ !./internal/testrun TestStdBatchState
 ^std/.+\.dx$ ./internal/doc TestStd|TestCtCoverage|TestCtPackageCoverage|TestCtGraph|TestDocKeepsOnce|TestDocUses|TestSecretResultSignature|TestDocAsks|TestDocKeeps|TestDocLies|TestDocLentBuiltins
 ^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
 ^std/.+\.dx$ ./internal/refeval TestTasks|TestSolutions
@@ -168,7 +173,8 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 
 # data_plan: plan's lines for the tests data_reads names for the changed
 # files, this share's of them (every N-th, from the K-th), less those of
-# a package unit_pkgs runs whole.
+# a package unit_pkgs runs whole; a ! row's in a fifth field, WHOLE, run
+# without -short (unit).
 data_plan() {
 	local re pkg tests own k=1 n=1
 	if [ -n "${QUICK_SHARD:-}" ]; then
@@ -179,10 +185,13 @@ data_plan() {
 	while read -r re pkg tests; do
 		[ -n "$re" ] || continue
 		grep -qE -- "$re" <<< "$changed" || continue
-		grep -qxF -- "$pkg" <<< "$own" && continue
+		[ "${pkg#!}" = "$pkg" ] && grep -qxF -- "$pkg" <<< "$own" && continue
 		tr '|' '\n' <<< "$tests" | sed "s|^|$pkg |"
 	done <<< "$data_reads" | sort -u | awk -v k="$k" -v n="$n" 'NR % n == k % n' |
-		awk '{ t[$1] = ($1 in t) ? t[$1] "|" $2 : $2 } END { for (p in t) printf "%s\037%s\037\037\n", p, t[p] }' | sort
+		awk '
+			{ p = $1; f = "short"; if (substr(p, 1, 1) == "!") { p = substr(p, 2); f = "whole" }
+			  pk[p] = 1; if (f == "short") s[p] = (p in s) ? s[p] "|" $2 : $2; else w[p] = (p in w) ? w[p] "|" $2 : $2 }
+			END { for (p in pk) printf "%s\037%s\037\037\037%s\n", p, s[p], w[p] }' | sort
 }
 
 # data_sites: FILE DECLARATION for each top-level declaration of a
@@ -223,6 +232,7 @@ data_reads_agree() {
 	local re pkg tests t bad=0 listed found
 	while read -r re pkg tests; do
 		[ -n "$re" ] || continue
+		pkg=${pkg#!}
 		for t in ${tests//|/ }; do
 			grep -qE "^func $t\(" "$pkg"/*_test.go || { echo "data_reads: $pkg has no test $t" >&2; bad=1; }
 		done
@@ -833,6 +843,10 @@ eval "$(grep -E '^(driver_cross|cgen_cross|driver_android|driver_android_device|
 eval "$(grep -E '^secret_tests=' scripts/test.sh)"
 # The fast job's tests that main's arm64 job leaves out (job_fast's -skip).
 eval "$(grep -E '^(ct_msan|crypto_frames|cpu_kernels)=' scripts/test.sh)"
+# The driver's shard weights and test.sh's reader of a go test -v log's
+# times, for weights_note.
+eval "$(grep -E '^driver_weights=' scripts/test.sh)"
+eval "$(sed -n '/^test_times() {/,/^}/p' scripts/test.sh)"
 arm64=${QUICK_ARM64:-0}
 
 # arm64_takes PKG: whether main's arm64 job runs PKG's tests (fast's).
@@ -941,6 +955,40 @@ ere_quote() {
 # top-level names), go test's timeout and the tests it was running, a
 # package that did not build, and the skips ALLOW does not take, as
 # ci-test.sh refuses them; RC alone when the log shows none of these.
+# missing_tools LOG: each failed top-level test of LOG whose output
+# says a program was not found ("exec: \"ld.lld\": executable file not
+# found in $PATH"), a line "TestX tool…" each: a test that wants a host
+# tool and fails without it, where it should skip (t.Skipf("no %s")),
+# so that the tools pass runs it (#2388, #2396, #2446). go test -v
+# prints a test's output under its === RUN, NAME or CONT line. RUNNING,
+# a second argument, names tests a timeout cut, which count as failed:
+# go test -v prints a subtest's --- FAIL only when its parent ends, and
+# a parent the timeout cut never does (asm's probe on #2469).
+missing_tools() {
+	awk -v running=" ${2:-} " '
+		/^=== (RUN|NAME|CONT) / { cur = $3; sub(/\/.*/, "", cur); next }
+		/executable file not found in \$PATH/ {
+			tool = $0
+			if (match(tool, /"[^"]+": executable file not found/)) { tool = substr(tool, RSTART + 1); sub(/".*/, "", tool) } else tool = "?"
+			# Not tools[cur] = ... (cur in tools) ...: an awk that evaluates
+			# the left side first has made the element by then.
+			if (!((cur, tool) in seen)) {
+				seen[cur, tool] = 1
+				if (cur in tools) tools[cur] = tools[cur] ", " tool
+				else tools[cur] = tool
+			}
+			next
+		}
+		/^ *--- FAIL: / { n = $3; sub(/\/.*/, "", n); failed[n] = 1 }
+		END { for (t in tools) if ((t in failed) || index(running, " " t " ")) print t, tools[t] }
+	' "$1" | sort
+}
+
+# missing_line MISSING: the line for missing_tools' tests.
+missing_line() {
+	awk '{ t = $1; $1 = ""; sub(/^ /, ""); printf "%s%s failed with a tool not found (%s)", (NR > 1 ? "; " : ""), t, $0 }' <<< "$1"
+	printf '%s' ": a test that needs a tool skips without it, t.Skipf(\"no %s\", tool) when exec.LookPath finds none, and the pass with its job's tools will run it; if the tool is not why it failed, its log says what is"
+}
 test_failure() {
 	local rc=$1 allow=$2 log=$3 skipped=$4 why=() names
 	names=$(awk '/^--- FAIL: / { print $3 }' "$log" | sort -u | paste -sd' ')
@@ -959,6 +1007,33 @@ test_failure() {
 	local out='' w
 	for w in "${why[@]}"; do out+=${out:+; }$w; done
 	echo "$out"
+}
+
+# weights_note LOG: each driver test (cmd/deox) of an edited run's LOG
+# that held its run 30 s or more (test.sh's test_times) and has no
+# weight in driver_weights, the floor of stale_weights' "has no weight":
+# a warning on the pull request that adds it, with the entry to add, in
+# place of a warning on main's first run after the merge and the bot's
+# refresh issue (#2427, #2432). An annotation, a line of the step's
+# summary, and a line of QUICK_WEIGHTS ($RUNNER_TEMP/quick-weights.txt),
+# which ci.yml hands to "all checks" to say again (quick's outputs
+# weights_1 to 8). Not a red: this
+# runner's pace is not a shard's, and main's weights step stays the
+# check.
+# shellcheck disable=SC2154 # driver_weights is set by the eval of test.sh's above
+weights_note() {
+	local name secs line out=${QUICK_WEIGHTS:-${RUNNER_TEMP:-/tmp}/quick-weights.txt}
+	test_times "$1" | while read -r name secs; do
+		secs=$(printf '%.0f' "$secs")
+		[ "$secs" -ge 30 ] || continue
+		[[ " $driver_weights " == *" $name="* ]] && continue
+		grep -q "^$name took " "$out" 2> /dev/null && continue
+		line="$name took $secs s in this pull request's edited run (quick unit ${QUICK_SHARD:-1/1}) and has no driver weight: add about $name=$secs (this runner's figure; main's weights step gives a shard's) to driver_weights in scripts/test.sh, in its place by weight, so the driver's shards do not deal it at 3 and main's weights step does not warn"
+		echo "$line" >> "$out"
+		echo "::warning title=driver weights::$line" >&2
+		[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+	done
+	return 0
 }
 
 # go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
@@ -982,7 +1057,9 @@ go_test() {
 	# Its output to standard error: the edited part's standard output
 	# is for ci.yml ($GITHUB_OUTPUT).
 	local rc=0
-	ALLOW_SKIPS=$allow CI_TEST_LOG=$log "${wrap[@]}" "$ci_test" "$@" < /dev/null >&2 || rc=$?
+	local json=''
+	[ -z "${go_test_cap:-}" ] || json=$log.json
+	ALLOW_SKIPS=$allow CI_TEST_LOG=$log CI_TEST_JSON=$json "${wrap[@]}" "$ci_test" "$@" < /dev/null >&2 || rc=$?
 	skipped=$(awk '
 		/^=== (RUN|NAME|CONT) / { cur = $3; next }
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
@@ -997,7 +1074,30 @@ go_test() {
 	# said "did not pass here" of each test after the cut, one line
 	# each, and the cause was in none of them).
 	local t q cut=
-	if [[ $kind == edited* ]] && grep -q '^panic: test timed out after' "$log"; then
+	if [ -n "${go_test_cap:-}" ] && grep -q '^panic: test timed out after' "$log"; then
+		# A draft's look ahead (draft_first) under its cap: what did not
+		# finish is not checked here, never a failure; the ready run's
+		# first pass runs it whole. A test that failed before the cap
+		# still fails: go test -json's fail events (a subtest's, though
+		# the cap cut its parent), and a test the cap cut whose output
+		# says a tool was not found, named as the first pass names it.
+		local late capmiss rest_late capfailed=''
+		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
+		capmiss=''
+		[ "$kind" = "edited by this change, before any install" ] && capmiss=$(missing_tools "$log" "$late")
+		[ -z "$capmiss" ] || fail_run "$kind: go test $1: $(missing_line "$capmiss")"
+		rest_late=$(tr ' ' '\n' <<< "$late" | grep -vxF -f <(cut -d' ' -f1 <<< "${capmiss:-^}") | paste -sd' ')
+		[ -z "$rest_late" ] || echo "::notice title=not checked here::$rest_late did not finish in this draft check's $go_test_cap: not checked here; the ready run's first pass runs it whole"
+		if [ -s "$json" ]; then
+			capfailed=$(jq -r 'select(.Action == "fail" and .Test != null) | .Test' "$json" 2> /dev/null | sort -u | paste -sd' ')
+		else
+			capfailed=$(awk '/^ *--- FAIL: / { print $3 }' "$log" | sort -u | paste -sd' ')
+		fi
+		[ -n "$capfailed" ] || rc=0
+	fi
+	if [ -n "${go_test_cap:-}" ] && [ "$rc" -eq 0 ]; then
+		:
+	elif [ -z "${go_test_cap:-}" ] && [[ $kind == edited* ]] && grep -q '^panic: test timed out after' "$log"; then
 		local late after='' which="the edited tests"
 		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
 		[[ $kind == *"with its job's tools"* ]] && which="the edited tests' retry, with their job's tools,"
@@ -1011,8 +1111,57 @@ go_test() {
 			grep -qxF -- "${t%%/*}" <<< "${late// /$'\n'}" || after+="${after:+ }$t"
 		done
 		fail_run "$kind: go test $1: $which ran out of time ($(grep -m1 -o 'timed out after [0-9a-z.]*' "$log" | sed 's/timed out after //')): ${late:-one of them} did not finish${after:+, and $(wc -w <<< "$after") did not start: $after}. A pull request's quick tier runs an edited test whole: one test this long is main's to run (scripts/ci-slow-tests.txt), so leave its file's change to main's run or split the change; many that add up to it are the CI lane's to share out (edited_spread)"
+		# A test it cut whose output says a tool was not found: its
+		# subtest's FAIL never printed (the parent did not end), and the
+		# line above names only the cut. Before any install, the first
+		# pass's line too.
+		local cutmiss=''
+		[ "$kind" = "edited by this change, before any install" ] && cutmiss=$(missing_tools "$log" "$late")
+		[ -z "$cutmiss" ] || fail_run "$kind: go test $1: $(missing_line "$cutmiss")"
+	elif [ -n "${go_test_cap:-}" ]; then
+		# The draft check's failure: its tool line once (the cap's branch
+		# may have said it), then test_failure's line less its "timed
+		# out" part, which is the cap's and a notice, with every failed
+		# test named, a subtest's too (the cap's fail events).
+		local missing=${capmiss:-} part rest='' generic seen=0
+		if [ -z "$missing" ] && [ "$kind" = "edited by this change, before any install" ]; then
+			missing=$(missing_tools "$log")
+			[ -z "$missing" ] || fail_run "$kind: go test $1: $(missing_line "$missing")"
+		fi
+		generic=$(test_failure "$rc" "$allow" "$log" "$skipped")
+		while IFS= read -r part; do
+			[ -n "$part" ] || continue
+			[[ $part == "timed out after "* ]] && continue
+			if [[ $part == "failed: "* ]] && [ -n "${capfailed:-}" ]; then
+				part="failed: $capfailed"
+				seen=1
+			fi
+			rest+=${rest:+; }$part
+		done <<< "${generic//; /$'\n'}"
+		[ "$seen" = 1 ] || [ -z "${capfailed:-}" ] || rest="failed: $capfailed${rest:+; }$rest"
+		[ -z "$rest" ] || fail_run "$kind: go test $1: $rest"
 	elif [ "$rc" -ne 0 ]; then
-		fail_run "$kind: go test $1: $(test_failure "$rc" "$allow" "$log" "$skipped")"
+		# Before any install, a test that fails for a tool it cannot find
+		# is told so, once: the tools pass would have run it, had it
+		# skipped.
+		local missing=''
+		[ "$kind" = "edited by this change, before any install" ] && missing=$(missing_tools "$log")
+		if [ -n "$missing" ]; then
+			fail_run "$kind: go test $1: $(missing_line "$missing")"
+			# The rest of test_failure's line stays: another test's
+			# failure, a build failure, a timeout, a skip not allowed.
+			local part rest='' generic
+			generic=$(test_failure "$rc" "$allow" "$log" "$skipped")
+			while IFS= read -r part; do
+				if [[ $part == "failed: "* ]] && ! tr ' ' '\n' <<< "${part#failed: }" | grep -qvxF -f <(cut -d' ' -f1 <<< "$missing"); then
+					continue
+				fi
+				rest+=${rest:+; }$part
+			done <<< "${generic//; /$'\n'}"
+			[ -z "$rest" ] || fail_run "$kind: go test $1: $rest"
+		else
+			fail_run "$kind: go test $1: $(test_failure "$rc" "$allow" "$log" "$skipped")"
+		fi
 	fi
 	# Each of go_test_expect must have run, and passed or skipped for a
 	# reason ALLOW takes (TestListsAreCurrent on a pull request): a -run
@@ -1027,6 +1176,11 @@ go_test() {
 		grep -qE -- "^ *--- SKIP: $q " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$q: " <<< "$skipped")" && continue
 		fail_run "$kind: $t did not pass here: it failed, skipped, or did not run"
 	done
+	# A weightless driver test this long (weights_note); not from a
+	# draft's capped look ahead, whose ready run says it.
+	if [[ $kind == edited* ]] && [ "$1" = ./cmd/deox ] && [ -z "${go_test_cap:-}" ]; then
+		weights_note "$log"
+	fi
 	# The log, for arm64_fixtures to read each subtest's line in.
 	last_log=
 	cp "$log" "$edited_state/last.log" 2> /dev/null && last_log=$edited_state/last.log
@@ -1661,9 +1815,26 @@ arm64_fixtures() {
 # go list), run=false otherwise. heavy's list less its exclusions,
 # which can only make it shorter: a share it says true for may still
 # find nothing of its own, as heavy says.
+# std_layout: whether the change adds, deletes or renames a std .dx,
+# or edits a std .dx's @build line: what decides which files a package
+# has on a target, which internal/lsp's TestRepositorySources (226 s of
+# work, on main's slow list) checks across the tree (#2294 broke main
+# so). The heavy part runs it then. With no range known, it does.
+std_layout() {
+	grep -qE '^std/.+\.dx$' <<< "$changed" || return 1
+	[ -n "$diff_base" ] || return 0
+	git diff --name-status "$diff_base" "$diff_head" -- 'std/*.dx' | grep -qE '^[ADR]' && return 0
+	git diff -U0 "$diff_base" "$diff_head" -- 'std/*.dx' | grep -qE '^[-+][[:space:]]*@build[[:space:](]'
+}
+std_layout_tests='internal/lsp TestRepositorySources'
 heavy_any() {
 	local p
 	if grep -qxE 'go\.(mod|sum)' <<< "$changed"; then
+		echo run=true
+		return
+	fi
+	if std_layout; then
+		echo "a std .dx is added, removed or renamed, or its @build line changes: the heavy part runs $std_layout_tests" >&2
 		echo run=true
 		return
 	fi
@@ -1706,7 +1877,7 @@ heavy_part() {
 		grep -q '^internal/cgen/runtime/' <<< "$changed"; then
 		secret_runs=1
 	fi
-	list=$(for p in $(go_pkgs); do
+	list=$( (for p in $(go_pkgs); do
 		p=${p#./}
 		ed=$(edited "$p")
 		awk -v p="$p" '$1 == p && $4 == "pr" { print $3, $1, $2 }' scripts/ci-slow-tests.txt |
@@ -1717,7 +1888,16 @@ heavy_part() {
 				fi
 				echo "$w $q $t"
 			done
-	done |
+	done
+	# What a std file's addition or @build line can break (std_layout),
+	# at its slow-list work.
+	if std_layout; then
+		while read -r q t; do
+			[ -n "$q" ] || continue
+			w=$(awk -v p="$q" -v n="$t" '$1 == p && $2 == n { print $3 }' scripts/ci-slow-tests.txt)
+			echo "${w:-60} $q $t"
+		done <<< "$std_layout_tests"
+	fi) |
 		sort -k1,1nr -k3,3 |
 		awk -v n="$n" -v k="$k" '
 			{ best = 1; for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
@@ -1743,11 +1923,19 @@ unit() {
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	while IFS=$'\037' read -r p mine theirs s; do
+	local whole
+	while IFS=$'\037' read -r p mine theirs s whole; do
 		if [ "$arm64" = 1 ]; then
 			# The edited tests only, of the packages main's arm64 job runs.
-			mine=
+			mine='' whole=''
 			arm64_takes "$p" || theirs=
+		fi
+		if [ -n "$whole" ]; then
+			# data_reads' ! rows: tests that read std as data and skip
+			# under -short, whole.
+			go_test_expect=${whole//|/ }
+			go_test "reads std as data, whole" . "$p" -timeout 10m -run "^($whole)\$"
+			go_test_expect=''
 		fi
 		if [ -n "$mine" ]; then
 			if [ "$mine" = . ]; then
@@ -1957,6 +2145,35 @@ editors_part() {
 	rm -f -- "$list"
 }
 
+# draft_first: on a draft (ci.yml's quick-lint, before its ready run),
+# the edited tests of cmd/deox as the ready run's first pass runs them:
+# on the runner image's PATH, before any install, so that a test that
+# fails there (a missing tool it should skip for: missing_tools) shows
+# on the draft, not on the ready run (#2388, #2396, #2446, #2454). Under
+# a cap of draft_cap: a test past it is not checked here, a notice, and
+# never a failure. Only when the change edits a cmd/deox test file.
+draft_cap=3m
+draft_first() {
+	local names
+	if ! grep -qE '^cmd/deox/[^/]+_test\.go$' <<< "$changed"; then
+		echo "no cmd/deox test file changed: no draft look at its edited tests" >&2
+		return
+	fi
+	names=$(edited ./cmd/deox | paste -sd'|')
+	if [ -z "$names" ]; then
+		echo "no cmd/deox test is edited: no draft look at its edited tests" >&2
+		return
+	fi
+	# Which source the cap reads, said: jq on the runner (GitHub's
+	# ubuntu-24.04 has it) or, without, -v's FAIL lines (ci-test.sh).
+	if command -v jq > /dev/null 2>&1; then
+		echo "draft check: what failed before the cap is read from go test -json's events"
+	else
+		echo "draft check: no jq here: what failed before the cap is read from go test -v's FAIL lines, which do not show a subtest's failure inside a parent the cap cut, but for a tool not found"
+	fi
+	go_test_cap=$draft_cap go_test_expect='' go_test "edited by this change, before any install" . ./cmd/deox -timeout "$draft_cap" -run "^($names)\$"
+}
+
 fixtures() {
 	if frontend_changed; then
 		run go test -timeout 5m ./internal/checker -run "^$1\$"
@@ -1968,7 +2185,7 @@ fixtures() {
 # The testdata readers, once (testdata_readers: git grep and go run):
 # for the parts that run tests.
 readers=
-case "$part" in unit | edited | heavy | all) readers=$(testdata_readers) ;; esac
+case "$part" in unit | edited | draft-first | heavy | all) readers=$(testdata_readers) ;; esac
 
 case "$part" in
 lint) lint ;;
@@ -1978,11 +2195,12 @@ heavy-any) heavy_any ;;
 editors-any) editors_any ;;
 editors) editors_part ;;
 edited) edited_first; cp -- "$reasons" "$edited_state/reasons" 2> /dev/null ;;
+draft-first) draft_first ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
 all) lint; unit; fixtures TestOK; fixtures TestErrors; editors_part ;;
 *)
-	echo "the part is lint, edited, unit, heavy, heavy-any, editors, editors-any, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, edited, draft-first, unit, heavy, heavy-any, editors, editors-any, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac

@@ -1,0 +1,114 @@
+// A bound's declared effect read through a handle to the bounded type,
+// each effect and each handle form (#2474's table, #2418). Through
+// ref F and shared F the call is the type's own method, per instance,
+// and keeps what the bound declares on it; a bound that does not
+// declare the effect is refused, as through F. Under @nopanic and
+// @realtime, shared F's call moves its borrow count, which panics on a
+// conflict, and is refused for that alone.
+
+interface Probe {
+    fn look() -> bool
+}
+
+interface Filter {
+    fn reset(mut)
+}
+
+interface Probe_noalloc {
+    @noalloc fn look() -> bool
+}
+
+interface Filter_noalloc {
+    @noalloc fn reset(mut)
+}
+
+interface Probe_noblock {
+    @noblock fn look() -> bool
+}
+
+interface Filter_noblock {
+    @noblock fn reset(mut)
+}
+
+interface Probe_nopanic {
+    @nopanic fn look() -> bool
+}
+
+interface Filter_nopanic {
+    @nopanic fn reset(mut)
+}
+
+interface Probe_realtime {
+    @realtime fn look() -> bool
+}
+
+interface Filter_realtime {
+    @realtime fn reset(mut)
+}
+
+@noalloc
+pub fn ref_noalloc[F: Probe_noalloc](f: ref F) -> bool => f.look()
+
+@noalloc
+pub fn ref_noalloc_undeclared[F: Probe](f: ref F) -> bool => f.look() // ERROR "ref_noalloc_undeclared is @noalloc, but it calls look through an interface or a bound, which does not declare it"
+
+@noalloc
+pub fn shared_noalloc[F: Filter_noalloc](f: shared F) {
+    f.reset()
+}
+
+@noalloc
+pub fn shared_noalloc_undeclared[F: Filter](f: shared F) {
+    f.reset() // ERROR "shared_noalloc_undeclared is @noalloc, but it calls reset through an interface or a bound, which does not declare it"
+}
+
+@noblock
+pub fn ref_noblock[F: Probe_noblock](f: ref F) -> bool => f.look()
+
+@noblock
+pub fn ref_noblock_undeclared[F: Probe](f: ref F) -> bool => f.look() // ERROR "ref_noblock_undeclared is @noblock, but it calls look through an interface or a bound, which does not declare it"
+
+@noblock
+pub fn shared_noblock[F: Filter_noblock](f: shared F) {
+    f.reset()
+}
+
+@noblock
+pub fn shared_noblock_undeclared[F: Filter](f: shared F) {
+    f.reset() // ERROR "shared_noblock_undeclared is @noblock, but it calls reset through an interface or a bound, which does not declare it"
+}
+
+@nopanic
+pub fn ref_nopanic[F: Probe_nopanic](f: ref F) -> bool => f.look()
+
+@nopanic
+pub fn ref_nopanic_undeclared[F: Probe](f: ref F) -> bool => f.look() // ERROR "ref_nopanic_undeclared is @nopanic, but it calls look through an interface or a bound, which does not declare it"
+
+@nopanic
+pub fn shared_nopanic[F: Filter_nopanic](f: shared F) {
+    f.reset() // ERROR "shared_nopanic is @nopanic, but it calls a method through the shared handle f, whose borrow count panics on a conflict"
+}
+
+@nopanic
+pub fn shared_nopanic_undeclared[F: Filter](f: shared F) {
+    f.reset() // ERROR "shared_nopanic_undeclared is @nopanic, but it calls reset through an interface or a bound, which does not declare it"
+}
+
+@realtime
+pub fn ref_realtime[F: Probe_realtime](f: ref F) -> bool => f.look()
+
+@realtime
+pub fn ref_realtime_undeclared[F: Probe](f: ref F) -> bool => f.look() // ERROR "ref_realtime_undeclared is @realtime, but it calls look through an interface or a bound, which does not declare it"
+
+@realtime
+pub fn shared_realtime[F: Filter_realtime](f: shared F) {
+    f.reset() // ERROR "shared_realtime is @realtime, but it calls a method through the shared handle f, whose borrow count panics on a conflict"
+}
+
+@realtime
+pub fn shared_realtime_undeclared[F: Filter](f: shared F) {
+    f.reset() // ERROR "shared_realtime_undeclared is @realtime, but it calls reset through an interface or a bound, which does not declare it"
+}
+
+fn main() {
+}

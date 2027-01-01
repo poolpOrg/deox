@@ -192,6 +192,8 @@ var namedArgForParam = regexp.MustCompile(`for parameter (\S+) of (\S+)`)
 // literal is accepted in every call form, and a value of the type a
 // name is declared over is not.
 func TestNamedArgs(t *testing.T) {
+	// In parallel (#2352): its golden is its own file, written once at its end; a Check shares no state (TestConcurrent).
+	t.Parallel()
 	cells := namedArgCells()
 	if os.Getenv("DEOX_UPDATE_NAMEDARGS") != "" {
 		var b strings.Builder

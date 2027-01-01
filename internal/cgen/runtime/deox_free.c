@@ -23,11 +23,23 @@ uintptr_t dx_stack_limit;
  * compiled with the host's $DEOX_CFLAGS, the runtime is. */
 const uintptr_t dx_stack_margin = DX_STACK_MARGIN;
 
+/* A stack overflow lowers the limit by half the margin for the panic's
+ * own checked calls (dx_stack_overflow): the limit the host set, and the
+ * one it was lowered to, while it is. */
+static uintptr_t dx_overflow_from, dx_overflow_low;
+
+/* The limit the host set: under an overflow's panic, the one before it
+ * was lowered, which the scrub and a host that goes on measure against. */
+static uintptr_t dx_limit_set(void) {
+	return dx_overflow_low != 0 && dx_stack_limit == dx_overflow_low ? dx_overflow_from : dx_stack_limit;
+}
+
 /* The stack scrub's floor (deox_core.h): above the limit by room for
  * the scrub's own frames, or 0 when the host set no limit. */
 uintptr_t dx_scrub_floor(uintptr_t sp) {
 	(void)sp;
-	return dx_stack_limit == 0 ? 0 : dx_stack_limit + 1024;
+	uintptr_t limit = dx_limit_set();
+	return limit == 0 ? 0 : limit + 1024;
 }
 
 uintptr_t dx_scrub_low;
@@ -235,10 +247,13 @@ typedef struct dx_context {
  * another layout is refused, not read past. */
 #define DX_CONTEXT_WORDS 5
 void dx_context_switch(dx_context *save, const dx_context *load);
-static __attribute__((noreturn, noinline)) void dx_context_refused(uint64_t words) {
+void dx_context_switch_irq(dx_context *save, const dx_context *load);
+__attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len);
+/* The message a Context of another layout is refused with, into msg;
+ * its length. */
+static size_t dx_context_refused_msg(char *msg, uint64_t words) {
 	static const char head[] = "a runtime.Context made for another runtime: ";
 	static const char tail[] = " words, want 5";
-	char msg[sizeof head + 3 + sizeof tail];
 	/* Two digits, by subtraction: a 32-bit core without a divider
 	 * links no libgcc for a division (docs/microcontrollers.md). */
 	unsigned w = words > 99 ? 99 : (unsigned)words, tens = 0;
@@ -249,34 +264,63 @@ static __attribute__((noreturn, noinline)) void dx_context_refused(uint64_t word
 	*d++ = (char)('0' + w);
 	for (const char *p = tail; *p; p++) *d++ = *p;
 	*d = 0;
+	return (size_t)(d - msg);
+}
+#define DX_CONTEXT_REFUSED_BYTES (sizeof "a runtime.Context made for another runtime: " + 3 + sizeof " words, want 5")
+static __attribute__((noreturn, noinline)) void dx_context_refused(uint64_t words) {
+	char msg[DX_CONTEXT_REFUSED_BYTES];
+	dx_context_refused_msg(msg, words);
 	dx_panic_cstr(msg);
 }
-void dx_context_switch(dx_context *save, const dx_context *load) {
-	if (__builtin_expect(save->words != DX_CONTEXT_WORDS, 0)) dx_context_refused(save->words);
-	if (__builtin_expect(load->words != DX_CONTEXT_WORDS, 0)) dx_context_refused(load->words);
-	uint64_t limit = load->limit, pads = load->pads, scrub = load->scrub, state = load->state;
-	save->limit = dx_stack_limit;
-	save->pads = (uintptr_t)dx_pads;
-	save->scrub = dx_scrub_low;
-	save->state = (uintptr_t)dx_state_cur;
-	dx_ctx_state *next = (dx_ctx_state *)(uintptr_t)state;
-	if (next == NULL) {
-		/* Its first time, for a Context runtime.stack_context did not
-		 * make: a collector's and a release's own, which the next save
-		 * keeps in it. */
-		next = dx_calloc(1, sizeof *next);
-		if (next == NULL) dx_panic_cstr("out of memory");
-		next->roots.threshold = 64;
-	}
-	dx_stack_limit = (uintptr_t)limit;
-	dx_pads = (dx_pad *)(uintptr_t)pads;
-	dx_scrub_low = (uintptr_t)scrub;
-	dx_state_cur = next;
-	dx_cells_slot = &next->cells;
-	dx_held_slot = &next->held;
-	dx_drops_cur = &next->drops;
-	dx_roots_cur = &next->roots;
+/* From an interrupt's entry, on the interrupt's stack: not unwound
+ * there (dx_panic_interrupt). */
+static __attribute__((noreturn, noinline)) void dx_context_refused_irq(uint64_t words) {
+	char msg[DX_CONTEXT_REFUSED_BYTES];
+	size_t n = dx_context_refused_msg(msg, words);
+	dx_panic_interrupt(msg, (uint32_t)n);
 }
+static __attribute__((noreturn, noinline)) void dx_context_oom_irq(void) {
+	static const char msg[] = "out of memory";
+	dx_panic_interrupt(msg, (uint32_t)(sizeof msg - 1));
+}
+static __attribute__((noreturn, noinline)) void dx_context_oom(void) {
+	dx_panic_cstr("out of memory");
+}
+/* The switch, twice: dx_context_switch for a host's own code, and
+ * dx_context_switch_irq for an interrupt's entry (std/runtime/switch),
+ * whose panics, a Context of another layout or no memory for a
+ * context's first state, are told at once and not unwound
+ * (dx_panic_interrupt, #2447). Written once, so that neither has the
+ * other's way out, whatever the optimiser folds. */
+#define DX_CONTEXT_SWITCH(name, refused, oom) \
+void name(dx_context *save, const dx_context *load) { \
+	if (__builtin_expect(save->words != DX_CONTEXT_WORDS, 0)) refused(save->words); \
+	if (__builtin_expect(load->words != DX_CONTEXT_WORDS, 0)) refused(load->words); \
+	uint64_t limit = load->limit, pads = load->pads, scrub = load->scrub, state = load->state; \
+	save->limit = dx_stack_limit; \
+	save->pads = (uintptr_t)dx_pads; \
+	save->scrub = dx_scrub_low; \
+	save->state = (uintptr_t)dx_state_cur; \
+	dx_ctx_state *next = (dx_ctx_state *)(uintptr_t)state; \
+	if (next == NULL) { \
+		/* Its first time, for a Context runtime.stack_context did not \
+		 * make: a collector's and a release's own, which the next save \
+		 * keeps in it. */ \
+		next = dx_calloc(1, sizeof *next); \
+		if (next == NULL) oom(); \
+		next->roots.threshold = 64; \
+	} \
+	dx_stack_limit = (uintptr_t)limit; \
+	dx_pads = (dx_pad *)(uintptr_t)pads; \
+	dx_scrub_low = (uintptr_t)scrub; \
+	dx_state_cur = next; \
+	dx_cells_slot = &next->cells; \
+	dx_held_slot = &next->held; \
+	dx_drops_cur = &next->drops; \
+	dx_roots_cur = &next->roots; \
+}
+DX_CONTEXT_SWITCH(dx_context_switch, dx_context_refused, dx_context_oom)
+DX_CONTEXT_SWITCH(dx_context_switch_irq, dx_context_refused_irq, dx_context_oom_irq)
 
 /* A context's roots and cell list, made ahead of its first switch by
  * runtime.stack_context, so that the switch, which may be an interrupt
@@ -315,7 +359,7 @@ static void dx_unwind(const char *msg, size_t len) {
 	 * what they leave below this depth holds none. */
 	uintptr_t sp = DX_SP();
 	dx_panic_low = dx_scrub_low != 0 && dx_scrub_low < sp ? dx_scrub_low : sp;
-	dx_panic_limit = dx_stack_limit;
+	dx_panic_limit = dx_limit_set();
 	/* The scrub's mark, which an entry the panic left set, in a frame
 	 * that will not return: a cleanup, or a host that goes on, finds no
 	 * entry active, so a closure's entry scrubs for itself
@@ -365,7 +409,59 @@ static void dx_note_panic(const char *msg, size_t len) {
 #define DX_PANIC_SAY(msg, len) ((void)0)
 #endif
 
+/* How many handlers an interrupt's entry is running on a stack of its
+ * own, between dx_interrupt_enter and dx_interrupt_leave (#2447): a
+ * handler written in deox, whose checks then see that stack's limit.
+ * While it is above 0, a panic tells the host at once and does not
+ * unwind (dx_panic_interrupt): the interrupted code's cleanups, drops,
+ * cells and held mutexes are on its own stack and in its own state, not
+ * the handler's. The panic sets it back to 0: the handler it ends, and
+ * every one it interrupted, never reach their dx_interrupt_leave, and a
+ * host that goes on (after_panic) is out of every interrupt, where a
+ * panic unwinds again. A handler that lets interrupts in again and is
+ * interrupted nests: each enter's limit goes to its own leave, innermost
+ * first, and each interrupt stack holds the margin under its handler. */
+static volatile uint32_t dx_interrupt_depth;
+
+/* For an interrupt's entry, on the stack of its own whose lowest
+ * address is low, sized for the margin and the handler: makes low the
+ * limit the handler's checks see, and returns the limit it replaced,
+ * for dx_interrupt_leave. A u64 each, one register on a 64-bit core,
+ * a pair (r0 and r1, a0 and a1) on a 32-bit one. */
+uint64_t dx_interrupt_enter(uint64_t low);
+uint64_t dx_interrupt_enter(uint64_t low) {
+	uint64_t limit = (uint64_t)dx_stack_limit;
+	dx_stack_limit = (uintptr_t)low;
+	dx_interrupt_depth++;
+	return limit;
+}
+
+/* The handler has returned: the interrupted code's limit, as
+ * dx_interrupt_enter returned it, is put back. */
+void dx_interrupt_leave(uint64_t limit);
+void dx_interrupt_leave(uint64_t limit) {
+	dx_interrupt_depth--;
+	dx_stack_limit = (uintptr_t)limit;
+}
+
+/* A panic between the two: to dx_panic_interrupt, the count back to 0.
+ * Not on wasm, which has no interrupt entry to call the pair: a page
+ * would carry dx_panic_interrupt and what it calls for nothing
+ * (TestUIChildTypeBudget, #2470's dispatch). */
+#if defined(__wasm__)
+#define DX_INTERRUPT_ROUTE(msg, len) ((void)0)
+#else
+#define DX_INTERRUPT_ROUTE(msg, len) \
+	do { \
+		if (dx_interrupt_depth != 0) { \
+			dx_interrupt_depth = 0; \
+			dx_panic_interrupt((msg), (uint32_t)(len)); \
+		} \
+	} while (0)
+#endif
+
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
+	DX_INTERRUPT_ROUTE(dx_str_data(msg), msg.len);
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(dx_str_data(msg), msg.len);
 	dx_note_panic(dx_str_data(msg), msg.len);
@@ -375,6 +471,7 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 }
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
+	DX_INTERRUPT_ROUTE(msg, __builtin_strlen(msg));
 	DX_PANIC_MASK();
 	DX_PANIC_SAY(msg, __builtin_strlen(msg));
 	dx_note_panic(msg, __builtin_strlen(msg));
@@ -383,7 +480,108 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	dx_host_panic(msg, __builtin_strlen(msg));
 }
 
-__attribute__((noreturn)) void dx_stack_overflow(void) { dx_panic_cstr("stack overflow"); }
+/* A panic taken inside an interrupt's handler, on the interrupt's own
+ * stack (std/runtime/switch, #2447): the frames under the interrupted
+ * code are on another stack, and its cleanups, its drops and a
+ * collection are not run there, on a stack sized for the handler alone
+ * (and where a collection's depth check would read the other stack's
+ * limit). The host is told at once, as under -DDX_PANIC_NO_CLEANUP:
+ * the interrupted context's frames are left as they are, a secret in
+ * them included. dx_panic_low is the interrupt stack's, for a host that
+ * goes on and scrubs. */
+__attribute__((noreturn)) void dx_panic_interrupt(const char *msg, uint32_t len) {
+	DX_PANIC_MASK();
+	DX_PANIC_SAY(msg, (size_t)len);
+	dx_note_panic(msg, (size_t)len);
+	/* What a host that goes on finds (main's and asm's reviews): each
+	 * piece of the runtime's state that dx_unwind leaves pointing at
+	 * the frames, or set for them, let go here as it is there, since
+	 * these frames are never unwound:
+	 * - the mutexes the context holds, poisoned and released (#2105).
+	 *   std/sync is not built for none, so none is held there and
+	 *   dx_held_walk is NULL; called all the same;
+	 * - dx_panic_low and dx_panic_limit, the interrupt stack's depth
+	 *   and the limit the host set, for a scrub;
+	 * - the scrub's mark, cleared;
+	 * - the drops that wait, and a release's cells: their lists'
+	 *   heads, in the frames, abandoned (#1677, #2078);
+	 * - a collection under way, over (#2112). On a none target one
+	 *   runs with interrupts masked (DX_COLLECT_ENTER), so none is;
+	 * - the cleanups' chain, dx_pads, whose head is in the frames:
+	 *   let go, where dx_unwind runs it, or the host's next panic, an
+	 *   ordinary one, would run cleanups of frames it has written over
+	 *   (TestFreestanding's irqpanicpads.dx);
+	 * - the first panic's message, cleared below, so the next is told.
+	 * Left as they are: the stack's limit, which a host that goes on
+	 * sets again, as after any panic; interrupts, masked
+	 * (DX_PANIC_MASK); the context's roots, cells and drops lists
+	 * themselves, the interrupted context's, still current; and what
+	 * the interrupt cut in the middle, which a panic at a call never
+	 * does: a root's push, a reference count's update, a block of the
+	 * host's allocator. A host that goes on after an interrupt's panic
+	 * runs on that, and docs/freestanding.md says to start afresh. */
+	if (dx_held_walk != NULL) dx_held_walk(msg, (size_t)len);
+	dx_panic_low = DX_SP();
+	dx_panic_limit = dx_limit_set();
+	dx_scrub_low = 0;
+	dx_drop_abandoned();
+	dx_cells_abandoned();
+	dx_collect_over();
+	dx_pads = NULL;
+	dx_panic_unwinding_len = 0;
+	dx_host_panic(msg, (size_t)len);
+}
+
+/* A frame that would reach within the margin of the limit (#2358). A
+ * function whose frame is over half the margin is split, its check made
+ * before its frame exists (internal/framesplit), so the frame that
+ * failed its check is at most half the margin below a frame that passed:
+ * the stack pointer here is at least half the margin above the limit.
+ * The limit is lowered by half the margin for the panic's way to the
+ * host, whose hook may call checked deox code (a console written by a
+ * deox function): without it that code found itself under the limit
+ * again and re-entered here until it wrote below the stack. Checked code
+ * on that way still keeps half the margin above the stack's end. A
+ * second overflow, under the lowered limit, goes to the host's panic
+ * with no check left. The scrub and a host that goes on see the limit
+ * the host set (dx_limit_set). A host that goes on after the panic sets
+ * its limit again, which ends the lowering: no code of the runtime runs
+ * after dx_host_panic to do it (docs/freestanding.md, "Stacks";
+ * TestFreestanding's stackagain.dx). */
+__attribute__((noreturn)) void dx_stack_overflow(void) {
+	/* Both straight paths to the host below leave every interrupt, as
+	 * DX_INTERRUPT_ROUTE does (#2470's review). A host that goes on is
+	 * then out of them, and its next panic unwinds. No path reaches
+	 * either with the count set today: the first overflow's panic, in a
+	 * handler, sets the count back before the host's hook can overflow
+	 * again; an ordinary panic masks interrupts (DX_PANIC_MASK); and no
+	 * handler's stack lies within half the margin of 0. The reset keeps
+	 * that from resting on the order. */
+	if (dx_overflow_low != 0 && dx_stack_limit == dx_overflow_low) {
+		dx_stack_limit = 0;
+		dx_interrupt_depth = 0;
+		static const char again[] = "stack overflow while panicking for a stack overflow";
+		dx_host_panic(again, sizeof again - 1);
+	}
+	if (dx_stack_limit != 0 && dx_stack_limit <= DX_STACK_MARGIN / 2) {
+		/* A limit within half the margin of address 0 cannot be
+		 * lowered: the panic's checked calls would come back here, so
+		 * the host is told directly, as for a second overflow. No
+		 * target deox builds for has a stack there (hosted systems map
+		 * nothing, and the boards' RAM is far above it), so no test
+		 * reaches it; it ends as the straight path above does. */
+		dx_stack_limit = 0;
+		dx_interrupt_depth = 0;
+		static const char low[] = "stack overflow";
+		dx_host_panic(low, sizeof low - 1);
+	}
+	if (dx_stack_limit != 0) {
+		dx_overflow_from = dx_stack_limit;
+		dx_overflow_low = dx_stack_limit - DX_STACK_MARGIN / 2;
+		dx_stack_limit = dx_overflow_low;
+	}
+	dx_panic_cstr("stack overflow");
+}
 
 __attribute__((noreturn)) void dx_xl_panic(void) {
 	dx_panic_cstr("exclusivity violation: the object is modified through a shared handle while a borrow through another handle is live");

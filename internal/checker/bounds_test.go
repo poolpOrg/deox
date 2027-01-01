@@ -19,7 +19,8 @@ import (
 // int not known to be at least zero (nonneg.go). The functions that
 // take an index say first that it is not below zero.
 func TestBoundsProofs(t *testing.T) {
-	src := `fn first(xs: List[int]) -> int {
+	src := `type Slot = int
+fn first(xs: List[int]) -> int {
     if xs.len() > 0 { return xs[0] }            // checked
     return 0
 }
@@ -58,6 +59,34 @@ fn and_right(xs: List[int], i: int) -> bool {
 fn or_right(xs: List[int], i: int) -> bool {
     if i < 0 { return false }
     return i >= xs.len() || xs[i] == 3          // proven
+}
+fn trunc_index(a: [200]u8) -> u8 {
+    return a[i8.truncate(130) as int]           // checked
+}
+fn trunc_mask(a: [256]u8, i: int) -> u8 {
+    return a[i & (i8.truncate(200) as int)]     // checked
+}
+fn trunc_rem(a: [16]u8, xs: List[int]) -> u8 {
+    return a[(i8.truncate(xs.len()) as int) % 16] // checked
+}
+fn plain_rem(a: [16]u8, xs: List[int]) -> u8 {
+    return a[xs.len() % 16]                     // proven
+}
+fn trunc_let(a: [200]u8) -> u8 {
+    let i = i8.truncate(130) as int
+    return a[i]                                 // checked
+}
+fn trunc_past(a: [200]u8) -> u8 {
+    return a[i16.truncate(70000) as int]        // checked
+}
+fn plain_const(a: [200]u8) -> u8 {
+    return a[130 as int]                        // proven
+}
+fn renamed_const(a: [200]u8) -> u8 {
+    return a[(130 as Slot) as int]              // proven
+}
+fn renamed_rem(a: [16]u8, xs: List[int]) -> u8 {
+    return a[(xs.len() as Slot) as int % 16]    // proven
 }
 fn le_minus(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
@@ -682,4 +711,167 @@ func checkSource(t *testing.T, src string) (*Info, []*Error) {
 		t.Fatalf("no info: %v", errs)
 	}
 	return info, errs
+}
+
+// TestSafeOpsWrapping: a proof carries no fact through a conversion
+// that may change its operand's value or sign (#2489). T.truncate wraps,
+// i8.truncate(200) being -56: a length truncated to a signed width is
+// not at least zero, so its conversion to u64 is not proven, nor
+// through a let; nor is a divisor truncated to zero a constant other
+// than zero. The plain conversion, which traps unless the value fits,
+// and saturate, which keeps the sign, are still proven. Each marked
+// line holds one operation: "// safe" when Info.SafeOps has it.
+func TestSafeOpsWrapping(t *testing.T) {
+	src := `fn trunc8(xs: List[int]) -> u64 => i8.truncate(xs.len()) as u64      // unsafe
+fn trunc16(xs: List[int]) -> u64 => i16.truncate(xs.len()) as u64    // unsafe
+fn trunc32(xs: List[int]) -> u64 => i32.truncate(xs.len()) as u64    // unsafe
+fn trunc_let(xs: List[int]) -> u64 {
+    let k = i8.truncate(xs.len())
+    return k as u64                                                  // unsafe
+}
+fn trunc_div(x: u32) -> u32 => x / (u8.truncate(256) as u32)         // unsafe
+fn trunc_shift(x: u64) -> u64 => x >> (i8.truncate(200) as u64 & 63) // safe
+fn sat8(xs: List[int]) -> u64 => i8.saturate(xs.len()) as u64        // safe
+fn plain(xs: List[int]) -> u64 => xs.len() as u64                    // safe
+fn plain_let(xs: List[int]) -> u64 {
+    let k = xs.len()
+    return k as u64                                                  // safe
+}
+fn plain_div(x: u32) -> u32 => x / (10 as u32)                       // safe
+fn renamed(xs: List[int]) -> u64 => (xs.len() as Count) as u64       // safe
+fn renamed_back(c: Count) -> u64 {
+    if c < 0 {
+        return 0
+    }
+    return (c as int) as u64                                         // safe
+}
+fn renamed_trunc(xs: List[int]) -> u64 => (i8.truncate(xs.len()) as Small) as u64 // unsafe
+fn renamed_div(x: u32) -> u32 => x / ((10 as Wide) as u32)           // safe
+type Count = int
+type Small = i8
+type Wide = u32
+`
+	info, errs := checkSource(t, src)
+	for _, e := range errs {
+		t.Errorf("%v", e)
+	}
+	safe := map[int]bool{}
+	for n := range info.SafeOps {
+		safe[n.Pos().Line] = true
+	}
+	for i, text := range strings.Split(src, "\n") {
+		line := i + 1
+		switch {
+		case strings.HasSuffix(text, "// safe") && !safe[line]:
+			t.Errorf("line %d: not proven, want it in SafeOps: %s", line, strings.TrimSpace(text))
+		case strings.HasSuffix(text, "// unsafe") && safe[line]:
+			t.Errorf("line %d: proven, want it out of SafeOps: %s", line, strings.TrimSpace(text))
+		}
+	}
+}
+
+// TestSafeOpsRules: for each rule by which bounds.go's safeOp and
+// nonneg.go's safeConv prove an operation, a case built to be false at
+// run time, which no proof may cover (#2473: the backends now drop the
+// checks of SafeOps, so a false proof would be a wrong value or
+// undefined behaviour), beside the case the rule does prove. Each
+// marked line holds one operation: "// safe" when Info.SafeOps has it.
+func TestSafeOpsRules(t *testing.T) {
+	src := `fn opaque(v: int) -> int => v
+fn div_const_ok(x: u32) -> u32 => x / 7                               // safe
+fn div_const_m1(x: i32) -> i32 => x / -1                              // unsafe
+fn rem_const_m1(x: i32) -> i32 => x % -1                              // safe
+fn div_nonzero_signed(x: i32, d: i32) -> i32 {
+    if d == 0 {
+        return 0
+    }
+    return x / d                                                      // unsafe
+}
+fn div_nonzero_unsigned(x: u32, d: u32) -> u32 {
+    if d == 0 {
+        return 0
+    }
+    return x / d                                                      // safe
+}
+fn div_atleast1(x: i32, d: i32) -> i32 {
+    if d < 1 {
+        return 0
+    }
+    return x / d                                                      // safe
+}
+fn div_atleast0(x: i32, d: i32) -> i32 {
+    if d < 0 {
+        return 0
+    }
+    return x / d                                                      // unsafe
+}
+fn div_after_change(x: u32, d0: u32) -> u32 {
+    let mut d = d0
+    if d == 0 {
+        return 0
+    }
+    d = d - 1
+    return x / d                                                      // unsafe
+}
+fn shift_const_ok(x: u32) -> u32 => x << 31                           // safe
+fn shift_mask_ok(x: u32, n: u32) -> u32 => x << (n & 31)              // safe
+fn shift_mask_width(x: u32, n: u32) -> u32 => x << (n & 32)           // unsafe
+fn shift_mask_neg(x: u32, n: int) -> u32 => x << (n & -1)             // unsafe
+fn shift_tested_ok(x: u32, n: u64) -> u32 {
+    if n >= 32 {
+        return 0
+    }
+    return x << n                                                     // safe
+}
+fn shift_tested_width(x: u32, n: u64) -> u32 {
+    if n > 32 {
+        return 0
+    }
+    return x << n                                                     // unsafe
+}
+fn shift_tested_signed(x: u32, n: int) -> u32 {
+    if n >= 32 {
+        return 0
+    }
+    return x << n                                                     // unsafe
+}
+fn conv_nonneg_ok(n: int) -> u64 {
+    if n < 0 {
+        return 0
+    }
+    return n as u64                                                   // safe
+}
+fn conv_unknown(n: int) -> u64 => n as u64                            // unsafe
+fn conv_narrow(n: int) -> u32 {
+    if n < 0 {
+        return 0
+    }
+    return n as u32                                                   // unsafe
+}
+fn conv_opaque_len(xs: List[int]) -> u64 => opaque(xs.len()) as u64   // unsafe
+fn conv_sub(xs: List[int]) -> u64 => (xs.len() - 1) as u64            // unsafe
+fn ct_shift(k: Secret[u32], n: u32) -> Secret[u32] => k >> (n & 31)  // safe
+fn ct_shift_const(k: Secret[u64]) -> Secret[u64] => k << 7           // safe
+fn conv_shl(xs: List[int]) -> u64 {
+    let s = xs.len() << 1
+    return s as u64                                                   // unsafe
+}
+`
+	info, errs := checkSource(t, src)
+	for _, e := range errs {
+		t.Errorf("%v", e)
+	}
+	safe := map[int]bool{}
+	for n := range info.SafeOps {
+		safe[n.Pos().Line] = true
+	}
+	for i, text := range strings.Split(src, "\n") {
+		line := i + 1
+		switch {
+		case strings.HasSuffix(text, "// safe") && !safe[line]:
+			t.Errorf("line %d: not proven, want it in SafeOps: %s", line, strings.TrimSpace(text))
+		case strings.HasSuffix(text, "// unsafe") && safe[line]:
+			t.Errorf("line %d: proven, want it out of SafeOps: %s", line, strings.TrimSpace(text))
+		}
+	}
 }

@@ -354,9 +354,11 @@ var stdRoots = map[string]map[Cap]string{
 		// freestanding build's, the runtime's words for the running stack
 		// switched with a program's own stacks, its margin, and a
 		// context's roots and cells (#1057); they name nothing of the
-		// system.
+		// system; dx_panic_interrupt, an interrupt's panic, tells the host
+		// (#2447); dx_interrupt_enter and dx_interrupt_leave swap the
+		// running stack's limit around an interrupt's handler (#2447).
 		0: `collect_cycles dump_tasks dx_context_margin dx_context_state
-			dx_context_switch is_main_thread live_boxes main_thread
+			dx_context_switch dx_context_switch_irq dx_interrupt_enter dx_interrupt_leave dx_panic_interrupt is_main_thread live_boxes main_thread
 			main_thread_get stack_remaining stop_cpu_profile with_stack
 			with_stack_get`,
 	},
@@ -367,9 +369,11 @@ var stdRoots = map[string]map[Cap]string{
 	"runtime/switch": {
 		// The interrupt's and the timer's entries and the switch's
 		// helpers: the core's own timer and registers, on a
-		// freestanding target, and nothing a capability names (#1455).
+		// freestanding target, and nothing a capability names (#1455);
+		// split_now moves thread mode to the process stack, the
+		// interrupt keeping the main one (#2447).
 		0: `PendSV_Handler SysTick_Handler address irq_off irq_on
-			timer_entry timer_start timer_stop`,
+			split_now timer_entry timer_start timer_stop`,
 	},
 	"slices": {
 		0: `copy fill`,

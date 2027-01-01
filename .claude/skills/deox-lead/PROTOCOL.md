@@ -140,6 +140,25 @@ on with whatever else is yours.
   and the reviewers confirm the new head. The leader's merge check reads
   that line, and merges the trees by hand only when main moved again,
   after the ready run, on a file the pull request changes.
+- **A PR that touches a workflow file** (anything under
+  `.github/workflows` or `.github/actions`). A workflow file GitHub
+  will not load makes no run at all, so there is no red check to see:
+  #2435's 6648f0632 had run 52903915184, "a workflow file issue", with
+  no job. ci-quick-test catches the cheap part: a file that does not
+  load as YAML, and a `${{ }}` not closed in its value or on its line.
+  Before merging such a PR, the leader checks that the ready run on its
+  head exists and has jobs, not only that no check is red. The author
+  checks that its draft lint ran on each head.
+- **A driver test with no weight** (quick's "driver weights" warning,
+  repeated in "all checks"). A cmd/deox test of 30 s or more that the
+  pull request edits, with no entry in `driver_weights`, is a warning
+  and never a red. #2431 merged past one, TestFreestandingQemuUser at
+  60 s on ready run 52916556694, and its weight came later in a pull
+  request of its own. When the warning shows on a draft or ready run,
+  the author adds the line it names to `scripts/test.sh` before the
+  merge, in its place by weight, and the reviewers confirm that head.
+  The figure is the runner's own. Main's driver weights step gives the
+  shard's figure, and a refresh corrects the line if it drifts.
 - **GitHub's API budget** (lanes.md rule 27). Every session shares the
   user's token and its hourly limit, which the sessions ran out of on
   30 December. Never run `gh run watch` or `gh pr checks --watch`

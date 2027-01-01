@@ -1,0 +1,26 @@
+// panicreturn on a 32-bit RISC-V core: mstatus.MIE, which the
+// runtime's mask clears.
+
+@build(arch == "riscv32")
+
+extern "c" fn irq_on() asm {
+    riscv32 {
+        "csrsi mstatus, 8"
+        "ret"
+    }
+}
+
+extern "c" fn mstatus() -> u32 asm {
+    riscv32 {
+        "csrr a0, mstatus"
+        "ret"
+    }
+}
+
+fn unmask() {
+    unsafe { irq_on() }
+}
+
+fn masked() -> bool {
+    unsafe { return mstatus() & 8 == 0 }
+}

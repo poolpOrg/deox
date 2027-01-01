@@ -1,0 +1,27 @@
+// Two stack overflows in turn on a host that goes on after a panic
+// (TestFreestanding, #2358). The first overflow lowers dx_stack_limit by
+// half the margin for the panic's way to the host; the host, going on,
+// sets its limit again, as a host does that goes on (docs/freestanding.md,
+// "Stacks"), and the second overflow, in after_panic, is an overflow's
+// panic again: not "stack overflow while panicking", which a limit left
+// lowered would give.
+
+fn down(n: int) -> int {
+    let r = n & 3
+    if n == 0 { return r }
+    return down(n - 1) + (r & 1)
+}
+
+fn main() {
+    println("start")
+    discard down(1000000)
+    println("no overflow")
+}
+
+/// What the host calls once the first panic has reached it.
+@export("after_panic")
+fn after_panic() {
+    println("after the panic")
+    discard down(1000000)
+    println("no second overflow")
+}

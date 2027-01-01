@@ -60,6 +60,8 @@ func parseCmd(t *testing.T, lit string) *ast.CmdLit {
 // arguments and redirections (docs/commands.md), and every error the
 // checker gives for one, with its fix.
 func TestCmdLiterals(t *testing.T) {
+	// In parallel (#2352): a Check shares no state (TestConcurrent), and it sets none.
+	t.Parallel()
 	for _, c := range []struct{ lit, want string }{
 		{`process.command("tar -czf {out} -C {dir} {..files}")`, `"tar" "-czf" "{out}" "-C" "{dir}" "{..files}"`},
 		{`process.command("git rev-parse --short HEAD")`, `"git" "rev-parse" "--short" "HEAD"`},

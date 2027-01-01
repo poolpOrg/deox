@@ -1,0 +1,9 @@
+// A divisor truncated to zero is not a constant other than zero
+// (#2490): the division keeps its check and panics.
+fn opaque(v: u32) -> u32 => v
+
+fn main() {
+    let x = opaque(9)
+    println("before")
+    println(f"{x / (u8.truncate(256) as u32)}")
+}

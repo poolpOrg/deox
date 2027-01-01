@@ -128,6 +128,8 @@ func checkScopeCase(t *testing.T, name, src, want string) {
 // with, and its error type can hold a task.Error. Each refusal is
 // checked whole, with the code its message says to write accepted.
 func TestScopeChecks(t *testing.T) {
+	// In parallel (#2352): a Check shares no state (TestConcurrent), and it sets none.
+	t.Parallel()
 	const head = `import "task"
 enum Fail {
     Broke(int)
@@ -236,6 +238,8 @@ fn one() -> Result[int, Error] { return Ok(1) }
 // task changes, nor change what a task reads, before s.wait(). Each
 // refusal is checked whole, and the code its message asks for beside it.
 func TestScopedBorrows(t *testing.T) {
+	// In parallel (#2352): a Check shares no state (TestConcurrent), and it sets none.
+	t.Parallel()
 	const head = `import "task"
 fn fold(xs: []u8) -> u64 { return xs.len() as u64 }
 `

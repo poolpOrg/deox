@@ -233,6 +233,8 @@ func closureShareOutcome(t *testing.T, src string) string {
 }
 
 func TestClosureShareable(t *testing.T) {
+	// In parallel (#2352): its golden is its own file, written once at its end; a Check shares no state (TestConcurrent).
+	t.Parallel()
 	cells := closureShareCells()
 	if os.Getenv("DEOX_UPDATE_CLOSURESHARE") != "" {
 		var b strings.Builder

@@ -1,0 +1,59 @@
+// runtime.dx_interrupt_enter and dx_interrupt_leave nested
+// (TestFreestanding, #2447), as an interrupt's entry that runs a handler
+// written in deox calls them, and one interrupted in turn by another:
+// each leave puts back the limit its enter replaced, innermost first;
+// a panic under the outer mark, the inner one left, tells the host at
+// once and does not unwind main; and a host that goes on after it is out
+// of every interrupt, so that a panic there unwinds as any does.
+
+import "runtime"
+
+/// The limit the running code's checks see: what an enter returns,
+/// the leave putting it back at once, the depth as it was.
+fn limit_now() -> u64 {
+    let mut l: u64 = 0
+    unsafe {
+        l = runtime.dx_interrupt_enter(0)
+        runtime.dx_interrupt_leave(l)
+    }
+    return l
+}
+
+struct Guard {
+    name: string
+}
+
+fn (g: own Guard) drop() => println(f"{g.name} cleanup ran")
+
+fn main() {
+    let g = Guard{ name: "main's" }
+    let mut back = false
+    unsafe {
+        let limit = limit_now()
+        // Each a little above the one before, and far below this frame,
+        // so that the checks of the calls between still pass.
+        let outer = runtime.dx_interrupt_enter(limit + 16)
+        let inner = runtime.dx_interrupt_enter(limit + 32)
+        let at_inner = limit_now()
+        runtime.dx_interrupt_leave(inner)
+        let at_outer = limit_now()
+        runtime.dx_interrupt_leave(outer)
+        back = outer == limit && inner == limit + 16 && at_inner == limit + 32 && at_outer == limit + 16 && limit_now() == limit
+        println(f"limits back, innermost first: {back}")
+        // Interrupted twice, the inner handler done: a panic in the
+        // outer one.
+        discard runtime.dx_interrupt_enter(limit)
+        runtime.dx_interrupt_leave(runtime.dx_interrupt_enter(limit))
+    }
+    if back { panic("in the outer handler") }
+    println(f"{g.name} not reached")
+}
+
+/// What the host calls once the first panic has reached it: out of
+/// every interrupt, a panic unwinds, and this frame's cleanup runs.
+@export("after_panic")
+fn after_panic() {
+    let g = Guard{ name: "after_panic's" }
+    println("after the panic")
+    if g.name != "" { panic("after the handler") }
+}
