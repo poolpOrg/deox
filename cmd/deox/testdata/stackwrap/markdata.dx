@@ -1,0 +1,33 @@
+// The mark cgen writes in a @nopanic body's text is no mark in the
+// program's data (TestNopanicMarkData, #2451, rename's review): this
+// string stopped every build with an internal error while the text
+// anywhere counted. hof passes big, which has a 16 KB local, to apply
+// as a face, whose frames the build's measure counts on top of apply's.
+// wrap calls its parameter in a closure, so it is passed big's checked
+// thunk, which the measure counts too; viaclosure passes a closure as a
+// face, whose code carries a mark of its own (#2451, rename's and
+// syntax's questions).
+
+@nopanic
+fn big(x: int) -> int {
+    let mut a: [2000]int = [2000]int{}
+    for i in 0..a.len() { a[i] = int.wrapping_add(x, i) }
+    return a[1999]
+}
+
+@nopanic
+fn apply(f: fn(int) -> int, x: int) -> int => f(x)
+
+@nopanic
+fn hof(x: int) -> int => apply(big, x)
+
+@nopanic
+fn wrap(f: fn(int) -> int, x: int) -> int => apply(fn(y: int) -> int => f(y), x)
+
+@nopanic
+fn viaclosure(k: int) -> int => apply(fn(x: int) -> int => int.wrapping_add(big(x), k), 2)
+
+fn main() {
+    println("dx-np need=1 depth=1")
+    println(f"{hof(1)} {wrap(big, 1)} {viaclosure(3)}")
+}

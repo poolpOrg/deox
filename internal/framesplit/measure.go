@@ -232,6 +232,21 @@ func Measure(cacheObj func(c string) string, write func(c string) (string, error
 			if err := CheckedReach(append([]string{c}, also...)...); err != nil {
 				return "", out, err
 			}
+			// And what a check stands for: each @nopanic tree within the
+			// need its entry checks. Under AddressSanitizer, whose
+			// redzones give each addressable local a frame no source
+			// estimate bounds (std/crypto/mldsa's ct_groups took 19,552
+			// bytes against the 13,600 its entry checks, #2451's ready
+			// run), within the need and half the margin the check keeps
+			// below it, as the split's threshold is: a task's stack has no
+			// guard page (SPEC §6.1), so a tree past that is still refused.
+			within := int64(0)
+			if AddressSanitized(tool.Args) {
+				within = margin / 2
+			}
+			if err := MeasuredNeedsWithin(frames, within, append([]string{c}, also...)...); err != nil {
+				return "", out, err
+			}
 			if len(needs) > 0 {
 				splitsMade.Store(memo, maps.Clone(needs))
 			}

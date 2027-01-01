@@ -14,6 +14,7 @@ import (
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/framesplit"
 	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
@@ -5092,6 +5093,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	callee := inst.name
 	if ci.Kind == checker.CallMethod && ci.Derefs == 0 && xlField == nil && g.uncheckedBuiltin(inst) && g.hoistedKey(g.fn.uniq, stripAnd(ci.Recv)) {
 		callee += "_u" // a list made its own before the loop (hoist.go)
+	} else if g.noPanicDirect(inst) && g.noPanicOutOfLine(inst.fn) {
+		callee += "_ni" // never inlined into a recursion (nopanic.go)
 	} else if g.noPanicDirect(inst) {
 		callee += "_np" // its bound is in this function's (nopanic.go)
 	} else if g.scrubBody(inst) {
@@ -6795,6 +6798,12 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	fs.scrub, fs.closureMark = scrub, scrub
 	// A face's body, the call's bound counting it (nopanic.go).
 	fs.noPanic = !scrub && g.faceLit(lit)
+	if fs.noPanic {
+		// Marked as a @nopanic body is, for framesplit: its code is a
+		// root of CheckedReach and held to its need by MeasuredNeeds.
+		fs.prologue = framesplit.NeedLineC(g.closureNeed(lit, g.currentBinds()), 1) + "\n" + fs.prologue
+		g.npMarked++
+	}
 	// What a closure reaches is not inferred: it may park.
 	fs.parks = true
 	g.begin(fs, outer.file, lit.Pos())

@@ -1,0 +1,30 @@
+// A @nopanic recursion under @bound(100) calls wide, whose frame is 16
+// KB, at every level (#2418). Its entry checks 100 of walk's frames and
+// one of wide's: inlined into walk, wide's frame is paid 100 times,
+// 1.6 MB, and on a 512 KiB stack that passed the check the program
+// ran into the guard page. The shift keeps the recursion one: an
+// addition alone the compilers turn into a loop.
+import "runtime"
+
+@nopanic
+@inline
+fn wide(seed: u64) -> u64 {
+    let mut a: [2000]u64 = [2000]u64{}
+    for i in 0..a.len() { a[i] = u64.wrapping_mul(i as u64, seed) }
+    let mut s: u64 = 0
+    for i in 0..a.len() { s = u64.wrapping_add(s, a[i] ^ seed) }
+    return s
+}
+
+@nopanic
+@bound(100)
+fn walk(n: u64, seed: u64) -> u64 {
+    let w = wide(u64.wrapping_add(seed, n))
+    if n == 0 { return w }
+    return u64.wrapping_add(walk(u64.wrapping_sub(n, 1), seed), w) >> 1
+}
+
+fn main() {
+    println(f"{walk(99, 3)}")
+    println(f"{runtime.with_stack_get(512 << 10, fn() => walk(99, 3))}")
+}

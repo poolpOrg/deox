@@ -87,6 +87,7 @@ library cmd/deox/main_test.go TestStdPackageInPlace
 library cmd/deox/matchtrap_test.go TestForgedTagTraps
 library cmd/deox/mobile_test.go mobileLibrary
 library cmd/deox/mobile_test.go TestMobileLibrary
+library cmd/deox/nopanicsan_test.go TestNopanicUnderSanitizer
 library cmd/deox/optorder_test.go TestOptionOrder
 library cmd/deox/ownheader_test.go TestOwnHeaderRebuilds
 library cmd/deox/parallel_test.go TestParallelUnits
@@ -117,6 +118,8 @@ library cmd/deox/stack_test.go buildStack
 library cmd/deox/stackwrap_test.go TestStackDebugCache
 library cmd/deox/stackwrap_test.go TestStackNoPanic
 library cmd/deox/stackwrap_test.go TestNopanicBoundCall
+library cmd/deox/stackwrap_test.go TestStackNoPanicInline
+library cmd/deox/stackwrap_test.go TestNopanicMarkData
 library cmd/deox/stackwrap_test.go TestStackTrace
 library cmd/deox/stackwrap_test.go TestStackUse
 library cmd/deox/stackwrap_test.go TestStackWide
@@ -262,6 +265,7 @@ library internal/cgen/no128_test.go TestWideOpsWithoutInt128
 library internal/cgen/noinline_test.go TestNoinline
 library internal/cgen/noinline_units_test.go TestNoinlineInUnits
 library internal/cgen/nopanicface_test.go TestNopanicFace
+library internal/cgen/nopanicmarks_test.go TestNopanicMarksRead
 library internal/cgen/onexitleaf_test.go TestOnexitLeaf
 library internal/cgen/operands_test.go TestOperandsEvaluated
 library internal/cgen/optniche_test.go TestOptionNicheHandles

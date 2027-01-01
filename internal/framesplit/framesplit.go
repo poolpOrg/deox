@@ -57,6 +57,22 @@ func WrapperAllowance(n int) int64 { return WrapperMax + 16*int64(n) }
 // function's that is not split does, and the threshold holds that.
 // Without such a sanitizer it is bodies itself.
 func SanitizedWrappers(bodies map[string]int64, args []string, threshold int64) map[string]int64 {
+	if !AddressSanitized(args) {
+		return bodies
+	}
+	out := maps.Clone(bodies)
+	for name := range bodies {
+		if fn, ok := strings.CutSuffix(name, BodySuffix); ok {
+			out[fn+allowanceKey] = threshold
+		}
+	}
+	return out
+}
+
+// AddressSanitized says whether args compile with AddressSanitizer:
+// -fsanitize=address, kernel-address, hwaddress or kernel-hwaddress,
+// unless a later -fno-sanitize= takes it out.
+func AddressSanitized(args []string) bool {
 	asan := false
 	for _, a := range args {
 		v, on := strings.CutPrefix(a, "-fsanitize=")
@@ -68,22 +84,16 @@ func SanitizedWrappers(bodies map[string]int64, args []string, threshold int64) 
 			}
 		}
 		for _, s := range strings.Split(v, ",") {
-			switch s {
-			case "address", "kernel-address", "hwaddress", "kernel-hwaddress", "all":
+			switch {
+			case s == "address" || s == "kernel-address" || s == "hwaddress" || s == "kernel-hwaddress":
 				asan = on
+			case s == "all" && !on:
+				// -fno-sanitize=all; gcc and clang refuse -fsanitize=all.
+				asan = false
 			}
 		}
 	}
-	if !asan {
-		return bodies
-	}
-	out := maps.Clone(bodies)
-	for name := range bodies {
-		if fn, ok := strings.CutSuffix(name, BodySuffix); ok {
-			out[fn+allowanceKey] = threshold
-		}
-	}
-	return out
+	return asan
 }
 
 // allowanceKey marks, in a split's map of bodies, a wrapper's allowance

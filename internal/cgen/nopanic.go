@@ -121,6 +121,11 @@ func (g *Gen) noPanicNeed(fn *types.Func, binds map[*types.TypeParam]types.Type)
 		}
 		deepest = max(deepest, n)
 	}
+	// A function or a closure the body names as a value, other than
+	// one a call above counts: framesplit.MeasuredNeeds counts its tree
+	// on top of the deepest callee's, its checked thunk's (dxfr_) or its
+	// face's alike, and so does the bound.
+	deepest += g.valuesNeed(fn.Decl.Body, binds, g.passedArgs(passing))
 	need := depth*(g.noPanicFrame(fn, binds)+level) + deepest
 	g.npNeeds[key] = need
 	return need
@@ -222,6 +227,62 @@ func boundSize1(t types.Type, seen map[*types.Named]bool) int {
 	return 32
 }
 
+// noPanicRecursive reports whether fn, of the set, calls itself, which
+// it does only under @bound(n).
+func (g *Gen) noPanicRecursive(fn *types.Func) bool {
+	for _, callee := range g.info.NoPanicCalls[fn] {
+		if callee == fn {
+			return true
+		}
+	}
+	return false
+}
+
+// A recursive body's bound counts n of its own frames and the deepest
+// callee's need once (noPanicNeed): a callee inlined into it would be
+// paid at each of the n levels. gcc at -O2 and LLVM inlined a callee
+// with a 16 KB frame, @inline or not, into a body under @bound(100),
+// whose frames took 1.6 MB under a checked bound of 219 KB, and the
+// program ran into the guard page (#2418). Its calls of other bodies
+// of the set are never inlined: in C they call NAME_ni, an entry
+// without a check that is noinline, around the body; in IR the call is
+// noinline. Builtins, the set's other callees, are not held so.
+
+// noPanicDepth is how many of fn's own frames its bound counts: n
+// under @bound(n) when it calls itself, else one.
+func (g *Gen) noPanicDepth(fn *types.Func) int {
+	if !g.noPanicRecursive(fn) {
+		return 1
+	}
+	if n, ok := checker.Bound(g.info, fn.Decl.Attrs); ok {
+		return int(min(n, 1<<20))
+	}
+	return 1
+}
+
+// noPanicApart reports whether a recursive body of the set other than
+// fn calls fn: fn's body has an NAME_ni beside it in C.
+func (g *Gen) noPanicApart(fn *types.Func) bool {
+	for caller, callees := range g.info.NoPanicCalls {
+		if caller == fn || !g.noPanicRecursive(caller) {
+			continue
+		}
+		for _, callee := range callees {
+			if callee == fn {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// noPanicOutOfLine reports whether the function being emitted calls the
+// body of fn, of the set, out of line: it is recursive and fn is not
+// itself.
+func (g *Gen) noPanicOutOfLine(fn *types.Func) bool {
+	return g.fn != nil && g.fn.inst != nil && g.fn.inst.fn != fn && g.noPanicRecursive(g.fn.inst.fn)
+}
+
 // noPanicDirect reports whether the function being emitted calls inst's
 // unchecked body directly: both are of the set, and the callee's body
 // is in this unit and this backend.
@@ -242,9 +303,16 @@ func (g *Gen) noPanicDirect(inst *fnInst) bool {
 // leaf's, since the body inlined into its caller would take its frame
 // in the caller's prologue, before either check, and step over the
 // stack's end before it could panic. A smaller one runs in the margin,
-// as a leaf does, inlined or not.
+// as a leaf does, inlined or not. A recursive body of the set calls the
+// others noinline, and with no check.
 func (l *llGen) noPanicCall(fn *types.Func) string {
-	if l.fn.noPanic || !l.g.noPanicFn(fn) {
+	if !l.g.noPanicFn(fn) {
+		return ""
+	}
+	if l.fn.noPanic {
+		if l.fn.inst != nil && l.fn.inst.fn != fn && l.g.noPanicRecursive(l.fn.inst.fn) {
+			return " noinline"
+		}
 		return ""
 	}
 	need := l.g.noPanicNeed(fn, nil)
@@ -398,6 +466,7 @@ func (g *Gen) closureNeed(lit *ast.FuncLit, binds map[*types.TypeParam]types.Typ
 		}
 	}
 	deepest := 0
+	var passing []*checker.CallInfo
 	walkNodes(lit, func(n any) {
 		switch x := n.(type) {
 		case *ast.BindPat:
@@ -416,6 +485,7 @@ func (g *Gen) closureNeed(lit *ast.FuncLit, binds map[*types.TypeParam]types.Typ
 				}
 				args, _ := g.argsNeed(ci, binds, nil)
 				deepest = max(deepest, g.noPanicNeed(ci.Fn, sub)+args)
+				passing = append(passing, ci)
 			}
 		}
 		if e, isExpr := n.(ast.Expr); isExpr {
@@ -428,7 +498,9 @@ func (g *Gen) closureNeed(lit *ast.FuncLit, binds map[*types.TypeParam]types.Typ
 			}
 		}
 	})
-	return own + deepest
+	// What it names as a value, as noPanicNeed counts it: framesplit
+	// holds a face closure's code to this need (its mark).
+	return own + deepest + g.valuesNeed(lit, binds, g.passedArgs(passing))
 }
 
 // faceKey is a callee's parameter, by index.
@@ -620,6 +692,64 @@ func (g *Gen) faceKept(fn *types.Func, i int) bool {
 		g.faceOK[k] = ok
 	}
 	return ok
+}
+
+// passedArgs are the arguments argsNeed counts at the calls passing.
+func (g *Gen) passedArgs(passing []*checker.CallInfo) map[ast.Expr]bool {
+	out := map[ast.Expr]bool{}
+	for _, ci := range passing {
+		for _, a := range ci.Args {
+			if a != nil {
+				out[unparen(a)] = true
+			}
+		}
+	}
+	return out
+}
+
+// valuesNeed is the most a function or a closure that n names as a
+// value, and not passed where argsNeed counts it (skip), may take when
+// it is called: a function's bound and its thunk's frames, a closure's
+// own (closureNeed).
+func (g *Gen) valuesNeed(n any, binds map[*types.TypeParam]types.Type, skip map[ast.Expr]bool) int {
+	called := map[ast.Expr]bool{}
+	walkNodes(n, func(m any) {
+		if x, ok := m.(*ast.CallExpr); ok {
+			called[unparen(x.Fun)] = true
+		}
+	})
+	most := 0
+	walkNodes(n, func(m any) {
+		switch x := m.(type) {
+		case *ast.Ident:
+			if called[x] || skip[x] {
+				return
+			}
+			// A generic function never reaches here as a value: the
+			// checker refuses one, "wrap it in a closure to pass it"
+			// (testdata/err/nopanic.dx's passes_generic and
+			// passes_instance), and the closure is a FuncLit, counted
+			// below at the use's binds.
+			f, ok := g.info.Uses[x].(*types.Func)
+			if !ok || f.Builtin || f.Extern != "" || f.Decl == nil || f.Decl.Body == nil || len(f.Sig.TypeParams) > 0 {
+				return
+			}
+			n := 0
+			if g.noPanicFn(f) {
+				n = g.noPanicNeed(f, nil)
+			} else if need, ok := g.leafNeed(f); ok {
+				n = need
+			} else {
+				n = g.leafLimit()
+			}
+			most = max(most, n+2*leafBase)
+		case *ast.FuncLit:
+			if x != n && !skip[x] {
+				most = max(most, g.closureNeed(x, binds)+leafBase)
+			}
+		}
+	})
+	return most
 }
 
 // argsNeed is what the function values passed at a call to call need,

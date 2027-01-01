@@ -349,6 +349,121 @@ func TestNopanicBoundCall(t *testing.T) {
 	}
 }
 
+// TestStackNoPanicInline: a @nopanic recursion under @bound(n) keeps to
+// the bound its entry checks when a callee could be inlined into it
+// (#2418). testdata/stackwrap/boundinline.dx's walk calls wide, with a
+// 16 KB frame, at each of its 100 levels; the entry checks 100 of
+// walk's frames and wide's once. With wide inlined into walk, as gcc
+// did at -O2 and LLVM in both modes, each level paid wide's frame, and
+// a 512 KiB stack that passed the check ended in SIGSEGV. Each build
+// runs walk on such a stack and prints its sum twice; on none/arm and
+// none/riscv32, where nothing runs, testdata/stackwrap/boundfree.dx's
+// build must pass the build's own comparison of its frames with the
+// bound.
+func TestStackNoPanicInline(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program per backend and mode")
+	}
+	std, _ := filepath.Abs("../../std")
+	src, _ := filepath.Abs("testdata/stackwrap/boundinline.dx")
+	for _, backend := range []string{"c", "llvm"} {
+		for _, mode := range []string{"-fast", "-O"} {
+			t.Run(backend+mode, func(t *testing.T) {
+				if backend == "llvm" {
+					if _, err := llvmClang(); err != nil {
+						t.Skipf("no clang for the LLVM backend: %v", err)
+					}
+				}
+				bin := filepath.Join(t.TempDir(), "boundinline")
+				cmd := exec.Command(driver(t), "build", mode, "-backend="+backend, "-o", bin, src)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				const want = "201898843\n201898843\n"
+				if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != want {
+					t.Errorf("%v, want %q:\n%s", err, want, out)
+				}
+			})
+		}
+	}
+	// On a none target nothing runs the program: the build itself holds
+	// it, comparing the frames the compiler made for walk's tree with
+	// the bound its entry checks (framesplit.MeasuredNeeds), which with
+	// wide inlined into walk refused all four builds (193,600 bytes over
+	// 139,328 on arm's C backend).
+	free, _ := filepath.Abs("testdata/stackwrap/boundfree.dx")
+	for _, tg := range []string{"none/arm", "none/riscv32"} {
+		for _, backend := range []string{"c", "llvm"} {
+			t.Run(strings.ReplaceAll(tg, "/", "-")+"/"+backend, func(t *testing.T) {
+				if backend == "llvm" {
+					if _, err := llvmClang(); err != nil {
+						t.Skipf("no clang for the LLVM backend: %v", err)
+					}
+				}
+				// clang for the target and ld.lld, as TestStackNoPanic's
+				// none rows: without them this skips, and quick's edited
+				// pass runs it again with the driver job's tools.
+				for _, tool := range []string{"clang", "ld.lld"} {
+					if _, err := exec.LookPath(tool); err != nil {
+						t.Skipf("no %s", tool)
+					}
+				}
+				tgt, err := target.Parse(tg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				probe := exec.Command("clang", "--target="+tgt.Triple(), "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
+				probe.Stdin = strings.NewReader("int x;\n")
+				if probe.Run() != nil {
+					t.Skipf("no clang that builds for %s", tgt.Triple())
+				}
+				cmd := exec.Command(driver(t), "build", "-backend="+backend, "-target", tg, "-o", filepath.Join(t.TempDir(), "boundfree.o"), free)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+			})
+		}
+	}
+}
+
+// TestNopanicMarkData: a program whose data holds the text of the mark
+// cgen writes in a @nopanic body, and passes a face, a checked thunk and
+// a closure as a face, builds and runs on both backends, -O, -fast and
+// -g (#2451, rename's, asm's and syntax's reviews): the mark counts only
+// on its own line, where no string can put it, -g's IR location after
+// it included; and the build's measure counts each of the three on top
+// of the call it is passed to, as cgen's bound does.
+func TestNopanicMarkData(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program per backend and mode")
+	}
+	std, _ := filepath.Abs("../../std")
+	src, _ := filepath.Abs("testdata/stackwrap/markdata.dx")
+	for _, backend := range []string{"c", "llvm"} {
+		for _, mode := range []string{"-O", "-fast", "-g"} {
+			t.Run(backend+mode, func(t *testing.T) {
+				if backend == "llvm" {
+					if _, err := llvmClang(); err != nil {
+						t.Skipf("no clang for the LLVM backend: %v", err)
+					}
+				}
+				bin := filepath.Join(t.TempDir(), "markdata")
+				cmd := exec.Command(driver(t), "build", mode, "-backend="+backend, "-o", bin, src)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				const want = "dx-np need=1 depth=1\n2000 2000 2004\n"
+				if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != want {
+					t.Errorf("%v, want %q:\n%s", err, want, out)
+				}
+			})
+		}
+	}
+}
+
 // TestStackTrace checks that a split function is one line of a panic's
 // trace, on both backends: the wrapper keeps the function's name and its
 // body is X__dxbody (ll_X__dxbody under LLVM, with ll_X and X above it),

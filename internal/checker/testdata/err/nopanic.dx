@@ -289,3 +289,19 @@ fn trunc_conv(xs: []u8) -> u64 {
 fn sat_conv(xs: []u8) -> u64 {
     return i8.saturate(xs.len()) as u64
 }
+
+// A generic function is no value: passed as one, inferred or
+// instantiated, it is refused before code is made, so a @nopanic
+// tree's bound (cgen's valuesNeed) never meets one (#2451, rename's
+// question); a closure that calls it is what passes it.
+@nopanic
+pub fn twice_g[T: copyable + nopanic](x: T) -> T => x
+
+@nopanic
+fn passes_generic() -> int => takes(twice_g)        // ERROR "twice_g is generic; wrap it in a closure to pass it"
+
+@nopanic
+fn passes_instance() -> int => takes(twice_g[int])  // ERROR "twice_g is generic; wrap it in a closure to pass it" // ERROR "passes_instance is @nopanic, but it passes a function value, which it calls, whose effects are not known"
+
+@nopanic
+fn passes_closure() -> int => takes(fn(x: int) -> int => twice_g(x))

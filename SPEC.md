@@ -2705,19 +2705,17 @@ copying, which is what a tracing collector would be needed for.
   without a check of its own, its entry checking the stack its whole
   tree of calls needs before entering it, and a wrapper's check could
   panic where it promises none.
-  A gap, as of 31 December 2026 (#2418): a `@nopanic` function's entry
-  checks a bound that cgen estimates from the source. A callee that the
-  C compiler or LLVM inlines into a recursive `@bound(n)` body is
-  counted in it once but paid at every level. A `@bound(100)` function
-  calling an `@inline` callee with a 16 KB local overran a 512 KiB task
-  stack that passed the check, ending in SIGSEGV with no panic message:
-  built with the C backend in release, and with LLVM in fast and
-  release; the C backend's fast build did not inline it. On a none
-  target, which has no guard page, such an overrun would write below the
-  stack (not run). Whether a non-recursive tree's estimate covers its
-  measured frames is not checked yet. A frame over half the margin
-  outside a `@nopanic` tree has been split and checked whole since
-  #2396.
+  The bound that entry checks is estimated from the source, and two
+  things hold it to the code as compiled (#2418). A recursive
+  `@bound(n)` body, whose bound counts its own frame n times and each
+  callee's once, calls the other bodies of its tree out of line, so
+  that no callee's frame is paid at each of the n levels; `@inline` on
+  such a callee is not followed there (it is in its other callers).
+  And every build compares, for each `@nopanic` body, the frames the
+  compiler reports for its tree, along the calls in the unit, with
+  the bound its entry checks, and refuses a bound under them as an
+  internal error. A builtin it calls runs in the margin below the
+  bound, as it does below any checked function.
   A compiler that reports no frames compiles
   nothing: a `-fast` build that finds tcc compiles with cc at `-O0`
   instead (§10). A stack of
@@ -3037,12 +3035,8 @@ it. A value whose function is not known there, a field or a variable,
 is refused, named; so is a recursion through a function value, whose
 stack on each level is not known. One under `@bound(n)` through a
 function of the tree counts the callee's chain on each level.
-A gap, as of 31 December 2026 (#2418): that bound is estimated from the
-source, and a callee the C compiler or LLVM inlines into a recursive
-`@bound(n)` body is counted in it once but paid at every level, so such
-a tree can overrun a stack that passed the check; a non-recursive tree's
-estimate is not yet checked against its measured frames (above, in this
-section).
+Every build holds that bound to the frames the compiler made for the
+tree (above, in this section).
 The builtins that cannot panic are
 declared `@nopanic`. What the checker trusts, a builtin's or another
 package's declaration, `deox test -effects` checks at run time (§10).
@@ -3080,10 +3074,10 @@ Written before a function, it promises at most `n` calls of the
 function under one another, so that it may call itself, and its
 stack's bound counts `n` frames; two functions that call each other
 are still refused.
-A gap, as of 31 December 2026 (#2418): those `n` frames are the
-function's own as cgen estimates them, and a callee the C compiler or
-LLVM inlines into it is counted once but paid at every level (above, in
-this section).
+Its calls of the other `@nopanic` functions of its tree are never
+inlined into it, so that each one's frame is paid once, as the bound
+counts it; a builtin it calls runs in the margin (above, in this
+section).
 `@bound` is the only attribute a statement takes.
 Like a builtin's declared effects, the promise is trusted: the checker
 does not prove it, and `deox test -effects` aborts when a loop runs a
@@ -5934,11 +5928,8 @@ function checks no stack on the way down (§6.1), so a freestanding
 at most below its caller, for the host to give it: an interrupt's
 handler runs on the stack it interrupts, unless its entry moves it to
 one of its own.
-A gap, as of 31 December 2026 (#2418): that bound is estimated from the
-source, and a callee the C compiler or LLVM inlines into a recursive
-`@bound(n)` body is counted in it once but paid at every level, so such
-a tree can overrun the stack the report asks for; a non-recursive tree's
-estimate is not yet checked against its measured frames (§6.1).
+The bound reported is the one the build has held to the frames the
+compiler made (§6.1).
 `deox build
 -buildmode=c-archive -o libNAME.a` writes a static library of the
 program's objects and the runtime's, with `libNAME.h` beside it, which
