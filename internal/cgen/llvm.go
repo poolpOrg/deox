@@ -5140,6 +5140,11 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 			return l.floatBits(ci.Args[0], t)
 		}
 		raw := l.rawType(ci.Args[0])
+		if n, ok := l.constIntArg(ci.Args[0]); ok && (ci.Conv == "" || ci.Conv == "saturate" || ci.Conv == "truncate") {
+			if v, ok := l.constConvert(n, t, ci.Conv); ok {
+				return v
+			}
+		}
 		if isUntypedT(raw) {
 			if ci.Conv != "" {
 				// The constant in its default type, then the conversion.
@@ -5718,6 +5723,96 @@ func (l *llGen) listOption(self, cond string, et, rt types.Type, borrowed bool, 
 }
 
 // convert is the numeric conversion T(x), T.truncate(x), T.saturate(x).
+// constConvert is the conversion of n, an integer constant, to t, as
+// mode says ("", saturate or truncate), computed here and spelled in t
+// (#2523): spelled in its literal's type, int, n wrapped at 64 bits
+// first. A plain conversion takes n when it fits an integer t, and its
+// nearest value when t is a float; saturate clamps n to t's range;
+// truncate keeps its low bits. Otherwise the conversion is left to its
+// code and its check (false).
+func (l *llGen) constConvert(n *big.Int, t types.Type, mode string) (llVal, bool) {
+	bt := basicOf(t)
+	if bt == nil || halfBasic(t) != nil {
+		return llVal{}, false
+	}
+	if isFloatKind(bt) {
+		if mode != "" {
+			return llVal{}, false
+		}
+		f, _ := new(big.Float).SetInt(n).Float64()
+		return llVal{t: t, v: floatLitOf(t, f)}, true
+	}
+	bits, signed, isInt := intLimits(bt)
+	if !isInt {
+		return llVal{}, false
+	}
+	lo, hi := big.NewInt(0), new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), uint(bits)), big.NewInt(1))
+	if signed {
+		hi = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), uint(bits-1)), big.NewInt(1))
+		lo = new(big.Int).Neg(new(big.Int).Lsh(big.NewInt(1), uint(bits-1)))
+	}
+	v := new(big.Int).Set(n)
+	switch mode {
+	case "":
+		if v.Cmp(lo) < 0 || v.Cmp(hi) > 0 {
+			return llVal{}, false
+		}
+	case "saturate":
+		if v.Cmp(lo) < 0 {
+			v.Set(lo)
+		} else if v.Cmp(hi) > 0 {
+			v.Set(hi)
+		}
+	case "truncate":
+		m := new(big.Int).Lsh(big.NewInt(1), uint(bits))
+		v.Mod(v, m)
+		if signed && v.Cmp(hi) > 0 {
+			v.Sub(v, m)
+		}
+	}
+	return llVal{t: t, v: v.String()}, true
+}
+
+// constIntArg is the value of e, a conversion's operand, when it is an
+// integer constant: one the checker folded, or a literal, in
+// parentheses or negated, whatever type each part was given. In
+// `-9223372036854775809 as i128` the negation is an i128 and its
+// literal an int, and in `(9223372036854775808) as u64` the parentheses
+// are a u64 and the literal an int: spelled in the literal's type, the
+// value wrapped at 64 bits (#2523), where the C backend's literal keeps
+// its value whatever its type.
+func (l *llGen) constIntArg(e ast.Expr) (*big.Int, bool) {
+	return l.untypedInt(e)
+}
+
+// untypedInt is the value of e, an integer constant: the checker's
+// folded value, or a literal, in parentheses or negated (#2523).
+func (l *llGen) untypedInt(e ast.Expr) (*big.Int, bool) {
+	if f := l.g.info.Consts[e]; f != nil {
+		if f.IsFloat || f.Int == nil {
+			return nil, false
+		}
+		return new(big.Int).Set(f.Int), true
+	}
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return l.untypedInt(x.X)
+	case *ast.BasicLit:
+		if x.Kind != token.INT {
+			return nil, false
+		}
+		n, ok := new(big.Int).SetString(strings.ReplaceAll(x.Lit, "_", ""), 0)
+		return n, ok
+	case *ast.UnaryExpr:
+		if x.Op == token.SUB {
+			if n, ok := l.untypedInt(x.X); ok {
+				return n.Neg(n), true
+			}
+		}
+	}
+	return nil, false
+}
+
 func (l *llGen) convert(v llVal, to types.Type, mode string, pos token.Pos) llVal {
 	from := v.t
 	fb, tb := basicOf(from), basicOf(to)
