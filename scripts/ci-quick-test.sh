@@ -1165,6 +1165,24 @@ grep -qxF '      build_path: ${{ steps.jobs.outputs.build_path }}' .github/workf
 sed -n '/^  windows-cross:$/,/^    if:/p' .github/workflows/ci.yml | tail -n 1 | grep -qF "needs.changes.outputs.full == 'true' || github.event_name == 'pull_request' && needs.changes.outputs.build_path == 'true')" ||
 	{ echo "FAIL: ci.yml's windows-cross does not run on build_path whatever windows_cross says" >&2; status=1; }
 
+# The driver's apt list, and the quick tools retry's copy of it, carry
+# gdb-multiarch: TestFreestandingDebugger debugs a freestanding program
+# under qemu, which Ubuntu's gdb cannot (#2512), and the driver allows
+# no skip for it.
+python3 - .github/workflows/ci.yml <<'PY' || status=1
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))['jobs']
+bad = []
+for job in ('driver', 'quick'):
+    lists = [st['with']['packages'].split() for st in jobs[job]['steps']
+             if 'actions/apt' in st.get('uses', '') and (st.get('with') or {}).get('name') == 'driver']
+    if not lists or 'gdb-multiarch' not in lists[0]:
+        bad.append(job)
+for j in bad:
+    print(f"FAIL: ci.yml's {j} job's apt list 'driver' has no gdb-multiarch", file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
+
 # test.sh's proven_check, the proven-ops guard job's verdict (#2496):
 # a run that counted ops and fired none passes; a "proven-safe op failed
 # its check" line fails it, as do a sum of 0 (the guard not built in), a
