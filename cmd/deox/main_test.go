@@ -374,10 +374,12 @@ func TestLLDB(t *testing.T) {
 	cmd.Env = append(os.Environ(), "DEOX_WORKERS=1")
 	raw, _ := cmd.CombinedOutput()
 	out := string(raw)
-	if !strings.Contains(out, "stop reason = breakpoint") {
-		// lldb is often installed without the means to launch a process
-		// (no debug server, no ptrace): that is not this program's fault.
-		t.Skipf("lldb did not run the program to the breakpoint:\n%s", out)
+	// lldb is often installed without the means to launch a process (no
+	// debug server, no ptrace), which is not this program's fault; a
+	// lldb that runs one and misses this program's breakpoint is
+	// (lldbStopped, #2504).
+	if !lldbStopped(t, lldb, out) {
+		return
 	}
 	for _, want := range []string{
 		"dxe_main_f_inner(p_n=8, ",

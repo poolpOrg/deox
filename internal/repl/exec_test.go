@@ -1,8 +1,10 @@
 package repl
 
 import (
+	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -44,9 +46,31 @@ func compiler(t *testing.T) *Compiler {
 		}
 	})
 	if ccErr != nil {
-		t.Skipf("sessions are not run here: %v", ccErr)
+		hostUnavailable(t, ccErr)
 	}
 	return shared
+}
+
+// skipper is what hostUnavailable and asanUnavailable need of a test:
+// *testing.T, or a recorder that holds them to their decision.
+type skipper interface {
+	Helper()
+	Skipf(format string, args ...any)
+	Fatalf(format string, args ...any)
+}
+
+// hostUnavailable decides a test whose session's compiler could not be
+// had (HostCompiler's err): a C compiler that is not on PATH skips it,
+// as "no CC"; any other error fails it, since it is this program's
+// (#2504: a skip on any error read a broken host as a missing one).
+func hostUnavailable(t skipper, err error) {
+	t.Helper()
+	var missing *exec.Error
+	if errors.As(err, &missing) && errors.Is(err, exec.ErrNotFound) {
+		t.Skipf("no %s", missing.Name)
+		return
+	}
+	t.Fatalf("the session's compiler: %v", err)
 }
 
 // runSession runs the lines of in in a session that runs its inputs,
