@@ -17,10 +17,15 @@ import (
 // build was refused with "frame estimate" (#2451's ready run). Measure
 // now holds such a build's trees to the need and half the margin below
 // the check; framesplit's TestMeasureSanitizedAllowance holds the bound.
-// A fresh cache, so that the units are measured in this run.
+// A fresh cache, so that the units are measured in this run. It skips
+// only when the C compiler cannot build and link an empty program with
+// the sanitizers (sanitizersLink); any failure of the real run fails.
 func TestNopanicUnderSanitizer(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds std/crypto/mldsa under a sanitizer")
+	}
+	if out, ok := sanitizersLink(t, "-fsanitize=address,undefined"); !ok {
+		t.Skipf("this C compiler cannot link -fsanitize=address,undefined:\n%s", out)
 	}
 	std, err := filepath.Abs("../../std")
 	if err != nil {
@@ -42,14 +47,32 @@ func TestNopanicUnderSanitizer(t *testing.T) {
 			cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address,undefined")
 			out, err := cmd.CombinedOutput()
 			text := string(out)
-			if err != nil && !strings.Contains(text, "frame estimate") && !strings.Contains(text, "ERROR: ") && (strings.Contains(text, "asan") || strings.Contains(text, "sanitize")) {
-				t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", text)
-			}
 			if err != nil || strings.TrimSpace(text) != "true" {
 				t.Errorf("under AddressSanitizer: %v\n%s", err, text)
 			}
 		})
 	}
+}
+
+// sanitizersLink builds and links an empty C program with flags, with
+// the C compiler the driver uses (CC, else cc), and says whether that
+// worked, with the compiler's output when it did not: whether the host
+// has the sanitizers' runtimes, asked apart from the run under test, so
+// that no error of that run is read as their absence.
+func sanitizersLink(t *testing.T, flags string) (string, bool) {
+	t.Helper()
+	cc := os.Getenv("CC")
+	if cc == "" {
+		cc = "cc"
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "empty.c")
+	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := append(strings.Fields(flags), "-o", filepath.Join(dir, "empty"), src)
+	out, err := exec.Command(cc, args...).CombinedOutput()
+	return string(out), err == nil
 }
 
 const sanitizedSign = `import "crypto/mldsa"
