@@ -5041,7 +5041,9 @@ build leaves to the host: sin, exp, log, pow and the rest). Under
 <code>-trimpath</code> (§10) that object, and a firmware's ELF and image
 (<code>-buildmode=firmware</code>), name no directory of the machine that built
 them, <code>-g</code> or not: the build's own directory and the one deox runs in
-are <code>.</code>, and the sources are named as a hosted build names them, so
+are <code>.</code>, and the sources are named as a hosted build names them (as
+of 2027-01-01, not yet so in full: the C backend's <code>-g</code> object on a
+none target names the generated C, not the <code>.dx</code> lines, #2512), so
 two builds of the same sources are the same bytes
 (TestFreestandingTrimpath, #2508). The
 platform is the <strong>target</strong> of the build, not the machine the compiler
