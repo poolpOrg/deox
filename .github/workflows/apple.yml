@@ -248,7 +248,11 @@ jobs:
       # placing and keys), and the driver's tests of the cache and its
       # keys, by name. These ran on Linux alone, and a change to them
       # was dispatched to a Mac and not run there (#2452, #2456, #2458,
-      # #2476, #2480).
+      # #2476, #2480). And the -trimpath builds' reproducibility, which
+      # docs/macos.md promises on a Mac: TestReproducibleBuilds and
+      # TestReproducibleCacheInside, both green on a Mac on the leader's
+      # dispatch 53055986217 (TestReproducibleBuilds's first run there;
+      # TestReproducibleCacheInside had run on 53045405910 too).
       - name: go test ./internal/target
         if: ${{ !cancelled() }}
         env:
@@ -261,7 +265,7 @@ jobs:
           # TestCacheIsPerTarget's stand-in cross compiler is the system
           # one, whose headers pass for linux only (gpu's review of #2486).
           ALLOW_SKIPS: '^TestCacheIsPerTarget: the stand-in cross compiler is the system compiler, whose headers pass for linux only$'
-        run: scripts/ci-test.sh ./cmd/deox -timeout 20m -run '^(TestStaticArchive[A-Za-z0-9_]*|TestDefaultLinkIsKept|TestLinkInputs[A-Za-z0-9_]*|TestOwnHeaderRebuilds|TestHeader[A-Za-z0-9_]*|TestEditedHeaderRebuilds|TestSDKRootRebuilds|TestScriptCache[A-Za-z0-9_]*|TestScriptEnv[A-Za-z0-9_]*|TestDebugObjectsOneContent|TestObjectKey[A-Za-z0-9_]*|TestCache[A-Za-z0-9_]*|TestFastCache|TestDebugCache)$'
+        run: scripts/ci-test.sh ./cmd/deox -timeout 20m -run '^(TestStaticArchive[A-Za-z0-9_]*|TestDefaultLinkIsKept|TestLinkInputs[A-Za-z0-9_]*|TestOwnHeaderRebuilds|TestHeader[A-Za-z0-9_]*|TestEditedHeaderRebuilds|TestSDKRootRebuilds|TestScriptCache[A-Za-z0-9_]*|TestScriptEnv[A-Za-z0-9_]*|TestDebugObjectsOneContent|TestObjectKey[A-Za-z0-9_]*|TestCache[A-Za-z0-9_]*|TestFastCache|TestDebugCache|TestReproducibleBuilds|TestReproducibleCacheInside)$'
       - name: Kernels on MoltenVK
         # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
         # dispatch on gpu.open() and compare with gpu.cpu(), and the
