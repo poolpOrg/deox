@@ -34,6 +34,7 @@
 //	deox lldb-script                 the same for lldb
 //	deox version                     print the version, the commit and date it was built from, and the toolchain it will use
 //	deox env [NAME]                  print the cache directory, the standard library, the target and the C compiler in use
+//	deox cache ls|why PATH           list what the build cache holds, or say why a build of the program at PATH would take its objects or not
 //	deox clean                       empty the build cache; -modcache also removes the fetched dependencies
 //	deox completion SHELL            print a completion script for bash, zsh or fish
 //	deox help [COMMAND]              print this list, or the flags of one command
@@ -324,6 +325,12 @@ func buildMode(cmd, flag string) (string, error) {
 // one run to the next. Otherwise build writes out and returns it.
 func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) string {
 	buildPath = name
+	if whyMode {
+		if why := whyRefusal(debug, fast, cov != nil); why != "" {
+			fmt.Fprintf(os.Stderr, "deox cache why: %s (#2506)\n", why)
+			quit(2)
+		}
+	}
 	// -profile itself, before a target that keeps frame pointers in every
 	// release build sets profile below.
 	profileAsked := profile
@@ -581,7 +588,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	ownFlags := cflags
 	cflags = append(append([]string{}, tc.cc[1:]...), cflags...)
 	cache := cacheDir()
-	os.MkdirAll(filepath.Join(cache, "obj"), 0o755)
+	if !whyMode {
+		os.MkdirAll(filepath.Join(cache, "obj"), 0o755)
+	}
 	// $DEOX_CFLAGS that name a file or a directory: an object is keyed by
 	// what its compile read too (#2426), the build's own directory left
 	// out of it.
@@ -801,9 +810,16 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 						return ""
 					}
 				}
+				// The key Measure looked up last: under whyMode the one
+				// whose compile it would run, the miss (#2506).
+				var lastKey string
 				unitObjs[i], unitOuts[i], unitErrs[i] = framesplit.Measure(func(c string) string {
-					return filepath.Join(cache, "obj", objectKey(tc.target, cc, mflags, h, c)+".o")
+					lastKey = filepath.Join(cache, "obj", objectKey(tc.target, cc, mflags, h, c)+".o")
+					return lastKey
 				}, write, u.C, framesplit.HostedMargin, tool, func(tmp, src string) (string, error) {
+					if whyMode {
+						return "", errWhy
+					}
 					// The command is mflags, which the object's name and the
 					// memo of splits are keyed by (#2418), and what follows
 					// from the key: the include directory and, under -g, the
@@ -829,6 +845,16 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					unitArgs[i], unitDirs[i] = args, cmdDir
 					return tc.runBuffered("compile", cmdDir, args)
 				}, framesplit.SplitC)
+				if whyMode {
+					what := fmt.Sprintf("unit %d, package %s", i, u.Pkg.Path)
+					if unitErrs[i] != nil && !errors.Is(unitErrs[i], errWhy) {
+						whyNote(whyEntry{What: what, Reasons: []string{unitErrs[i].Error()}})
+					} else if !whyObject(what, lastKey) && lastKey != filepath.Join(cache, "obj", objectKey(tc.target, cc, mflags, h, u.C)+".o") {
+						// The unit as generated is there, and splits: the
+						// miss is a split text's (rename's review).
+						whyAddReason(what, "the unit as generated is in the cache and splits (a frame over half the margin): the object of a text its split makes is not")
+					}
+				}
 				return
 			}
 			// tcc's object (viaTCC): under flags that name files, tcc is
@@ -1042,6 +1068,15 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		})
 	}
 	wg.Wait()
+	if whyMode {
+		failed := rtErr != nil
+		for _, e := range unitErrs {
+			failed = failed || e != nil
+		}
+		if failed {
+			whyReport(name, "not looked up: an object it links is not in the cache, so its key is not known until that object is compiled")
+		}
+	}
 	os.Stderr.WriteString(rtOut)
 	if rtErr != nil {
 		fmt.Fprintln(os.Stderr, "compiling the runtime failed")
@@ -1151,6 +1186,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	inputs, linkComplete := target.LinkInputs(linkWith, linkSys, tc.target.Resolve().OS)
 	lastLink = linkRecord{args: linkWith, sys: linkSys, goos: tc.target.Resolve().OS, inputs: inputs, complete: linkComplete}
 	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append(append([]string{}, cflags...), tc.link...), hardLD...), guiLD...), strings.Join(objects, " "), strings.Join(append(append(append([]string{}, libFlags...), pkgCFlags...), linkArgs...), " ")+"\x00"+inputs)+tc.target.ExeSuffix())
+	if whyMode {
+		// Every object a hit: the executable's key is the build's (#2506).
+		whyLink(cached, linkComplete, inputs)
+		whyReport(name, "")
+	}
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
 	if !linkComplete {
 		// A library the link takes that the search did not find (its
@@ -1507,6 +1547,16 @@ func runtimeObject(tc toolchain, cflags []string, dir, srcDir, h, rt string) (st
 	obj := filepath.Join(dir, "deox.o")
 	cached := ""
 	rtDir := filepath.Join(cache, "rt")
+	if whyMode {
+		// Looked up, never compiled (#2506).
+		if p := filepath.Join(rtDir, key+".o"); whyObject("the runtime", p) {
+			if depCache != nil {
+				return depCache.Object(rtDir, key, ".o"), "", nil
+			}
+			return p, "", nil
+		}
+		return "", "", errWhy
+	}
 	if cache != "" {
 		if err := os.MkdirAll(rtDir, 0o755); err == nil {
 			cached = filepath.Join(rtDir, key+".o")
@@ -1690,6 +1740,9 @@ func ccIsClang(cc []string, cache string) bool {
 	if yes {
 		answer = "1"
 	}
+	if whyMode {
+		return yes // nothing written into the cache (#2506)
+	}
 	os.MkdirAll(dir, 0o755)
 	tmp := fmt.Sprintf("%s.%d", saved, os.Getpid())
 	if os.WriteFile(tmp, []byte(answer), 0o644) == nil {
@@ -1735,6 +1788,9 @@ func linkSearchDirs(cc, flags []string, goos, cache string) (dirs []string, link
 		// a linker that did not say is asked again, and reported, on
 		// every build rather than once (the leader's review of #2480).
 		return dirs, linkerSaid
+	}
+	if whyMode {
+		return dirs, true // nothing written into the cache (#2506)
 	}
 	os.MkdirAll(dir, 0o755)
 	tmp := fmt.Sprintf("%s.%d", saved, os.Getpid())
@@ -2114,6 +2170,15 @@ func main() {
 	}
 	cmd := os.Args[1]
 	rest := os.Args[2:]
+	if cmd == "cache" {
+		// ls is answered there; why is a build that compiles nothing
+		// (cachecmd.go, #2506).
+		args, code, done := cacheCommand(rest)
+		if done {
+			quit(code)
+		}
+		cmd, rest = "build", args
+	}
 	if cmd == "mod" {
 		quit(modCommand(rest))
 	}

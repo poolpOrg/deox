@@ -46,6 +46,8 @@ func lentDisagrees(name string, info *Info) []string {
 // that a backend can read where a value lies from a fact no copy
 // changes (the plan of #2034). Nothing reads Lent yet.
 func TestLentAgrees(t *testing.T) {
+	// In parallel (#2352): a Check shares no state (TestConcurrent), and it sets none.
+	t.Parallel()
 	files, err := filepath.Glob("testdata/ok/*.dx")
 	if err != nil {
 		t.Fatal(err)
