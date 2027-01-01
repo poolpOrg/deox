@@ -96,7 +96,7 @@ ran in parallel, for what a regression would look like:</p>
 <tr><td><code>go test ./internal/cgen</code></td><td>3.5 to 4.5 min</td><td>21 min</td><td>every example and test program under both backends, and the interop tests</td></tr>
 <tr><td><code>go test ./internal/cgen -run 'TestPrograms$'</code></td><td>35 s</td><td>5.6 min</td><td>the C backend's table</td></tr>
 <tr><td><code>go test ./internal/cgen -run TestLLVMBackend</code></td><td>45 s after TestPrograms, which builds the C side of nearly every program; 1.5 min alone</td><td>10.7 min</td><td>the LLVM backend's, each program against the C backend's build</td></tr>
-<tr><td><code>go test -timeout 2h ./cmd/deox</code></td><td>75 to 82 min, the sum of the go test times of CI's five driver shards, each the package's share on a 4-CPU runner (31 December), against the 5 to 7 min the whole package took on a desk when this table was made; one test or file at a time with <code>-run</code></td><td></td><td>the driver end to end: gdb, valgrind, profiles, coverage, cross builds</td></tr>
+<tr><td><code>go test -timeout 2h ./cmd/deox</code></td><td>75 to 82 min, the sum of the go test times of CI's driver shards (five then), each the package's share on a 4-CPU runner (31 December), against the 5 to 7 min the whole package took on a desk when this table was made; one test or file at a time with <code>-run</code></td><td></td><td>the driver end to end: gdb, valgrind, profiles, coverage, cross builds</td></tr>
 <tr><td><code>go test -short ./...</code></td><td>5 min; 7 min with <code>-p 1 -parallel 2</code> on two processors</td><td></td><td></td></tr>
 <tr><td><code>scripts/test.sh full</code></td><td>17 min on two processors of an idle machine: driver 3.6, windows-cross 3.1, cgen-c 3.2, cgen-llvm 3.8, fast 3.2</td><td></td><td></td></tr>
 </tbody>
@@ -312,21 +312,21 @@ and nowhere else.</p>
 </thead>
 <tbody>
 <tr><td>gofmt, vet, shellcheck</td><td><code>lint</code></td><td>and that the workflows' path lists agree with <code>scripts/ci-changes.sh</code></td></tr>
-<tr><td>test (all but the driver and the backends, 1/3 to 3/3)</td><td><code>fast</code></td><td>every package but <code>cmd/deox</code>, <code>internal/cgen</code> and <code>tools/frontend</code>, in three shards: <code>TestStdPackages</code>, <code>TestStdPackagesEffects</code>, the rest; the Linux arm64 job runs the same</td></tr>
+<tr><td>test (all but the driver and the backends, 1/4 to 4/4)</td><td><code>fast</code></td><td>every package but <code>cmd/deox</code>, <code>internal/cgen</code> and <code>tools/frontend</code>, in four shards: <code>TestStdPackages</code>, <code>TestStdPackagesEffects</code>, the rest of <code>internal/testrun</code>, the other packages; the Linux arm64 job runs the same in three</td></tr>
 <tr><td>the front end in deox</td><td><code>frontend</code></td><td><code>tools/frontend</code>'s comparisons with the Go lexer, parser and formatter, then <code>dxfront</code>'s time and peak memory beside theirs, in the job's summary; on main, and where <code>scripts/ci-changes.sh --frontend</code> finds a path it compares changed</td></tr>
-<tr><td>test ./cmd/deox (1/3 to 3/3)</td><td><code>driver</code></td><td>the driver's tests, less those that build for Windows, in three shards that <code>scripts/test.sh</code> evens out by the longest tests' times</td></tr>
+<tr><td>test ./cmd/deox (1/6 to 6/6)</td><td><code>driver</code></td><td>the driver's tests, less those that build for Windows, in six shards that <code>scripts/test.sh</code> evens out by the longest tests' times</td></tr>
 <tr><td>test ./internal/cgen (c), (llvm)</td><td><code>cgen-c</code>, <code>cgen-llvm</code></td><td>the backends' suite in two halves; the LLVM half then runs the library's tests built by the LLVM backend, and <code>scripts/backends.sh</code></td></tr>
 <tr><td>Windows, cross-built on Linux</td><td><code>windows-cross</code></td><td>the tests that build for Windows with mingw-w64 (<code>TestWindows*</code>, of both packages), then the examples, built for the Windows job to run</td></tr>
 <tr><td>Windows, macOS</td><td></td><td>native: build, check, hello, <code>go test ./internal/testrun</code>, <code>scripts/selftests.sh</code></td></tr>
 </tbody>
 </table>
 <p><code>SHARD=K/N</code> runs one shard of a sharded job on a desk, as CI does
-(<code>SHARD=2/3 scripts/test.sh ci-job driver</code>); without it the job runs
+(<code>SHARD=2/6 scripts/test.sh ci-job driver</code>); without it the job runs
 whole. The shards together run the job's tests, each test in one of
 them. The repository is public, so its jobs on GitHub's standard
-runners cost no minutes: the two longest jobs run as three shards
-each, which repeats their setup three times and takes a third of the
-time.</p>
+runners cost no minutes: the two longest jobs run as four shards
+(fast) and six (the driver), which repeats their setup as many times
+and divides their time as many ways.</p>
 <p>A push that changes only prose or editor support (<code>docs/**/*.md</code>,
 <code>editors/</code>, <code>SYNTAX.md</code>, this file; the list is in
 <code>scripts/ci-changes.sh</code>) does not start <code>ci.yml</code>; <code>prose.yml</code> runs for
